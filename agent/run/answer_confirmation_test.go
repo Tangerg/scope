@@ -12,9 +12,9 @@ func TestAnsweredRejectsInvalidQueryBeforeReadingStore(t *testing.T) {
 		return Log{}, false, ErrInvalidLog
 	}}
 	runtime := kernelRuntime(t, Config{Store: store})
-	process := controlValue(ParseProcessID("answer-query"))
+	process := must(ParseProcessID("answer-query"))
 	wait := kernelWait().Key
-	payload := controlValue(EncodePayload(42))
+	payload := must(EncodePayload(42))
 	for _, sample := range []struct {
 		name    string
 		process ProcessID
@@ -42,19 +42,19 @@ func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
 			program := lifecycleEchoProgram(t, runtime, "test.answer_confirmation")
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
-			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			waitForKernelStep(t, ctx, handle, 1)
-			wait, payload := kernelWait().Key, controlValue(EncodePayload(42))
+			wait, payload := kernelWait().Key, must(EncodePayload(42))
 			if answered, err := runtime.Answered(ctx, handle.ID(), wait, payload); answered || err != nil {
 				t.Fatalf("unanswered wait: answered=%v error=%v", answered, err)
 			}
 			switch delivery {
 			case "ordinary signal":
-				if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("ordinary")), Payload: payload}))); err != nil {
+				if _, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("ordinary")), Payload: payload}))); err != nil {
 					t.Fatal(err)
 				}
 			case "caller-supplied answer ID":
-				_, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("custom")), Wait: wait, Payload: payload})))
+				_, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("custom")), Wait: wait, Payload: payload})))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -76,7 +76,7 @@ func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
 				t.Fatalf("receipt confirmation: answered=%v error=%v", answered, err)
 			}
 			if expectAnswer {
-				if answered, err := runtime.Answered(ctx, handle.ID(), wait, controlValue(EncodePayload(43))); answered || !errors.Is(err, ErrSignalConflict) {
+				if answered, err := runtime.Answered(ctx, handle.ID(), wait, must(EncodePayload(43))); answered || !errors.Is(err, ErrSignalConflict) {
 					t.Fatalf("different answer: answered=%v error=%v", answered, err)
 				}
 			}
@@ -89,32 +89,32 @@ func TestAnswerConfirmsCustomSignalAcrossConsumptionAndExit(t *testing.T) {
 	defer cancel()
 	runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
 	program := lifecycleEchoProgram(t, runtime, "test.answer_by_wait")
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	waitForKernelStep(t, ctx, handle, 1)
 	if err := handle.Pause(ctx, "hold answer in inbox"); err != nil {
 		t.Fatal(err)
 	}
 	key := kernelWait().Key
-	custom := controlValue(NewSignal(SignalConfig{
-		ID: controlValue(ParseSignalID("caller")), Wait: key, Payload: controlValue(EncodePayload(42)),
+	custom := must(NewSignal(SignalConfig{
+		ID: must(ParseSignalID("caller")), Wait: key, Payload: must(EncodePayload(42)),
 	}))
 	if accepted, err := handle.DeliverSignals(ctx, custom); err != nil || !accepted {
 		t.Fatalf("custom answer admitted=%t error=%v", accepted, err)
 	}
 	confirm := func() {
 		t.Helper()
-		before := controlValue(runtime.Inspect(ctx, handle.ID())).Head
+		before := must(runtime.Inspect(ctx, handle.ID())).Head
 		if err := handle.Answer(ctx, key, 42); err != nil {
 			t.Errorf("retry of committed answer: %v", err)
 		}
 		if err := handle.Answer(ctx, key, 43); !errors.Is(err, ErrSignalConflict) {
 			t.Errorf("conflicting answer: %v", err)
 		}
-		differentID := controlValue(answerSignal(key, custom.Payload()))
+		differentID := must(answerSignal(key, custom.Payload()))
 		if admitted, err := handle.DeliverSignals(ctx, differentID); err == nil || admitted {
 			t.Error("raw signal delivery confirmed an ID it never admitted")
 		}
-		if after := controlValue(runtime.Inspect(ctx, handle.ID())).Head; after != before {
+		if after := must(runtime.Inspect(ctx, handle.ID())).Head; after != before {
 			t.Errorf("confirmation advanced head from %d to %d", before, after)
 		}
 	}
@@ -122,7 +122,7 @@ func TestAnswerConfirmsCustomSignalAcrossConsumptionAndExit(t *testing.T) {
 	if err := handle.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := controlValue(controlValue(handle.Await(ctx)).Output()); got != 42 {
+	if got := must(must(handle.Await(ctx)).Output()); got != 42 {
 		t.Fatalf("output=%d, want the original answer", got)
 	}
 	confirm()

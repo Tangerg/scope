@@ -10,7 +10,7 @@ import (
 
 func FuzzInteractionRestoreRoundTrip(f *testing.F) {
 	tools := concurrentToolSetTest(f, 2, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
-	definition := mustValue(newDefinition(Config{Name: "test.restore", Description: "Restore recorded interaction progress.", Tools: tools, MaxModelCalls: run.NewQuota(4), ContextPreparer: unusedPreparer}))
+	definition := must(newDefinition(Config{Name: "test.restore", Description: "Restore recorded interaction progress.", Tools: tools, MaxModelCalls: run.NewQuota(4), ContextPreparer: unusedPreparer}))
 	reference := testTurn(3).EffectID(0)
 	first := testTurn(1).EffectID(0).Position()
 	states := []run.RestorePoint{

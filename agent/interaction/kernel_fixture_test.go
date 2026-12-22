@@ -16,7 +16,7 @@ func testTurn(step uint64) run.Turn {
 	return run.Turn{Process: process, Step: step}
 }
 
-func testPayload() run.Payload { return mustValue(run.EncodePayload(testInput())) }
+func testPayload() run.Payload { return must(run.EncodePayload(testInput())) }
 
 // recordedProgress is the record of an Interaction started with testInput that
 // has added no message since.
@@ -25,7 +25,7 @@ func recordedProgress(progress executionProgress) executionRecord {
 }
 
 func recordPoint(record executionRecord, effects ...run.EffectPosition) run.RestorePoint {
-	return statePoint(mustValue(run.NewExecutionState(executionStateKind, record)), effects...)
+	return statePoint(must(run.NewExecutionState(executionStateKind, record)), effects...)
 }
 
 func statePoint(state run.ExecutionState, effects ...run.EffectPosition) run.RestorePoint {

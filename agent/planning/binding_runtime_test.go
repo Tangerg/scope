@@ -12,9 +12,9 @@ import (
 func TestActionInputDerivesFromTheObservationThatSelectedIt(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	done, goal, _ := domain()
-	ready := require(planning.NewCondition("world.ready", planning.TruthTrue))
-	prepare := require(planning.NewAction(planning.ActionConfig{Name: "prepare", Description: "Prepare the work.", Effects: []planning.Condition{ready}}))
-	finish := require(planning.NewAction(planning.ActionConfig{Name: "finish", Description: "Finish prepared work.", Preconditions: []planning.Condition{ready}, Effects: []planning.Condition{done}}))
+	ready := must(planning.NewCondition("world.ready", planning.TruthTrue))
+	prepare := must(planning.NewAction(planning.ActionConfig{Name: "prepare", Description: "Prepare the work.", Effects: []planning.Condition{ready}}))
+	finish := must(planning.NewAction(planning.ActionConfig{Name: "finish", Description: "Finish prepared work.", Preconditions: []planning.Condition{ready}, Effects: []planning.Condition{done}}))
 	world := &observedWorld{}
 	type work struct {
 		Task  string `json:"task"`
@@ -42,9 +42,9 @@ func TestActionInputDerivesFromTheObservationThatSelectedIt(t *testing.T) {
 			return nil
 		})},
 	)
-	program := require(planning.Compile[string](runtime.Build(), config))
+	program := must(planning.Compile[string](runtime.Build(), config))
 	config.Actions[0], config.Actions[1] = config.Actions[1], config.Actions[0]
-	output := require(runtime.Run(t.Context(), program, "work"))
+	output := must(runtime.Run(t.Context(), program, "work"))
 	if output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 2 || string(output.Attempts[0].ActionName) != prepare.Name() || string(output.Attempts[1].ActionName) != finish.Name() {
 		t.Fatalf("execution order disagrees with the frozen declarations: %+v", output)
 	}

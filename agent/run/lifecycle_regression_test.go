@@ -9,7 +9,7 @@ import (
 
 func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
-	effect := controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`0`))), replayNever))
+	effect := must(NewDispatcherEffect(must(ParsePayload([]byte(`0`))), replayNever))
 	entered, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	// The dispatch ignores cancellation, so the canceled process drains until
@@ -17,15 +17,15 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 	dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		close(entered)
 		<-release
-		return NewSettlement(SettlementStatusUnknown, controlValue(ParsePayload([]byte(`null`))))
+		return NewSettlement(SettlementStatusUnknown, must(ParsePayload([]byte(`null`))))
 	})
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.draining_wait"), step: func(context.Context, Turn) (Transition, error) {
 		return Yield(0, []Effect{effect}, kernelWait())
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	select {
 	case <-entered:
 	case <-ctx.Done():
@@ -34,7 +34,7 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "user canceled"}); err != nil {
 		t.Fatal(err)
 	}
-	view := controlValue(runtime.Inspect(ctx, handle.ID()))
+	view := must(runtime.Inspect(ctx, handle.ID()))
 	process, ok := view.Process(handle.ID())
 	if !ok || process.Status != StatusDraining {
 		t.Fatalf("expected draining process: %+v", process)
@@ -51,9 +51,9 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 func TestForegroundRunReleasesAnonymousLocalTrees(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.foreground_retention"), step: func(context.Context, Turn) (Transition, error) {
-		return Complete(0, controlValue(EncodePayload(42)))
+		return Complete(0, must(EncodePayload(42)))
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	for range 32 {
 		if output, err := runtime.Run(t.Context(), program, 0); err != nil || output != 42 {
 			t.Fatalf("foreground run failed: %d %v", output, err)
@@ -72,10 +72,10 @@ func TestChildCancelRetainsParentOrigin(t *testing.T) {
 		child:      lifecycleEchoProgram(t, runtime, "test.child"),
 		control:    func(id ProcessID) (Effect, error) { return NewChildCancelEffect(id, "parent no longer needs child") },
 	}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	if _, err := handle.Await(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestForegroundRunJoinsDispatchAndRetainsRecoveryIdentity(t *testing.T) {
 	if err != nil || !found || log.Validate() != nil {
 		t.Fatalf("Run lost its recoverable log: found=%v error=%v", found, err)
 	}
-	view := controlValue(runtime.Inspect(observation, id.Process))
+	view := must(runtime.Inspect(observation, id.Process))
 	process, found := view.Process(id.Process)
 	// Run's cancellation both records the Host cancellation and stops the
 	// writer, so the Exit of a process left with only an Unknown Effect may or
@@ -166,23 +166,23 @@ func TestForegroundRunRetainsIdentityWhenTheInitialCommitAcknowledgmentIsLost(t 
 	if _, present := runtime.Process(interrupted.Root()); present {
 		t.Fatal("failed launch acquired a local writer")
 	}
-	recovered := controlValue(runtime.Recover(t.Context(), program, interrupted.Root()))
+	recovered := must(runtime.Recover(t.Context(), program, interrupted.Root()))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, recovered, 1)
 	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(recovered.Await(ctx))
-	if output := controlValue(result.Output()); output != 42 {
+	result := must(recovered.Await(ctx))
+	if output := must(result.Output()); output != 42 {
 		t.Fatalf("recovered output=%d", output)
 	}
 }
 
 func TestCancellationCauseUsesTheRequesterAndDescendantRelation(t *testing.T) {
-	root := controlValue(ParseProcessID("root"))
-	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
-	grandchild := controlValue(child.Child(controlValue(ParseChildKey("grandchild"))))
+	root := must(ParseProcessID("root"))
+	child := must(root.Child(must(ParseChildKey("child"))))
+	grandchild := must(child.Child(must(ParseChildKey("grandchild"))))
 	for _, test := range []struct {
 		name             string
 		target           ProcessID
@@ -224,44 +224,44 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 		calls.Add(1)
 		return NewSettlement(SettlementStatusSucceeded, nullPayload)
 	}))
-	key := controlValue(ParseChildKey("worker"))
-	input := controlValue(EncodePayload(0))
-	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: worker.Ref(), Input: input}))
-	begin := controlValue(Continue(0, spawn))
-	end := controlValue(Complete(0, input))
+	key := must(ParseChildKey("worker"))
+	input := must(EncodePayload(0))
+	spawn := must(NewChildStartEffect(ChildSpec{Key: key, Program: worker.Ref(), Input: input}))
+	begin := must(Continue(0, spawn))
+	end := must(Complete(0, input))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.finish"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return begin, nil
 		}
 		return end, nil
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{worker.Erase()}, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{worker.Erase()}, Revision: "one"}))
 
 	// The writer crashed immediately after committing the parent's completion.
-	root := controlValue(ParseProcessID("finish"))
-	child := controlValue(root.Child(key))
-	call := controlValue(NewDispatcherEffect(input, replaySameIdentity))
+	root := must(ParseProcessID("finish"))
+	child := must(root.Child(key))
+	call := must(NewDispatcherEffect(input, replaySameIdentity))
 	at := recordedNow()
-	batch := controlValue(NewBatch(root, 0, 0,
+	batch := must(NewBatch(root, 0, 0,
 		Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
 		Stepped{Process: root, Step: 1, Transition: begin, At: at},
 		Spawned{Process: child, Program: worker.Ref(), Position: EffectPosition{Step: 1}, At: at},
-		Stepped{Process: child, Step: 1, Transition: controlValue(Yield(0, []Effect{call})), At: at},
+		Stepped{Process: child, Step: 1, Transition: must(Yield(0, []Effect{call})), At: at},
 		Stepped{Process: root, Step: 2, Transition: end, At: at},
 	))
 	if err := store.Append(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
-	view := controlValue(runtime.Inspect(ctx, root))
+	view := must(runtime.Inspect(ctx, root))
 	if process, found := view.Process(child); !found || process.Status != StatusDraining {
 		t.Errorf("child still runnable at parent's completion: %v", process.Status)
 	}
-	handle := controlValue(runtime.Recover(ctx, program, root))
-	result := controlValue(handle.Await(ctx))
+	handle := must(runtime.Recover(ctx, program, root))
+	result := must(handle.Await(ctx))
 	if result.Termination().Status() != StatusCompleted || calls.Load() != 0 {
 		t.Fatalf("recovered parent=%s, repeated child dispatches=%d", result.Termination().Status(), calls.Load())
 	}
-	final := controlValue(runtime.Inspect(ctx, handle.ID()))
+	final := must(runtime.Inspect(ctx, handle.ID()))
 	parent, ok := final.Process(root)
 	if !ok || len(parent.ReapedEffects) != 1 || parent.ReapedEffects[0].Request.ID() != (EffectID{Process: child, Step: 1}) {
 		t.Fatalf("lost the interrupted child effect: %+v", parent.ReapedEffects)

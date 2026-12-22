@@ -29,9 +29,9 @@ func TestCommittedEvidenceRejectsContradictoryOpaqueOutcomes(t *testing.T) {
 			var outcome run.Settlement
 			if row.status == run.SettlementStatusFailed {
 				failure := FailureDispatchRejected.Failure("rejected")
-				outcome = mustValue(run.NewFailedSettlement(failure, mustValue(run.ParsePayload([]byte(row.wire)))))
+				outcome = must(run.NewFailedSettlement(failure, must(run.ParsePayload([]byte(row.wire)))))
 			} else {
-				outcome = mustValue(run.NewSettlement(row.status, mustValue(run.ParsePayload([]byte(row.wire)))))
+				outcome = must(run.NewSettlement(row.status, must(run.ParsePayload([]byte(row.wire)))))
 			}
 			var err error
 			if row.model {
@@ -49,7 +49,7 @@ func TestCommittedEvidenceRejectsContradictoryOpaqueOutcomes(t *testing.T) {
 func TestCommittedEvidenceIsReadByTheOperationThatObservedIt(t *testing.T) {
 	for _, op := range []operation{operationPrepare, operationModelCall, operationToolCall} {
 		wire := `{"operation":"` + string(op) + `","diagnostic":"lost","usage_receipts":[{"id":"screen","source":"decision"}]}`
-		read, err := op.read(mustValue(run.NewSettlement(run.SettlementStatusUnknown, mustValue(run.ParsePayload([]byte(wire))))))
+		read, err := op.read(must(run.NewSettlement(run.SettlementStatusUnknown, must(run.ParsePayload([]byte(wire))))))
 		if err != nil || read.diagnostic != "lost" || len(read.Receipts) != 1 {
 			t.Fatalf("%s evidence = %+v %v", op, read, err)
 		}
@@ -61,11 +61,11 @@ func TestSettlementProjectionsReadRecordedInterruption(t *testing.T) {
 	if err := jsonv2.Unmarshal([]byte(`{"status":"unknown","failure":{"kind":"external","code":"runtime.dispatch.failed","message":"connection reset"}}`), &outcome); err != nil {
 		t.Fatal(err)
 	}
-	model := mustValue(DecodeModelSettlement(outcome))
+	model := must(DecodeModelSettlement(outcome))
 	if model.Outcome != ModelOutcomeUnknown || model.Failure != "connection reset" || model.Response != nil {
 		t.Fatalf("model settlement = %+v", model)
 	}
-	tool := mustValue(DecodeToolSettlement(requested("tool", "call"), outcome))
+	tool := must(DecodeToolSettlement(requested("tool", "call"), outcome))
 	if tool.Outcome != ToolOutcomeUnknown || tool.Failure != "connection reset" || tool.Result != nil || tool.Evidence != nil {
 		t.Fatalf("tool settlement = %+v", tool)
 	}

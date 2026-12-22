@@ -12,33 +12,33 @@ import (
 func BenchmarkCheckpointDelivery(b *testing.B) {
 	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
 	root := hostStartID().Root()
-	input := controlValue(EncodePayload(1))
-	state := controlValue(NewExecutionState("sum", input))
+	input := must(EncodePayload(1))
+	state := must(NewExecutionState("sum", input))
 	start := Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 	for _, sample := range []struct{ total, queued int }{{0, 0}, {1, 1}, {128, 128}, {2048, 1}, {2048, 2048}} {
 		p := ProcessCheckpoint{Started: start, State: state, Progress: ProcessProgress{CommittedSteps: 1}}
 		var inbox []Message
 		for i := range sample.total {
-			msg := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("m%06d", i))), Payload: input}))
+			signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID(fmt.Sprintf("m%06d", i))), Payload: input}))
 			if i+sample.queued >= sample.total {
-				inbox = append(inbox, msg)
+				inbox = append(inbox, signal)
 			} else {
-				p.PriorReceipts = append(p.PriorReceipts, msg.receipt)
+				p.PriorReceipts = append(p.PriorReceipts, signal.receipt)
 			}
 		}
-		p.Inbox = controlValue(NewInbox(inbox...))
+		p.Inbox = must(NewInbox(inbox...))
 		log := Log{Root: root, Entries: []Entry{{LSN: LSN(sample.total + 4), Epoch: 1, Record: Checkpoint{Processes: []ProcessCheckpoint{p}}}}}
 		if err := log.Validate(); err != nil {
 			b.Fatal(err)
 		}
 		key := fmt.Sprintf("receipts_%d/queued_%d", sample.total, sample.queued)
-		restored := controlValue(log.fold(nil))
+		restored := must(log.fold(nil))
 		b.Run(key+"/encode", func(b *testing.B) {
 			var body []byte
 			for b.Loop() {
-				cp := Checkpoint{Processes: []ProcessCheckpoint{restored.rootProcess.materialize(state)}}
+				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{restored.rootProcess.materialize(state)}}
 				var err error
-				_, body, err = EncodeRecord(cp)
+				_, body, err = EncodeRecord(checkpoint)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -64,27 +64,27 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 		now := time.Unix(1, 0).UTC()
 		effects := make([]Effect, count)
 		for i := range effects {
-			effects[i] = controlValue(NewDispatcherEffect(nullPayload, replaySameIdentity))
+			effects[i] = must(NewDispatcherEffect(nullPayload, replaySameIdentity))
 		}
-		transition := controlValue(Yield(0, effects))
+		transition := must(Yield(0, effects))
 		definition := &boundaryDefinition{descriptor: kernelDescriptor(b, "test.suspended"), step: func(context.Context, Turn) (Transition, error) { return transition, nil }}
 		var calls atomic.Int64
-		outcome := controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))
-		program := controlValue(build.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+		outcome := must(NewSettlement(SettlementStatusUnknown, nullPayload))
+		program := must(build.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 			calls.Add(1)
 			return outcome, nil
 		})}))
-		start := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), At: now, Limits: DefaultTreeLimits()}
+		start := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), At: now, Limits: DefaultTreeLimits()}
 		step := Stepped{Process: root, Step: 1, Transition: transition, At: now}
 		records := []Record{start, Activated{}, step}
 		for intent := range step.Intents() {
 			records = append(records, EffectSettled{ID: intent.ID, Outcome: outcome, At: now})
 		}
-		prefix := Log{Root: root, Entries: controlValue(NewBatch(root, 0, 0, records...)).Entries()}
-		state := controlValue(prefix.fold(nil))
-		capture := controlValue(NewExecutionState("test.boundary", 0))
+		prefix := Log{Root: root, Entries: must(NewBatch(root, 0, 0, records...)).Entries()}
+		state := must(prefix.fold(nil))
+		capture := must(NewExecutionState("test.boundary", 0))
 		cut := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(capture)}}
-		batch := controlValue(NewBatch(root, 0, 0, append(records, cut)...))
+		batch := must(NewBatch(root, 0, 0, append(records, cut)...))
 		if err := build.VerifyRecovery(b.Context(), program, Log{Root: root, Entries: batch.Entries()}); err != nil {
 			b.Fatal(err)
 		}
@@ -100,8 +100,8 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 		b.Run("snapshot/"+strconv.Itoa(count), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				cp := state.rootProcess.materialize(capture)
-				if len(cp.Pending) != count {
+				process := state.rootProcess.materialize(capture)
+				if len(process.Pending) != count {
 					b.Fatal("lost checkpoint effects")
 				}
 			}
@@ -113,11 +113,11 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 				if err := store.Append(b.Context(), batch); err != nil {
 					b.Fatal(err)
 				}
-				rt := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: store}))
-				if _, err := rt.Recover(b.Context(), program, root); err != nil {
+				runtime := must(New(b.Context(), Config{Build: kernelTestBuild, Store: store}))
+				if _, err := runtime.Recover(b.Context(), program, root); err != nil {
 					b.Fatal(err)
 				}
-				if err := rt.Close(b.Context()); err != nil {
+				if err := runtime.Close(b.Context()); err != nil {
 					b.Fatal(err)
 				}
 			}

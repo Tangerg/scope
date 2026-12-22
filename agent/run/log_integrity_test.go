@@ -16,8 +16,8 @@ import (
 func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 	// The payload fits JSON's nesting limit in isolation, but not inside a Signal.
 	const depth = 10_000
-	payload := controlValue(ParsePayload([]byte(strings.Repeat("[", depth) + "0" + strings.Repeat("]", depth))))
-	config := SignalConfig{ID: controlValue(ParseSignalID("deep")), Payload: payload}
+	payload := must(ParsePayload([]byte(strings.Repeat("[", depth) + "0" + strings.Repeat("]", depth))))
+	config := SignalConfig{ID: must(ParseSignalID("deep")), Payload: payload}
 	if _, err := jsonv2.Marshal(config); err == nil {
 		t.Fatal("test requires an unencodable envelope")
 	}
@@ -39,12 +39,12 @@ func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 	if history, err := runtime.History(t.Context(), log.Root); !errors.Is(err, ErrInvalidLog) || len(history.Entries) != 0 {
 		t.Errorf("history returned %d entries, error %v", len(history.Entries), err)
 	}
-	key := controlValue(ParseChildKey("worker"))
-	child := controlValue(log.Root.Child(key))
-	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
+	key := must(ParseChildKey("worker"))
+	child := must(log.Root.Child(key))
+	spawn := must(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
 	admitted.Process = child
 	lifetime := integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{spawn})), At: root.At},
+		Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{spawn})), At: root.At},
 		Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At}, admitted)
 	runtime, _ = integrityRuntime(t, &integrityStore{log: lifetime})
 	if _, err := runtime.store.reapedReceipts(t.Context(), child, child, 4); !errors.Is(err, ErrInvalidLog) {
@@ -53,10 +53,10 @@ func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 }
 
 func TestSignalReceiptUsesCanonicalPayloadBytes(t *testing.T) {
-	id := controlValue(ParseSignalID("wire"))
+	id := must(ParseSignalID("wire"))
 	for _, signal := range []Signal{
-		controlValue(NewSignal(SignalConfig{ID: id, Payload: nullPayload})),
-		controlValue(NewSignal(SignalConfig{ID: id, Wait: kernelWait().Key, Payload: controlValue(ParsePayload([]byte(`{"b":["<>&\u2028",true],"a":1.00}`)))})),
+		must(NewSignal(SignalConfig{ID: id, Payload: nullPayload})),
+		must(NewSignal(SignalConfig{ID: id, Wait: kernelWait().Key, Payload: must(ParsePayload([]byte(`{"b":["<>&\u2028",true],"a":1.00}`)))})),
 	} {
 		want := SignalReceipt{ID: signal.ID(), Wait: signal.Wait(), PayloadDigest: ComputeDigest(signal.Payload().JSON())}
 		if got := signal.receipt; got != want {
@@ -66,10 +66,10 @@ func TestSignalReceiptUsesCanonicalPayloadBytes(t *testing.T) {
 }
 
 func TestSignalIdentitySurvivesConfigurationChangesAndWireRoundTrips(t *testing.T) {
-	id := controlValue(ParseSignalID("same"))
-	config := SignalConfig{ID: id, Wait: kernelWait().Key, Payload: controlValue(ParsePayload([]byte(`{"n":9007199254740993,"a":"<"}`)))}
-	signal := controlValue(NewSignal(config))
-	config.ID = controlValue(ParseSignalID("new"))
+	id := must(ParseSignalID("same"))
+	config := SignalConfig{ID: id, Wait: kernelWait().Key, Payload: must(ParsePayload([]byte(`{"n":9007199254740993,"a":"<"}`)))}
+	signal := must(NewSignal(config))
+	config.ID = must(ParseSignalID("new"))
 	config.Wait = WaitKey{}
 	config.Payload = nullPayload
 	if signal.ID() != id || signal.Wait() != kernelWait().Key || signal.Payload().Equal(config.Payload) {
@@ -91,9 +91,9 @@ func TestSignalIdentitySurvivesConfigurationChangesAndWireRoundTrips(t *testing.
 	}
 	for _, changed := range []SignalConfig{
 		{ID: id, Payload: signal.Payload()},
-		{ID: id, Wait: signal.Wait(), Payload: controlValue(ParsePayload([]byte(`{"n":9007199254740992,"a":"<"}`)))},
+		{ID: id, Wait: signal.Wait(), Payload: must(ParsePayload([]byte(`{"n":9007199254740992,"a":"<"}`)))},
 	} {
-		other := controlValue(NewSignal(changed))
+		other := must(NewSignal(changed))
 		if err := signal.receipt.confirm(other); !errors.Is(err, ErrSignalConflict) {
 			t.Fatalf("changed signal acknowledged: %v", err)
 		}
@@ -107,15 +107,15 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 	}{
 		{"empty process tree", func(c *Checkpoint) { c.Processes = nil }},
 		{"duplicate process", func(c *Checkpoint) { c.Processes = append(c.Processes, c.Processes[0]) }},
-		{"foreign process", func(c *Checkpoint) { c.Processes[0].Started.Process = controlValue(ParseProcessID("another-root")) }},
+		{"foreign process", func(c *Checkpoint) { c.Processes[0].Started.Process = must(ParseProcessID("another-root")) }},
 		{"live process without state", func(c *Checkpoint) { c.Processes[0].State = ExecutionState{} }},
 		{"terminal process with state", func(c *Checkpoint) {
-			c.Processes[0].Terminal = Termination{output: controlValue(EncodePayload("done"))}
+			c.Processes[0].Terminal = Termination{output: must(EncodePayload("done"))}
 		}},
 		{"exit of a live process", func(c *Checkpoint) { c.Processes[0].ExitedAt = c.Processes[0].Started.At }},
 		{"child the parent never adopted", func(c *Checkpoint) {
 			child := c.Processes[0]
-			child.Started.Process = controlValue(c.Processes[0].Started.Process.Child(controlValue(ParseChildKey("orphan"))))
+			child.Started.Process = must(c.Processes[0].Started.Process.Child(must(ParseChildKey("orphan"))))
 			child.Started.Limits = TreeLimits{}
 			c.Processes = append(c.Processes, child)
 		}},
@@ -123,7 +123,7 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input)), Progress: ProcessProgress{CommittedSteps: 1}}}}
+			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: must(NewExecutionState("fixture", started.Input)), Progress: ProcessProgress{CommittedSteps: 1}}}}
 			cut := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: checkpoint}}}
 			if err := cut.Validate(); err != nil {
 				t.Fatalf("valid recovery segment: %v", err)
@@ -159,7 +159,7 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 	store := NewMemoryStore()
 	original := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
 	program := lifecycleEchoProgram(t, original, "test.checkpoint_cut")
-	handle := controlValue(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	for entry, err := range original.Follow(ctx, handle.ID(), 0) {
@@ -181,11 +181,11 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 		t.Fatalf("Load returned history instead of the recovery segment: first LSN %d", cut.Entries[0].LSN)
 	}
 	replacement := kernelRuntime(t, Config{Store: recoverySegmentStore{store}})
-	recovered := controlValue(replacement.Recover(ctx, lifecycleEchoProgram(t, replacement, "test.checkpoint_cut"), handle.ID()))
+	recovered := must(replacement.Recover(ctx, lifecycleEchoProgram(t, replacement, "test.checkpoint_cut"), handle.ID()))
 	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	if result := controlValue(recovered.Await(ctx)); controlValue(result.Output()) != 42 {
+	if result := must(recovered.Await(ctx)); must(result.Output()) != 42 {
 		t.Fatal("recovery from the checkpoint changed the outcome")
 	}
 }
@@ -203,8 +203,8 @@ func TestFoldRejectsBrokenStoreContinuity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store := &integrityStore{log: log}
 			runtime := kernelRuntime(t, Config{Store: store})
-			fold := controlValue(runtime.Fold(t.Context(), log.Root, nil))
-			store.log = controlValue(extended.Clone())
+			fold := must(runtime.Fold(t.Context(), log.Root, nil))
+			store.log = must(extended.Clone())
 			test.change(&store.log.Entries[2])
 			if err := fold.Advance(t.Context(), nil); !errors.Is(err, ErrInvalidLog) || fold.Head() != 0 {
 				t.Fatalf("broken history returned %v at position %d", err, fold.Head())
@@ -219,8 +219,8 @@ func TestFoldRejectsBrokenStoreContinuity(t *testing.T) {
 func TestExitedMustRepeatTheCommittedTerminalIntent(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	accepted := controlValue(EncodePayload("accepted"))
-	committed := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, accepted)), At: recordedNow()})
+	accepted := must(EncodePayload("accepted"))
+	committed := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, accepted)), At: recordedNow()})
 	exit := Exited{Process: log.Root, Termination: Termination{output: accepted}, At: started.At}
 	if err := integrityAppend(committed, exit).Validate(); err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestExitedMustRepeatTheCommittedTerminalIntent(t *testing.T) {
 		log  Log
 	}{
 		{"without terminal intent", integrityAppend(log, exit)},
-		{"different output", integrityAppend(committed, Exited{Process: log.Root, Termination: Termination{output: controlValue(EncodePayload("forged"))}, At: started.At})},
+		{"different output", integrityAppend(committed, Exited{Process: log.Root, Termination: Termination{output: must(EncodePayload("forged"))}, At: started.At})},
 		{"different cause", integrityAppend(committed, Exited{Process: log.Root, Termination: Termination{cause: TerminationCauseHostCancellation, reason: "forged cancellation"}, At: started.At})},
 		{"duplicate exit", integrityAppend(committed, exit, exit)},
 	} {
@@ -245,15 +245,15 @@ func TestExitedMustRepeatTheCommittedTerminalIntent(t *testing.T) {
 func TestSpawnRequiresItsExactCommittedIntent(t *testing.T) {
 	log := integrityInitialLog(t)
 	root := log.Entries[0].Record.(Started)
-	key := controlValue(ParseChildKey("child"))
-	process := controlValue(log.Root.Child(key))
+	key := must(ParseChildKey("child"))
+	process := must(log.Root.Child(key))
 	spawned := Spawned{Process: process, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At}
 	if err := integrityAppend(log, spawned).Validate(); !errors.Is(err, ErrInvalidChildStart) {
 		t.Fatalf("unrequested spawn: %v", err)
 	}
-	effect := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
-	dispatcher := controlValue(NewDispatcherEffect(root.Input, replayNever))
-	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect, dispatcher})), At: root.At})
+	effect := must(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
+	dispatcher := must(NewDispatcherEffect(root.Input, replayNever))
+	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{effect, dispatcher})), At: root.At})
 	successful := integrityAppend(prepared, spawned)
 	if err := successful.Validate(); err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestSpawnRequiresItsExactCommittedIntent(t *testing.T) {
 		name   string
 		change func(*Spawned)
 	}{
-		{"another key", func(s *Spawned) { s.Process = controlValue(log.Root.Child(controlValue(ParseChildKey("other")))) }},
+		{"another key", func(s *Spawned) { s.Process = must(log.Root.Child(must(ParseChildKey("other")))) }},
 		{"another program", func(s *Spawned) { s.Program = other }},
 		{"dispatcher", func(s *Spawned) { s.Position.Index = 1 }},
 		{"absent intent", func(s *Spawned) { s.Position.Step++ }},
@@ -277,7 +277,7 @@ func TestSpawnRequiresItsExactCommittedIntent(t *testing.T) {
 			}
 		})
 	}
-	settled := EffectSettled{ID: spawned.EffectID(), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(process)))), At: root.At}
+	settled := EffectSettled{ID: spawned.EffectID(), Outcome: must(NewSettlement(SettlementStatusSucceeded, must(EncodePayload(process)))), At: root.At}
 	for _, record := range []Record{spawned, settled} {
 		if err := integrityAppend(successful, record).Validate(); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("child started twice: %v", err)
@@ -291,18 +291,18 @@ func TestSpawnRequiresItsExactCommittedIntent(t *testing.T) {
 func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)
-	key := controlValue(ParseChildKey("child"))
-	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
-	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
+	key := must(ParseChildKey("child"))
+	child := Started{Process: must(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
+	childStart := must(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
 	childStarted := integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Continue(0, childStart)), At: parent.At},
+		Stepped{Process: log.Root, Step: 1, Transition: must(Continue(0, childStart)), At: parent.At},
 		Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At})
-	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("message")), Payload: controlValue(EncodePayload("delivered"))}))
+	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("message")), Payload: must(EncodePayload("delivered"))}))
 	prepare := func(effect Effect) Log {
-		return integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Transition: controlValue(Yield(0, []Effect{effect})), At: parent.At})
+		return integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Transition: must(Yield(0, []Effect{effect})), At: parent.At})
 	}
 	receipt := EffectSettled{ID: EffectID{Process: log.Root, Step: 2}, Outcome: appliedSettlement(), At: parent.At}
-	sent := prepare(controlValue(NewChildSignalEffect(child.Process, signal)))
+	sent := prepare(must(NewChildSignalEffect(child.Process, signal)))
 	change := SignalAdmitted{Process: child.Process, Signal: signal, At: parent.At}
 	if err := integrityAppend(sent, change, receipt).Validate(); err != nil {
 		t.Fatal(err)
@@ -311,21 +311,21 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 		t.Fatalf("send without admission: %v", err)
 	}
 	different := change
-	different.Signal = controlValue(NewSignal(SignalConfig{ID: different.Signal.ID(), Wait: different.Signal.Wait(), Payload: controlValue(EncodePayload("another value"))}))
+	different.Signal = must(NewSignal(SignalConfig{ID: different.Signal.ID(), Wait: different.Signal.Wait(), Payload: must(EncodePayload("another value"))}))
 	if err := integrityAppend(sent, different, receipt).Validate(); !errors.Is(err, ErrInvalidChildControl) {
 		t.Fatalf("different signal acknowledged: %v", err)
 	}
 	null := receipt
-	null.Outcome = controlValue(NewSettlement(SettlementStatusSucceeded, nullPayload))
+	null.Outcome = must(NewSettlement(SettlementStatusSucceeded, nullPayload))
 	if err := integrityAppend(sent, change, null).Validate(); !errors.Is(err, ErrInvalidChildControl) {
 		t.Fatalf("null acknowledgment: %v", err)
 	}
-	other := prepare(controlValue(NewChildSignalEffect(log.Root, signal)))
+	other := prepare(must(NewChildSignalEffect(log.Root, signal)))
 	if err := integrityAppend(other, SignalAdmitted{Process: log.Root, Signal: signal, At: parent.At}, receipt).Validate(); !errors.Is(err, ErrInvalidChildControl) {
 		t.Fatalf("unauthorized signal: %v", err)
 	}
 
-	requested := prepare(controlValue(NewChildCancelEffect(child.Process, "stop child")))
+	requested := prepare(must(NewChildCancelEffect(child.Process, "stop child")))
 	canceled := ChildCanceled{Process: child.Process, Position: EffectPosition{Step: 2}, At: parent.At}
 	if err := integrityAppend(requested, canceled).Validate(); err != nil {
 		t.Fatal(err)
@@ -340,7 +340,7 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 	if err := integrityAppend(sent, canceled).Validate(); !errors.Is(err, ErrInvalidChildControl) {
 		t.Fatalf("signal used as cancellation: %v", err)
 	}
-	foreign := prepare(controlValue(NewChildCancelEffect(log.Root, "wrong parent")))
+	foreign := prepare(must(NewChildCancelEffect(log.Root, "wrong parent")))
 	if err := integrityAppend(foreign, canceled).Validate(); !errors.Is(err, ErrInvalidChildControl) {
 		t.Fatalf("unauthorized cancellation: %v", err)
 	}
@@ -349,26 +349,26 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	capabilities := controlValue(NewCapabilitySet(controlValue(ParseCapability("test.external"))))
-	key := controlValue(ParseChildKey("child"))
-	child := controlValue(log.Root.Child(key))
+	capabilities := must(NewCapabilitySet(must(ParseCapability("test.external"))))
+	key := must(ParseChildKey("child"))
+	child := must(log.Root.Child(key))
 	for _, framework := range []Effect{
-		controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: started.Program, Input: started.Input})),
-		controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("answer")), Payload: started.Input})))),
-		controlValue(NewChildCancelEffect(child, "stop")),
+		must(NewChildStartEffect(ChildSpec{Key: key, Program: started.Program, Input: started.Input})),
+		must(NewChildSignalEffect(child, must(NewSignal(SignalConfig{ID: must(ParseSignalID("answer")), Payload: started.Input})))),
+		must(NewChildCancelEffect(child, "stop")),
 	} {
 		if policy := framework.Policy(); !policy.Equal(replaySameIdentity) {
 			t.Errorf("framework Effect policy = %+v, want the kernel's own", policy)
 		}
 	}
 	policy := EffectPolicy{Replay: ReplayPolicySameIdentity, RequiredCapabilities: capabilities}
-	call := controlValue(NewDispatcherEffect(started.Input, policy))
-	step := Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{call})), At: started.At}
+	call := must(NewDispatcherEffect(started.Input, policy))
+	step := Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{call})), At: started.At}
 	kind, encoded, err := EncodeRecord(step)
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded := controlValue(DecodeRecord(kind, encoded)).(Stepped)
+	decoded := must(DecodeRecord(kind, encoded)).(Stepped)
 	if intents := slices.Collect(decoded.Intents()); len(intents) != 1 || !intents[0].Effect.Policy().Equal(policy) || intents[0].ID != (EffectID{Process: log.Root, Step: 1}) {
 		t.Fatalf("committed intents = %+v", intents)
 	}
@@ -392,7 +392,7 @@ func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
 			terminal := Termination{output: started.Input}
-			log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()})
+			log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: recordedNow()})
 			process := ProcessCheckpoint{Started: started, Progress: ProcessProgress{CommittedSteps: 1}, Terminal: terminal}
 			if exited {
 				exit := Exited{Process: log.Root, Termination: terminal, At: started.At}
@@ -403,7 +403,7 @@ func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
 			if err := integrityAppend(log, checkpoint).Validate(); err != nil {
 				t.Fatal(err)
 			}
-			checkpoint.Processes[0].State = controlValue(NewExecutionState("fixture", started.Input))
+			checkpoint.Processes[0].State = must(NewExecutionState("fixture", started.Input))
 			if err := integrityAppend(log, checkpoint).Validate(); !errors.Is(err, ErrInvalidLog) {
 				t.Fatalf("terminal checkpoint retained mutable execution state: %v", err)
 			}
@@ -438,8 +438,8 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 		}
 	}
 	log := integrityInitialLog(t)
-	batch := controlValue(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))
-	canonical := controlValue(jsonv2.Marshal(batch))
+	batch := must(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))
+	canonical := must(jsonv2.Marshal(batch))
 	for _, change := range []func(*batchWire){
 		func(w *batchWire) { w.Epoch = new(Epoch(1)) },
 		func(w *batchWire) { w.Records[1].Body = []byte(`{"epoch":2}`) },
@@ -451,9 +451,9 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 			t.Fatal(err)
 		}
 		change(&wire)
-		data := controlValue(jsonv2.Marshal(wire))
+		data := must(jsonv2.Marshal(wire))
 		decoded := batch
-		if err := jsonv2.Unmarshal(data, &decoded); err == nil || !bytes.Equal(canonical, controlValue(jsonv2.Marshal(decoded))) {
+		if err := jsonv2.Unmarshal(data, &decoded); err == nil || !bytes.Equal(canonical, must(jsonv2.Marshal(decoded))) {
 			t.Fatalf("invalid wire replaced the admitted batch: %s", data)
 		}
 	}
@@ -467,17 +467,17 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 	} {
 		data := bytes.Replace(canonical, []byte(change.from), []byte(change.to), 1)
 		decoded := batch
-		if err := jsonv2.Unmarshal(data, &decoded); err == nil || !bytes.Equal(canonical, controlValue(jsonv2.Marshal(decoded))) {
+		if err := jsonv2.Unmarshal(data, &decoded); err == nil || !bytes.Equal(canonical, must(jsonv2.Marshal(decoded))) {
 			t.Fatalf("missing or repeated coordinates replaced a batch: %s", data)
 		}
 	}
 	entry := log.Entries[0]
-	wire := controlValue(jsonv2.Marshal(entry))
+	wire := must(jsonv2.Marshal(entry))
 	for _, invalid := range [][]byte{
 		bytes.Replace(wire, []byte(`"epoch":0,`), nil, 1),
 		bytes.Replace(wire, []byte(`"lsn":1`), []byte(`"lsn":0`), 1),
 	} {
-		if err := jsonv2.Unmarshal(invalid, &entry); err == nil || !bytes.Equal(wire, controlValue(jsonv2.Marshal(entry))) {
+		if err := jsonv2.Unmarshal(invalid, &entry); err == nil || !bytes.Equal(wire, must(jsonv2.Marshal(entry))) {
 			t.Fatalf("invalid coordinates replaced an entry: %s", invalid)
 		}
 	}
@@ -519,22 +519,22 @@ func (i *integrityStore) Append(context.Context, Batch) error {
 
 func integrityRuntime(t *testing.T, store Store) (*Runtime, Program[string, string]) {
 	t.Helper()
-	runtime := controlValue(New(t.Context(), Config{Store: store, Build: "run.log-integrity"}))
+	runtime := must(New(t.Context(), Config{Store: store, Build: "run.log-integrity"}))
 	t.Cleanup(func() {
 		if err := runtime.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Error(err)
 		}
 	})
-	program := controlValue(runtime.Build().Bind[string, string](BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.log-integrity"), Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
+	program := must(runtime.Build().Bind[string, string](BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.log-integrity"), Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
 	return runtime, program
 }
 
 func integrityInitialLog(t *testing.T) Log {
 	t.Helper()
 	_, program := integrityRuntime(t, NewMemoryStore())
-	root := controlValue(ParseProcessID("log-integrity"))
-	started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload("input")), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-	batch := controlValue(NewBatch(root, 0, 0, started, Activated{}))
+	root := must(ParseProcessID("log-integrity"))
+	started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload("input")), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+	batch := must(NewBatch(root, 0, 0, started, Activated{}))
 	return Log{Root: root, Entries: batch.Entries()}
 }
 
@@ -550,15 +550,15 @@ func integrityAppend(log Log, records ...Record) Log {
 }
 
 func TestSteppedIntentsRetainTheIdentitiesDeclaredByTheTurn(t *testing.T) {
-	turn := Turn{Process: controlValue(ParseProcessID("ordering")), Step: 7}
+	turn := Turn{Process: must(ParseProcessID("ordering")), Step: 7}
 	var effects []Effect
 	var declared []EffectIntent
 	for _, value := range []int{42, 5, 18} {
-		effect := controlValue(NewDispatcherEffect(controlValue(EncodePayload(value)), replayNever))
+		effect := must(NewDispatcherEffect(must(EncodePayload(value)), replayNever))
 		declared = append(declared, EffectIntent{ID: turn.NextEffectID(effects), Effect: effect})
 		effects = append(effects, effect)
 	}
-	step := Stepped{Process: turn.Process, Step: turn.Step, Transition: controlValue(Yield(0, effects))}
+	step := Stepped{Process: turn.Process, Step: turn.Step, Transition: must(Yield(0, effects))}
 	intents := step.Intents()
 	clear(effects)
 	clear(step.Transition.Effects())
@@ -582,9 +582,9 @@ func TestSteppedIntentsRetainTheIdentitiesDeclaredByTheTurn(t *testing.T) {
 }
 
 func TestPendingEffectsFollowDeclarationOrder(t *testing.T) {
-	root := controlValue(ParseProcessID("ordering"))
+	root := must(ParseProcessID("ordering"))
 	process := newProcessState(Started{Process: root})
-	effect := controlValue(NewDispatcherEffect(nullPayload, replaySameIdentity))
+	effect := must(NewDispatcherEffect(nullPayload, replaySameIdentity))
 	order := []uint64{10, 9, 2}
 	for _, step := range order {
 		id := EffectID{Process: root, Step: step}
@@ -604,16 +604,16 @@ func TestRepeatedUnknownRequiresAReplayableEffect(t *testing.T) {
 		t.Run(policy.Replay.String(), func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			effect := controlValue(NewDispatcherEffect(started.Input, policy))
+			effect := must(NewDispatcherEffect(started.Input, policy))
 			id := EffectID{Process: log.Root, Step: 1}
-			unknown := controlValue(NewSettlement(SettlementStatusUnknown, started.Input))
+			unknown := must(NewSettlement(SettlementStatusUnknown, started.Input))
 			log = integrityAppend(log,
-				Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect})), At: started.At},
+				Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{effect})), At: started.At},
 				EffectSettled{ID: id, Outcome: unknown, At: started.At})
 			if err := log.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			repeated := integrityAppend(log, EffectSettled{ID: id, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: started.At})
+			repeated := integrityAppend(log, EffectSettled{ID: id, Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)), At: started.At})
 			err := repeated.Validate()
 			if policy.Replay == ReplayPolicyNever {
 				if !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrEffectReplayForbidden) {
@@ -629,15 +629,15 @@ func TestRepeatedUnknownRequiresAReplayableEffect(t *testing.T) {
 func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	var calls int
-	yield := controlValue(Yield(0, nil, kernelWait()))
+	yield := must(Yield(0, nil, kernelWait()))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.causal_step"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		calls++
 		return yield, nil
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	root := hostStartID().Root()
 	at := time.Unix(1, 0).UTC()
-	start := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(1)), Limits: DefaultTreeLimits(), At: at}
+	start := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(1)), Limits: DefaultTreeLimits(), At: at}
 	first := Stepped{Process: root, Step: 1, Transition: yield, At: at}
 	later := first
 	later.Step = 2
@@ -666,18 +666,18 @@ func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
 func TestSettlementsAreLocalToTheirProcess(t *testing.T) {
 	log := integrityInitialLog(t)
 	start := log.Entries[0].Record.(Started)
-	key := controlValue(ParseChildKey("worker"))
-	child := controlValue(log.Root.Child(key))
-	launch := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: start.Program, Input: start.Input}))
-	dispatch := controlValue(NewDispatcherEffect(start.Input, replaySameIdentity))
+	key := must(ParseChildKey("worker"))
+	child := must(log.Root.Child(key))
+	launch := must(NewChildStartEffect(ChildSpec{Key: key, Program: start.Program, Input: start.Input}))
+	dispatch := must(NewDispatcherEffect(start.Input, replaySameIdentity))
 	pos := EffectPosition{Step: 1}
 	outstanding := integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{dispatch, launch})), At: start.At},
+		Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{dispatch, launch})), At: start.At},
 		Spawned{Process: child, Program: start.Program, Position: EffectPosition{Step: 1, Index: 1}, At: start.At},
-		Stepped{Process: child, Step: 1, Transition: controlValue(Yield(0, []Effect{dispatch})), At: start.At})
-	settled := EffectSettled{ID: pos.ID(child), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, start.Input)), At: start.At}
+		Stepped{Process: child, Step: 1, Transition: must(Yield(0, []Effect{dispatch})), At: start.At})
+	settled := EffectSettled{ID: pos.ID(child), Outcome: must(NewSettlement(SettlementStatusSucceeded, start.Input)), At: start.At}
 	after := integrityAppend(outstanding, settled)
-	view := controlValue(after.Inspect())
+	view := must(after.Inspect())
 	pending := view.Processes[0].PendingEffects
 	if len(pending) != 1 || pending[0].Request.ID() != pos.ID(log.Root) || len(view.Processes[1].PendingEffects) != 0 {
 		t.Fatal("child settlement changed the parent's position")
@@ -694,26 +694,26 @@ func TestSettlementsAreLocalToTheirProcess(t *testing.T) {
 func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 	log := integrityInitialLog(t)
 	start := log.Entries[0].Record.(Started)
-	first := controlValue(ParseChildKey("a"))
-	next := controlValue(ParseChildKey("a-"))
-	child := controlValue(log.Root.Child(first))
-	sibling := controlValue(log.Root.Child(next))
-	nested := controlValue(child.Child(controlValue(ParseChildKey("worker"))))
+	first := must(ParseChildKey("a"))
+	next := must(ParseChildKey("a-"))
+	child := must(log.Root.Child(first))
+	sibling := must(log.Root.Child(next))
+	nested := must(child.Child(must(ParseChildKey("worker"))))
 	unknown := func(id ProcessID) UnknownEffects {
 		return UnknownEffects{Process: id, Program: start.Program, Effects: []EffectCheckpoint{{
-			Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(start.Input, replayNever)), Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)),
+			Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(start.Input, replayNever)), Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)),
 		}}}
 	}
-	cp := Checkpoint{Processes: []ProcessCheckpoint{{
-		Started: start, State: controlValue(NewExecutionState("fixture", start.Input)), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
+	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
+		Started: start, State: must(NewExecutionState("fixture", start.Input)), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
 		ReapedChildren: []ReapedChild{
 			{Key: first, SpawnLSN: 5, Descendants: 1, Unknown: []UnknownEffects{unknown(child), unknown(nested)}},
 			{Key: next, SpawnLSN: 8, Unknown: []UnknownEffects{unknown(sibling)}},
 		},
 	}}}
-	batch := controlValue(NewBatch(log.Root, 1, 19, cp))
-	rt, _ := integrityRuntime(t, NewMemoryStore())
-	other := controlValue(rt.Build().Bind[string, string](BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.alternate"), Revision: "two"}))
+	batch := must(NewBatch(log.Root, 1, 19, checkpoint))
+	runtime, _ := integrityRuntime(t, NewMemoryStore())
+	other := must(runtime.Build().Bind[string, string](BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.alternate"), Revision: "two"}))
 	for _, test := range []struct {
 		name   string
 		change func(*ReapedChild)
@@ -727,10 +727,10 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 		{"empty evidence", func(r *ReapedChild) { r.Unknown[0].Effects = nil }},
 		{"no outcome", func(r *ReapedChild) { r.Unknown[0].Effects[0].Outcome = Settlement{} }},
 		{"foreign subtree", func(r *ReapedChild) { r.Unknown[1].Process = sibling }},
-		{"uncounted ancestor", func(r *ReapedChild) { r.Unknown[1].Process = controlValue(nested.Child(first)) }},
+		{"uncounted ancestor", func(r *ReapedChild) { r.Unknown[1].Process = must(nested.Child(first)) }},
 		{"ungranted capability", func(r *ReapedChild) {
-			policy := EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: controlValue(NewCapabilitySet(controlValue(ParseCapability("test.external"))))}
-			r.Unknown[0].Effects[0].Effect = controlValue(NewDispatcherEffect(start.Input, policy))
+			policy := EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: must(NewCapabilitySet(must(ParseCapability("test.external"))))}
+			r.Unknown[0].Effects[0].Effect = must(NewDispatcherEffect(start.Input, policy))
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -740,9 +740,9 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 		})
 	}
 	// Neither the input nor a previous reader owns the frozen groups.
-	cp.Processes[0].ReapedChildren[0].Unknown[0].Effects[0] = EffectCheckpoint{}
+	checkpoint.Processes[0].ReapedChildren[0].Unknown[0].Effects[0] = EffectCheckpoint{}
 	cut := Log{Root: log.Root, Entries: batch.Entries()}
-	got := controlValue(cut.Inspect()).Processes[0].ReapedEffects
+	got := must(cut.Inspect()).Processes[0].ReapedEffects
 	want := []ProcessID{child, sibling, nested}
 	if len(got) != len(want) {
 		t.Fatalf("reaped %d effects, want %d", len(got), len(want))
@@ -756,17 +756,17 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 
 func TestStoredAndTypedEntryRequireTheSameWriterCoordinate(t *testing.T) {
 	log := integrityInitialLog(t)
-	wire := controlValue(jsonv2.Marshal(log.Entries[0]))
+	wire := must(jsonv2.Marshal(log.Entries[0]))
 	var stored EncodedEntry
 	if err := jsonv2.Unmarshal(wire, &stored); err != nil {
 		t.Fatal(err)
 	}
-	if got := controlValue(stored.Decode()); got.Epoch != 0 || !bytes.Equal(controlValue(jsonv2.Marshal(got)), wire) {
+	if got := must(stored.Decode()); got.Epoch != 0 || !bytes.Equal(must(jsonv2.Marshal(got)), wire) {
 		t.Fatalf("stored entry lost its initial epoch: %+v", got)
 	}
 
 	previous := log.Entries[1]
-	retained := controlValue(jsonv2.Marshal(previous))
+	retained := must(jsonv2.Marshal(previous))
 	if err := jsonv2.Unmarshal(retained, &stored); err != nil {
 		t.Fatal(err)
 	}
@@ -779,7 +779,7 @@ func TestStoredAndTypedEntryRequireTheSameWriterCoordinate(t *testing.T) {
 			if err := jsonv2.Unmarshal(bad, receiver, permissive); err == nil {
 				t.Fatalf("%T accepted %s", receiver, bad)
 			}
-			if !bytes.Equal(controlValue(jsonv2.Marshal(receiver)), retained) {
+			if !bytes.Equal(must(jsonv2.Marshal(receiver)), retained) {
 				t.Fatalf("failed decode changed %T", receiver)
 			}
 		}

@@ -15,12 +15,12 @@ import (
 
 func unknownComposition(t *testing.T, runtime *agentrun.Runtime, calls *atomic.Int32) (agentrun.Program[compositionInput, compositionOutput], agentrun.Program[interaction.Input, interaction.Output]) {
 	t.Helper()
-	model := compositionValue(interaction.Compile(runtime.Build(), interaction.Config{Name: "test.uncertain_model", Description: "Preserve an unacknowledged model result.", Model: interaction.CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+	model := must(interaction.Compile(runtime.Build(), interaction.Config{Name: "test.uncertain_model", Description: "Preserve an unacknowledged model result.", Model: interaction.CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		calls.Add(1)
 		return nil, errors.New("response lost")
 	}))}))
-	local := compositionValue(newUppercaseProgram(runtime.Build()))
-	return compositionValue(newCompositionProgram(runtime.Build(), local, model)), model
+	local := must(newUppercaseProgram(runtime.Build()))
+	return must(newCompositionProgram(runtime.Build(), local, model)), model
 }
 
 func awaitUnknown(t *testing.T, runtime *agentrun.Runtime, id agentrun.ProcessID) agentrun.PendingEffect {
@@ -48,7 +48,7 @@ func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 	runtime := newTestRuntime(t, agentrun.Config{Store: store, CheckpointInterval: 1})
 	var calls atomic.Int32
 	program, model := unknownComposition(t, runtime, &calls)
-	handle := compositionValue(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "recover"}}))
+	handle := must(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "recover"}}))
 	pending := awaitUnknown(t, runtime, handle.ID())
 	if pending.Request.ID().Process.Depth() != 2 {
 		t.Fatal("model was not a nested child")
@@ -57,22 +57,22 @@ func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	recoveredRuntime := newTestRuntime(t, agentrun.Config{Store: store})
-	recovered := compositionValue(recoveredRuntime.Recover(t.Context(), program, handle.ID()))
+	recovered := must(recoveredRuntime.Recover(t.Context(), program, handle.ID()))
 	restored := awaitUnknown(t, recoveredRuntime, recovered.ID())
 	if restored.Request.ID() != pending.Request.ID() || !bytes.Equal(restored.Request.Effect().Payload().JSON(), pending.Request.Effect().Payload().JSON()) || restored.Request.ProgramRef() != pending.Request.ProgramRef() {
 		t.Fatal("recovery changed committed effect intent")
 	}
 	response := &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("reconciled"))), FinishReason: chat.FinishReasonStop}
-	settlement := compositionValue(interaction.SettleModelResult(model, restored.Request, response))
+	settlement := must(interaction.SettleModelResult(model, restored.Request, response))
 	if err := recovered.ResolveUnknownEffect(t.Context(), pending.Request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}
-	result := compositionValue(recovered.Await(t.Context()))
-	output := compositionValue(result.Output())
+	result := must(recovered.Await(t.Context()))
+	output := must(result.Output())
 	if output.Local != "RECOVER" || output.Model != "reconciled" || calls.Load() != 1 {
 		t.Fatalf("output=%+v calls=%d", output, calls.Load())
 	}
-	view := compositionValue(recoveredRuntime.Inspect(t.Context(), recovered.ID()))
+	view := must(recoveredRuntime.Inspect(t.Context(), recovered.ID()))
 	if len(view.Processes) != 1 {
 		t.Fatal("completed children retained active state")
 	}
@@ -83,12 +83,12 @@ func TestCanceledCompositionExitsWithItsUnknownDescendantRecorded(t *testing.T) 
 	runtime := newTestRuntime(t, agentrun.Config{Store: store})
 	var calls atomic.Int32
 	program, _ := unknownComposition(t, runtime, &calls)
-	handle := compositionValue(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "cancel"}}))
+	handle := must(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "cancel"}}))
 	pending := awaitUnknown(t, runtime, handle.ID())
 	if err := handle.Cancel(t.Context(), agentrun.Cancellation{Target: handle.ID(), Reason: "request withdrawn"}); err != nil {
 		t.Fatal(err)
 	}
-	result := compositionValue(handle.Await(t.Context()))
+	result := must(handle.Await(t.Context()))
 	if result.Termination().Status() != agentrun.StatusCanceled || calls.Load() != 1 {
 		t.Fatalf("termination=%+v calls=%d", result.Termination(), calls.Load())
 	}

@@ -16,12 +16,12 @@ func TestReapedUnknownKeepsEvidenceWithoutDeltaStream(t *testing.T) {
 		return NewSettlement(SettlementStatusUnknown, nullPayload)
 	}))
 	parent := treeFixtureParent(t, rt, true, Budget{}, child.Erase())
-	handle := controlValue(rt.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
+	handle := must(rt.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
 	id := lifecycleUnknown(t, ctx, handle)
-	tree := handle.writer
-	tree.mu.RLock()
-	stream := weak.Make(tree.state.lookup(id.Process).pending[id.Position()].dispatch.stream)
-	tree.mu.RUnlock()
+	writer := handle.writer
+	writer.mu.RLock()
+	stream := weak.Make(writer.state.lookup(id.Process).pending[id.Position()].dispatch.stream)
+	writer.mu.RUnlock()
 	if stream.Value() == nil {
 		t.Fatal("missing stream before replay")
 	}
@@ -40,7 +40,7 @@ func TestReapedUnknownKeepsEvidenceWithoutDeltaStream(t *testing.T) {
 			break
 		}
 	}
-	root := controlValue(rt.Inspect(ctx, handle.ID())).Processes[0]
+	root := must(rt.Inspect(ctx, handle.ID())).Processes[0]
 	if len(root.ReapedEffects) != 1 || root.ReapedEffects[0].Request.ID() != id {
 		t.Fatal("lost unknown outcome")
 	}

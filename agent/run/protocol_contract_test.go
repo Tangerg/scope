@@ -13,8 +13,8 @@ import (
 
 func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 	root := (StartID{Scope: "tests", Key: "path"}).Root()
-	child := controlValue(root.Child(controlValue(ParseChildKey("worker"))))
-	grandchild := controlValue(child.Child(controlValue(ParseChildKey("task"))))
+	child := must(root.Child(must(ParseChildKey("worker"))))
+	grandchild := must(child.Child(must(ParseChildKey("task"))))
 	if !root.IsRoot() || child.IsRoot() || grandchild.IsRoot() || (ProcessID{}).IsRoot() {
 		t.Fatal("only a valid path without ancestors can own a log")
 	}
@@ -30,7 +30,7 @@ func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 	if key, ok := grandchild.Key(); !ok || key.String() != "task" {
 		t.Fatalf("key=%s present=%t", key, ok)
 	}
-	if _, ok := root.Key(); ok || root.Contains(controlValue(ParseProcessID(root.String()+"suffix"))) {
+	if _, ok := root.Key(); ok || root.Contains(must(ParseProcessID(root.String()+"suffix"))) {
 		t.Fatal("root path was matched by a textual prefix")
 	}
 	for _, value := range []string{"", "/root", "root/", "root//task", "root/../task", "root/a b", strings.Repeat("x", maxIdentityBytes+1)} {
@@ -39,11 +39,11 @@ func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 		}
 	}
 	for _, value := range []EffectID{{Process: grandchild, Step: 1}, {Process: root, Step: math.MaxUint64, Index: math.MaxUint32}} {
-		parsed := controlValue(ParseEffectID(value.String()))
+		parsed := must(ParseEffectID(value.String()))
 		if parsed != value {
 			t.Fatal("structural EffectID lost coordinates")
 		}
-		wire := controlValue(jsonv2.Marshal(value))
+		wire := must(jsonv2.Marshal(value))
 		if string(wire) != `"`+value.String()+`"` {
 			t.Fatalf("effect JSON differs from its path: %s", wire)
 		}
@@ -51,7 +51,7 @@ func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 		if err := jsonv2.Unmarshal(wire, &decoded); err != nil || decoded != value {
 			t.Fatalf("effect wire=%s error=%v", wire, err)
 		}
-		if err := controlValue(jsonschema.For[EffectID]()).Validate(wire); err != nil {
+		if err := must(jsonschema.For[EffectID]()).Validate(wire); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +61,7 @@ func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 		}
 	}
 	previous := EffectID{Process: root, Step: 17}
-	path := controlValue(previous.AppendText([]byte("effect:")))
+	path := must(previous.AppendText([]byte("effect:")))
 	if string(path) != "effect:"+root.String()+"/17/0" {
 		t.Fatalf("effect lost its prefix or index: %s", path)
 	}
@@ -99,16 +99,16 @@ func TestLogicalKeysHaveOneStrictTextRepresentation(t *testing.T) {
 }
 
 func TestInboxPersistsClosedMessageVariants(t *testing.T) {
-	root := controlValue(ParseProcessID("root"))
-	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
-	outcome := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))
-	inbox := controlValue(NewInbox(
-		controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("application:ordinary-user-id")), Payload: controlValue(EncodePayload("wait_opened"))})),
+	root := must(ParseProcessID("root"))
+	child := must(root.Child(must(ParseChildKey("child"))))
+	outcome := must(NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`null`)))))
+	inbox := must(NewInbox(
+		must(NewSignal(SignalConfig{ID: must(ParseSignalID("application:ordinary-user-id")), Payload: must(EncodePayload("wait_opened"))})),
 		Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: outcome},
-		Exit{Child: child, Termination: Termination{output: controlValue(EncodePayload(0))}},
+		Exit{Child: child, Termination: Termination{output: must(EncodePayload(0))}},
 		StartRejection{Child: child, Failure: NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")},
 	))
-	wire := controlValue(jsonv2.Marshal(inbox))
+	wire := must(jsonv2.Marshal(inbox))
 	var restored Inbox
 	if err := jsonv2.Unmarshal(wire, &restored); err != nil {
 		t.Fatal(err)
@@ -122,24 +122,24 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	if restored.At(3) != inbox.At(3) {
 		t.Fatalf("a rejection changed across persistence: %+v", restored.At(3))
 	}
-	for _, bad := range []Message{nil, new(inbox.At(0).(Signal)), Signal{}, Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))}, Exit{}, StartRejection{Child: child}} {
+	for _, bad := range []Message{nil, new(inbox.At(0).(Signal)), Signal{}, Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload))}, Exit{}, StartRejection{Child: child}} {
 		if value, err := NewInbox(bad); !errors.Is(err, ErrInvalidMessage) || value.Len() != 0 {
 			t.Fatalf("invalid message %#v admitted: %v", bad, err)
 		}
 	}
 	replaced := restored
-	replacement := controlValue(jsonv2.Marshal(controlValue(NewInbox(inbox.At(2)))))
-	if err := jsonv2.Unmarshal(replacement, &replaced); err != nil || replaced.Len() != 1 || string(controlValue(jsonv2.Marshal(restored))) != string(wire) {
+	replacement := must(jsonv2.Marshal(must(NewInbox(inbox.At(2)))))
+	if err := jsonv2.Unmarshal(replacement, &replaced); err != nil || replaced.Len() != 1 || string(must(jsonv2.Marshal(restored))) != string(wire) {
 		t.Fatalf("replacing one inbox changed a retained copy: %v", err)
 	}
-	mixed := controlValue(jsonv2.Marshal([]messageWire{
+	mixed := must(jsonv2.Marshal([]messageWire{
 		{Signal: new(inbox.At(0).(Signal))},
 		{Signal: new(inbox.At(0).(Signal)), Completion: new(inbox.At(1).(Completion))},
 	}))
 	if err := jsonv2.Unmarshal(mixed, &restored); !errors.Is(err, ErrInvalidMessage) {
 		t.Fatalf("signal and completion accepted together: %v", err)
 	}
-	if string(controlValue(jsonv2.Marshal(restored))) != string(wire) {
+	if string(must(jsonv2.Marshal(restored))) != string(wire) {
 		t.Fatal("invalid message replaced the existing inbox")
 	}
 	for _, raw := range []string{`[{}]`, `[null]`, `[{"signal":null}]`, `[{"completion":{},"signal":{}}]`, `[{"opened":{}}]`} {
@@ -152,23 +152,23 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
-	root := controlValue(ParseProcessID("root"))
-	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
-	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: controlValue(EncodePayload(1))}))
+	root := must(ParseProcessID("root"))
+	child := must(root.Child(must(ParseChildKey("child"))))
+	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: must(EncodePayload(1))}))
 	effects := []Effect{
-		controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`{}`))), replayNever)),
-		controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("child")), Program: program.Ref(), Input: controlValue(EncodePayload(0))})),
-		controlValue(NewChildSignalEffect(child, signal)),
-		controlValue(NewChildCancelEffect(child, "parent completed")),
+		must(NewDispatcherEffect(must(ParsePayload([]byte(`{}`))), replayNever)),
+		must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("child")), Program: program.Ref(), Input: must(EncodePayload(0))})),
+		must(NewChildSignalEffect(child, signal)),
+		must(NewChildCancelEffect(child, "parent completed")),
 	}
 	for _, effect := range effects {
-		wire := controlValue(jsonv2.Marshal(effect))
+		wire := must(jsonv2.Marshal(effect))
 		var restored Effect
 		if err := jsonv2.Unmarshal(wire, &restored); err != nil || !restored.Equal(effect) {
 			t.Fatalf("effect wire %s: %v", wire, err)
 		}
-		transition := controlValue(Yield(0, []Effect{effect}, kernelWait()))
-		wire = controlValue(jsonv2.Marshal(transition))
+		transition := must(Yield(0, []Effect{effect}, kernelWait()))
+		wire = must(jsonv2.Marshal(transition))
 		var decoded Transition
 		if err := jsonv2.Unmarshal(wire, &decoded); err != nil || !decoded.equal(transition) {
 			t.Fatalf("transition wire %s: %v", wire, err)
@@ -180,8 +180,8 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 	if _, ok := effects[0].ChildStart(); ok {
 		t.Fatal("Call was decoded as a child start")
 	}
-	call := string(controlValue(jsonv2.Marshal(effects[0])))
-	cancel := string(controlValue(jsonv2.Marshal(effects[3])))
+	call := string(must(jsonv2.Marshal(effects[0])))
+	cancel := string(must(jsonv2.Marshal(effects[3])))
 	mixed := strings.TrimSuffix(call, "}") + "," + strings.TrimPrefix(cancel, "{")
 	original := effects[1]
 	if err := jsonv2.Unmarshal([]byte(mixed), &original); !errors.Is(err, ErrInvalidEffect) || !original.Equal(effects[1]) {
@@ -199,7 +199,7 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 			t.Fatalf("invalid Transition accepted: %s", raw)
 		}
 	}
-	if !controlValue(Continue(0)).equal(controlValue(Continue(0, []Effect{}...))) {
+	if !must(Continue(0)).equal(must(Continue(0, []Effect{}...))) {
 		t.Fatal("empty and absent effect lists changed the same transition")
 	}
 	var policy EffectPolicy
@@ -240,9 +240,9 @@ func TestTransitionConstructionRejectsIncompleteDecisions(t *testing.T) {
 		t.Fatal("unknown transition became a public state")
 	}
 	failure := NewFailureClassification(FailureKindExecution, "test.failed").Failure("step rejected")
-	decision := controlValue(Fail(2, failure))
+	decision := must(Fail(2, failure))
 	var restored Transition
-	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(decision)), &restored); err != nil {
+	if err := jsonv2.Unmarshal(must(jsonv2.Marshal(decision)), &restored); err != nil {
 		t.Fatal(err)
 	}
 	if actual, ok := restored.Failure(); !ok || actual != failure || restored.Kind() != TransitionKindFail || restored.Consumed() != 2 {
@@ -266,15 +266,15 @@ func TestCapabilityGrantsRejectMalformedAuthority(t *testing.T) {
 	if _, err := NewCapabilitySet(Capability{}); !errors.Is(err, ErrInvalidCapability) {
 		t.Fatal("a zero capability became a grant")
 	}
-	read := controlValue(ParseCapability("files.read"))
-	write := controlValue(ParseCapability("files.write"))
-	grants := controlValue(NewCapabilitySet(write, read, read))
+	read := must(ParseCapability("files.read"))
+	write := must(ParseCapability("files.write"))
+	grants := must(NewCapabilitySet(write, read, read))
 	if read.String() != "files.read" || grants.Contains(Capability{}) || !grants.Contains(read) || !grants.Contains(write) {
 		t.Fatal("grant membership changed authority semantics")
 	}
 	values := grants.Values()
 	values[0] = Capability{}
-	if !grants.Contains(read) || string(controlValue(jsonv2.Marshal(grants))) != `["files.read","files.write"]` {
+	if !grants.Contains(read) || string(must(jsonv2.Marshal(grants))) != `["files.read","files.write"]` {
 		t.Fatal("a grant view changed the compiled authority")
 	}
 	for _, wire := range []string{`null`, `{}`, `[null]`, `["invalid/name"]`, `["files.read","files.read"]`} {
@@ -286,10 +286,10 @@ func TestCapabilityGrantsRejectMalformedAuthority(t *testing.T) {
 }
 
 func TestEffectPositionIsExactlyTheLocalSuffix(t *testing.T) {
-	root := controlValue(ParseProcessID("owner/member"))
+	root := must(ParseProcessID("owner/member"))
 	for _, pos := range []EffectPosition{{Step: 1}, {Step: math.MaxUint64, Index: math.MaxUint32}} {
 		id := pos.ID(root)
-		encoded := controlValue(jsonv2.Marshal(pos))
+		encoded := must(jsonv2.Marshal(pos))
 		if id.Position() != pos || string(encoded) != `"`+strings.TrimPrefix(id.String(), root.String()+"/")+`"` {
 			t.Fatalf("different positions for %v and %s", id, encoded)
 		}

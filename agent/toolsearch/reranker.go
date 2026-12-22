@@ -47,8 +47,8 @@ func NewReranker(config RerankerConfig) (*Reranker, error) {
 	return &Reranker{model: config.Model, threshold: config.Threshold, shortlist: shortlist}, nil
 }
 
-func (d *Reranker) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
-	names, err := d.shortlist.Search(ctx, query, directory)
+func (r *Reranker) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
+	names, err := r.shortlist.Search(ctx, query, directory)
 	if err != nil || len(names) == 0 {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func (d *Reranker) Search(ctx context.Context, query string, directory interacti
 	if err != nil {
 		return nil, err
 	}
-	response, err := d.model.Call(ctx, request)
+	response, err := r.model.Call(ctx, request)
 	err = metering.FromContext(ctx).RecordDecision("", response, err)
 	if err != nil {
 		return nil, err
@@ -89,7 +89,7 @@ func (d *Reranker) Search(ctx context.Context, query string, directory interacti
 		if answer.Refusal != nil {
 			return nil, fmt.Errorf("toolsearch: model refused a tool applicability question")
 		}
-		if *answer.Predicate >= d.threshold {
+		if *answer.Predicate >= r.threshold {
 			relevant = append(relevant, answer)
 		}
 	}

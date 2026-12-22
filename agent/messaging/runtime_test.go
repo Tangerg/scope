@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/agent/workflow"
 )
 
-func require[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -22,7 +22,7 @@ func require[T any](value T, err error) T {
 }
 
 func senderProgram(runtime *run.Runtime, deliverer Deliverer) run.Program[Message, Receipt] {
-	return require(Compile(runtime.Build(), Config{Name: "test.sender", Description: "Deliver one message.", Deliverer: deliverer}))
+	return must(Compile(runtime.Build(), Config{Name: "test.sender", Description: "Deliver one message.", Deliverer: deliverer}))
 }
 
 type recipientDeliverer struct {
@@ -79,8 +79,8 @@ func (r *recipientDeliverer) recorded() []run.Signal {
 func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	gate := require(coordination.CompileInputGate[string, string](runtime.Build(), coordination.InputGateConfig{Name: "test.recipient", Description: "Receive one answer."}))
-	recipient := require(runtime.Start(t.Context(), gate, run.StartRequest[string]{ID: run.StartID{Scope: "recipient", Key: t.Name()}, Input: "question"}))
+	gate := must(coordination.CompileInputGate[string, string](runtime.Build(), coordination.InputGateConfig{Name: "test.recipient", Description: "Receive one answer."}))
+	recipient := must(runtime.Start(t.Context(), gate, run.StartRequest[string]{ID: run.StartID{Scope: "recipient", Key: t.Name()}, Input: "question"}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var key run.WaitKey
@@ -97,10 +97,10 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 	if !key.Valid() {
 		t.Fatal("tree exited before publishing the expected wait")
 	}
-	port := &recipientDeliverer{runtime: runtime, store: store, loseFirst: true}
-	sender := senderProgram(runtime, port)
-	message := Message{Recipient: recipient.ID(), WaitKey: key, Payload: require(run.EncodePayload("answer"))}
-	handle := require(runtime.Start(ctx, sender, run.StartRequest[Message]{ID: run.StartID{Scope: "sender", Key: t.Name()}, Input: message}))
+	deliverer := &recipientDeliverer{runtime: runtime, store: store, loseFirst: true}
+	sender := senderProgram(runtime, deliverer)
+	message := Message{Recipient: recipient.ID(), WaitKey: key, Payload: must(run.EncodePayload("answer"))}
+	handle := must(runtime.Start(ctx, sender, run.StartRequest[Message]{ID: run.StartID{Scope: "sender", Key: t.Name()}, Input: message}))
 	var unknown run.EffectID
 	for view, err := range runtime.Watch(ctx, handle.ID()) {
 		if err != nil {
@@ -122,17 +122,17 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 	if !unknown.Valid() {
 		t.Fatal("tree exited before publishing the unknown delivery")
 	}
-	recipientResult := require(recipient.Await(ctx))
-	answer := require(recipientResult.Output())
+	recipientResult := must(recipient.Await(ctx))
+	answer := must(recipientResult.Output())
 	if answer != "answer" {
 		t.Fatal("recipient answer changed")
 	}
 	if err := handle.ReplayUnknownEffect(ctx, unknown); err != nil {
 		t.Fatal(err)
 	}
-	result := require(handle.Await(ctx))
-	receipt := require(result.Output())
-	calls := port.recorded()
+	result := must(handle.Await(ctx))
+	receipt := must(result.Output())
+	calls := deliverer.recorded()
 	if len(calls) != 2 || calls[0].ID() != calls[1].ID() || receipt.SignalID != calls[0].ID() {
 		t.Fatalf("replay changed delivery identity: %+v", calls)
 	}
@@ -175,7 +175,7 @@ func TestMalformedMessageNeverReachesDelivery(t *testing.T) {
 		`{"recipient":"peer","payload":"answer","wait_key":""}`, `{"recipient":"","payload":"answer"}`,
 		`{"payload":"answer"}`, `{"recipient":"peer"}`,
 	} {
-		if output, err := runtime.Run(t.Context(), program, require(run.ParsePayload([]byte(raw)))); err == nil || output.Valid() {
+		if output, err := runtime.Run(t.Context(), program, must(run.ParsePayload([]byte(raw)))); err == nil || output.Valid() {
 			t.Errorf("%s was delivered: %v", raw, err)
 		}
 	}
@@ -186,23 +186,23 @@ type capturedDelivery struct {
 	signal            run.Signal
 }
 
-type capturePort struct{ deliveries chan capturedDelivery }
+type capturingDeliverer struct{ deliveries chan capturedDelivery }
 
-func (c capturePort) Deliver(_ context.Context, sender, recipient run.ProcessID, signal run.Signal) error {
+func (c capturingDeliverer) Deliver(_ context.Context, sender, recipient run.ProcessID, signal run.Signal) error {
 	c.deliveries <- capturedDelivery{sender: sender, recipient: recipient, signal: signal}
 	return nil
 }
 
 func TestUnaddressedMessageKeepsItsNullPayloadAndDerivedReceipt(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
-	port := capturePort{deliveries: make(chan capturedDelivery, 2)}
-	program := senderProgram(runtime, port)
-	message := Message{Recipient: require(run.ParseProcessID("peer")), Payload: require(run.EncodePayload[any](nil))}
+	deliverer := capturingDeliverer{deliveries: make(chan capturedDelivery, 2)}
+	program := senderProgram(runtime, deliverer)
+	message := Message{Recipient: must(run.ParseProcessID("peer")), Payload: must(run.EncodePayload[any](nil))}
 	var previous run.SignalID
 	for _, key := range []string{"first", "second"} {
-		handle := require(runtime.Start(t.Context(), program, run.StartRequest[Message]{ID: run.StartID{Scope: "message-boundary", Key: key}, Input: message}))
-		receipt := require(require(handle.Await(t.Context())).Output())
-		delivery := <-port.deliveries
+		handle := must(runtime.Start(t.Context(), program, run.StartRequest[Message]{ID: run.StartID{Scope: "message-boundary", Key: key}, Input: message}))
+		receipt := must(must(handle.Await(t.Context())).Output())
+		delivery := <-deliverer.deliveries
 		if delivery.sender != handle.ID() || delivery.recipient != message.Recipient || delivery.signal.Wait().Valid() || string(delivery.signal.Payload().JSON()) != "null" {
 			t.Fatalf("delivery changed the address or payload: %+v", delivery)
 		}
@@ -215,10 +215,10 @@ func TestUnaddressedMessageKeepsItsNullPayloadAndDerivedReceipt(t *testing.T) {
 
 func TestAnyStrategySendsAMessageByStartingAChild(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
-	port := capturePort{deliveries: make(chan capturedDelivery, 1)}
-	sender := senderProgram(runtime, port)
-	peer := require(run.ParseProcessID("peer"))
-	notify := require(workflow.Adapt(runtime.Build(), workflow.AdaptConfig{
+	deliverer := capturingDeliverer{deliveries: make(chan capturedDelivery, 1)}
+	sender := senderProgram(runtime, deliverer)
+	peer := must(run.ParseProcessID("peer"))
+	notify := must(workflow.Adapt(runtime.Build(), workflow.AdaptConfig{
 		Name: "test.notify", Description: "Announce one result.", Revision: "announce",
 	}, sender,
 		func(result string) (Message, error) {
@@ -227,9 +227,9 @@ func TestAnyStrategySendsAMessageByStartingAChild(t *testing.T) {
 		},
 		func(receipt Receipt) (run.SignalID, error) { return receipt.SignalID, nil },
 	))
-	handle := require(runtime.Start(t.Context(), notify, run.StartRequest[string]{ID: run.StartID{Scope: "notify", Key: "one"}, Input: "done"}))
-	admitted := require(require(handle.Await(t.Context())).Output())
-	delivery := <-port.deliveries
+	handle := must(runtime.Start(t.Context(), notify, run.StartRequest[string]{ID: run.StartID{Scope: "notify", Key: "one"}, Input: "done"}))
+	admitted := must(must(handle.Await(t.Context())).Output())
+	delivery := <-deliverer.deliveries
 	if parent, child := delivery.sender.Parent(); !child || parent != handle.ID() || delivery.signal.ID() != admitted {
 		t.Fatalf("delivery %+v is not attributed to %v", delivery, handle.ID())
 	}

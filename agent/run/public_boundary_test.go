@@ -17,8 +17,8 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 	reference := program.Ref()
-	encoded := controlValue(jsonv2.Marshal(reference))
-	if err := controlValue(jsonschema.For[ProgramRef]()).Validate(encoded); err != nil {
+	encoded := must(jsonv2.Marshal(reference))
+	if err := must(jsonschema.For[ProgramRef]()).Validate(encoded); err != nil {
 		t.Fatal(err)
 	}
 	var decoded ProgramRef
@@ -50,7 +50,7 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			candidateDeclaration := declaration
 			test.change(&candidateDeclaration)
-			changed := controlValue(jsonv2.Marshal(candidateDeclaration))
+			changed := must(jsonv2.Marshal(candidateDeclaration))
 			candidate := reference
 			if err := jsonv2.Unmarshal(changed, &candidate); err != nil {
 				t.Fatal(err)
@@ -92,10 +92,10 @@ func TestStaticChildDigestCoversTheOrderedSetOfWireReferences(t *testing.T) {
 		var wire struct {
 			Children Digest `json:"children"`
 		}
-		if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(test.program)), &wire); err != nil {
+		if err := jsonv2.Unmarshal(must(jsonv2.Marshal(test.program)), &wire); err != nil {
 			t.Fatal(err)
 		}
-		want := ComputeDigest(controlValue(jsonv2.Marshal(test.children)))
+		want := ComputeDigest(must(jsonv2.Marshal(test.children)))
 		if wire.Children != want {
 			t.Fatalf("%s: children digest = %s, want %s", test.program, wire.Children, want)
 		}
@@ -104,11 +104,11 @@ func TestStaticChildDigestCoversTheOrderedSetOfWireReferences(t *testing.T) {
 
 func TestDescriptorSchemaFailuresStayAtTheContractBoundary(t *testing.T) {
 	descriptor := kernelDescriptor(t, "test.descriptor-boundary")
-	encoded := controlValue(jsonv2.Marshal(descriptor))
-	if err := controlValue(jsonschema.For[Descriptor]()).Validate(encoded); err != nil {
+	encoded := must(jsonv2.Marshal(descriptor))
+	if err := must(jsonschema.For[Descriptor]()).Validate(encoded); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := descriptor.AdmitSignal(controlValue(EncodePayload(1))); err != nil || !descriptor.SignalSchema().Equal(descriptor.InputSchema()) {
+	if _, err := descriptor.AdmitSignal(must(EncodePayload(1))); err != nil || !descriptor.SignalSchema().Equal(descriptor.InputSchema()) {
 		t.Fatal("the advertised signal schema differs from its admitted contract")
 	}
 	for _, member := range []string{"input_schema", "output_schema", "signal_schema"} {
@@ -119,7 +119,7 @@ func TestDescriptorSchemaFailuresStayAtTheContractBoundary(t *testing.T) {
 			}
 			wire[member] = json.RawMessage(`{"type":"unknown"}`)
 			decoded := descriptor
-			err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(wire)), &decoded)
+			err := jsonv2.Unmarshal(must(jsonv2.Marshal(wire)), &decoded)
 			if !errors.Is(err, ErrInvalidDescriptor) || !errors.Is(err, jsonschema.ErrInvalid) || decoded.Digest() != descriptor.Digest() {
 				t.Fatalf("invalid schema changed the accepted contract or lost its cause: %v", err)
 			}
@@ -134,7 +134,7 @@ func TestDescriptorSchemaFailuresStayAtTheContractBoundary(t *testing.T) {
 		}
 	}
 	for _, admit := range []func(Payload) (Payload, error){(Descriptor{}).AdmitInput, (Descriptor{}).AdmitOutput, (Descriptor{}).AdmitSignal} {
-		if checked, err := admit(controlValue(EncodePayload(1))); !errors.Is(err, ErrInvalidDescriptor) || checked.Valid() {
+		if checked, err := admit(must(EncodePayload(1))); !errors.Is(err, ErrInvalidDescriptor) || checked.Valid() {
 			t.Fatalf("missing contract accepted a payload: %v", err)
 		}
 	}
@@ -146,13 +146,13 @@ func TestDescriptorSchemaFailuresStayAtTheContractBoundary(t *testing.T) {
 	if _, err := (Descriptor{}).EncodeInput(1); !errors.Is(err, ErrInvalidDescriptor) {
 		t.Fatalf("missing contract encoded input: %v", err)
 	}
-	if _, err := (Descriptor{}).DecodeOutput[int](controlValue(EncodePayload(1))); !errors.Is(err, ErrInvalidDescriptor) {
+	if _, err := (Descriptor{}).DecodeOutput[int](must(EncodePayload(1))); !errors.Is(err, ErrInvalidDescriptor) {
 		t.Fatalf("missing contract decoded output: %v", err)
 	}
-	if _, err := descriptor.DecodeOutput[int](controlValue(EncodePayload("wrong schema"))); !errors.Is(err, ErrInvalidPayload) {
+	if _, err := descriptor.DecodeOutput[int](must(EncodePayload("wrong schema"))); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("output schema mismatch: %v", err)
 	}
-	if _, err := descriptor.DecodeOutput[string](controlValue(EncodePayload(1))); !errors.Is(err, ErrInvalidPayload) {
+	if _, err := descriptor.DecodeOutput[string](must(EncodePayload(1))); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("output type mismatch: %v", err)
 	}
 }
@@ -164,9 +164,9 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 			var settlement Settlement
 			if status == SettlementStatusFailed {
 				failure := NewFailureClassification(FailureKindExternal, "test.operation.failed").Failure("operation failed")
-				settlement = controlValue(NewFailedSettlement(failure, controlValue(ParsePayload(raw))))
+				settlement = must(NewFailedSettlement(failure, must(ParsePayload(raw))))
 			} else {
-				settlement = controlValue(NewSettlement(status, controlValue(ParsePayload(raw))))
+				settlement = must(NewSettlement(status, must(ParsePayload(raw))))
 			}
 			raw[0] = '['
 			returned := settlement.Payload().JSON()
@@ -174,8 +174,8 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 			if !settlement.Valid() || settlement.Status() != status || string(settlement.Payload().JSON()) != `{"value":1}` {
 				t.Fatal("settlement admitted a mutable or competing result")
 			}
-			encoded := controlValue(jsonv2.Marshal(settlement))
-			if err := controlValue(jsonschema.For[Settlement]()).Validate(encoded); err != nil {
+			encoded := must(jsonv2.Marshal(settlement))
+			if err := must(jsonschema.For[Settlement]()).Validate(encoded); err != nil {
 				t.Fatal(err)
 			}
 			var decoded Settlement
@@ -187,17 +187,17 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 	if SettlementStatusInvalid.Valid() || SettlementStatusInvalid.String() != "invalid" {
 		t.Fatal("absent settlement status appears valid")
 	}
-	if settlement, err := NewSettlement(SettlementStatusInvalid, controlValue(ParsePayload(json.RawMessage(`null`)))); !errors.Is(err, ErrInvalidSettlement) || settlement.Valid() {
+	if settlement, err := NewSettlement(SettlementStatusInvalid, must(ParsePayload(json.RawMessage(`null`)))); !errors.Is(err, ErrInvalidSettlement) || settlement.Valid() {
 		t.Fatalf("missing status accepted: %v", err)
 	}
-	if _, err := NewSettlement(SettlementStatusFailed, controlValue(ParsePayload(json.RawMessage(`null`)))); !errors.Is(err, ErrInvalidSettlement) {
+	if _, err := NewSettlement(SettlementStatusFailed, must(ParsePayload(json.RawMessage(`null`)))); !errors.Is(err, ErrInvalidSettlement) {
 		t.Fatalf("untyped failure constructor accepted: %v", err)
 	}
 	if settlement, err := NewSettlement(SettlementStatusSucceeded, Payload{}); !errors.Is(err, ErrInvalidSettlement) || settlement.Valid() {
 		t.Fatalf("absent settlement payload admitted: %v", err)
 	}
 	diagnostic := NewFailureClassification(FailureKindExternal, "test.operation.failed").Failure("operation failed")
-	accepted := controlValue(NewFailedSettlement(diagnostic, Payload{}))
+	accepted := must(NewFailedSettlement(diagnostic, Payload{}))
 	for _, raw := range []string{
 		`{"status":"invalid","payload":null}`,
 		`{"status":"failed","payload":null}`,
@@ -223,12 +223,12 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 
 func TestSettlementDistinguishesInterruptionFromExplicitNull(t *testing.T) {
 	failure := NewFailureClassification(FailureKindExternal, "test.dispatch.failed").Failure("lost reply")
-	schema := controlValue(jsonschema.For[Settlement]())
+	schema := must(jsonschema.For[Settlement]())
 	for _, outcome := range []Settlement{
 		interruptedSettlement(failure),
-		controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)),
+		must(NewSettlement(SettlementStatusUnknown, nullPayload)),
 	} {
-		encoded := controlValue(jsonv2.Marshal(outcome))
+		encoded := must(jsonv2.Marshal(outcome))
 		if err := schema.Validate(encoded); err != nil {
 			t.Fatal(err)
 		}
@@ -259,7 +259,7 @@ func TestPublicStatusRoundTripsAndRejectsUnknownTransitions(t *testing.T) {
 		{StatusCompleted, true}, {StatusFailed, true}, {StatusCanceled, true}, {StatusTimedOut, true}, {StatusKilled, true},
 	} {
 		t.Run(test.status.String(), func(t *testing.T) {
-			encoded := controlValue(jsonv2.Marshal(test.status))
+			encoded := must(jsonv2.Marshal(test.status))
 			if schema, err := jsonschema.For[Status](); err != nil {
 				t.Error(err)
 			} else if validateErr := schema.Validate(encoded); validateErr != nil {
@@ -279,7 +279,7 @@ func TestPublicStatusRoundTripsAndRejectsUnknownTransitions(t *testing.T) {
 		if err := status.UnmarshalText([]byte(text)); !errors.Is(err, ErrInvalidStatus) || status != StatusRunning {
 			t.Fatalf("invalid status replaced running: %q, %v", text, err)
 		}
-		if err := controlValue(jsonschema.For[Status]()).Validate(controlValue(jsonv2.Marshal(text))); err == nil {
+		if err := must(jsonschema.For[Status]()).Validate(must(jsonv2.Marshal(text))); err == nil {
 			t.Fatalf("derived status schema admitted unknown lifecycle %q", text)
 		}
 	}
@@ -298,8 +298,8 @@ func TestControlTerminationKeepsOneTerminalOwner(t *testing.T) {
 	} {
 		t.Run(test.cause.String(), func(t *testing.T) {
 			wire := terminationWire{Cause: test.cause, Reason: "stopped by owner"}
-			encoded := controlValue(jsonv2.Marshal(wire))
-			if err := controlValue(jsonschema.For[Termination]()).Validate(encoded); err != nil {
+			encoded := must(jsonv2.Marshal(wire))
+			if err := must(jsonschema.For[Termination]()).Validate(encoded); err != nil {
 				t.Fatal(err)
 			}
 			var value Termination
@@ -312,7 +312,7 @@ func TestControlTerminationKeepsOneTerminalOwner(t *testing.T) {
 			if _, present := value.Failure(); present {
 				t.Fatal("control termination fabricated a failure")
 			}
-			if !bytes.Equal(controlValue(jsonv2.Marshal(value)), encoded) {
+			if !bytes.Equal(must(jsonv2.Marshal(value)), encoded) {
 				t.Fatal("control termination wire gained derived facts")
 			}
 		})
@@ -343,10 +343,10 @@ func TestControlTerminationKeepsOneTerminalOwner(t *testing.T) {
 }
 
 func TestEffectPolicyAndWaitSchemasRemainOwned(t *testing.T) {
-	capability := controlValue(ParseCapability("test.call"))
+	capability := must(ParseCapability("test.call"))
 	for _, replay := range []ReplayPolicy{ReplayPolicyNever, ReplayPolicySameIdentity} {
-		policy := EffectPolicy{Replay: replay, RequiredCapabilities: controlValue(NewCapabilitySet(capability))}
-		encoded := controlValue(jsonv2.Marshal(policy))
+		policy := EffectPolicy{Replay: replay, RequiredCapabilities: must(NewCapabilitySet(capability))}
+		encoded := must(jsonv2.Marshal(policy))
 		if schema, err := jsonschema.For[EffectPolicy](); err != nil {
 			t.Error(err)
 		} else if validateErr := schema.Validate(encoded); validateErr != nil {
@@ -377,7 +377,7 @@ func TestEffectPolicyAndWaitSchemasRemainOwned(t *testing.T) {
 	}
 	wait := kernelWait()
 	wait.MaxAnswerBytes = len(`123`)
-	encoded := controlValue(jsonv2.Marshal(wait))
+	encoded := must(jsonv2.Marshal(wait))
 	if schema, err := jsonschema.For[Wait](); err != nil {
 		t.Error(err)
 	} else if validateErr := schema.Validate(encoded); validateErr != nil {
@@ -387,16 +387,16 @@ func TestEffectPolicyAndWaitSchemasRemainOwned(t *testing.T) {
 	if err := jsonv2.Unmarshal(encoded, &restored); err != nil || !restored.Valid() || restored.Key != wait.Key || !restored.AnswerSchema.Equal(wait.AnswerSchema) {
 		t.Fatalf("wait lost its answer contract: %v", err)
 	}
-	if _, err := restored.AdmitAnswer(controlValue(EncodePayload(123))); err != nil {
+	if _, err := restored.AdmitAnswer(must(EncodePayload(123))); err != nil {
 		t.Fatalf("answer at exact byte limit rejected: %v", err)
 	}
-	for _, answer := range []Payload{{}, controlValue(EncodePayload(1234)), controlValue(EncodePayload("x"))} {
+	for _, answer := range []Payload{{}, must(EncodePayload(1234)), must(EncodePayload("x"))} {
 		if _, err := restored.AdmitAnswer(answer); !errors.Is(err, ErrSignalRejected) {
 			t.Fatalf("answer violated size or schema: %v", err)
 		}
 	}
 	untyped := Wait{Key: wait.Key}
-	if _, err := untyped.AdmitAnswer(controlValue(EncodePayload(true))); err != nil {
+	if _, err := untyped.AdmitAnswer(must(EncodePayload(true))); err != nil {
 		t.Fatalf("optional answer schema invented a restriction: %v", err)
 	}
 }
@@ -409,11 +409,11 @@ func TestBatchProjectionsAndLogClonesDetachEveryMutableContainer(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			original := publicBoundaryLog(t, completed)
-			before := controlValue(jsonv2.Marshal(original))
-			cloned := controlValue(original.Clone())
+			before := must(jsonv2.Marshal(original))
+			cloned := must(original.Clone())
 			publicBoundaryMutateRecords(cloned.Entries)
 			cloned.Entries[0] = Entry{}
-			if !bytes.Equal(before, controlValue(jsonv2.Marshal(original))) || original.Validate() != nil {
+			if !bytes.Equal(before, must(jsonv2.Marshal(original))) || original.Validate() != nil {
 				t.Fatal("Log.Clone exposed mutable committed facts")
 			}
 			input := cloneEntries(original.Entries)
@@ -421,8 +421,8 @@ func TestBatchProjectionsAndLogClonesDetachEveryMutableContainer(t *testing.T) {
 			for i, entry := range input {
 				records[i] = entry.Record
 			}
-			batch := controlValue(NewBatch(original.Root, 0, 0, records...))
-			batchBefore := controlValue(jsonv2.Marshal(batch))
+			batch := must(NewBatch(original.Root, 0, 0, records...))
+			batchBefore := must(jsonv2.Marshal(batch))
 			publicBoundaryMutateRecords(input)
 			records[0] = Activated{}
 			view := batch.Entries()
@@ -431,16 +431,16 @@ func TestBatchProjectionsAndLogClonesDetachEveryMutableContainer(t *testing.T) {
 			encoded := batch.EncodedEntries()
 			encoded[0].Body[0] = '!'
 			encoded[1].Epoch++
-			if !bytes.Equal(batchBefore, controlValue(jsonv2.Marshal(batch))) ||
-				!bytes.Equal(before, controlValue(jsonv2.Marshal(Log{Root: batch.Root(), Entries: batch.Entries()}))) {
+			if !bytes.Equal(batchBefore, must(jsonv2.Marshal(batch))) ||
+				!bytes.Equal(before, must(jsonv2.Marshal(Log{Root: batch.Root(), Entries: batch.Entries()}))) {
 				t.Fatal("batch exposed mutable facts or wire bytes")
 			}
 			entries := make([]Entry, len(original.Entries))
 			for index, entry := range original.Entries {
-				entries[index] = controlValue(entry.Clone())
+				entries[index] = must(entry.Clone())
 			}
 			publicBoundaryMutateRecords(entries)
-			if !bytes.Equal(before, controlValue(jsonv2.Marshal(original))) {
+			if !bytes.Equal(before, must(jsonv2.Marshal(original))) {
 				t.Fatal("Entry.Clone exposed facts its reader shares")
 			}
 		})
@@ -458,8 +458,8 @@ func TestBatchProjectionsAndLogClonesDetachEveryMutableContainer(t *testing.T) {
 
 func TestInspectionCannotRewriteLogFailureEvidence(t *testing.T) {
 	log := publicBoundaryLog(t, false)
-	before := controlValue(jsonv2.Marshal(log))
-	view := controlValue(log.Inspect())
+	before := must(jsonv2.Marshal(log))
+	view := must(log.Inspect())
 	process, found := view.Process(log.Root)
 	if !found || len(process.PendingEffects) != 1 {
 		t.Fatal("unknown effect diagnostic is absent from inspection")
@@ -473,7 +473,7 @@ func TestInspectionCannotRewriteLogFailureEvidence(t *testing.T) {
 	}
 	process.PendingEffects[0].Outcome = Settlement{}
 	process.Waits[0] = Wait{}
-	if !bytes.Equal(before, controlValue(jsonv2.Marshal(log))) {
+	if !bytes.Equal(before, must(jsonv2.Marshal(log))) {
 		t.Fatal("inspection exposed a writable pointer into committed log evidence")
 	}
 	var restored Log
@@ -481,7 +481,7 @@ func TestInspectionCannotRewriteLogFailureEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored.Entries = restored.Entries[len(restored.Entries)-1:]
-	recovered, found := controlValue(restored.Inspect()).Process(log.Root)
+	recovered, found := must(restored.Inspect()).Process(log.Root)
 	if !found || len(recovered.PendingEffects) != 1 {
 		t.Fatal("checkpoint lost the pending effect")
 	}
@@ -516,23 +516,23 @@ func publicBoundaryLog(t *testing.T, completed bool) Log {
 	if completed {
 		termination := Termination{output: started.Input}
 		log = integrityAppend(log,
-			Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()},
+			Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: recordedNow()},
 			Exited{Process: log.Root, Termination: termination, At: started.At},
 		)
 	} else {
-		effect := controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`{"operation":"inspect"}`))), replayNever))
+		effect := must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`{"operation":"inspect"}`))), replayNever))
 		wait := kernelWait()
 		remaining := wait
-		remaining.Key = controlValue(ParseWaitKey("confirmation"))
+		remaining.Key = must(ParseWaitKey("confirmation"))
 		failure := NewFailureClassification(FailureKindExternal, "test.dispatch.failed").Failure("external outcome is unknown")
 		log = integrityAppend(log,
-			Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect}, wait, remaining)), At: recordedNow()},
+			Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{effect}, wait, remaining)), At: recordedNow()},
 			EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: interruptedSettlement(failure), At: started.At},
-			SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("answer")), Wait: wait.Key, Payload: controlValue(EncodePayload(1))})), At: started.At},
+			SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("answer")), Wait: wait.Key, Payload: must(EncodePayload(1))})), At: started.At},
 		)
-		state = controlValue(NewExecutionState("fixture", started.Input))
+		state = must(NewExecutionState("fixture", started.Input))
 	}
-	projected := controlValue(log.fold(nil))
+	projected := must(log.fold(nil))
 	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{projected.rootProcess.materialize(state)}}
 	log = integrityAppend(log, checkpoint)
 	if err := log.Validate(); err != nil {
@@ -564,24 +564,24 @@ func TestBoundedDeltasDoNotChangeCommittedResults(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: store, Deltas: deltas})
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.delta-boundary"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever))})
+			return Yield(0, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 		}
-		return Complete(turn.Messages.Len(), controlValue(EncodePayload(7)))
+		return Complete(turn.Messages.Len(), must(EncodePayload(7)))
 	}}
 	requests := make(chan EffectRequest, 1)
 	dispatcher := DispatcherFunc(func(_ context.Context, request EffectRequest, emit DeltaEmitter) (Settlement, error) {
 		requests <- request
 		emit(Payload{})
-		emit(controlValue(EncodePayload(strings.Repeat("x", maxDeltaBytes))))
-		emit(controlValue(EncodePayload(map[string]string{"text": "first"})))
-		emit(controlValue(EncodePayload("dropped by full channel")))
-		return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`7`))))
+		emit(must(EncodePayload(strings.Repeat("x", maxDeltaBytes))))
+		emit(must(EncodePayload(map[string]string{"text": "first"})))
+		emit(must(EncodePayload("dropped by full channel")))
+		return NewSettlement(SettlementStatusSucceeded, must(ParsePayload(json.RawMessage(`7`))))
 	})
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	result := controlValue(handle.Await(ctx))
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	result := must(handle.Await(ctx))
 	if result.Termination().Status() != StatusCompleted || result.Usage() != (Usage{CommittedSteps: 2, PreparedEffects: 1, AcceptedMessages: 1}) {
 		t.Fatalf("lossy increments changed durable outcome: %+v", result)
 	}
@@ -629,7 +629,7 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	if _, err := handle.Await(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -640,10 +640,10 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("completed history is missing: found=%t, %v", found, err)
 	}
-	foreign := controlValue(ParseProcessID("different-root"))
-	misplaced := controlValue(log.Clone())
+	foreign := must(ParseProcessID("different-root"))
+	misplaced := must(log.Clone())
 	misplaced.Entries[0].Record = Started{Process: foreign, Program: log.Entries[0].Record.(Started).Program, Input: log.Entries[0].Record.(Started).Input, Limits: log.Entries[0].Record.(Started).Limits, At: log.Entries[0].Record.(Started).At}
-	corrupt := controlValue(log.Clone())
+	corrupt := must(log.Clone())
 	corrupt.Entries[1].LSN++
 	sourceFailure := errors.New("observation storage unavailable")
 	failing := func(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {
@@ -726,7 +726,7 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 	if reported != 1 {
 		t.Fatal("canceled observation did not report its cancellation")
 	}
-	current := controlValue(runtime.Inspect(ctx, handle.ID()))
+	current := must(runtime.Inspect(ctx, handle.ID()))
 	if current.Head != log.Head() {
 		t.Fatal("read operations advanced committed progress")
 	}
@@ -739,13 +739,13 @@ func TestColdHandlesProjectOnlyCommittedTerminalResults(t *testing.T) {
 	request := StartRequest[int]{ID: hostStartID()}
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	active := controlValue(writer.Start(ctx, program, request))
-	want := controlValue(active.Await(ctx))
+	active := must(writer.Start(ctx, program, request))
+	want := must(active.Await(ctx))
 	if err := writer.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
 	reader := kernelRuntime(t, Config{Store: store})
-	cold := controlValue(reader.Start(ctx, treeFixtureProgram(t, reader, 0, false, false, Budget{}), request))
+	cold := must(reader.Start(ctx, treeFixtureProgram(t, reader, 0, false, false, Budget{}), request))
 	if cold.writer != nil || cold.Epoch() != active.Epoch() || cold.ProgramRef() != active.ProgramRef() {
 		t.Fatal("duplicate start acquired execution authority or changed its binding")
 	}
@@ -753,9 +753,9 @@ func TestColdHandlesProjectOnlyCommittedTerminalResults(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("completed history unavailable: found=%t, %v", found, err)
 	}
-	corrupt := controlValue(log.Clone())
+	corrupt := must(log.Clone())
 	corrupt.Entries[1].LSN++
-	beforeExit := controlValue(log.Clone())
+	beforeExit := must(log.Clone())
 	for index, entry := range beforeExit.Entries {
 		if _, ok := entry.Record.(Exited); ok {
 			beforeExit.Entries = beforeExit.Entries[:index]
@@ -813,7 +813,7 @@ func TestColdHandlesProjectOnlyCommittedTerminalResults(t *testing.T) {
 			if err != nil || !result.Valid() || loads != 1 || reads != test.reads {
 				t.Fatalf("await: valid=%t, loads=%d, tail reads=%d, err=%v", result.Valid(), loads, reads, err)
 			}
-			if controlValue(result.Output()) != controlValue(want.Output()) || result.ProcessID() != want.ProcessID() || !result.StartedAt().Equal(want.StartedAt()) || !result.FinishedAt().Equal(want.FinishedAt()) || result.Usage() != want.Usage() {
+			if must(result.Output()) != must(want.Output()) || result.ProcessID() != want.ProcessID() || !result.StartedAt().Equal(want.StartedAt()) || !result.FinishedAt().Equal(want.FinishedAt()) || result.Usage() != want.Usage() {
 				t.Fatal("Await changed the committed terminal evidence")
 			}
 		})
@@ -825,7 +825,7 @@ func TestColdHandlesProjectOnlyCommittedTerminalResults(t *testing.T) {
 	if result, err := cold.Await(canceled); result.Valid() || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled cold read ignored its caller: valid=%t, %v", result.Valid(), err)
 	}
-	result := controlValue(cold.Await(ctx))
+	result := must(cold.Await(ctx))
 	if value, err := Result[string](result).Output(); err == nil || value != "" {
 		t.Fatalf("typed output silently accepted an incompatible wire value: %q, %v", value, err)
 	}
@@ -841,15 +841,15 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 	request := StartRequest[int]{ID: hostStartID()}
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	active := controlValue(runtime.Start(ctx, program, request))
+	active := must(runtime.Start(ctx, program, request))
 	waitForKernelStep(t, ctx, active, 1)
 	reader := kernelRuntime(t, Config{Store: store})
-	cold := controlValue(reader.Start(ctx, lifecycleEchoProgram(t, reader, "test.public.cancel"), request))
-	before := controlValue(runtime.Inspect(ctx, active.ID())).Head
+	cold := must(reader.Start(ctx, lifecycleEchoProgram(t, reader, "test.public.cancel"), request))
+	before := must(runtime.Inspect(ctx, active.ID())).Head
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("canceled-input")), Payload: controlValue(EncodePayload(42))}))
-	outcome := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`42`)))))
+	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("canceled-input")), Payload: must(EncodePayload(42))}))
+	outcome := must(NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`42`)))))
 	for _, handle := range []*Handle[int]{active, cold} {
 		if accepted, err := handle.DeliverSignals(canceled, signal); accepted || !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled delivery claimed admission: accepted=%t, %v", accepted, err)
@@ -879,13 +879,13 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 			}
 		}
 	}
-	if after := controlValue(runtime.Inspect(ctx, active.ID())).Head; after != before {
+	if after := must(runtime.Inspect(ctx, active.ID())).Head; after != before {
 		t.Fatalf("rejected commands advanced committed history from %d to %d", before, after)
 	}
 	if err := active.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(active.Await(ctx))
+	result := must(active.Await(ctx))
 	if output, err := result.Output(); err != nil || output != 42 {
 		t.Fatalf("rejected commands consumed the real answer: %d, %v", output, err)
 	}
@@ -896,7 +896,7 @@ func TestFailedSettlementRequiresDiagnosticAndKeepsDomainEvidenceSeparate(t *tes
 		t.Fatal(err)
 	}
 	for _, status := range []SettlementStatus{SettlementStatusSucceeded, SettlementStatusUnknown} {
-		settlement := controlValue(NewSettlement(status, controlValue(ParsePayload([]byte(`{"failure":"domain data"}`)))))
+		settlement := must(NewSettlement(status, must(ParsePayload([]byte(`{"failure":"domain data"}`)))))
 		if failure, present := settlement.Failure(); present || failure.Valid() {
 			t.Fatal("domain payload was mistaken for a definite-failure diagnostic")
 		}

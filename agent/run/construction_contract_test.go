@@ -68,8 +68,8 @@ func TestSnapshotDefectsEndTheProcess(t *testing.T) {
 	for _, mode := range []definitionDefect{snapshotInvalid, snapshotPanics} {
 		t.Run(string(mode), func(t *testing.T) {
 			runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
-			handle := controlValue(runtime.Start(t.Context(), defectiveProgram(t, runtime, mode), StartRequest[int]{ID: hostStartID()}))
-			failure, _ := controlValue(handle.Await(t.Context())).Termination().Failure()
+			handle := must(runtime.Start(t.Context(), defectiveProgram(t, runtime, mode), StartRequest[int]{ID: hostStartID()}))
+			failure, _ := must(handle.Await(t.Context())).Termination().Failure()
 			if failure.Code() != failureProcessSnapshotFailed.Code() {
 				t.Fatalf("defective snapshot ended with %+v", failure)
 			}
@@ -83,8 +83,8 @@ func TestRestoreDefectsNeverAcquireAWriter(t *testing.T) {
 			store := &integrityStore{}
 			runtime := kernelRuntime(t, Config{Store: store})
 			program := defectiveProgram(t, runtime, mode)
-			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: recordedNow()}
-			process := ProcessCheckpoint{Started: started, State: controlValue(NewExecutionState("test.defective", 0)), Progress: ProcessProgress{CommittedSteps: 1}}
+			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: recordedNow()}
+			process := ProcessCheckpoint{Started: started, State: must(NewExecutionState("test.defective", 0)), Progress: ProcessProgress{CommittedSteps: 1}}
 			store.log = Log{Root: started.Process, Entries: []Entry{{LSN: 4, Epoch: 1, Record: Checkpoint{Processes: []ProcessCheckpoint{process}}}}}
 			if handle, err := runtime.Recover(t.Context(), program, started.Process); err == nil || errors.Is(err, ErrInvalidLog) || handle != nil || store.appends != 0 {
 				t.Fatalf("defective restore resumed: handle=%v error=%v appends=%d", handle, err, store.appends)
@@ -108,7 +108,7 @@ const (
 func defectiveProgram(t *testing.T, runtime *Runtime, mode definitionDefect) Program[int, int] {
 	t.Helper()
 	definition := &defectiveDefinition{descriptor: kernelDescriptor(t, "test.defective"), mode: mode}
-	return controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	return must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 }
 
 type defectiveDefinition struct {
@@ -192,7 +192,7 @@ func TestRejectedRootRequestsDoNotAcquireExecutionAuthority(t *testing.T) {
 	if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: foregroundStartID()}); !errors.Is(err, ErrInvalidStartID) || handle != nil {
 		t.Fatalf("host start claimed the foreground scope: %v", err)
 	}
-	floating := controlValue(runtime.Build().Bind[float64, float64](BindingConfig{Definition: newTypedFixtureDefinition[float64](t, "test.float"), Revision: "one"}))
+	floating := must(runtime.Build().Bind[float64, float64](BindingConfig{Definition: newTypedFixtureDefinition[float64](t, "test.float"), Revision: "one"}))
 	id := hostStartID()
 	if handle, err := runtime.Start(t.Context(), floating, StartRequest[float64]{ID: id, Input: math.NaN()}); err == nil || handle != nil {
 		t.Fatal("unrepresentable input acquired a writer")
@@ -211,7 +211,7 @@ func TestRejectedRootRequestsDoNotAcquireExecutionAuthority(t *testing.T) {
 	if _, err := runtime.Recover(t.Context(), Program[int, int]{}, id.Root()); !errors.Is(err, ErrInvalidProgram) {
 		t.Fatalf("unbound program acquired a writer: %v", err)
 	}
-	child := controlValue(id.Root().Child(controlValue(ParseChildKey("child"))))
+	child := must(id.Root().Child(must(ParseChildKey("child"))))
 	if _, err := runtime.Recover(t.Context(), program, child); !errors.Is(err, ErrInvalidIdentity) {
 		t.Fatalf("child path acquired root authority: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestRecoveryCannotReplaceTheAcceptedProgram(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: store})
 	program := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
 	id := hostStartID()
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: id}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: id}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
@@ -249,7 +249,7 @@ func TestRecoveryCannotReplaceTheAcceptedProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
-	changed := controlValue(replacement.Build().Bind[int, int](BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.replacement")}, Revision: "two"}))
+	changed := must(replacement.Build().Bind[int, int](BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.replacement")}, Revision: "two"}))
 	if _, recoveryErr := replacement.Recover(ctx, changed, id.Root()); !errors.Is(recoveryErr, ErrInvalidProgram) {
 		t.Fatalf("recovery changed the program owning historical effects: %v", recoveryErr)
 	}

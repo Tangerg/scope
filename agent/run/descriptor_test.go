@@ -16,17 +16,17 @@ func TestDescriptorOwnsContractAndValidatesValues(t *testing.T) {
 	if !descriptor.Valid() || !descriptor.Digest().Valid() {
 		t.Fatalf("descriptor is not valid: %+v", descriptor)
 	}
-	if _, err := descriptor.AdmitInput(controlValue(EncodePayload(wireFixture{Message: "hello"}))); err != nil {
+	if _, err := descriptor.AdmitInput(must(EncodePayload(wireFixture{Message: "hello"}))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := descriptor.AdmitOutput(controlValue(ParsePayload([]byte(`{"message":false}`)))); !errors.Is(err, ErrInvalidPayload) {
+	if _, err := descriptor.AdmitOutput(must(ParsePayload([]byte(`{"message":false}`)))); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("AdmitOutput error = %v, want ErrInvalidPayload", err)
 	}
 	config := descriptorConfig(t)
-	config.OutputSchema = controlValue(jsonschema.For[struct {
+	config.OutputSchema = must(jsonschema.For[struct {
 		Count int `json:"count"`
 	}]())
-	if controlValue(NewDescriptor(config)).Digest() == descriptor.Digest() {
+	if must(NewDescriptor(config)).Digest() == descriptor.Digest() {
 		t.Fatal("descriptor digest did not change with output schema")
 	}
 }
@@ -50,12 +50,12 @@ func TestDescriptorDigestFollowsItsContract(t *testing.T) {
 		t.Fatal(unmarshalErr)
 	}
 	wire["description"] = "Changed descriptor."
-	changed := controlValue(jsonv2.Marshal(wire))
+	changed := must(jsonv2.Marshal(wire))
 	if err := jsonv2.Unmarshal(changed, &decoded); err != nil || decoded.Digest() == descriptor.Digest() {
 		t.Fatalf("changed contract kept its digest: %v", err)
 	}
 	wire["description"], wire["digest"] = descriptor.Description(), descriptor.Digest().String()
-	stored := controlValue(jsonv2.Marshal(wire))
+	stored := must(jsonv2.Marshal(wire))
 	if err := jsonv2.Unmarshal(stored, &decoded); !errors.Is(err, ErrInvalidDescriptor) {
 		t.Fatalf("stored descriptor digest error = %v, want ErrInvalidDescriptor", err)
 	}
@@ -106,7 +106,7 @@ func descriptorConfig(t *testing.T) DescriptorConfig {
 }
 
 func TestDescriptorDecodingEnforcesConstructionRules(t *testing.T) {
-	descriptor := controlValue(NewDescriptor(descriptorConfig(t)))
+	descriptor := must(NewDescriptor(descriptorConfig(t)))
 	for _, description := range []string{" leading", "", "trailing "} {
 		wire := descriptorConfig(t)
 		wire.SignalSchema = descriptor.SignalSchema()
@@ -130,23 +130,23 @@ func TestDescriptorDecodingEnforcesConstructionRules(t *testing.T) {
 
 func TestDescriptorSignalContractIsFrozenAndRequiredOnWire(t *testing.T) {
 	config := descriptorConfig(t)
-	rejecting := controlValue(NewDescriptor(config))
-	input := controlValue(EncodePayload(wireFixture{Message: "hello"}))
+	rejecting := must(NewDescriptor(config))
+	input := must(EncodePayload(wireFixture{Message: "hello"}))
 	if _, err := rejecting.AdmitSignal(input); !errors.Is(err, ErrSignalRejected) {
 		t.Fatalf("default Signal admission=%v", err)
 	}
 	config.SignalSchema = config.InputSchema
-	accepting := controlValue(NewDescriptor(config))
+	accepting := must(NewDescriptor(config))
 	if accepting.Digest() == rejecting.Digest() {
 		t.Fatal("signal policy is absent from descriptor identity")
 	}
 	if _, err := accepting.AdmitSignal(input); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := accepting.AdmitSignal(controlValue(EncodePayload(42))); !errors.Is(err, ErrSignalRejected) {
+	if _, err := accepting.AdmitSignal(must(EncodePayload(42))); !errors.Is(err, ErrSignalRejected) {
 		t.Fatalf("invalid Signal admission=%v", err)
 	}
-	data := controlValue(jsonv2.Marshal(accepting))
+	data := must(jsonv2.Marshal(accepting))
 	if accepting.Digest() != ComputeDigest(data) {
 		t.Fatal("descriptor identity differs from its wire contract")
 	}
@@ -162,19 +162,19 @@ func TestDescriptorSignalContractIsFrozenAndRequiredOnWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(wire, "signal_schema")
-	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(wire)), &restored); !errors.Is(err, ErrInvalidDescriptor) {
+	if err := jsonv2.Unmarshal(must(jsonv2.Marshal(wire)), &restored); !errors.Is(err, ErrInvalidDescriptor) {
 		t.Fatalf("missing signal contract accepted: %v", err)
 	}
 }
 
 func TestAdmissionIsLocalToOneImmutableValueAndContract(t *testing.T) {
 	d := kernelDescriptor(t, "test.admission")
-	input := controlValue(d.EncodeInput(7))
-	answer := controlValue(d.DecodeOutput[Payload](input))
-	signal := controlValue(d.AdmitSignal(answer))
+	input := must(d.EncodeInput(7))
+	answer := must(d.DecodeOutput[Payload](input))
+	signal := must(d.AdmitSignal(answer))
 	wait := kernelWait()
-	accepted := controlValue(wait.AdmitAnswer(signal))
-	if !input.Equal(accepted) || input.digest() != accepted.digest() || string(controlValue(jsonv2.Marshal(accepted))) != "7" {
+	accepted := must(wait.AdmitAnswer(signal))
+	if !input.Equal(accepted) || input.digest() != accepted.digest() || string(must(jsonv2.Marshal(accepted))) != "7" {
 		t.Fatal("admission changed the wire identity")
 	}
 	different := jsonschema.MustParse([]byte(`{"type":"integer","maximum":6}`))
@@ -184,7 +184,7 @@ func TestAdmissionIsLocalToOneImmutableValueAndContract(t *testing.T) {
 	}
 	wait.AnswerSchema = d.InputSchema()
 	wait.MaxAnswerBytes = 1
-	if _, err := wait.AdmitAnswer(controlValue(d.EncodeInput(77))); !errors.Is(err, ErrSignalRejected) {
+	if _, err := wait.AdmitAnswer(must(d.EncodeInput(77))); !errors.Is(err, ErrSignalRejected) {
 		t.Fatalf("checked answer bypassed the new byte limit: %v", err)
 	}
 	overwritten := accepted
@@ -194,7 +194,7 @@ func TestAdmissionIsLocalToOneImmutableValueAndContract(t *testing.T) {
 	if v, err := d.AdmitInput(overwritten); !errors.Is(err, ErrInvalidPayload) || v.Valid() {
 		t.Fatalf("overwriting a checked value retained its old admission: %v", err)
 	}
-	if got := controlValue(accepted.Decode[int]()); got != 7 {
+	if got := must(accepted.Decode[int]()); got != 7 {
 		t.Fatal("overwriting a copy changed the original")
 	}
 	if v, err := accepted.CheckedAgainst(jsonschema.Schema{}); !errors.Is(err, jsonschema.ErrInvalid) || v.Valid() {
@@ -209,7 +209,7 @@ func TestAdmissionDoesNotKeepValidatorsAlive(t *testing.T) {
 	if witness.Value().Valid() {
 		t.Fatal("retaining a payload pinned its validator")
 	}
-	if got := controlValue(value.Decode[int]()); got != 7 {
+	if got := must(value.Decode[int]()); got != 7 {
 		t.Fatal("collecting a validator changed the payload")
 	}
 	small := jsonschema.MustParse([]byte(`{"type":"integer","maximum":6}`))
@@ -222,12 +222,12 @@ func TestAdmissionDoesNotKeepValidatorsAlive(t *testing.T) {
 func checkWithTransientContract(t *testing.T) (Payload, jsonschema.WeakSchema) {
 	t.Helper()
 	contract := jsonschema.MustParse([]byte(`{"title":"short lived","type":"integer","minimum":7}`))
-	v := controlValue(controlValue(EncodePayload(7)).CheckedAgainst(contract))
+	v := must(must(EncodePayload(7)).CheckedAgainst(contract))
 	return v, contract.Weak()
 }
 
 func TestAdmissionCopiesCanUseDifferentContractsConcurrently(t *testing.T) {
-	input := controlValue(kernelDescriptor(t, "test.parallel").EncodeInput(7))
+	input := must(kernelDescriptor(t, "test.parallel").EncodeInput(7))
 	lower := jsonschema.MustParse([]byte(`{"minimum":7}`))
 	higher := jsonschema.MustParse([]byte(`{"minimum":8}`))
 	var group sync.WaitGroup

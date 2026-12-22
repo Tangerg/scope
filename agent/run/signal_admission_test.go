@@ -26,30 +26,30 @@ func TestSignalAdmissionReachesStep(t *testing.T) {
 				}
 				return Complete(2, turn.Messages.At(0).(Signal).Payload())
 			}}
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "test"}))
-			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "test"}))
+			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			waitForKernelStep(t, ctx, handle, 1)
 			if err := handle.Pause(ctx, "collect both signals"); err != nil {
 				t.Fatal(err)
 			}
-			payload := controlValue(EncodePayload(42))
-			ordinary := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("ordinary")), Payload: payload}))
-			answer := controlValue(answerSignal(kernelWait().Key, payload))
+			payload := must(EncodePayload(42))
+			ordinary := must(NewSignal(SignalConfig{ID: must(ParseSignalID("ordinary")), Payload: payload}))
+			answer := must(answerSignal(kernelWait().Key, payload))
 			if accepted, err := handle.DeliverSignals(ctx, ordinary, answer); err != nil || !accepted {
 				t.Fatalf("admitted=%t error=%v", accepted, err)
 			}
 			if source != "live" {
-				log := controlValue(runtime.History(ctx, handle.ID()))
+				log := must(runtime.History(ctx, handle.ID()))
 				records := make([]Record, 0, len(log.Entries)+1)
 				for _, entry := range log.Entries {
 					records = append(records, entry.Record)
 				}
 				if source == "checkpoint" {
-					state := controlValue(restoreTree(ctx, runtime.config.ProgramResolver, program.Erase(), log))
-					records = append(records, controlValue(state.checkpoint()))
+					state := must(restoreTree(ctx, runtime.config.ProgramResolver, program.Erase(), log))
+					records = append(records, must(state.checkpoint()))
 				}
 				store := NewMemoryStore()
-				wire := controlValue(jsonv2.Marshal(controlValue(NewBatch(log.Root, 0, 0, records...)).Entries()))
+				wire := must(jsonv2.Marshal(must(NewBatch(log.Root, 0, 0, records...)).Entries()))
 				var restored []Entry
 				if err := jsonv2.Unmarshal(wire, &restored); err != nil {
 					t.Fatal(err)
@@ -57,16 +57,16 @@ func TestSignalAdmissionReachesStep(t *testing.T) {
 				for index := range restored {
 					records[index] = restored[index].Record
 				}
-				if err := store.Append(ctx, controlValue(NewBatch(log.Root, 0, 0, records...))); err != nil {
+				if err := store.Append(ctx, must(NewBatch(log.Root, 0, 0, records...))); err != nil {
 					t.Fatal(err)
 				}
 				replacement := kernelRuntime(t, Config{Store: store})
-				handle = controlValue(replacement.Recover(ctx, program, log.Root))
+				handle = must(replacement.Recover(ctx, program, log.Root))
 			}
 			if err := handle.Resume(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if output := controlValue(controlValue(handle.Await(ctx)).Output()); output != 42 {
+			if output := must(must(handle.Await(ctx)).Output()); output != 42 {
 				t.Fatalf("forwarded output = %d", output)
 			}
 			if ordinary.Payload().checked.Value().Valid() || answer.Payload().checked.Value().Valid() {
@@ -87,17 +87,17 @@ func TestSignalAdmissionReachesStep(t *testing.T) {
 }
 
 func BenchmarkSignalForwarding(b *testing.B) {
-	schema := controlValue(jsonschema.For[[]int]())
-	d := controlValue(NewDescriptor(DescriptorConfig{Name: "test.forward", Description: "Forward to an identical output contract.", InputSchema: schema, OutputSchema: schema, SignalSchema: schema}))
-	program := controlValue(kernelRuntime(b, Config{}).Build().Bind[[]int, []int](BindingConfig{Definition: &boundaryDefinition{descriptor: d}, Revision: "test"}))
+	schema := must(jsonschema.For[[]int]())
+	d := must(NewDescriptor(DescriptorConfig{Name: "test.forward", Description: "Forward to an identical output contract.", InputSchema: schema, OutputSchema: schema, SignalSchema: schema}))
+	program := must(kernelRuntime(b, Config{}).Build().Bind[[]int, []int](BindingConfig{Definition: &boundaryDefinition{descriptor: d}, Revision: "test"}))
 	process := newProcessState(Started{Process: hostStartID().Root(), Program: program.Ref()})
 	process.program = program.Erase()
-	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("array")), Payload: controlValue(EncodePayload(make([]int, 1024)))}))
-	tree := &treeWriter{state: &treeState{limits: DefaultTreeLimits()}}
+	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("array")), Payload: must(EncodePayload(make([]int, 1024)))}))
+	writer := &treeWriter{state: &treeState{limits: DefaultTreeLimits()}}
 	b.ReportAllocs()
 	delivery := signalCommand(signalBatch{signal}.unadmitted)
 	for b.Loop() {
-		records := controlValue(delivery.records(tree, process))
-		controlValue(d.AdmitOutput(records[0].(SignalAdmitted).Signal.Payload()))
+		records := must(delivery.records(writer, process))
+		must(d.AdmitOutput(records[0].(SignalAdmitted).Signal.Payload()))
 	}
 }

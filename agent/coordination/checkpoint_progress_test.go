@@ -19,13 +19,13 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 		programs := resolver{}
 		config := run.Config{Store: store, ProgramResolver: programs, CheckpointInterval: 1}
 		runtime := conformancetest.Runtime(t, config)
-		gate := require(CompileInputGate[string, string](runtime.Build(), InputGateConfig{Name: "test.handoff_gate", Description: "Wait for an answer."}))
+		gate := must(CompileInputGate[string, string](runtime.Build(), InputGateConfig{Name: "test.handoff_gate", Description: "Wait for an answer."}))
 		programs[gate.Ref()] = gate.Erase()
-		contest := require(CompileFirstSuccess(runtime.Build(), FirstSuccessConfig{Name: "test.handoff_race", Description: "Choose a candidate.", MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
-		key := require(run.ParseChildKey("only"))
+		contest := must(CompileFirstSuccess(runtime.Build(), FirstSuccessConfig{Name: "test.handoff_race", Description: "Choose a candidate.", MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
+		key := must(run.ParseChildKey("only"))
 		question := strings.Repeat("handoff-question", 512)
-		spec := run.ChildSpec{Key: key, Program: gate.Ref(), Input: require(run.EncodePayload(question))}
-		handle := require(runtime.Start(t.Context(), contest, run.StartRequest[[]run.ChildSpec]{ID: run.StartID{Scope: "test", Key: "handoff"}, Input: []run.ChildSpec{spec}}))
+		spec := run.ChildSpec{Key: key, Program: gate.Ref(), Input: must(run.EncodePayload(question))}
+		handle := must(runtime.Start(t.Context(), contest, run.StartRequest[[]run.ChildSpec]{ID: run.StartID{Scope: "test", Key: "handoff"}, Input: []run.ChildSpec{spec}}))
 		synctest.Wait()
 		cut, found, err := store.Load(t.Context(), handle.ID())
 		if err != nil || !found || len(cut.Entries) == 0 {
@@ -46,8 +46,8 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		reopened := conformancetest.Runtime(t, config)
-		recovered := require(reopened.Recover(t.Context(), contest, handle.ID()))
-		id := require(handle.ID().Child(key))
+		recovered := must(reopened.Recover(t.Context(), contest, handle.ID()))
+		id := must(handle.ID().Child(key))
 		gateHandle, found := reopened.Process(id)
 		if !found {
 			t.Fatal("recovery lost the candidate")
@@ -59,27 +59,27 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 		if err := gateHandle.Answer(t.Context(), wait.Key, "accepted"); err != nil {
 			t.Fatal(err)
 		}
-		result := require(require(recovered.Await(t.Context())).Output())
+		result := must(must(recovered.Await(t.Context())).Output())
 		if result.Winner == nil || *result.Winner != 0 || len(result.Candidates) != 1 || !result.Candidates[0].Outcome.Valid() {
 			t.Fatal("restored competition lost the winning outcome")
 		}
 		output, ok := result.Candidates[0].Outcome.Output()
-		if !ok || require(output.Decode[string]()) != "accepted" {
+		if !ok || must(output.Decode[string]()) != "accepted" {
 			t.Fatal("winner lost the admitted answer")
 		}
 	})
 }
 
 func TestInputGatePublishesAnExplicitNullQuestion(t *testing.T) {
-	schema := require(jsonschema.Parse([]byte(`{"type":["string","null"]}`)))
-	gate := require(CompileInputGate[run.Payload, run.Payload](conformancetest.Build, InputGateConfig{Name: "test.null_question", Description: "Ask a nullable question.", RequestSchema: schema, AnswerSchema: schema}))
-	question := require(run.EncodePayload((*string)(nil)))
-	execution := require(gate.Definition().Start(question))
-	waits := require(execution.Step(t.Context(), turn(1))).Waits()
+	schema := must(jsonschema.Parse([]byte(`{"type":["string","null"]}`)))
+	gate := must(CompileInputGate[run.Payload, run.Payload](conformancetest.Build, InputGateConfig{Name: "test.null_question", Description: "Ask a nullable question.", RequestSchema: schema, AnswerSchema: schema}))
+	question := must(run.EncodePayload((*string)(nil)))
+	execution := must(gate.Definition().Start(question))
+	waits := must(execution.Step(t.Context(), turn(1))).Waits()
 	if len(waits) != 1 || !waits[0].Question.Equal(question) {
 		t.Fatal("explicit null question was treated as a missing one")
 	}
-	state := require(execution.Snapshot())
+	state := must(execution.Snapshot())
 	if _, err := gate.Definition().Restore(t.Context(), runtest.RestorePoint(question, state, turn(1).Process, turn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Error("a wait-only input gate acquired an effect", err)
 	}

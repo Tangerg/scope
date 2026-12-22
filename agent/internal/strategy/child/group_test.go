@@ -21,9 +21,9 @@ func TestGroupRoutesEachAnswerOnceAcrossRestore(t *testing.T) {
 	answers := make([]run.Message, count)
 	var group Group
 	for position := range count {
-		spec := run.ChildSpec{Key: value(key(position)), Program: program, Input: value(run.EncodePayload(position))}
-		value(group.Start(parent, spec))
-		id := value(parent.Child(spec.Key))
+		spec := run.ChildSpec{Key: must(key(position)), Program: program, Input: must(run.EncodePayload(position))}
+		must(group.Start(parent, spec))
+		id := must(parent.Child(spec.Key))
 		answers[position] = run.Exit{Child: id, Termination: finished}
 		if position%3 == 0 {
 			answers[position] = run.StartRejection{Child: id, Failure: refusal}
@@ -41,7 +41,7 @@ func TestGroupRoutesEachAnswerOnceAcrossRestore(t *testing.T) {
 		t.Fatal("one answer did not close exactly its child")
 	}
 
-	snapshot := value(jsonv2.Marshal(group))
+	snapshot := must(jsonv2.Marshal(group))
 	if err := jsonv2.Unmarshal(snapshot, &group); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestGroupRoutesEachAnswerOnceAcrossRestore(t *testing.T) {
 
 func BenchmarkGroupSnapshot(b *testing.B) {
 	group := NewGroup(slices.Repeat([]Invocation{Open(run.ProcessID{})}, 128)...)
-	wire := value(jsonv2.Marshal(group))
+	wire := must(jsonv2.Marshal(group))
 	b.Run("encode", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {

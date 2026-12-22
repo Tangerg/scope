@@ -31,12 +31,12 @@ type WriterError struct {
 	cause   error
 }
 
-func (r *WriterError) Error() string {
-	return fmt.Sprintf("run: writer for %s stopped at %d: %v", r.root, r.head, r.cause)
+func (w *WriterError) Error() string {
+	return fmt.Sprintf("run: writer for %s stopped at %d: %v", w.root, w.head, w.cause)
 }
 
-func (r *WriterError) Unwrap() error                { return r.cause }
-func (r *WriterError) Root() ProcessID              { return r.root }
-func (r *WriterError) Epoch() Epoch                 { return r.epoch }
-func (r *WriterError) Head() LSN                    { return r.head }
-func (r *WriterError) PendingEffectIDs() []EffectID { return slices.Clone(r.pending) }
+func (w *WriterError) Unwrap() error                { return w.cause }
+func (w *WriterError) Root() ProcessID              { return w.root }
+func (w *WriterError) Epoch() Epoch                 { return w.epoch }
+func (w *WriterError) Head() LSN                    { return w.head }
+func (w *WriterError) PendingEffectIDs() []EffectID { return slices.Clone(w.pending) }

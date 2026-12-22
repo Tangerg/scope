@@ -18,9 +18,9 @@ func BenchmarkPlanningObservation(b *testing.B) {
 			observed := mustWorldState(b, facts...)
 			config := validationConfig(b)
 			config.Goal = mustGoal(b, facts...)
-			current := planningValue(validationDefinition(config))
-			instance := execution{definition: current, input: planningValue(run.EncodePayload("work")), state: executionState{Sensing: true}}
-			process := planningValue(validationTurn(1).Process.Child(planningValue(instance.state.childKey())))
+			current := must(validationDefinition(config))
+			instance := execution{definition: current, input: must(run.EncodePayload("work")), state: executionState{Sensing: true}}
+			process := must(validationTurn(1).Process.Child(must(instance.state.childKey())))
 			reply := validationTurn(2, run.Exit{Child: process, Termination: completedWith(observed)})
 			b.ReportAllocs()
 			for b.Loop() {

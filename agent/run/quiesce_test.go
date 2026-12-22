@@ -30,17 +30,17 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 		release := sync.OnceFunc(func() { close(joining.proceed) })
 		defer release()
 		waiting := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
-		slow := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: joining, Revision: "child"}))
+		slow := must(runtime.Build().Bind[int, int](BindingConfig{Definition: joining, Revision: "child"}))
 		children := []Program[Payload, Payload]{waiting.Erase(), slow.Erase()}
-		parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+		parent := must(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: children},
 			Children:   children,
 			Revision:   "parent",
 		}))
 		ctx := t.Context()
-		handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
+		handle := must(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
 		<-joining.entered
-		observed := controlValue(runtime.Inspect(ctx, handle.ID()))
+		observed := must(runtime.Inspect(ctx, handle.ID()))
 		if _, held, err := handle.TryQuiesce(ctx, observed, "joining"); err != nil || held {
 			t.Fatalf("capture crossed unfinished child admission: held=%t err=%v", held, err)
 		}
@@ -49,7 +49,7 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 		if _, held, err := handle.TryQuiesce(ctx, observed, "stale"); err != nil || held {
 			t.Fatalf("stale observation changed the tree: held=%t err=%v", held, err)
 		}
-		parked := controlValue(runtime.Inspect(ctx, handle.ID()))
+		parked := must(runtime.Inspect(ctx, handle.ID()))
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		if _, _, err := handle.TryQuiesce(canceled, parked, "canceled"); !errors.Is(err, context.Canceled) {
@@ -59,7 +59,7 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 		if err != nil || !held {
 			t.Fatalf("quiesce parked tree: held=%t err=%v", held, err)
 		}
-		view := controlValue(cut.Inspect())
+		view := must(cut.Inspect())
 		if view.Epoch != handle.Epoch() || len(view.Processes) != 3 {
 			t.Fatalf("incomplete cut: %+v", view)
 		}
@@ -83,7 +83,7 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 		if err := handle.Resume(ctx); err != nil {
 			t.Fatal(err)
 		}
-		live := controlValue(runtime.History(ctx, handle.ID()))
+		live := must(runtime.History(ctx, handle.ID()))
 		if live.Head() <= cut.Head() {
 			t.Fatal("resuming failed to advance past the captured head")
 		}

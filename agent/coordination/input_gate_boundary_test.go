@@ -13,7 +13,7 @@ import (
 )
 
 func TestInputGateValidatesAnswerLimitAtCompilation(t *testing.T) {
-	schema := require(jsonschema.For[string]())
+	schema := must(jsonschema.For[string]())
 	for _, maximum := range []int{-1, 0, 1, run.MaxPayloadBytes, run.MaxPayloadBytes + 1} {
 		program, err := CompileInputGate[string, string](conformancetest.Build, InputGateConfig{
 			Name: "test.input_limit", Description: "Admit only deliverable answers.",
@@ -31,21 +31,21 @@ func TestInputGateValidatesAnswerLimitAtCompilation(t *testing.T) {
 
 func TestInputGateAdmittedMaximumAnswerCompletes(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
-	program := require(CompileInputGate[string, string](runtime.Build(), InputGateConfig{
+	program := must(CompileInputGate[string, string](runtime.Build(), InputGateConfig{
 		Name: "test.input_maximum", Description: "Return the admitted answer without another envelope.",
 		MaxAnswerBytes: inputGateTestAnswerBytes,
 	}))
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	handle := require(runtime.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "question"}))
+	handle := must(runtime.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "question"}))
 	wait := waitFor(t, runtime, handle.ID())
 	answer := strings.Repeat("a", inputGateTestAnswerBytes-2)
-	payload := require(run.EncodePayload(answer))
-	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("delivery-specific-identity")), Wait: wait.Key, Payload: payload}))
+	payload := must(run.EncodePayload(answer))
+	signal := must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("delivery-specific-identity")), Wait: wait.Key, Payload: payload}))
 	if accepted, err := handle.DeliverSignals(ctx, signal); !accepted || err != nil {
 		t.Fatalf("maximum answer admission: accepted=%v error=%v", accepted, err)
 	}
-	result := require(handle.Await(ctx))
+	result := must(handle.Await(ctx))
 	output, err := result.Output()
 	if err != nil || output != answer {
 		t.Fatalf("admitted maximum answer was not delivered: status=%s error=%v", result.Termination().Status(), err)

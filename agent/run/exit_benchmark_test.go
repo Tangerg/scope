@@ -10,23 +10,23 @@ func BenchmarkExitReadiness(b *testing.B) {
 	for _, count := range []int{0, 16, 512, 4096} {
 		b.Run(strconv.Itoa(count), func(b *testing.B) {
 			runtime := kernelRuntime(b, Config{})
-			root := controlValue(ParseProcessID("root"))
+			root := must(ParseProcessID("root"))
 			parent := newProcessState(Started{Process: root})
-			tree := newTreeWriter(b.Context(), runtime, &treeState{root: root, rootProcess: parent})
-			b.Cleanup(tree.cancel)
-			key := controlValue(ParseChildKey("finished"))
-			child := newProcessState(Started{Process: controlValue(root.Child(key))})
+			writer := newTreeWriter(b.Context(), runtime, &treeState{root: root, rootProcess: parent})
+			b.Cleanup(writer.cancel)
+			key := must(ParseChildKey("finished"))
+			child := newProcessState(Started{Process: must(root.Child(key))})
 			parent.retain(key, child)
-			child.terminate(Termination{output: controlValue(EncodePayload(42))})
-			call := controlValue(NewDispatcherEffect(nullPayload, replayNever))
+			child.terminate(Termination{output: must(EncodePayload(42))})
+			call := must(NewDispatcherEffect(nullPayload, replayNever))
 			for i := range count {
 				id := EffectID{Process: root, Step: 1, Index: uint32(i)}
 				parent.prepare(id.Position(), call, Settlement{}, count)
-				tree.jobs[id] = &dispatchJob{}
+				writer.jobs[id] = &dispatchJob{}
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if !tree.readyToExit(child) {
+				if !writer.readyToExit(child) {
 					b.Fatal("unrelated work blocked exit")
 				}
 			}

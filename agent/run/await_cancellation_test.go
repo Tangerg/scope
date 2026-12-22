@@ -16,13 +16,13 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				log := integrityInitialLog(t)
-				state := controlValue(log.fold(nil))
-				tree := newTreeWriter(t.Context(), nil, state)
-				defer tree.cancel()
+				state := must(log.fold(nil))
+				writer := newTreeWriter(t.Context(), nil, state)
+				defer writer.cancel()
 				process := state.rootProcess
-				handle := &Handle[string]{writer: tree, process: process, id: log.Root, epoch: state.epoch}
+				handle := &Handle[string]{writer: writer, process: process, id: log.Root, epoch: state.epoch}
 				terminal := Termination{output: process.started.Input}
-				var decision Record = Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, terminal.output)), At: recordedNow()}
+				var decision Record = Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, terminal.output)), At: recordedNow()}
 				if canceled {
 					terminal = Termination{cause: TerminationCauseHostCancellation, reason: "host canceled"}
 					decision = ControlRequested{Process: log.Root, Kind: ControlKindCancel, Reason: terminal.reason, At: process.started.At}
@@ -44,7 +44,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 
 				// Publication selects the terminal wake-up before cancellation,
 				// while the writer lock keeps the result snapshot unreadable.
-				tree.mu.Lock()
+				writer.mu.Lock()
 				var commitErr error
 				for _, entry := range finished.Entries[len(log.Entries):] {
 					if _, commitErr = state.fold(entry); commitErr != nil {
@@ -52,7 +52,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 					}
 				}
 				cancel()
-				tree.mu.Unlock()
+				writer.mu.Unlock()
 				<-returned
 				if commitErr != nil {
 					t.Fatal(commitErr)
@@ -60,7 +60,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 				if result.Valid() || !errors.Is(awaitErr, context.Canceled) {
 					t.Fatalf("canceled observer received terminal evidence: valid=%t error=%v", result.Valid(), awaitErr)
 				}
-				observed := controlValue(handle.Await(t.Context()))
+				observed := must(handle.Await(t.Context()))
 				if !observed.Valid() || !observed.Termination().equal(terminal) {
 					t.Fatalf("observer cancellation changed the committed outcome: %+v", observed)
 				}

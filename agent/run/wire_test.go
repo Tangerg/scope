@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-var nullPayload = controlValue(ParsePayload([]byte("null")))
+var nullPayload = must(ParsePayload([]byte("null")))
 
 type wireFixture struct {
 	Message string `json:"message"`
@@ -40,7 +40,7 @@ func TestPayloadOwnsNormalizedJSON(t *testing.T) {
 			}
 			copyOfJSON := input.JSON()
 			copyOfJSON[0] = '['
-			clear(controlValue(jsonv2.Marshal(input)))
+			clear(must(jsonv2.Marshal(input)))
 			if got := string(input.JSON()); got != `{"message":"hello"}` {
 				t.Fatalf("Payload shared returned bytes: %s", got)
 			}
@@ -125,7 +125,7 @@ func TestTextBearingProtocolConstructorsRejectInvalidUTF8(t *testing.T) {
 	if ValidTerminationReason(invalid) {
 		t.Fatal("control reason accepted invalid text")
 	}
-	if _, err := NewDescriptor(DescriptorConfig{Name: "test", Description: invalid, InputSchema: controlValue(jsonschema.For[wireFixture]()), OutputSchema: controlValue(jsonschema.For[wireFixture]())}); !errors.Is(err, ErrInvalidDescriptor) {
+	if _, err := NewDescriptor(DescriptorConfig{Name: "test", Description: invalid, InputSchema: must(jsonschema.For[wireFixture]()), OutputSchema: must(jsonschema.For[wireFixture]())}); !errors.Is(err, ErrInvalidDescriptor) {
 		t.Fatalf("Descriptor accepted invalid text: %v", err)
 	}
 }
@@ -143,8 +143,8 @@ func TestCanonicalPayloadBytes(t *testing.T) {
 		if err != nil || string(input.JSON()) != test.canonical {
 			t.Fatalf("canonical(%s) = %s, %v; want %s", test.source, input.JSON(), err, test.canonical)
 		}
-		want := controlValue(jsonv2.Marshal(json.RawMessage(test.canonical)))
-		if got := controlValue(jsonv2.Marshal(input)); string(got) != string(want) {
+		want := must(jsonv2.Marshal(json.RawMessage(test.canonical)))
+		if got := must(jsonv2.Marshal(input)); string(got) != string(want) {
 			t.Fatalf("encoded payload %s, want %s", got, want)
 		}
 	}
@@ -175,7 +175,7 @@ func TestStoredEntrySchemaKeepsEveryCoordinate(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := EncodedEntry{LSN: 2, Epoch: 1, Kind: RecordKindActivated, Body: json.RawMessage(`{}`)}
-	if err := schema.Validate(controlValue(jsonv2.Marshal(entry))); err != nil {
+	if err := schema.Validate(must(jsonv2.Marshal(entry))); err != nil {
 		t.Fatal(err)
 	}
 	if err := schema.Validate([]byte(`{"lsn":2,"kind":"activated","body":{}}`)); err == nil {

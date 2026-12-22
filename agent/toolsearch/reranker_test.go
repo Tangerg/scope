@@ -19,7 +19,7 @@ func (s shortlistFunc) Search(ctx context.Context, query string, candidates inte
 }
 
 func TestDecisionSearchOnlyEvaluatesShortlistedTools(t *testing.T) {
-	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "lookup", Description: "Lookup orders"}, {Name: "archive", Description: "Archive orders"}, {Name: "quote", Description: "Quote a poem"}}))
+	candidates := must(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "lookup", Description: "Lookup orders"}, {Name: "archive", Description: "Archive orders"}, {Name: "quote", Description: "Quote a poem"}}))
 	var calls int
 	model := decision.ModelFunc(func(_ context.Context, request decision.Request) (*decision.Response, error) {
 		calls++
@@ -31,7 +31,7 @@ func TestDecisionSearchOnlyEvaluatesShortlistedTools(t *testing.T) {
 			{Name: "lookup", Predicate: new(decision.Probability(0.9))},
 		}}, nil
 	})
-	search := exampleValue(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: model, Threshold: 0.7}))
+	search := must(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: model, Threshold: 0.7}))
 	got, err := search.Search(t.Context(), "Orders", candidates)
 	if err != nil || !slices.Equal(got, []string{"lookup"}) || calls != 1 {
 		t.Fatalf("search: %v, %v, calls=%d", got, err, calls)
@@ -43,14 +43,14 @@ func TestDecisionSearchOnlyEvaluatesShortlistedTools(t *testing.T) {
 }
 
 func TestDecisionCorrelatesAnswersWithTheSubmittedShortlist(t *testing.T) {
-	directory := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "weather"}}))
+	directory := must(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "weather"}}))
 	model := decision.ModelFunc(func(_ context.Context, request decision.Request) (*decision.Response, error) {
 		question := request.Question(0)
 		question.Name = "other"
-		request = exampleValue(decision.NewRequest(request.Input(), []decision.Question{question}))
+		request = must(decision.NewRequest(request.Input(), []decision.Question{question}))
 		return decision.NewResponse([]decision.Answer{{Name: request.Question(0).Name, Predicate: new(decision.Probability(1))}}, nil)
 	})
-	search := exampleValue(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: model}))
+	search := must(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: model}))
 	hits, err := search.Search(t.Context(), "weather", directory)
 	if !errors.Is(err, decision.ErrInvalidResponse) || len(hits) != 0 {
 		t.Fatalf("substituted answer returned %v, %v", hits, err)
@@ -58,12 +58,12 @@ func TestDecisionCorrelatesAnswersWithTheSubmittedShortlist(t *testing.T) {
 }
 
 func TestDecisionSearchReportsInvalidHitsAndUnavailableJudgment(t *testing.T) {
-	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "lookup", Description: "Open a record"}}))
+	candidates := must(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "lookup", Description: "Open a record"}}))
 	refuse := decision.ModelFunc(func(_ context.Context, _ decision.Request) (*decision.Response, error) {
 		return &decision.Response{Answers: []decision.Answer{{Name: "lookup", Refusal: &decision.Refusal{}}}}, nil
 	})
 	for _, names := range [][]string{{"wrong"}, {"lookup", "lookup"}, make([]string, 33), {"lookup"}} {
-		search := exampleValue(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: refuse,
+		search := must(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: refuse,
 			Shortlist: shortlistFunc(func(context.Context, string, interaction.ToolDirectory) ([]string, error) { return names, nil }),
 		}))
 		if hits, err := search.Search(t.Context(), "lookup", candidates); hits != nil || err == nil {
@@ -78,7 +78,7 @@ func TestDecisionSearchReportsInvalidHitsAndUnavailableJudgment(t *testing.T) {
 		{decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) { return nil, failed }), failed},
 		{decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) { return &decision.Response{}, nil }), decision.ErrInvalidResponse},
 	} {
-		search := exampleValue(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: test.model}))
+		search := must(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: test.model}))
 		if _, err := search.Search(t.Context(), "lookup", candidates); !errors.Is(err, test.want) {
 			t.Fatalf("judge failure: %v", err)
 		}

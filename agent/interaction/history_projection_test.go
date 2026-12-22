@@ -31,7 +31,7 @@ func toolRoundHistory(t testing.TB, rounds int) (*run.Runtime, run.Program[Input
 	program := compileTest(t, runtime, Config{Model: CallModel(model), Tools: toolSetTest(t, echo)})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	return runtime, program, mustValue(runtime.History(t.Context(), handle.ID()))
+	return runtime, program, must(runtime.History(t.Context(), handle.ID()))
 }
 
 func roundEntries(rounds []RoundResults) [][]ResultEntry {
@@ -61,7 +61,7 @@ func TestHistoryProjectionSeparatesStoresWithIdenticalCoordinates(t *testing.T) 
 	history := func(runtime *run.Runtime) run.Log {
 		handle := startInteraction(t, runtime, program)
 		awaitOutput(t, handle)
-		return mustValue(runtime.History(t.Context(), handle.ID()))
+		return must(runtime.History(t.Context(), handle.ID()))
 	}
 	a, b := history(first), history(second)
 	if a.Root != b.Root || a.Head() != b.Head() || a.Epoch() != b.Epoch() {
@@ -71,7 +71,7 @@ func TestHistoryProjectionSeparatesStoresWithIdenticalCoordinates(t *testing.T) 
 		log  run.Log
 		want string
 	}{{a, "red"}, {b, "blue"}, {a, "red"}} {
-		rounds := mustValue(ProjectHistory(test.log, program.Ref())).SettledResults()
+		rounds := must(ProjectHistory(test.log, program.Ref())).SettledResults()
 		if got := rounds[0].Entries()[0].Call.ID; got != test.want {
 			t.Fatalf("tool call = %q, want %q", got, test.want)
 		}
@@ -80,7 +80,7 @@ func TestHistoryProjectionSeparatesStoresWithIdenticalCoordinates(t *testing.T) 
 
 func TestHistoryProjectionOwnsOneSnapshot(t *testing.T) {
 	_, program, log := toolRoundHistory(t, 3)
-	projection := mustValue(ProjectHistory(log, program.Ref()))
+	projection := must(ProjectHistory(log, program.Ref()))
 	rounds := projection.SettledResults()
 	if len(rounds) != 3 {
 		t.Fatalf("complete history projected %d rounds", len(rounds))
@@ -104,11 +104,11 @@ func TestHistoryProjectionOwnsOneSnapshot(t *testing.T) {
 
 func TestHistoryProjectionAttributesEachToolEffectToItsProposal(t *testing.T) {
 	_, program, log := toolRoundHistory(t, 2)
-	projection := mustValue(ProjectHistory(log, program.Ref()))
+	projection := must(ProjectHistory(log, program.Ref()))
 	var attributed []string
 	for _, intent := range loggedIntents(log) {
 		attribution, found := projection.ToolAttribution(intent.ID)
-		if _, isTool := mustValue(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); isTool != found {
+		if _, isTool := must(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); isTool != found {
 			t.Fatalf("Effect %s attributed=%t, Tool call=%t", intent.ID, found, isTool)
 		}
 		if found {
@@ -125,7 +125,7 @@ func TestHistoryProjectionAttributesEachToolEffectToItsProposal(t *testing.T) {
 
 func TestTranscriptReadOwnsItsProposalAndResults(t *testing.T) {
 	_, program, log := toolRoundHistory(t, 1)
-	projection := mustValue(ProjectHistory(log, program.Ref()))
+	projection := must(ProjectHistory(log, program.Ref()))
 	first := projection.ToolTranscript(log.Root)
 	want := []chat.Message{first[0].Clone(), first[1].Clone()}
 	first[0].Parts[0].ToolCall.Name = "edited"
@@ -142,7 +142,7 @@ func TestTranscriptReadOwnsItsProposalAndResults(t *testing.T) {
 func BenchmarkSettledResultsReread(b *testing.B) {
 	const rounds = 16
 	_, program, log := toolRoundHistory(b, rounds)
-	projection := mustValue(ProjectHistory(log, program.Ref()))
+	projection := must(ProjectHistory(log, program.Ref()))
 	if got := projection.SettledResults(); len(got) != rounds {
 		b.Fatalf("got %d rounds, want %d", len(got), rounds)
 	}

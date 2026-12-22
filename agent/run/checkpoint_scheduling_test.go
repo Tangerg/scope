@@ -24,11 +24,11 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
-			input := controlValue(EncodePayload(0))
-			effect := controlValue(NewDispatcherEffect(input, replayNever))
-			settlement := controlValue(NewSettlement(SettlementStatusSucceeded, input))
-			transition := controlValue(Yield(0, []Effect{effect}))
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+			input := must(EncodePayload(0))
+			effect := must(NewDispatcherEffect(input, replayNever))
+			settlement := must(NewSettlement(SettlementStatusSucceeded, input))
+			transition := must(Yield(0, []Effect{effect}))
+			program := must(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_priority"), step: func(context.Context, Turn) (Transition, error) {
 					return transition, nil
 				}},
@@ -38,8 +38,8 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			}))
 			root := hostStartID().Root()
 			started := Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			initial := controlValue(NewBatch(root, 0, 0, started, Activated{}))
-			committed := controlValue(NewBatch(root, 1, 2, Stepped{Process: root, Step: 1, Transition: transition, At: started.At}))
+			initial := must(NewBatch(root, 0, 0, started, Activated{}))
+			committed := must(NewBatch(root, 1, 2, Stepped{Process: root, Step: 1, Transition: transition, At: started.At}))
 			for _, batch := range []Batch{initial, committed} {
 				if err := store.Append(t.Context(), batch); err != nil {
 					t.Fatal(err)
@@ -49,29 +49,29 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			if err != nil || !found {
 				t.Fatal(found, err)
 			}
-			state := controlValue(restoreTree(t.Context(), runtime.config.ProgramResolver, program.Erase(), log))
+			state := must(restoreTree(t.Context(), runtime.config.ProgramResolver, program.Erase(), log))
 			host, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			tree := newTreeWriter(host, runtime, state)
-			defer tree.stop()
-			tree.checkpointAfter = 1
-			_, stopDispatch := context.WithCancel(tree.ctx)
+			writer := newTreeWriter(host, runtime, state)
+			defer writer.stop()
+			writer.stepsSinceCheckpoint = 1
+			_, stopDispatch := context.WithCancel(writer.ctx)
 			defer stopDispatch()
 			pending := EffectID{Process: root, Step: 1}
-			tree.jobs[pending] = &dispatchJob{cancel: stopDispatch}
-			tree.commands <- commandRequest{ctx: t.Context(), process: root, command: controlCommand{kind: ControlKindPause, reason: "queued pause"}, reply: make(chan commandResponse, 1)}
-			tree.results <- dispatchResult{effect: pending, settled: controlValue(state.limits.freeze(EffectSettled{ID: pending, Outcome: settlement, At: started.At}))}
+			writer.jobs[pending] = &dispatchJob{cancel: stopDispatch}
+			writer.commands <- commandRequest{ctx: t.Context(), process: root, command: controlCommand{kind: ControlKindPause, reason: "queued pause"}, reply: make(chan commandResponse, 1)}
+			writer.results <- dispatchResult{effect: pending, settled: must(state.limits.freeze(EffectSettled{ID: pending, Outcome: settlement, At: started.At}))}
 			if test.cancelHost {
 				cancel()
 			}
 			if test.stop {
-				tree.stop()
+				writer.stop()
 			}
-			if !tree.servePending() || tree.failure != nil {
-				t.Fatalf("priority action failed: %v", tree.failure)
+			if !writer.servePending() || writer.failure != nil {
+				t.Fatalf("priority action failed: %v", writer.failure)
 			}
-			if len(tree.commands) != 1 || len(tree.results) != 1 || tree.stopping != test.stop {
-				t.Fatalf("mailbox displaced the priority action: commands=%d results=%d stopping=%v", len(tree.commands), len(tree.results), tree.stopping)
+			if len(writer.commands) != 1 || len(writer.results) != 1 || writer.stopping != test.stop {
+				t.Fatalf("mailbox displaced the priority action: commands=%d results=%d stopping=%v", len(writer.commands), len(writer.results), writer.stopping)
 			}
 			var records []RecordKind
 			for entry, err := range store.Read(t.Context(), root, log.Head()) {
@@ -95,23 +95,23 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})
 	program := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
-	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: runtime.config.TreeLimits, At: recordedNow()}
+	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: must(EncodePayload(0)), Limits: runtime.config.TreeLimits, At: recordedNow()}
 	host, cancel := context.WithCancel(t.Context())
-	tree := newTreeWriter(host, runtime, newTreeState(started))
-	defer tree.cancel()
-	if err := tree.record(t.Context(), started, Activated{}); err != nil {
+	writer := newTreeWriter(host, runtime, newTreeState(started))
+	defer writer.cancel()
+	if err := writer.record(t.Context(), started, Activated{}); err != nil {
 		t.Fatal(err)
 	}
-	root := tree.state.rootProcess
-	tree.steps[root] = func() {}
+	root := writer.state.rootProcess
+	writer.steps[root] = func() {}
 	cancel()
 	// The canceled Step reports before the owner has looked at its Host.
-	tree.handleResults(stepResult{process: root, failure: stepFailure(host.Err(), failureExecutionStepFailed)})
-	tree.servePending()
-	if tree.failure != nil {
-		t.Fatal(tree.failure)
+	writer.handleResults(stepResult{process: root, failure: stepFailure(host.Err(), failureExecutionStepFailed)})
+	writer.servePending()
+	if writer.failure != nil {
+		t.Fatal(writer.failure)
 	}
-	log := controlValue(runtime.History(t.Context(), started.Process))
+	log := must(runtime.History(t.Context(), started.Process))
 	requests := 0
 	for _, entry := range log.Entries {
 		if _, control := entry.Record.(ControlRequested); control {
@@ -131,7 +131,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 				runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
 				slowEntered, fastEntered, releaseSlow := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				var fastSteps atomic.Uint64
-				slow := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+				slow := must(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_slow"), step: func(ctx context.Context, _ Turn) (Transition, error) {
 						close(slowEntered)
 						// The gate controls scheduling; it never selects transition data.
@@ -143,14 +143,14 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 						if outcome == StatusFailed {
 							return Transition{}, errors.New("checkpoint fixture step failed")
 						}
-						return Complete(0, controlValue(EncodePayload(1)))
+						return Complete(0, must(EncodePayload(1)))
 					}}, Revision: "checkpoint",
 				}))
-				fast := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+				fast := must(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_fast"), step: func(ctx context.Context, turn Turn) (Transition, error) {
 						fastSteps.Add(1)
 						if turn.Step > 1 {
-							return Complete(turn.Messages.Len(), controlValue(EncodePayload(2)))
+							return Complete(turn.Messages.Len(), must(EncodePayload(2)))
 						}
 						select {
 						case <-ctx.Done():
@@ -158,14 +158,14 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 						case <-slowEntered:
 						}
 						close(fastEntered)
-						return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(EncodePayload(0)), replayNever))})
+						return Yield(0, []Effect{must(NewDispatcherEffect(must(EncodePayload(0)), replayNever))})
 					}},
 					Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
-						return NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(0)))
+						return NewSettlement(SettlementStatusSucceeded, must(EncodePayload(0)))
 					}), Revision: "checkpoint",
 				}))
 				children := []Program[Payload, Payload]{slow.Erase(), fast.Erase()}
-				parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+				parent := must(runtime.Build().Bind[int, int](BindingConfig{
 					Children: children,
 					Definition: &checkpointParentDefinition{
 						fixture:     treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_parent"), children: children},
@@ -174,13 +174,13 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 				}))
 				ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 				defer cancel()
-				handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
+				handle := must(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
 				synctest.Wait()
 				if got := fastSteps.Load(); got != 1 {
 					t.Fatalf("started %d fast Steps while a due checkpoint waited for its running sibling", got)
 				}
-				fastID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-1"))))
-				inspection := controlValue(runtime.Inspect(ctx, handle.ID()))
+				fastID := must(handle.ID().Child(must(ParseChildKey("child-1"))))
+				inspection := must(runtime.Inspect(ctx, handle.ID()))
 				fastProcess, found := inspection.Process(fastID)
 				if !found || fastProcess.Usage != (Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 1}) || len(fastProcess.PendingEffects) != 0 {
 					t.Fatalf("checkpoint barrier blocked effect settlement: %+v", fastProcess)
@@ -199,7 +199,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 				} else {
 					close(releaseSlow)
 				}
-				result := controlValue(handle.Await(ctx))
+				result := must(handle.Await(ctx))
 				wantStatus := StatusCompleted
 				if outcome == StatusCanceled {
 					wantStatus = StatusCanceled
@@ -229,8 +229,8 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 
 func TestASnapshotFailureEndsOnlyItsProcess(t *testing.T) {
 	for name, transition := range map[string]Transition{
-		"ready":   controlValue(Continue(0)),
-		"waiting": controlValue(Yield(0, nil, kernelWait())),
+		"ready":   must(Continue(0)),
+		"waiting": must(Yield(0, nil, kernelWait())),
 	} {
 		t.Run(name, func(t *testing.T) { checkSnapshotFailure(t, transition) })
 	}
@@ -239,25 +239,25 @@ func TestASnapshotFailureEndsOnlyItsProcess(t *testing.T) {
 func checkSnapshotFailure(t *testing.T, transition Transition) {
 	t.Helper()
 	runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
-	broken := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+	broken := must(runtime.Build().Bind[int, int](BindingConfig{
 		Definition: &checkpointFailureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_failure"), transition: transition, failure: errors.New("state exceeds its limit")}, Revision: "checkpoint",
 	}))
 	sibling := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 	program := treeFixtureParent(t, runtime, false, Budget{}, broken.Erase(), sibling.Erase())
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	if exits := controlValue(controlValue(handle.Await(ctx)).Output()); exits != 2 {
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	if exits := must(must(handle.Await(ctx)).Output()); exits != 2 {
 		t.Fatalf("the parent saw %d exits", exits)
 	}
-	history := controlValue(runtime.History(ctx, handle.ID()))
+	history := must(runtime.History(ctx, handle.ID()))
 	steps, checkpoints := 0, 0
 	for _, entry := range history.Entries {
 		switch record := entry.Record.(type) {
 		case Checkpoint:
 			checkpoints++
 		case Stepped:
-			if record.Process == controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0")))) {
+			if record.Process == must(handle.ID().Child(must(ParseChildKey("child-0")))) {
 				steps++
 			}
 		case Exited:

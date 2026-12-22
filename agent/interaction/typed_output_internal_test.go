@@ -15,12 +15,12 @@ func TestTypedOutputBindsProgramAndPreparedRetries(t *testing.T) {
 	type reply struct {
 		Answer int `json:"answer"`
 	}
-	format := mustValue(chatclient.JSONSchema[reply](chatclient.JSONSchemaConfig{Name: "answer"}))
+	format := must(chatclient.JSONSchema[reply](chatclient.JSONSchemaConfig{Name: "answer"}))
 	bound := func(r *chat.Request) bool {
 		return r.Options.OutputFormat != nil && r.Options.OutputFormat.Name == "answer"
 	}
-	rt := conformancetest.Runtime(t, run.Config{CheckpointInterval: 1})
-	cfg := Config{
+	runtime := conformancetest.Runtime(t, run.Config{CheckpointInterval: 1})
+	config := Config{
 		Output: TypedOutput(format), Revision: "decoder", MaxModelCalls: run.NewQuota(2),
 		ContextPolicy: func(r *chat.Request) ([]chat.Message, error) {
 			if !bound(r) {
@@ -28,14 +28,14 @@ func TestTypedOutputBindsProgramAndPreparedRetries(t *testing.T) {
 			}
 			return r.Messages, nil
 		},
-		ContextPreparer: ContextPreparerFunc(func(_ context.Context, inv ContextInvocation) (PreparedContext, error) {
-			req := inv.Request()
-			if !bound(req) {
+		ContextPreparer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+			request := invocation.Request()
+			if !bound(request) {
 				return PreparedContext{}, errors.New("preparation lost the program format")
 			}
-			req.Options.OutputFormat.Name = "changed"
-			prepared := PreparedContext{Request: &Input{Messages: req.Messages, Options: chat.Options{Temperature: new(0.3)}}}
-			sent, err := inv.RequestFor(prepared)
+			request.Options.OutputFormat.Name = "changed"
+			prepared := PreparedContext{Request: &Input{Messages: request.Messages, Options: chat.Options{Temperature: new(0.3)}}}
+			sent, err := invocation.RequestFor(prepared)
 			if err != nil || !bound(sent) || prepared.Request.Options.OutputFormat != nil {
 				return PreparedContext{}, errors.New("projection lost or leaked the program format")
 			}
@@ -43,20 +43,20 @@ func TestTypedOutputBindsProgramAndPreparedRetries(t *testing.T) {
 			return prepared, nil
 		}),
 		Model: CallModel(chat.ModelFunc(func(ctx context.Context, r *chat.Request) (*chat.Response, error) {
-			inv, ok := ModelInvocationFromContext(ctx)
+			invocation, ok := ModelInvocationFromContext(ctx)
 			if !ok || !bound(r) || r.Options.Temperature == nil || *r.Options.Temperature != 0.3 {
 				return nil, errors.New("sent request lost its one-call options or program format")
 			}
 			r.Options.OutputFormat.Name = "changed"
-			sent := inv.Request()
+			sent := invocation.Request()
 			if !bound(sent) {
 				return nil, errors.New("model changed the request the interaction sent")
 			}
 			sent.Options.OutputFormat.Name = "changed"
-			if !bound(inv.Request()) {
+			if !bound(invocation.Request()) {
 				return nil, errors.New("the invocation exposed its own request")
 			}
-			if inv.Intent().Sequence == 1 {
+			if invocation.Intent().Sequence == 1 {
 				return finalResponse(`{"answer":false}`), nil
 			}
 			if r.Messages[len(r.Messages)-1].Text() != outputFormatFeedback {
@@ -72,38 +72,38 @@ func TestTypedOutputBindsProgramAndPreparedRetries(t *testing.T) {
 			return AcceptCompletion(), nil
 		},
 	}
-	program := compileTest(t, rt, cfg)
-	cfg.Output = TypedOutput(mustValue(chatclient.JSONSchema[reply](chatclient.JSONSchemaConfig{Name: "other"})))
-	if program.Ref() == compileTest(t, rt, cfg).Ref() {
+	program := compileTest(t, runtime, config)
+	config.Output = TypedOutput(must(chatclient.JSONSchema[reply](chatclient.JSONSchemaConfig{Name: "other"})))
+	if program.Ref() == compileTest(t, runtime, config).Ref() {
 		t.Fatal("different output formats share a program identity")
 	}
-	h := startInteraction(t, rt, program)
-	out := awaitOutput(t, h)
-	if out.ModelCalls != 2 || mustValue(format.Decode(out.ModelResponse)).Answer != 42 {
-		t.Fatalf("output: %+v", out)
+	h := startInteraction(t, runtime, program)
+	output := awaitOutput(t, h)
+	if output.ModelCalls != 2 || must(format.Decode(output.ModelResponse)).Answer != 42 {
+		t.Fatalf("output: %+v", output)
 	}
-	history := mustValue(rt.History(t.Context(), h.ID()))
-	if err := rt.VerifyRecovery(t.Context(), program, history); err != nil {
+	history := must(runtime.History(t.Context(), h.ID()))
+	if err := runtime.VerifyRecovery(t.Context(), program, history); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestTypedOutputHasOneFormatOwner(t *testing.T) {
 	format := chatclient.JSON[int]()
-	cfg := Config{Name: "test.typed", Description: "Return an integer.", Revision: "v1", MaxModelCalls: run.NewQuota(1), Output: TypedOutput(format)}
-	d := mustValue(newDefinition(cfg))
+	config := Config{Name: "test.typed", Description: "Return an integer.", Revision: "v1", MaxModelCalls: run.NewQuota(1), Output: TypedOutput(format)}
+	d := must(newDefinition(config))
 	input := testInput()
 	input.Options.OutputFormat = new(format.Contract())
-	if _, err := d.Start(mustValue(run.EncodePayload(input))); !errors.Is(err, ErrInvalidInput) {
+	if _, err := d.Start(must(run.EncodePayload(input))); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("input supplied a second format: %v", err)
 	}
 	request := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
 	if _, err := (ContextInvocation{offered: &request, definition: d}).RequestFor(PreparedContext{Request: &input}); !errors.Is(err, ErrInvalidProtocol) {
 		t.Errorf("prepared a second format: %v", err)
 	}
-	cfg.Output = OutputContract{}
-	plain := mustValue(newDefinition(cfg))
-	if _, err := plain.Start(mustValue(run.EncodePayload(input))); err != nil {
+	config.Output = OutputContract{}
+	plain := must(newDefinition(config))
+	if _, err := plain.Start(must(run.EncodePayload(input))); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := (ContextInvocation{offered: &request, definition: plain}).RequestFor(PreparedContext{Request: &input}); err != nil {
@@ -112,18 +112,18 @@ func TestTypedOutputHasOneFormatOwner(t *testing.T) {
 }
 
 func TestTypedOutputRequiresBoundedVersionedDecoder(t *testing.T) {
-	cfg := Config{Name: "test.typed", Description: "Return an integer.", MaxModelCalls: run.NewQuota(2), Output: TypedOutput(chatclient.JSON[int]())}
-	if _, err := Compile(conformancetest.Build, cfg); !errors.Is(err, run.ErrInvalidProgram) {
+	config := Config{Name: "test.typed", Description: "Return an integer.", MaxModelCalls: run.NewQuota(2), Output: TypedOutput(chatclient.JSON[int]())}
+	if _, err := Compile(conformancetest.Build, config); !errors.Is(err, run.ErrInvalidProgram) {
 		t.Errorf("unversioned decoder: %v", err)
 	}
-	cfg.Revision = "v1"
-	cfg.MaxModelCalls = run.Quota{}
-	if _, err := newDefinition(cfg); !errors.Is(err, ErrInvalidConfig) {
+	config.Revision = "v1"
+	config.MaxModelCalls = run.Quota{}
+	if _, err := newDefinition(config); !errors.Is(err, ErrInvalidConfig) {
 		t.Errorf("unbounded retries: %v", err)
 	}
-	cfg.MaxModelCalls = run.NewQuota(2)
-	cfg.Output = TypedOutput(chatclient.Format[int]{})
-	if _, err := newDefinition(cfg); !errors.Is(err, ErrInvalidConfig) {
+	config.MaxModelCalls = run.NewQuota(2)
+	config.Output = TypedOutput(chatclient.Format[int]{})
+	if _, err := newDefinition(config); !errors.Is(err, ErrInvalidConfig) {
 		t.Errorf("zero format: %v", err)
 	}
 }

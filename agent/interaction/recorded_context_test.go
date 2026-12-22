@@ -28,13 +28,13 @@ func (r *receivedRequests) record(ctx context.Context, request *chat.Request) ui
 	if r.requests == nil {
 		r.requests = make(map[run.EffectID]run.Payload)
 	}
-	r.requests[current.Effect.ID()] = mustValue(run.EncodePayload(request))
+	r.requests[current.Effect.ID()] = must(run.EncodePayload(request))
 	return current.Intent().Sequence
 }
 
 func (r *receivedRequests) check(t *testing.T, program run.ProgramRef, log run.Log) {
 	t.Helper()
-	history := mustValue(ProjectHistory(log, program))
+	history := must(ProjectHistory(log, program))
 	calls := 0
 	for _, intent := range loggedIntents(log) {
 		request, isModel := history.ModelRequest(intent.ID)
@@ -43,7 +43,7 @@ func (r *receivedRequests) check(t *testing.T, program run.ProgramRef, log run.L
 		}
 		calls++
 		sent := r.requests[intent.ID]
-		if got := mustValue(run.EncodePayload(request)); !got.Equal(sent) {
+		if got := must(run.EncodePayload(request)); !got.Equal(sent) {
 			t.Errorf("%s\nmodel received %s\nlog rebuilds   %s", intent.ID, sent.JSON(), got.JSON())
 		}
 	}
@@ -76,9 +76,9 @@ func TestTheLogRebuildsEveryRequestTheModelReceived(t *testing.T) {
 		}
 		return messages
 	}
-	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
+	tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
 		{Tool: scriptTool{name: "lookup", discover: discoveryFromSearch, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
-			return tool.Result{Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}, nil
+			return tool.Result{Output: must(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}, nil
 		}}},
 		{Tool: scriptTool{name: "hidden", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 			return tool.Result{Output: tool.NewTextOutput("found")}, nil
@@ -143,23 +143,23 @@ func TestTheLogRebuildsEveryRequestTheModelReceived(t *testing.T) {
 
 				second := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: interval})
 				program := compileTest(t, second, config)
-				recovered := mustValue(second.Recover(t.Context(), program, handle.ID()))
+				recovered := must(second.Recover(t.Context(), program, handle.ID()))
 				lost := awaitUnknownModel(t, second, handle.ID())
 				if _, err := recovered.DeliverSignals(t.Context(), steer(t, "steered")); err != nil {
 					t.Fatal(err)
 				}
-				outcome := mustValue(SettleModelResult(program, lost, callResponse(requested("hidden", "recovered"))))
+				outcome := must(SettleModelResult(program, lost, callResponse(requested("hidden", "recovered"))))
 				if err := recovered.ResolveUnknownEffect(t.Context(), lost.ID(), outcome); err != nil {
 					t.Fatal(err)
 				}
 				awaitOutput(t, recovered)
 
-				log := mustValue(second.History(t.Context(), handle.ID()))
+				log := must(second.History(t.Context(), handle.ID()))
 				received.check(t, program.Ref(), log)
 				if err := second.VerifyRecovery(t.Context(), program, log); err != nil {
 					t.Fatal(err)
 				}
-				if settled := mustValue(ProjectHistory(log, program.Ref())).SettledResults(); len(settled) != rounds-1 {
+				if settled := must(ProjectHistory(log, program.Ref())).SettledResults(); len(settled) != rounds-1 {
 					t.Fatalf("projected %d tool rounds", len(settled))
 				}
 			})
@@ -170,7 +170,7 @@ func TestTheLogRebuildsEveryRequestTheModelReceived(t *testing.T) {
 func TestTheLogHoldsEachMessageOnce(t *testing.T) {
 	const rounds = 6
 	_, program, log := toolRoundHistory(t, rounds)
-	body := string(mustValue(run.EncodePayload(log)).JSON())
+	body := string(must(run.EncodePayload(log)).JSON())
 	for round := range rounds {
 		// The response proposes the call, its own Effect names it, and the
 		// result echoes it. No later dispatch repeats any of them.
@@ -183,7 +183,7 @@ func TestTheLogHoldsEachMessageOnce(t *testing.T) {
 			t.Errorf("%s was recorded %d times", once, got)
 		}
 	}
-	history := mustValue(ProjectHistory(log, program.Ref()))
+	history := must(ProjectHistory(log, program.Ref()))
 	if len(history.requests) != rounds+1 {
 		t.Fatalf("rebuilt %d requests", len(history.requests))
 	}
@@ -192,7 +192,7 @@ func TestTheLogHoldsEachMessageOnce(t *testing.T) {
 	if _, err := ProjectHistory(partial, program.Ref()); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("projected a history without its start: %v", err)
 	}
-	if undeclared := mustValue(ProjectHistory(log)); len(undeclared.requests) != 0 || len(undeclared.SettledResults()) != 0 {
+	if undeclared := must(ProjectHistory(log)); len(undeclared.requests) != 0 || len(undeclared.SettledResults()) != 0 {
 		t.Fatal("read a program the caller did not declare")
 	}
 }
@@ -218,7 +218,7 @@ func BenchmarkRecordedConversation(b *testing.B) {
 			_, program, log := toolRoundHistory(b, rounds)
 			size := 0
 			for _, entry := range log.Entries {
-				size += mustValue(run.EncodePayload(entry)).Size()
+				size += must(run.EncodePayload(entry)).Size()
 			}
 			b.ReportAllocs()
 			for b.Loop() {

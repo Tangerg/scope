@@ -105,7 +105,7 @@ func TestToolSettlementCrashRespectsCommittedOutcomeAndIdempotency(t *testing.T)
 					keysMu.Unlock()
 					return tool.Result{Output: tool.NewTextOutput("verified")}, nil
 				}}
-				tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: executable}}}))
+				tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: executable}}}))
 				program := compileTest(t, original, Config{Tools: tools, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 					modelCalls.Add(1)
 					return callResponse(requested("write", "call")), nil
@@ -120,7 +120,7 @@ func TestToolSettlementCrashRespectsCommittedOutcomeAndIdempotency(t *testing.T)
 					t.Fatal(ctx.Err())
 				}
 				recoveredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
-				recovered := mustValue(recoveredRuntime.Recover(ctx, program, handle.ID()))
+				recovered := must(recoveredRuntime.Recover(ctx, program, handle.ID()))
 				if !committed && !idempotent {
 					log := awaitLog(t, recoveredRuntime, handle.ID(), func(log run.Log) bool {
 						for _, entry := range log.Entries {
@@ -130,13 +130,13 @@ func TestToolSettlementCrashRespectsCommittedOutcomeAndIdempotency(t *testing.T)
 						}
 						return false
 					})
-					view := mustValue(log.Inspect())
+					view := must(log.Inspect())
 					process, _ := view.Process(handle.ID())
 					if len(process.PendingEffects) != 1 {
 						t.Fatal("unknown tool obligation lost")
 					}
 					request := process.PendingEffects[0].Request
-					settlement := mustValue(SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("verified")}, ResultSucceeded))
+					settlement := must(SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("verified")}, ResultSucceeded))
 					if err := recovered.ResolveUnknownEffect(ctx, intended, settlement); err != nil {
 						t.Fatal(err)
 					}
@@ -180,7 +180,7 @@ func TestToolInputWaitRecoversWithoutRepeatingItsEffect(t *testing.T) {
 			}
 			return tool.Result{Output: tool.NewTextOutput("approved")}, nil
 		}
-		question := mustValue(newInputRequest([]byte(`"approve?"`), []byte(`{"type":"string"}`), []byte(`{}`)))
+		question := must(newInputRequest([]byte(`"approve?"`), []byte(`{"type":"string"}`), []byte(`{}`)))
 		return tool.Result{InputRequest: &question}, nil
 	}}
 	program := compileTest(t, original, Config{Tools: toolSetTest(t, executable), Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
@@ -200,8 +200,8 @@ func TestToolInputWaitRecoversWithoutRepeatingItsEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	restoredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
-	restored := mustValue(restoredRuntime.Recover(t.Context(), program, handle.ID()))
-	view := mustValue(restoredRuntime.Inspect(t.Context(), restored.ID()))
+	restored := must(restoredRuntime.Recover(t.Context(), program, handle.ID()))
+	view := must(restoredRuntime.Inspect(t.Context(), restored.ID()))
 	process, _ := view.Process(handle.ID())
 	if len(process.Waits) != 1 || process.Waits[0].Key != wait.WaitKey() || calls.Load() != 1 {
 		t.Fatal("recovery repeated the question effect or changed its identity")
@@ -220,8 +220,8 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 	barrier := &toolSettlementBarrier{store: store, reached: make(chan run.EffectID, 1), release: make(chan struct{})}
 	defer barrier.stop()
 	original := conformancetest.Runtime(t, run.Config{Store: barrier})
-	firstQuestion := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"phase":1}`)))
-	secondQuestion := mustValue(newInputRequest([]byte(`"Give a reason."`), []byte(`{"type":"string"}`), []byte(`{"phase":2}`)))
+	firstQuestion := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"phase":1}`)))
+	secondQuestion := must(newInputRequest([]byte(`"Give a reason."`), []byte(`{"type":"string"}`), []byte(`{"phase":2}`)))
 	keys := make(chan tool.IdempotencyKey, 3)
 	var initialCalls, modelCalls atomic.Int32
 	executable := scriptTool{name: "approve", direct: true, invoke: func(_ context.Context, input tool.Invocation) (tool.Result, error) {
@@ -260,19 +260,19 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	replacement := conformancetest.Runtime(t, run.Config{Store: store})
-	recovered := mustValue(replacement.Recover(ctx, program, handle.ID()))
+	recovered := must(replacement.Recover(ctx, program, handle.ID()))
 	log := awaitLog(t, replacement, handle.ID(), func(log run.Log) bool {
-		view := mustValue(log.Inspect())
+		view := must(log.Inspect())
 		process, _ := view.Process(handle.ID())
 		return len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == run.SettlementStatusUnknown
 	})
-	if inputs := PendingToolInputs(program, mustValue(log.Inspect())); len(inputs) != 0 {
+	if inputs := PendingToolInputs(program, must(log.Inspect())); len(inputs) != 0 {
 		t.Fatal("uncommitted question became answerable")
 	}
-	view := mustValue(log.Inspect())
+	view := must(log.Inspect())
 	process, _ := view.Process(handle.ID())
 	request := process.PendingEffects[0].Request
-	resolved := mustValue(SettleToolResult(program, request, tool.Result{InputRequest: &firstQuestion}, ResultSucceeded))
+	resolved := must(SettleToolResult(program, request, tool.Result{InputRequest: &firstQuestion}, ResultSucceeded))
 	if err := recovered.ResolveUnknownEffect(ctx, intended, resolved); err != nil {
 		t.Fatal(err)
 	}
@@ -320,11 +320,11 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 			t.Fatalf("continuation key %s changed the logical call %s", key, intended)
 		}
 	}
-	completed := mustValue(replacement.History(t.Context(), handle.ID()))
-	if inputs := PendingToolInputs(program, mustValue(completed.Inspect())); len(inputs) != 0 {
+	completed := must(replacement.History(t.Context(), handle.ID()))
+	if inputs := PendingToolInputs(program, must(completed.Inspect())); len(inputs) != 0 {
 		t.Fatal("completed call retained an answerable question")
 	}
-	rounds := mustValue(ProjectHistory(completed, program.Ref())).SettledResults()
+	rounds := must(ProjectHistory(completed, program.Ref())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Reference != intended {
 		t.Fatal("continuations created additional logical calls")
 	}
@@ -357,7 +357,7 @@ func TestSteeringWhileModelIsPendingSurvivesRecovery(t *testing.T) {
 	case <-time.After(interactionTestTimeout):
 		t.Fatal("model did not start")
 	}
-	signal := mustValue(NewSteerSignal(mustValue(run.ParseSignalID("guidance")), chat.NewUserMessage(chat.NewTextPart("new guidance"))))
+	signal := must(NewSteerSignal(must(run.ParseSignalID("guidance")), chat.NewUserMessage(chat.NewTextPart("new guidance"))))
 	if _, err := handle.DeliverSignals(t.Context(), signal); err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestSteeringWhileModelIsPendingSurvivesRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	restoredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
-	restored := mustValue(restoredRuntime.Recover(t.Context(), program, handle.ID()))
+	restored := must(restoredRuntime.Recover(t.Context(), program, handle.ID()))
 	log := awaitLog(t, restoredRuntime, handle.ID(), func(log run.Log) bool {
 		view, err := log.Inspect()
 		if err != nil {
@@ -382,10 +382,10 @@ func TestSteeringWhileModelIsPendingSurvivesRecovery(t *testing.T) {
 		process, _ := view.Process(handle.ID())
 		return len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == run.SettlementStatusUnknown
 	})
-	view := mustValue(log.Inspect())
+	view := must(log.Inspect())
 	process, _ := view.Process(handle.ID())
 	pending := process.PendingEffects[0]
-	settlement := mustValue(SettleModelResult(program, pending.Request, finalResponse("previous answer")))
+	settlement := must(SettleModelResult(program, pending.Request, finalResponse("previous answer")))
 	if err := restored.ResolveUnknownEffect(t.Context(), pending.Request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,7 @@ func FuzzInteractionEffectProtocol(f *testing.F) {
 				ModelCallIntent: ModelCallIntent{
 					Sequence:              1,
 					PreparedBy:            run.EffectPosition{Step: 1},
-					Annotation:            mustValue(run.EncodePayload("selected")),
+					Annotation:            must(run.EncodePayload("selected")),
 					AppliedSteerSignalIDs: []run.SignalID{signalID},
 				},
 				Context: wholeContext(testInput(), scriptTool{name: "ask"}.Definition()),
@@ -114,12 +114,12 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 			if err != nil {
 				continue
 			}
-			encoded := mustValue(run.EncodePayload(result))
+			encoded := must(run.EncodePayload(result))
 			restored, err := op.readResult(encoded)
 			if err != nil {
 				t.Fatalf("accepted result did not round trip: %v", err)
 			}
-			if reencoded := mustValue(run.EncodePayload(restored)); !encoded.Equal(reencoded) {
+			if reencoded := must(run.EncodePayload(restored)); !encoded.Equal(reencoded) {
 				t.Fatalf("result encoding changed after restoration\nfirst: %s\nsecond: %s", encoded.JSON(), reencoded.JSON())
 			}
 		}
@@ -127,8 +127,8 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 }
 
 func FuzzInteractionSteeringSignal(f *testing.F) {
-	id := mustValue(run.ParseSignalID("guidance"))
-	seed := mustValue(NewSteerSignal(id, chat.NewUserMessage(chat.NewTextPart("continue"))))
+	id := must(run.ParseSignalID("guidance"))
+	seed := must(NewSteerSignal(id, chat.NewUserMessage(chat.NewTextPart("continue"))))
 	f.Add([]byte(seed.Payload().JSON()))
 	f.Add([]byte(`null`))
 	f.Add([]byte(`{"steer":{"messages":[]}}`))
@@ -146,12 +146,12 @@ func FuzzInteractionSteeringSignal(f *testing.F) {
 		if batch.collect(signal) != nil {
 			return
 		}
-		encoded := mustValue(NewSteerSignal(id, batch.Messages...))
+		encoded := must(NewSteerSignal(id, batch.Messages...))
 		var restored steerBatch
 		if restoreErr := restored.collect(encoded); restoreErr != nil {
 			t.Fatal("accepted external guidance did not round trip", restoreErr)
 		}
-		reencoded := mustValue(NewSteerSignal(id, restored.Messages...))
+		reencoded := must(NewSteerSignal(id, restored.Messages...))
 		if !encoded.Payload().Equal(reencoded.Payload()) {
 			t.Fatal("external guidance changed its canonical encoding")
 		}
@@ -197,7 +197,7 @@ func TestInputResponseRequiresPresentJSON(t *testing.T) {
 		t.Fatal("accepted a missing answer")
 	}
 	for _, raw := range []string{`null`, `""`, `{}`, `[]`, `false`, `0`} {
-		signal, err := pending.ResponseSignal(id, mustValue(run.ParsePayload(json.RawMessage(raw))))
+		signal, err := pending.ResponseSignal(id, must(run.ParsePayload(json.RawMessage(raw))))
 		if err != nil {
 			t.Fatal(err)
 		}

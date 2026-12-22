@@ -29,7 +29,7 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 		calls.Add(1)
 		return tool.Result{}, errors.New("receipt was lost")
 	}}
-	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
+	tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
 		{Tool: executable}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred},
 		{Tool: scriptTool{name: "report.read"}, Loading: chat.ToolLoadingDeferred},
 	}}))
@@ -47,7 +47,7 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 		}
 		return false
 	})
-	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":"state"}`)))
+	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":"state"}`)))
 	for _, row := range []struct {
 		name        string
 		result      tool.Result
@@ -84,18 +84,18 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 		t.Fatal("tool effect accepted a prepared context", err)
 	}
 	for _, disposition := range []ResultDisposition{ResultSucceeded, ResultFailed, ResultRejected} {
-		settlement := mustValue(SettleToolResult(program, request, tool.Result{}, disposition))
-		observed := mustValue(DecodeToolSettlement(requested("write", "call"), settlement))
+		settlement := must(SettleToolResult(program, request, tool.Result{}, disposition))
+		observed := must(DecodeToolSettlement(requested("write", "call"), settlement))
 		if settlement.Status() != run.SettlementStatusSucceeded || observed.Result == nil || observed.Result.IsError != (disposition != ResultSucceeded) || len(observed.Result.Output.Content) != 0 {
 			t.Fatal("empty, definite output changed its semantic disposition")
 		}
 	}
 	result := tool.Result{Output: tool.NewTextOutput("verified once")}
 	result.Output.Details = []byte(`{"loaded":["hidden"]}`)
-	settlement := mustValue(SettleToolResult(program, request, result, ResultSucceeded))
+	settlement := must(SettleToolResult(program, request, result, ResultSucceeded))
 	result.Output.Content[0].Text = "changed after validation"
 	result.Output.Details[0] = '['
-	retained := mustValue(operationToolCall.readResult(settlement.Payload())).ToolResult.Completion
+	retained := must(operationToolCall.readResult(settlement.Payload())).ToolResult.Completion
 	if retained.Discovery == nil || !slices.Equal(retained.Discovery.Loaded, []string{"hidden"}) || retained.Output.Content[0].Text != "verified once" {
 		t.Fatal("investigated evidence was not frozen at admission")
 	}
@@ -124,7 +124,7 @@ func TestLiveAndReplayedSearchAdmitTheSameMatches(t *testing.T) {
 		names = append(names, name)
 		manifest.entries[name] = toolManifestEntry{loading: chat.ToolLoadingDeferred}
 	}
-	directory := mustValue(NewToolDirectory(candidates))
+	directory := must(NewToolDirectory(candidates))
 	for _, tc := range []struct {
 		name  string
 		hits  []string
@@ -145,7 +145,7 @@ func TestLiveAndReplayedSearchAdmitTheSameMatches(t *testing.T) {
 				t.Fatalf("live search returned %+v, %v", live, err)
 			}
 			recorded := chat.ToolDiscoveryResult{Loaded: tc.hits}
-			output := tool.Output{Details: mustValue(jsonv2.Marshal(recorded))}
+			output := tool.Output{Details: must(jsonv2.Marshal(recorded))}
 			err = manifest.validateProjection(chat.ToolSearchName, output, &recorded, "")
 			if (err == nil) != tc.valid || err != nil && !errors.Is(err, ErrInvalidProtocol) {
 				t.Fatalf("replayed search returned %v", err)
@@ -166,7 +166,7 @@ func TestRecoveringSearchRequiresTheRecordedDiscoveryWithoutExecutingAgain(t *te
 		calls.Add(1)
 		return tool.Result{Output: tool.NewTextOutput("done")}, nil
 	}}
-	tools := mustValue(NewToolSet(ToolSetConfig{
+	tools := must(NewToolSet(ToolSetConfig{
 		Entries: []ToolEntry{{Tool: target, Loading: chat.ToolLoadingDeferred}},
 		Discovery: DiscoveryConfig{Searcher: toolSearchFunc(func(context.Context, string, ToolDirectory) ([]string, error) {
 			searches.Add(1)
@@ -194,18 +194,18 @@ func TestRecoveringSearchRequiresTheRecordedDiscoveryWithoutExecutingAgain(t *te
 		request = process.PendingEffects[0].Request
 		return true
 	})
-	result := tool.Result{Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}
-	inconsistent := mustValue(toolDispatchResult{
+	result := tool.Result{Output: must(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}
+	inconsistent := must(toolDispatchResult{
 		Completion: new(succeededCallResult(result.Output)), AdvertisementFailure: "search projection failed",
 	}.settlement())
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	if err := runtime.VerifyRecovery(t.Context(), program, historyWithOutcome(t, log, request.ID(), inconsistent)); !errors.Is(err, ErrInvalidProtocol) {
 		t.Errorf("history accepted an unsupported failure: %v", err)
 	}
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), inconsistent); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("resolution accepted an unsupported failure: %v", err)
 	}
-	settlement := mustValue(SettleToolResult(program, request, result, ResultSucceeded))
+	settlement := must(SettleToolResult(program, request, result, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestPortableModelRecoveryRejectsForeignOrUndeliverableEvidence(t *testing.T
 		}
 	}
 	response := finalResponse("verified")
-	settlement := mustValue(SettleModelResult(program, request, response))
+	settlement := must(SettleModelResult(program, request, response))
 	response.Message.Parts[0].Text = "changed after validation"
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
 		t.Fatal(err)
@@ -301,10 +301,10 @@ func TestUnknownCallResolvesToHostClassifiedFailure(t *testing.T) {
 			})
 			classification := run.NewFailureClassification(run.FailureKindExternal, "host.quota_exhausted")
 			failure := classification.Failure("quota exhausted")
-			if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), mustValue(run.NewFailedSettlement(failure, run.Payload{}))); err != nil {
+			if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), must(run.NewFailedSettlement(failure, run.Payload{}))); err != nil {
 				t.Fatal(err)
 			}
-			result := mustValue(handle.Await(t.Context()))
+			result := must(handle.Await(t.Context()))
 			terminal, failed := result.Termination().Failure()
 			if !failed || terminal.Classification() != classification || terminal.Message() != "quota exhausted" {
 				t.Fatalf("termination=%+v", result.Termination())
@@ -334,28 +334,28 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 			return finalResponse("finished"), nil
 		})),
 	})
-	handle := mustValue(runtime.Start(t.Context(), program, run.StartRequest[Input]{
+	handle := must(runtime.Start(t.Context(), program, run.StartRequest[Input]{
 		ID: run.StartID{Scope: "test", Key: "frozen-preparation"}, Input: original,
 	}))
 	var request run.EffectRequest
 	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
-		proc, _ := view.Process(handle.ID())
-		if len(proc.PendingEffects) != 1 || proc.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
+		process, _ := view.Process(handle.ID())
+		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
 			return false
 		}
-		request = proc.PendingEffects[0].Request
+		request = process.PendingEffects[0].Request
 		return true
 	})
-	forged := mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: original.Messages}}}).settlement())
-	before := mustValue(runtime.History(t.Context(), handle.ID()))
+	forged := must((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: original.Messages}}}).settlement())
+	before := must(runtime.History(t.Context(), handle.ID()))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), forged); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("reintroduced pruned exchange: %v", err)
 	}
-	sent := mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Keep: 1}, Request: &requestChange{messageChange: messageChange{Keep: 1, Messages: original.Messages[1:]}}}}).settlement())
+	sent := must((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Keep: 1}, Request: &requestChange{messageChange: messageChange{Keep: 1, Messages: original.Messages[1:]}}}}).settlement())
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), sent); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("sent request reintroduced pruned exchange: %v", err)
 	}
-	after := mustValue(runtime.History(t.Context(), handle.ID()))
+	after := must(runtime.History(t.Context(), handle.ID()))
 	if len(before.Entries) != len(after.Entries) || calls.Load() != 0 {
 		t.Fatal("rejected resolution advanced history or called the model")
 	}
@@ -371,14 +371,14 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 	for i, entry := range archived.Entries {
 		records[i] = entry.Record
 	}
-	if err := store.Append(t.Context(), mustValue(run.NewBatch(archived.Root, 0, 0, records...))); err != nil {
+	if err := store.Append(t.Context(), must(run.NewBatch(archived.Root, 0, 0, records...))); err != nil {
 		t.Fatal(err)
 	}
 	replacement := conformancetest.Runtime(t, run.Config{Store: store})
 	if _, err := replacement.Recover(t.Context(), program, handle.ID()); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("recovery admitted removed exchange: %v", err)
 	}
-	correct := mustValue(SettlePreparedContext(program, request, PreparedContext{Messages: original.Messages[:1]}))
+	correct := must(SettlePreparedContext(program, request, PreparedContext{Messages: original.Messages[:1]}))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), correct); err != nil {
 		t.Fatal(err)
 	}

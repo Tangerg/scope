@@ -47,8 +47,8 @@ func TestAdvertisementDefectPreservesCompletedExternalWork(t *testing.T) {
 			if !ok || failure.Classification() != FailureToolAdvertisementInvalid || calls != 1 {
 				t.Fatalf("termination=%+v calls=%d", result.Termination(), calls)
 			}
-			log := mustValue(runtime.History(t.Context(), handle.ID()))
-			rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
+			log := must(runtime.History(t.Context(), handle.ID()))
+			rounds := must(ProjectHistory(log, program.Ref())).SettledResults()
 			if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Disposition != ResultSucceeded {
 				t.Fatal("successful external result retracted by declaration defect")
 			}
@@ -74,10 +74,10 @@ func TestAdvertisementDefectPreservesCompletedExternalWork(t *testing.T) {
 // advertisements are admitted when the settlement arrives, not when the round
 // later closes.
 func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
-	tools := mustValue(NewToolSet(ToolSetConfig{
+	tools := must(NewToolSet(ToolSetConfig{
 		Entries: []ToolEntry{{Tool: scriptTool{name: "write", discover: discoveryFromSearch}}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}},
 	}))
-	definition := mustValue(newDefinition(Config{Name: "test.settlement", Description: "Admit disclosures against the Tool bindings.", Tools: tools}))
+	definition := must(newDefinition(Config{Name: "test.settlement", Description: "Admit disclosures against the Tool bindings.", Tools: tools}))
 	call := chat.ToolCall{ID: "call", Name: "write", Arguments: `{}`}
 	for _, row := range []struct {
 		name       string
@@ -91,11 +91,11 @@ func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			effect := testTurn(1).EffectID(0)
 			invocation := &callInvocation{reference: effect.Position()}
-			completion := &toolCallResult{Disposition: ResultSucceeded, Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}
+			completion := &toolCallResult{Disposition: ResultSucceeded, Output: must(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}
 			if len(row.advertised) > 0 {
 				completion.Discovery = &chat.ToolDiscoveryResult{Loaded: row.advertised}
 			}
-			outcome := mustValue(toolDispatchResult{Completion: completion}.settlement())
+			outcome := must(toolDispatchResult{Completion: completion}.settlement())
 			failure, err := invocation.settle(call, run.Completion{Effect: effect, Outcome: outcome}, definition)
 			if row.admitted {
 				if _, completed := invocation.progress.(*toolCallResult); failure.Valid() || err != nil || !completed {
@@ -116,7 +116,7 @@ func TestOrdinaryToolCannotRevealDeferredToolsThroughRecovery(t *testing.T) {
 	ordinary := struct{ tool.Tool }{scriptTool{name: "ordinary", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 		return tool.Result{}, errors.New("receipt lost")
 	}}}
-	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: ordinary}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}}}))
+	tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: ordinary}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}}}))
 	modelCalls := 0
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		modelCalls++
@@ -142,17 +142,17 @@ func TestOrdinaryToolCannotRevealDeferredToolsThroughRecovery(t *testing.T) {
 		return true
 	})
 	result := tool.Result{Output: tool.NewTextOutput("recovered")}
-	forged := mustValue(toolDispatchResult{Completion: &toolCallResult{
+	forged := must(toolDispatchResult{Completion: &toolCallResult{
 		Disposition: ResultSucceeded, Output: result.Output, Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"hidden"}},
 	}}.settlement())
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), forged); !errors.Is(err, ErrInvalidProtocol) || modelCalls != 1 {
 		t.Fatalf("forged settlement: %v, model calls=%d", err, modelCalls)
 	}
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	if err := runtime.VerifyRecovery(t.Context(), program, historyWithOutcome(t, log, request.ID(), forged)); !errors.Is(err, ErrInvalidProtocol) {
 		t.Errorf("history admitted the forged settlement: %v", err)
 	}
-	correct := mustValue(SettleToolResult(program, request, result, ResultSucceeded))
+	correct := must(SettleToolResult(program, request, result, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), correct); err != nil {
 		t.Fatal(err)
 	}
@@ -177,11 +177,11 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 		{"visible advertiser after a round", advertiser, 2, true, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: test.visible}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}}}))
-			def := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Restore confirmed discoveries.", Tools: tools}))
+			tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: test.visible}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}}}))
+			definition := must(newDefinition(Config{Name: "test.visibility", Description: "Restore confirmed discoveries.", Tools: tools}))
 			record := recordedProgress(executionProgress{ModelCallCount: test.count})
 			pending := testTurn(5).EffectID(0).Position()
-			if _, err := def.Restore(t.Context(), recordPoint(record, pending)); err != nil {
+			if _, err := definition.Restore(t.Context(), recordPoint(record, pending)); err != nil {
 				t.Fatalf("base checkpoint: %v", err)
 			}
 			name := chat.SanitizeToolName(test.visible.Definition().Name)
@@ -189,9 +189,9 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 				record.Conversation.Messages = append(record.Conversation.Messages, chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "search", Name: name, Arguments: "{}"})))
 			}
 			record.Conversation.Messages = append(record.Conversation.Messages, chat.NewToolMessage(chat.ToolResult{
-				ID: "search", Name: name, Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`))), Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"hidden"}},
+				ID: "search", Name: name, Output: must(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`))), Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"hidden"}},
 			}))
-			_, err := def.Restore(t.Context(), recordPoint(record, pending))
+			_, err := definition.Restore(t.Context(), recordPoint(record, pending))
 			if (err == nil) != test.admit || err != nil && !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restore: %v", err)
 			}
@@ -200,12 +200,12 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 				result := last.Parts[0].ToolResult
 				saved := result.Discovery
 				result.Discovery = nil
-				if _, err := def.Restore(t.Context(), recordPoint(record, pending)); !errors.Is(err, ErrInvalidExecutionState) {
+				if _, err := definition.Restore(t.Context(), recordPoint(record, pending)); !errors.Is(err, ErrInvalidExecutionState) {
 					t.Fatalf("restored tool output with its disclosure removed: %v", err)
 				}
 				result.Discovery = saved
-				last.Parts[0].ToolResult.Output = mustValue(tool.NewJSONOutput([]byte(`{"loaded":[]}`)))
-				if _, err := def.Restore(t.Context(), recordPoint(record, pending)); !errors.Is(err, ErrInvalidExecutionState) {
+				last.Parts[0].ToolResult.Output = must(tool.NewJSONOutput([]byte(`{"loaded":[]}`)))
+				if _, err := definition.Restore(t.Context(), recordPoint(record, pending)); !errors.Is(err, ErrInvalidExecutionState) {
 					t.Fatalf("restored disclosure without supporting output: %v", err)
 				}
 			}

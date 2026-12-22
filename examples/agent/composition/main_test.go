@@ -33,7 +33,7 @@ func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
 	return runtime
 }
 
-func compositionValue[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -65,32 +65,32 @@ func TestRunHonorsCancellationBeforeExecution(t *testing.T) {
 
 func TestCompositionRejectsForeignBuildsInEitherBranch(t *testing.T) {
 	const foreign agentrun.Build = "other-deployment"
-	local, model := compositionValue(newUppercaseProgram(testBuild)), compositionValue(newModelProgram(testBuild))
-	if program, err := newCompositionProgram(testBuild, compositionValue(newUppercaseProgram(foreign)), model); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
+	local, model := must(newUppercaseProgram(testBuild)), must(newModelProgram(testBuild))
+	if program, err := newCompositionProgram(testBuild, must(newUppercaseProgram(foreign)), model); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
 		t.Fatalf("foreign local branch: program=%v error=%v", program.Ref(), err)
 	}
-	if program, err := newCompositionProgram(testBuild, local, compositionValue(newModelProgram(foreign))); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
+	if program, err := newCompositionProgram(testBuild, local, must(newModelProgram(foreign))); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
 		t.Fatalf("foreign model branch: program=%v error=%v", program.Ref(), err)
 	}
 }
 
 func TestCompositionRejectsAnInvalidBranch(t *testing.T) {
-	if _, err := newCompositionProgram(testBuild, agentrun.Program[textInput, textOutput]{}, compositionValue(newModelProgram(testBuild))); !errors.Is(err, agentrun.ErrInvalidProgram) {
+	if _, err := newCompositionProgram(testBuild, agentrun.Program[textInput, textOutput]{}, must(newModelProgram(testBuild))); !errors.Is(err, agentrun.ErrInvalidProgram) {
 		t.Fatal(err)
 	}
 }
 
 func TestCompositionRejectsUnaddressedInputAtAdmission(t *testing.T) {
 	runtime := newTestRuntime(t, agentrun.Config{})
-	local := compositionValue(newUppercaseProgram(runtime.Build()))
-	model := compositionValue(newModelProgram(runtime.Build()))
-	program := compositionValue(newCompositionProgram(runtime.Build(), local, model))
-	handle := compositionValue(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "work"}}))
-	signal := compositionValue(agentrun.NewSignal(agentrun.SignalConfig{ID: compositionValue(agentrun.ParseSignalID("unsolicited")), Payload: compositionValue(agentrun.EncodePayload("message"))}))
+	local := must(newUppercaseProgram(runtime.Build()))
+	model := must(newModelProgram(runtime.Build()))
+	program := must(newCompositionProgram(runtime.Build(), local, model))
+	handle := must(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "work"}}))
+	signal := must(agentrun.NewSignal(agentrun.SignalConfig{ID: must(agentrun.ParseSignalID("unsolicited")), Payload: must(agentrun.EncodePayload("message"))}))
 	if _, err := handle.DeliverSignals(t.Context(), signal); err == nil {
 		t.Fatal("workflow admitted undeclared external input")
 	}
-	output := compositionValue(handle.Await(t.Context()))
+	output := must(handle.Await(t.Context()))
 	if _, err := output.Output(); err != nil {
 		t.Fatal(err)
 	}

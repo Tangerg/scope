@@ -16,7 +16,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-func require[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -30,7 +30,7 @@ type observedWorld struct {
 }
 
 func (o *observedWorld) sensor(build run.Build) run.ChildBinding {
-	program := require(operation.Compile(build, operation.Config[string, planning.WorldState]{
+	program := must(operation.Compile(build, operation.Config[string, planning.WorldState]{
 		Name: "test.sensor", Description: "Observe the world.", Safety: operation.ReadOnly,
 		Perform: func(context.Context, operation.Request[string]) (planning.WorldState, error) {
 			o.mu.Lock()
@@ -45,11 +45,11 @@ func (o *observedWorld) sensor(build run.Build) run.ChildBinding {
 func (o *observedWorld) apply(effect planning.Condition) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.state = require(o.state.Apply(effect))
+	o.state = must(o.state.Apply(effect))
 }
 
 func performing[I any](build run.Build, name string, perform func(operation.Request[I]) error) run.ChildBinding {
-	program := require(operation.Compile(build, operation.Config[I, struct{}]{
+	program := must(operation.Compile(build, operation.Config[I, struct{}]{
 		Name: name, Description: "Perform one action.",
 		Perform: func(_ context.Context, request operation.Request[I]) (struct{}, error) {
 			return struct{}{}, perform(request)
@@ -59,9 +59,9 @@ func performing[I any](build run.Build, name string, perform func(operation.Requ
 }
 
 func domain() (planning.Condition, planning.Goal, planning.Action) {
-	done := require(planning.NewCondition("world.done", planning.TruthTrue))
-	goal := require(planning.NewGoal(planning.GoalConfig{Name: "goal.done", Description: "Finish the observed work.", Conditions: []planning.Condition{done}}))
-	action := require(planning.NewAction(planning.ActionConfig{Name: "finish", Description: "Attempt to finish the work.", Effects: []planning.Condition{done}}))
+	done := must(planning.NewCondition("world.done", planning.TruthTrue))
+	goal := must(planning.NewGoal(planning.GoalConfig{Name: "goal.done", Description: "Finish the observed work.", Conditions: []planning.Condition{done}}))
+	action := must(planning.NewAction(planning.ActionConfig{Name: "finish", Description: "Attempt to finish the work.", Effects: []planning.Condition{done}}))
 	return done, goal, action
 }
 
@@ -81,7 +81,7 @@ func TestPlanningConfirmsEffectsThroughSensor(t *testing.T) {
 				}
 				return nil
 			})})
-			output := require(runtime.Run(t.Context(), require(planning.Compile[string](runtime.Build(), config)), "work"))
+			output := must(runtime.Run(t.Context(), must(planning.Compile[string](runtime.Build(), config)), "work"))
 			expectedOutcome, expectedAttempt := planning.OutcomeStuck, planning.AttemptUnconfirmed
 			if observed {
 				expectedOutcome, expectedAttempt = planning.OutcomeAchieved, planning.AttemptSucceeded
@@ -107,7 +107,7 @@ func TestPlanningAlreadySatisfiedAndBoundedAttempts(t *testing.T) {
 			})})
 			config.MaxActionAttempts = run.NewQuota(1)
 
-			output := require(runtime.Run(t.Context(), require(planning.Compile[string](runtime.Build(), config)), "work"))
+			output := must(runtime.Run(t.Context(), must(planning.Compile[string](runtime.Build(), config)), "work"))
 			if already {
 				if output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 0 {
 					t.Fatal(output)
@@ -128,7 +128,7 @@ func TestPlanningWaitsForAnUncertainActionAcrossRecovery(t *testing.T) {
 	world := &observedWorld{}
 	var calls atomic.Int32
 	compile := func(build run.Build) run.Program[string, planning.Output] {
-		return require(planning.Compile[string](build, baseConfig(goal, world.sensor(build), planning.ActionBinding{Action: action, Child: performing(build, "test.finish", func(operation.Request[string]) error {
+		return must(planning.Compile[string](build, baseConfig(goal, world.sensor(build), planning.ActionBinding{Action: action, Child: performing(build, "test.finish", func(operation.Request[string]) error {
 			calls.Add(1)
 			world.apply(done)
 			return errors.New("acknowledgment lost")
@@ -136,7 +136,7 @@ func TestPlanningWaitsForAnUncertainActionAcrossRecovery(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	handle := require(runtime.Start(ctx, compile(runtime.Build()), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
+	handle := must(runtime.Start(ctx, compile(runtime.Build()), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
 	var unknown run.EffectID
 	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
@@ -154,15 +154,15 @@ func TestPlanningWaitsForAnUncertainActionAcrossRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement := conformancetest.Runtime(t, run.Config{Store: store})
-	recovered := require(replacement.Recover(ctx, compile(replacement.Build()), handle.ID()))
+	recovered := must(replacement.Recover(ctx, compile(replacement.Build()), handle.ID()))
 	if err := recovered.ReplayUnknownEffect(ctx, unknown); !errors.Is(err, run.ErrEffectReplayForbidden) {
 		t.Fatalf("uncertain action can replay: %v", err)
 	}
-	performed := require(run.NewSettlement(run.SettlementStatusSucceeded, require(run.EncodePayload(struct{}{}))))
+	performed := must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.EncodePayload(struct{}{}))))
 	if err := recovered.ResolveUnknownEffect(ctx, unknown, performed); err != nil {
 		t.Fatal(err)
 	}
-	output := require(require(recovered.Await(ctx)).Output())
+	output := must(must(recovered.Await(ctx)).Output())
 	if output.Outcome != planning.OutcomeAchieved || calls.Load() != 1 {
 		t.Fatalf("output=%+v calls=%d", output, calls.Load())
 	}
@@ -177,18 +177,18 @@ func TestPlanningReapsEveryChildItStarts(t *testing.T) {
 		world.apply(done)
 		return nil
 	})})
-	handle := require(runtime.Start(t.Context(), require(planning.Compile[string](runtime.Build(), config)), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
-	if output := require(require(handle.Await(t.Context())).Output()); output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 1 {
+	handle := must(runtime.Start(t.Context(), must(planning.Compile[string](runtime.Build(), config)), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
+	if output := must(must(handle.Await(t.Context())).Output()); output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 1 {
 		t.Fatal(output)
 	}
-	log := require(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	started := 0
 	for _, entry := range log.Entries {
 		if _, ok := entry.Record.(run.Spawned); ok {
 			started++
 		}
 	}
-	if started != 3 || len(require(log.Inspect()).Processes) != 1 {
+	if started != 3 || len(must(log.Inspect()).Processes) != 1 {
 		t.Fatalf("started %d children, want two observations and one action, all reaped", started)
 	}
 }
@@ -199,7 +199,7 @@ func TestPlanningCancellationDrainsItsSensor(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	_, goal, _ := domain()
 	entered := make(chan struct{})
-	sensor := require(operation.Compile(runtime.Build(), operation.Config[string, planning.WorldState]{
+	sensor := must(operation.Compile(runtime.Build(), operation.Config[string, planning.WorldState]{
 		Name: "test.sensor", Description: "Observe the world.", Safety: operation.ReadOnly,
 		Perform: func(ctx context.Context, _ operation.Request[string]) (planning.WorldState, error) {
 			close(entered)
@@ -207,13 +207,13 @@ func TestPlanningCancellationDrainsItsSensor(t *testing.T) {
 			return planning.WorldState{}, ctx.Err()
 		},
 	}))
-	program := require(planning.Compile[string](runtime.Build(), baseConfig(goal, run.ChildBinding{Program: sensor.Erase()})))
-	handle := require(runtime.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "observe"}))
+	program := must(planning.Compile[string](runtime.Build(), baseConfig(goal, run.ChildBinding{Program: sensor.Erase()})))
+	handle := must(runtime.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "observe"}))
 	<-entered
 	if err := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: "cancel the planning process"}); err != nil {
 		t.Fatal(err)
 	}
-	if status := require(handle.Await(ctx)).Termination().Status(); status != run.StatusCanceled {
+	if status := must(handle.Await(ctx)).Termination().Status(); status != run.StatusCanceled {
 		t.Fatalf("cancellation became unresolved or failed: %s", status)
 	}
 }

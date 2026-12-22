@@ -12,29 +12,29 @@ func TestAChildStartOwesOneMessageWhicheverWayItSettles(t *testing.T) {
 	parent.Budget.Messages = NewQuota(3)
 	parent.Limits.MaxPendingMessages = 3
 	initial.Entries[0].Record = parent
-	key := controlValue(ParseChildKey("worker"))
-	start := controlValue(NewChildStartEffect(ChildSpec{
+	key := must(ParseChildKey("worker"))
+	start := must(NewChildStartEffect(ChildSpec{
 		Key: key, Program: parent.Program, Input: parent.Input, Budget: Budget{Messages: NewQuota(0)},
 	}))
-	call := controlValue(NewDispatcherEffect(parent.Input, replaySameIdentity))
+	call := must(NewDispatcherEffect(parent.Input, replaySameIdentity))
 	unknown := EffectSettled{ID: EffectID{Process: initial.Root, Step: 1, Index: 1},
-		Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At}
+		Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At}
 	prepared := integrityAppend(initial, Stepped{Process: initial.Root, Step: 1,
-		Transition: controlValue(Yield(0, []Effect{start, call})), At: parent.At}, unknown)
-	state := controlValue(prepared.fold(nil))
-	snapshot := controlValue(NewExecutionState("fixture", parent.Input))
+		Transition: must(Yield(0, []Effect{start, call})), At: parent.At}, unknown)
+	state := must(prepared.fold(nil))
+	snapshot := must(NewExecutionState("fixture", parent.Input))
 	captured := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(snapshot)}}
 	cut := Log{Root: initial.Root, Entries: []Entry{{LSN: prepared.Head() + 1, Epoch: prepared.Epoch(), Record: captured}}}
 	signal := func(name string) SignalAdmitted {
-		input := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(name)), Payload: parent.Input}))
+		input := must(NewSignal(SignalConfig{ID: must(ParseSignalID(name)), Payload: parent.Input}))
 		return SignalAdmitted{Process: initial.Root, Signal: input, At: parent.At}
 	}
 	for name, log := range map[string]Log{"full": prepared, "restored": cut} {
 		t.Run(name, func(t *testing.T) {
-			rejected := controlValue(NewFailedSettlement(NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected"), Payload{}))
+			rejected := must(NewFailedSettlement(NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected"), Payload{}))
 			for state, settled := range map[string]Log{
 				"pending":  log,
-				"started":  integrityAppend(log, Spawned{Process: controlValue(initial.Root.Child(key)), Position: EffectPosition{Step: 1}, Program: parent.Program, At: parent.At}),
+				"started":  integrityAppend(log, Spawned{Process: must(initial.Root.Child(key)), Position: EffectPosition{Step: 1}, Program: parent.Program, At: parent.At}),
 				"rejected": integrityAppend(log, EffectSettled{ID: EffectID{Process: initial.Root, Step: 1}, Outcome: rejected, At: parent.At}),
 			} {
 				// The start and the unresolved call leave one of three slots.
@@ -53,35 +53,35 @@ func TestAChildStartOwesOneMessageWhicheverWayItSettles(t *testing.T) {
 func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)
-	key := controlValue(ParseChildKey("child"))
-	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
-	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
-	external := controlValue(NewDispatcherEffect(parent.Input, replayNever))
+	key := must(ParseChildKey("child"))
+	child := Started{Process: must(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
+	childStart := must(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
+	external := must(NewDispatcherEffect(parent.Input, replayNever))
 	externalID := EffectID{Process: log.Root, Step: 1, Index: 1}
-	signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: parent.Input})), At: parent.At}
+	signal := SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: parent.Input})), At: parent.At}
 	log = integrityAppend(log, signal,
-		Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: controlValue(Yield(1, []Effect{childStart, external})), At: recordedNow()})
-	state := controlValue(log.fold(nil))
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(controlValue(NewExecutionState("fixture", parent.Input)))}}
+		Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: must(Yield(1, []Effect{childStart, external})), At: recordedNow()})
+	state := must(log.fold(nil))
+	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(must(NewExecutionState("fixture", parent.Input)))}}
 	checkpointIndex := len(log.Entries)
 	log = integrityAppend(log, checkpoint, Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At},
-		EffectSettled{ID: externalID, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At})
-	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 1, PreparedEffects: 2, AcceptedMessages: 1}) {
+		EffectSettled{ID: externalID, Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At})
+	if got := must(log.Usage()); got != (Usage{CommittedSteps: 1, PreparedEffects: 2, AcceptedMessages: 1}) {
 		t.Fatalf("unknown outcome counted as a message: %+v", got)
 	}
-	settled := EffectSettled{ID: externalID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, parent.Input)), At: parent.At}
+	settled := EffectSettled{ID: externalID, Outcome: must(NewSettlement(SettlementStatusSucceeded, parent.Input)), At: parent.At}
 	log = integrityAppend(log, settled,
-		Stepped{Process: child.Process, Step: 1, Transition: controlValue(Complete(0, child.Input)), At: recordedNow()},
+		Stepped{Process: child.Process, Step: 1, Transition: must(Complete(0, child.Input)), At: recordedNow()},
 		Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At},
-		Stepped{Process: log.Root, Step: 2, Delivered: 2, Transition: controlValue(Complete(2, parent.Input)), At: recordedNow()},
+		Stepped{Process: log.Root, Step: 2, Delivered: 2, Transition: must(Complete(2, parent.Input)), At: recordedNow()},
 		Exited{Process: log.Root, Termination: Termination{output: parent.Input}, At: parent.At})
 	assertUsageAtEveryCheckpoint(t, log)
-	inspection := controlValue(log.Inspect())
+	inspection := must(log.Inspect())
 	root, found := inspection.Process(log.Root)
 	if !found || len(inspection.Processes) != 1 || root.Usage != (Usage{CommittedSteps: 2, PreparedEffects: 2, AcceptedMessages: 3}) {
 		t.Fatalf("root accounting or reaping changed: %+v", inspection)
 	}
-	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 3, PreparedEffects: 2, AcceptedMessages: 3}) {
+	if got := must(log.Usage()); got != (Usage{CommittedSteps: 3, PreparedEffects: 2, AcceptedMessages: 3}) {
 		t.Fatalf("historical usage lost reaped work: %+v", got)
 	}
 	cut := Log{Root: log.Root, Entries: log.Entries[checkpointIndex:]}
@@ -97,7 +97,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	if got, err := integrityAppend(log, settled).Usage(); !errors.Is(err, ErrInvalidLog) || got != (Usage{}) {
 		t.Fatalf("duplicate settlement certified usage: %+v, %v", got, err)
 	}
-	state = controlValue(log.fold(nil))
+	state = must(log.fold(nil))
 	before := state.rootProcess.usage()
 	if _, err := state.fold(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: settled}); !errors.Is(err, ErrInvalidLog) || state.rootProcess.usage() != before {
 		t.Fatalf("rejected settlement advanced committed usage: %+v, %v", state.rootProcess.usage(), err)
@@ -107,13 +107,13 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 func TestCancellationBeforeFirstStepRetainsDiscardedSignal(t *testing.T) {
 	log := integrityInitialLog(t)
 	start := log.Entries[0].Record.(Started)
-	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("early")), Payload: start.Input}))
+	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("early")), Payload: start.Input}))
 	log = integrityAppend(log,
 		SignalAdmitted{Process: log.Root, Signal: signal, At: start.At},
 		ControlRequested{Process: log.Root, Kind: ControlKindCancel, Reason: "stop", At: start.At})
 	assertUsageAtEveryCheckpoint(t, log)
-	state := controlValue(log.fold(nil))
-	checkpoint := controlValue(state.checkpoint())
+	state := must(log.fold(nil))
+	checkpoint := must(state.checkpoint())
 	root := checkpoint.Processes[0]
 	if root.Inbox.Len() != 0 || len(root.PriorReceipts) != 1 || root.PriorReceipts[0] != signal.receipt {
 		t.Fatal("discarding the message lost its retry identity")
@@ -125,13 +125,13 @@ func assertUsageAtEveryCheckpoint(t *testing.T, log Log) {
 	charges := make(map[ProcessID]Usage)
 	for i, entry := range log.Entries {
 		if owner, charge := UsageFromRecord(entry.Record); owner.Valid() {
-			charges[owner] = controlValue(charges[owner].add(charge))
+			charges[owner] = must(charges[owner].add(charge))
 		}
 		if entry.Epoch == 0 {
 			continue
 		}
 		prefix := Log{Root: log.Root, Entries: log.Entries[:i+1]}
-		state := controlValue(prefix.fold(nil))
+		state := must(prefix.fold(nil))
 		var checkpoint Checkpoint
 		for _, p := range state.rootProcess.orderedSubtree() {
 			id := p.started.Process
@@ -140,7 +140,7 @@ func assertUsageAtEveryCheckpoint(t *testing.T, log Log) {
 			}
 			var snapshot ExecutionState
 			if p.hasState() {
-				snapshot = controlValue(NewExecutionState("fixture", p.started.Input))
+				snapshot = must(NewExecutionState("fixture", p.started.Input))
 			}
 			checkpoint.Processes = append(checkpoint.Processes, p.materialize(snapshot))
 		}
@@ -148,8 +148,8 @@ func assertUsageAtEveryCheckpoint(t *testing.T, log Log) {
 		if err != nil {
 			t.Fatalf("record %d: %v", entry.LSN, err)
 		}
-		cut := Log{Root: log.Root, Entries: []Entry{{LSN: entry.LSN + 1, Epoch: entry.Epoch, Record: controlValue(DecodeRecord(kind, body))}}}
-		view := controlValue(cut.Inspect())
+		cut := Log{Root: log.Root, Entries: []Entry{{LSN: entry.LSN + 1, Epoch: entry.Epoch, Record: must(DecodeRecord(kind, body))}}}
+		view := must(cut.Inspect())
 		for _, process := range checkpoint.Processes {
 			id := process.Started.Process
 			if got, found := view.Process(id); !found || got.Usage != charges[id] {

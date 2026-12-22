@@ -10,20 +10,20 @@ import (
 // Log validation proves an intent matches its committed declaration through
 // these comparisons, so each must distinguish every fact the wire form records
 // and must never accept an invalid value as evidence.
-func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
+func TestEqualityFollowsTheWireForm(t *testing.T) {
 	definition := newTypedFixtureDefinition[int](t, "test.leaf")
 	bind := func(revision string) ProgramRef {
-		return controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision})).Ref()
+		return must(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision})).Ref()
 	}
-	root := controlValue(ParseProcessID("root"))
-	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
-	sibling := controlValue(root.Child(controlValue(ParseChildKey("sibling"))))
-	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), Program: bind("one"), Input: controlValue(EncodePayload(0))}
-	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: controlValue(EncodePayload(1))}))
-	call := controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`{"b":[1.0,-0.0],"a":"x"}`))), replayNever))
-	childStart := controlValue(NewChildStartEffect(spec))
-	send := controlValue(NewChildSignalEffect(child, signal))
-	cancel := controlValue(NewChildCancelEffect(child, "parent completed"))
+	root := must(ParseProcessID("root"))
+	child := must(root.Child(must(ParseChildKey("child"))))
+	sibling := must(root.Child(must(ParseChildKey("sibling"))))
+	spec := ChildSpec{Key: must(ParseChildKey("child")), Program: bind("one"), Input: must(EncodePayload(0))}
+	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: must(EncodePayload(1))}))
+	call := must(NewDispatcherEffect(must(ParsePayload([]byte(`{"b":[1.0,-0.0],"a":"x"}`))), replayNever))
+	childStart := must(NewChildStartEffect(spec))
+	send := must(NewChildSignalEffect(child, signal))
+	cancel := must(NewChildCancelEffect(child, "parent completed"))
 
 	for name, pair := range map[string][2]Effect{
 		"zero":    {{}, {}},
@@ -46,32 +46,32 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 		}
 	}
 
-	if !call.Equal(controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(` { "a" : "x", "b" : [1.0, -0.0] } `))), replayNever))) {
+	if !call.Equal(must(NewDispatcherEffect(must(ParsePayload([]byte(` { "a" : "x", "b" : [1.0, -0.0] } `))), replayNever))) {
 		t.Error("canonically equal payloads compared unequal")
 	}
 	raw := []byte(`{"n":1}`)
-	owned := controlValue(NewDispatcherEffect(controlValue(ParsePayload(raw)), replayNever))
+	owned := must(NewDispatcherEffect(must(ParsePayload(raw)), replayNever))
 	raw[5] = '2'
-	if !owned.Equal(controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`{"n":1}`))), replayNever))) {
+	if !owned.Equal(must(NewDispatcherEffect(must(ParsePayload([]byte(`{"n":1}`))), replayNever))) {
 		t.Error("caller bytes changed a constructed effect")
 	}
 	otherCapabilities := spec
-	otherCapabilities.Capabilities = controlValue(NewCapabilitySet(controlValue(ParseCapability("tests.write"))))
-	wait := controlValue(ParseWaitKey("answer"))
+	otherCapabilities.Capabilities = must(NewCapabilitySet(must(ParseCapability("tests.write"))))
+	wait := must(ParseWaitKey("answer"))
 	for name, changed := range map[string]Effect{
-		"literal 1 and 1.0":   controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`1`))), replayNever)),
-		"null payload":        controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`null`))), replayNever)),
-		"child start key":     controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("other")), Program: spec.Program, Input: spec.Input})),
-		"child start program": controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: bind("two"), Input: spec.Input})),
-		"child start input":   controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: controlValue(EncodePayload(1))})),
-		"child start budget":  controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: spec.Input, Budget: Budget{Steps: NewQuota(3)}})),
-		"child start grants":  controlValue(NewChildStartEffect(otherCapabilities)),
-		"signal child":        controlValue(NewChildSignalEffect(sibling, signal)),
-		"signal id":           controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("other")), Payload: signal.Payload()})))),
-		"signal wait":         controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: signal.ID(), Wait: wait, Payload: signal.Payload()})))),
-		"signal payload":      controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: signal.ID(), Payload: controlValue(EncodePayload(2))})))),
-		"cancel child":        controlValue(NewChildCancelEffect(sibling, "parent completed")),
-		"cancel reason":       controlValue(NewChildCancelEffect(child, "superseded")),
+		"literal 1 and 1.0":   must(NewDispatcherEffect(must(ParsePayload([]byte(`1`))), replayNever)),
+		"null payload":        must(NewDispatcherEffect(must(ParsePayload([]byte(`null`))), replayNever)),
+		"child start key":     must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("other")), Program: spec.Program, Input: spec.Input})),
+		"child start program": must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: bind("two"), Input: spec.Input})),
+		"child start input":   must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: must(EncodePayload(1))})),
+		"child start budget":  must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: spec.Input, Budget: Budget{Steps: NewQuota(3)}})),
+		"child start grants":  must(NewChildStartEffect(otherCapabilities)),
+		"signal child":        must(NewChildSignalEffect(sibling, signal)),
+		"signal id":           must(NewChildSignalEffect(child, must(NewSignal(SignalConfig{ID: must(ParseSignalID("other")), Payload: signal.Payload()})))),
+		"signal wait":         must(NewChildSignalEffect(child, must(NewSignal(SignalConfig{ID: signal.ID(), Wait: wait, Payload: signal.Payload()})))),
+		"signal payload":      must(NewChildSignalEffect(child, must(NewSignal(SignalConfig{ID: signal.ID(), Payload: must(EncodePayload(2))})))),
+		"cancel child":        must(NewChildCancelEffect(sibling, "parent completed")),
+		"cancel reason":       must(NewChildCancelEffect(child, "superseded")),
 	} {
 		for _, original := range variants {
 			if original.Equal(changed) || changed.Equal(original) {
@@ -79,12 +79,12 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 			}
 		}
 	}
-	if !controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`1`))), replayNever)).Equal(controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`1`))), replayNever))) {
+	if !must(NewDispatcherEffect(must(ParsePayload([]byte(`1`))), replayNever)).Equal(must(NewDispatcherEffect(must(ParsePayload([]byte(`1`))), replayNever))) {
 		t.Error("identical literal payloads compared unequal")
 	}
 
 	question := kernelWait()
-	transition := controlValue(Yield(1, []Effect{call, childStart}, question))
+	transition := must(Yield(1, []Effect{call, childStart}, question))
 	if restored := roundTrip[Transition](t, transition); !transition.equal(restored) {
 		t.Error("transition changed across its wire form")
 	}
@@ -93,30 +93,30 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 	widened := question
 	widened.MaxAnswerBytes++
 	asked := question
-	asked.Question = controlValue(EncodePayload("Stop?"))
+	asked.Question = must(EncodePayload("Stop?"))
 	stringAnswer := question
-	stringAnswer.AnswerSchema = controlValue(jsonschema.For[string]())
+	stringAnswer.AnswerSchema = must(jsonschema.For[string]())
 	failure := NewFailureClassification(FailureKindExecution, "tests.failed").Failure("failed")
 	for name, changed := range map[string]Transition{
-		"consumed":      controlValue(Yield(2, []Effect{call, childStart}, question)),
-		"effect order":  controlValue(Yield(1, []Effect{childStart, call}, question)),
-		"effect count":  controlValue(Yield(1, []Effect{call}, question)),
-		"kind":          controlValue(Continue(1, call, childStart)),
-		"answer schema": controlValue(Yield(1, []Effect{call, childStart}, unvalidated)),
-		"schema shape":  controlValue(Yield(1, []Effect{call, childStart}, stringAnswer)),
-		"answer bytes":  controlValue(Yield(1, []Effect{call, childStart}, widened)),
-		"question":      controlValue(Yield(1, []Effect{call, childStart}, asked)),
+		"consumed":      must(Yield(2, []Effect{call, childStart}, question)),
+		"effect order":  must(Yield(1, []Effect{childStart, call}, question)),
+		"effect count":  must(Yield(1, []Effect{call}, question)),
+		"kind":          must(Continue(1, call, childStart)),
+		"answer schema": must(Yield(1, []Effect{call, childStart}, unvalidated)),
+		"schema shape":  must(Yield(1, []Effect{call, childStart}, stringAnswer)),
+		"answer bytes":  must(Yield(1, []Effect{call, childStart}, widened)),
+		"question":      must(Yield(1, []Effect{call, childStart}, asked)),
 	} {
 		if transition.equal(changed) || changed.equal(transition) {
 			t.Errorf("%s change compared equal", name)
 		}
 	}
-	output := controlValue(Complete(0, controlValue(EncodePayload(1))))
-	if output.equal(controlValue(Complete(0, controlValue(EncodePayload(2))))) || !output.equal(controlValue(Complete(0, controlValue(EncodePayload(1))))) {
+	output := must(Complete(0, must(EncodePayload(1))))
+	if output.equal(must(Complete(0, must(EncodePayload(2))))) || !output.equal(must(Complete(0, must(EncodePayload(1))))) {
 		t.Error("completion output was not compared by value")
 	}
-	failed := controlValue(Fail(0, failure))
-	if failed.equal(controlValue(Fail(0, NewFailureClassification(FailureKindExecution, "tests.failed").Failure("other")))) || !failed.equal(controlValue(Fail(0, failure))) {
+	failed := must(Fail(0, failure))
+	if failed.equal(must(Fail(0, NewFailureClassification(FailureKindExecution, "tests.failed").Failure("other")))) || !failed.equal(must(Fail(0, failure))) {
 		t.Error("failure was not compared by value")
 	}
 	if (Transition{}).equal(Transition{}) {
@@ -127,7 +127,7 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 func roundTrip[T any](t *testing.T, value T) T {
 	t.Helper()
 	var restored T
-	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(value)), &restored); err != nil {
+	if err := jsonv2.Unmarshal(must(jsonv2.Marshal(value)), &restored); err != nil {
 		t.Fatal(err)
 	}
 	return restored

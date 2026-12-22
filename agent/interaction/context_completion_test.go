@@ -41,15 +41,15 @@ func TestPreparationAndDiscoveryRestoreAtEveryCommittedBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	var prepared []ContextInvocation
-	preparer := ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
-		request := invocation.Request()
-		if request.Messages[len(request.Messages)-1].Text() != "local policy" || invocation.Sequence() != uint64(len(prepared)+1) {
+	preparer := ContextPreparerFunc(func(_ context.Context, preparation ContextInvocation) (PreparedContext, error) {
+		request := preparation.Request()
+		if request.Messages[len(request.Messages)-1].Text() != "local policy" || preparation.Sequence() != uint64(len(prepared)+1) {
 			return PreparedContext{}, errors.New("preparation was not bound to the next model call")
 		}
 		if len(request.Tools) != len(prepared)+1 || request.Tools[0].Name != "discover" || (len(prepared) == 1 && request.Tools[1].Name != "hidden") {
 			return PreparedContext{}, errors.New("preparation lost the retained disclosure")
 		}
-		prepared = append(prepared, invocation)
+		prepared = append(prepared, preparation)
 		request.Tools[0].Name = "changed only in preparer copy"
 		return PreparedContext{Messages: append(request.Messages, chat.NewUserMessage(chat.NewTextPart("retrieved evidence")))}, nil
 	})
@@ -78,7 +78,7 @@ func TestPreparationAndDiscoveryRestoreAtEveryCommittedBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "context-discovery"}, run.Config{}, mustValue(run.EncodePayload(testInput())))
+	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "context-discovery"}, run.Config{}, must(run.EncodePayload(testInput())))
 	output, err := result.Output()
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func TestCompletionValidatorRetriesWithOwnedCandidateCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "validation"}, run.Config{}, mustValue(run.EncodePayload(testInput())))
+	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "validation"}, run.Config{}, must(run.EncodePayload(testInput())))
 	output, err := result.Output()
 	if err != nil {
 		t.Fatal(err)
@@ -288,10 +288,10 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 	echo := scriptTool{name: "echo", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 		return tool.Result{Output: tool.NewTextOutput("echoed")}, nil
 	}}
-	preparer := ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
-		request := invocation.Request()
+	preparer := ContextPreparerFunc(func(_ context.Context, preparation ContextInvocation) (PreparedContext, error) {
+		request := preparation.Request()
 		sent := &Input{Messages: append(request.Messages, chat.NewUserMessage(chat.NewTextPart(callOnly))), Options: request.Options}
-		return PreparedContext{Request: sent, Annotation: mustValue(run.EncodePayload(invocation.Sequence()))}, nil
+		return PreparedContext{Request: sent, Annotation: must(run.EncodePayload(preparation.Sequence()))}, nil
 	})
 	models := 0
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
@@ -320,8 +320,8 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 		t.Fatalf("output=%+v models=%d", output, models)
 	}
 	var sequences []uint64
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	history := mustValue(ProjectHistory(log, program.Ref()))
+	log := must(runtime.History(t.Context(), handle.ID()))
+	history := must(ProjectHistory(log, program.Ref()))
 	for _, intent := range loggedIntents(log) {
 		declared, err := DecodeDispatchIntent(intent.Effect)
 		call, model := declared.(ModelCallIntent)
@@ -343,8 +343,8 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 	}
 
 	t.Run("invented tool result", func(t *testing.T) {
-		other := ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
-			request := invocation.Request()
+		other := ContextPreparerFunc(func(_ context.Context, preparation ContextInvocation) (PreparedContext, error) {
+			request := preparation.Request()
 			sent := Input{Messages: append(request.Messages, chat.NewAssistantMessage(chat.NewToolCallPart(requested("echo", "invented"))), chat.NewToolMessage(chat.ToolResult{ID: "invented", Name: "echo", Output: tool.NewTextOutput("not executed")}))}
 			return PreparedContext{Request: &sent}, nil
 		})
@@ -352,7 +352,7 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 			t.Error("an invented result reached the model")
 			return finalResponse("unexpected"), nil
 		}))})
-		result := mustValue(startInteraction(t, runtime, rejected).Await(t.Context()))
+		result := must(startInteraction(t, runtime, rejected).Await(t.Context()))
 		if failure, failed := result.Termination().Failure(); !failed || failure.Classification() != FailureDispatchRejected {
 			t.Fatalf("termination = %+v, want a rejected preparation", result.Termination())
 		}
@@ -361,7 +361,7 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 
 func TestCompletionCandidateKeepsItsPrefixAcrossRetries(t *testing.T) {
 	var first CompletionCandidate
-	d := mustValue(newDefinition(Config{
+	d := must(newDefinition(Config{
 		Name: "test.retry", Description: "Keep the original candidate.", MaxModelCalls: run.NewQuota(2),
 		CompletionValidator: func(candidate CompletionCandidate) (CompletionDecision, error) {
 			if candidate.Output().ModelCalls == 1 {
@@ -373,11 +373,11 @@ func TestCompletionCandidateKeepsItsPrefixAcrossRetries(t *testing.T) {
 	}))
 	input := testInput()
 	input.Options.Temperature = new(0.3)
-	current := mustValue(d.Start(mustValue(run.EncodePayload(input))))
+	current := must(d.Start(must(run.EncodePayload(input))))
 	advance(t, current, 1)
 	for step, answer := range []string{"first", "second"} {
 		id := testTurn(uint64(step + 1)).EffectID(0)
-		arrival := run.Completion{Effect: id, Outcome: mustValue((resultEnvelope{ModelResult: finalResponse(answer)}).settlement())}
+		arrival := run.Completion{Effect: id, Outcome: must((resultEnvelope{ModelResult: finalResponse(answer)}).settlement())}
 		transition := advance(t, current, uint64(step+2), arrival)
 		if step == 0 {
 			got := first.WorkingContext()

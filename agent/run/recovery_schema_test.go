@@ -18,7 +18,7 @@ func TestRecoveryRejectsCheckpointOutputOutsideProgramContractBeforeActivation(t
 		t.Run(name, func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			terminal := Termination{output: controlValue(EncodePayload(42))}
+			terminal := Termination{output: must(EncodePayload(42))}
 			captured := ProcessCheckpoint{Started: started, Terminal: terminal, Progress: ProcessProgress{CommittedSteps: 1}}
 			if exited {
 				captured.ExitedAt = started.At
@@ -48,18 +48,18 @@ func TestRecoveryRejectsRetainedChildOutputOutsideItsProgramContract(t *testing.
 			runtime := kernelRuntime(t, Config{Store: store})
 			leaf := lifecycleEchoProgram(t, runtime, "test.leaf")
 			program := treeFixtureParent(t, runtime, false, Budget{}, leaf.Erase())
-			root := controlValue(ParseProcessID("child-output-contract"))
-			key := controlValue(ParseChildKey("child-0"))
-			parent := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			child := Started{Process: controlValue(root.Child(key)), Program: leaf.Ref(), Input: parent.Input, At: parent.At}
-			terminal := Termination{output: controlValue(EncodePayload("outside the integer contract"))}
+			root := must(ParseProcessID("child-output-contract"))
+			key := must(ParseChildKey("child-0"))
+			parent := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+			child := Started{Process: must(root.Child(key)), Program: leaf.Ref(), Input: parent.Input, At: parent.At}
+			terminal := Termination{output: must(EncodePayload("outside the integer contract"))}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
-				{Started: parent, State: controlValue(NewExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, Yielded: true},
+				{Started: parent, State: must(NewExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, Yielded: true},
 				{Started: child, SpawnLSN: 5, Terminal: terminal, Progress: ProcessProgress{CommittedSteps: 1}},
 			}}
 			if exited {
 				checkpoint.Processes[1].ExitedAt = child.At
-				checkpoint.Processes[0].Inbox = controlValue(NewInbox(Exit{Child: child.Process, Termination: terminal}))
+				checkpoint.Processes[0].Inbox = must(NewInbox(Exit{Child: child.Process, Termination: terminal}))
 				checkpoint.Processes[0].Yielded = false
 			}
 			store.log = Log{Root: root, Entries: []Entry{{LSN: 10, Epoch: 1, Record: checkpoint}}}
@@ -88,42 +88,42 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					store := NewMemoryStore()
 					runtime := kernelRuntime(t, Config{Store: store})
-					schema := controlValue(jsonschema.For[int]())
-					descriptor := controlValue(NewDescriptor(DescriptorConfig{
+					schema := must(jsonschema.For[int]())
+					descriptor := must(NewDescriptor(DescriptorConfig{
 						Name: "test.signal_recovery_contract", Description: "Restore signals using their declared admission contract.",
-						InputSchema: schema, OutputSchema: schema, SignalSchema: controlValue(jsonschema.For[string]()),
+						InputSchema: schema, OutputSchema: schema, SignalSchema: must(jsonschema.For[string]()),
 					}))
-					waiting := controlValue(Yield(0, nil, kernelWait()))
+					waiting := must(Yield(0, nil, kernelWait()))
 					definition := &boundaryDefinition{descriptor: descriptor, step: func(_ context.Context, turn Turn) (Transition, error) {
 						if turn.Messages.Len() == 0 {
 							return waiting, nil
 						}
-						return Complete(1, controlValue(EncodePayload(42)))
+						return Complete(1, must(EncodePayload(42)))
 					}}
-					program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
-					root := controlValue(ParseProcessID("signal-recovery-contract"))
-					started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-					signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("accepted")), Payload: controlValue(EncodePayload("continue"))}))
+					program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+					root := must(ParseProcessID("signal-recovery-contract"))
+					started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+					signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("accepted")), Payload: must(EncodePayload("continue"))}))
 					waits := []WaitCheckpoint{{Wait: kernelWait(), Pending: true}}
 					if addressed {
-						signal = controlValue(NewSignal(SignalConfig{ID: signal.ID(), Wait: kernelWait().Key, Payload: controlValue(EncodePayload(42))}))
+						signal = must(NewSignal(SignalConfig{ID: signal.ID(), Wait: kernelWait().Key, Payload: must(EncodePayload(42))}))
 						waits[0].Pending = false
 					}
 					records := []Record{started, Activated{}, Stepped{Process: root, Step: 1, Transition: waiting, At: recordedNow()}, SignalAdmitted{Process: root, Signal: signal, At: started.At}}
 					if checkpointed {
 						records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{
-							Started: started, State: controlValue(NewExecutionState("test.boundary", 0)), Inbox: controlValue(NewInbox(signal)),
+							Started: started, State: must(NewExecutionState("test.boundary", 0)), Inbox: must(NewInbox(signal)),
 							Progress: ProcessProgress{CommittedSteps: 1}, Waits: waits,
 						}}})
 					}
-					if err := store.Append(t.Context(), controlValue(NewBatch(root, 0, 0, records...))); err != nil {
+					if err := store.Append(t.Context(), must(NewBatch(root, 0, 0, records...))); err != nil {
 						t.Fatal(err)
 					}
 					ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 					defer cancel()
-					handle := controlValue(runtime.Recover(ctx, program, root))
-					result := controlValue(handle.Await(ctx))
-					if output := controlValue(result.Output()); output != 42 {
+					handle := must(runtime.Recover(ctx, program, root))
+					result := must(handle.Await(ctx))
+					if output := must(result.Output()); output != 42 {
 						t.Fatalf("restored signal output=%d", output)
 					}
 				})
@@ -137,7 +137,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 		name        string
 		termination Termination
 	}{
-		{"completed", Termination{output: controlValue(EncodePayload("input"))}},
+		{"completed", Termination{output: must(EncodePayload("input"))}},
 		{"failed", Termination{failure: NewFailureClassification(FailureKindExternal, "test.external_failure").Failure("external failure")}},
 		{"canceled", Termination{cause: TerminationCauseHostCancellation, reason: "host canceled"}},
 	} {
@@ -150,7 +150,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			records := []Record{started, Activated{}}
 			switch test.termination.Status() {
 			case StatusCompleted:
-				records = append(records, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()})
+				records = append(records, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: recordedNow()})
 				checkpoint.Processes[0].Progress.CommittedSteps = 1
 			case StatusFailed:
 				records = append(records, ExecutionFailed{Process: log.Root, Failure: test.termination.failure, At: started.At})
@@ -159,12 +159,12 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			}
 			records = append(records, Exited{Process: log.Root, Termination: test.termination, At: started.At}, checkpoint)
 			store := NewMemoryStore()
-			if err := store.Append(t.Context(), controlValue(NewBatch(log.Root, 0, 0, records...))); err != nil {
+			if err := store.Append(t.Context(), must(NewBatch(log.Root, 0, 0, records...))); err != nil {
 				t.Fatal(err)
 			}
 			runtime, program := integrityRuntime(t, store)
-			handle := controlValue(runtime.Recover(t.Context(), program, log.Root))
-			result := controlValue(handle.Await(t.Context()))
+			handle := must(runtime.Recover(t.Context(), program, log.Root))
+			result := must(handle.Await(t.Context()))
 			if actual := result.Termination(); !actual.equal(test.termination) {
 				t.Fatalf("restored termination=%+v, want %+v", actual, test.termination)
 			}
@@ -181,11 +181,11 @@ func TestRecoveryRejectsUnaddressedSignalsOutsideProgramContractBeforeActivation
 		t.Run(name, func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("forbidden")), Payload: started.Input}))
+			signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("forbidden")), Payload: started.Input}))
 			log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: started.At})
 			if checkpointed {
 				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
-					Started: started, Inbox: controlValue(NewInbox(signal)),
+					Started: started, Inbox: must(NewInbox(signal)),
 				}}}
 				log.Entries = []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}
 			}

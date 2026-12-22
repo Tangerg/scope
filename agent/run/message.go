@@ -208,7 +208,7 @@ type StartRejection struct {
 }
 
 func (StartRejection) message()      {}
-func (r StartRejection) Valid() bool { return r.Child.Valid() && r.Failure.Valid() }
+func (s StartRejection) Valid() bool { return s.Child.Valid() && s.Failure.Valid() }
 
 // Message has value receivers, so pointers also satisfy the interface.
 // Only the value forms can be delivered or retained in an inbox.

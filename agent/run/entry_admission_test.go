@@ -16,8 +16,8 @@ func TestEntryValidationPreservesTheZeroEpochRootStart(t *testing.T) {
 			t.Fatalf("valid entry rejected: position=%d epoch=%d error=%v", entry.LSN, entry.Epoch, err)
 		}
 	}
-	foreign := controlValue(ParseProcessID("foreign-tree"))
-	child := controlValue(log.Root.Child(controlValue(ParseChildKey("child"))))
+	foreign := must(ParseProcessID("foreign-tree"))
+	child := must(log.Root.Child(must(ParseChildKey("child"))))
 	for _, test := range []struct {
 		name  string
 		root  ProcessID
@@ -52,7 +52,7 @@ func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 		t.Fatal("checkpoint membership was not derived from its process facts")
 	}
 	foreignStarted := started
-	foreignStarted.Process = controlValue(ParseProcessID("foreign-tree"))
+	foreignStarted.Process = must(ParseProcessID("foreign-tree"))
 	foreign := Checkpoint{Processes: []ProcessCheckpoint{{Started: foreignStarted}}}
 	if _, _, err := EncodeRecord(foreign); err != nil {
 		t.Fatal("foreign checkpoint is not structurally valid", err)

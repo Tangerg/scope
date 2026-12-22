@@ -13,25 +13,25 @@ import (
 
 func TestMemoryStoreReadKeepsItsHeadAndDetachesRecords(t *testing.T) {
 	original := publicBoundaryLog(t, false)
-	want := controlValue(original.Clone())
+	want := must(original.Clone())
 	records := make([]Record, len(original.Entries))
 	for i, entry := range original.Entries {
 		records[i] = entry.Record
 	}
-	batch := controlValue(NewBatch(original.Root, 0, 0, records...))
+	batch := must(NewBatch(original.Root, 0, 0, records...))
 	store := NewMemoryStore()
 	if err := store.Append(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
 	started := want.Entries[0].Record.(Started)
-	later := SignalAdmitted{Process: want.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("later")), Payload: started.Input})), At: started.At}
+	later := SignalAdmitted{Process: want.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("later")), Payload: started.Input})), At: started.At}
 	var read []Entry
 	for entry, err := range store.Read(t.Context(), want.Root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(read) == 0 {
-			if err := store.Append(t.Context(), controlValue(NewBatch(want.Root, want.Epoch(), want.Head(), later))); err != nil {
+			if err := store.Append(t.Context(), must(NewBatch(want.Root, want.Epoch(), want.Head(), later))); err != nil {
 				t.Fatal(err)
 			}
 			publicBoundaryMutateRecords(batch.Entries())
@@ -40,7 +40,7 @@ func TestMemoryStoreReadKeepsItsHeadAndDetachesRecords(t *testing.T) {
 		read = append(read, owned[0])
 		publicBoundaryMutateRecords([]Entry{entry})
 	}
-	if !bytes.Equal(controlValue(jsonv2.Marshal(read)), controlValue(jsonv2.Marshal(want.Entries))) {
+	if !bytes.Equal(must(jsonv2.Marshal(read)), must(jsonv2.Marshal(want.Entries))) {
 		t.Fatal("read changed its captured head or exposed caller-owned records")
 	}
 	want = integrityAppend(want, later)
@@ -51,7 +51,7 @@ func TestMemoryStoreReadKeepsItsHeadAndDetachesRecords(t *testing.T) {
 		}
 		read = append(read, entry)
 	}
-	if !bytes.Equal(controlValue(jsonv2.Marshal(read)), controlValue(jsonv2.Marshal(want.Entries))) {
+	if !bytes.Equal(must(jsonv2.Marshal(read)), must(jsonv2.Marshal(want.Entries))) {
 		t.Fatal("mutating a yielded record rewrote committed history")
 	}
 }
@@ -59,7 +59,7 @@ func TestMemoryStoreReadKeepsItsHeadAndDetachesRecords(t *testing.T) {
 func TestMemoryStoreReadObservesCancellationBetweenEntries(t *testing.T) {
 	log := integrityInitialLog(t)
 	store := NewMemoryStore()
-	if err := store.Append(t.Context(), controlValue(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))); err != nil {
+	if err := store.Append(t.Context(), must(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -84,18 +84,18 @@ func TestMemoryStoreReadObservesCancellationBetweenEntries(t *testing.T) {
 func BenchmarkMemoryStoreReadOneEntry(b *testing.B) {
 	for _, laterEntries := range []int{64, 4096} {
 		b.Run(fmt.Sprint(laterEntries), func(b *testing.B) {
-			program := controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.history"), step: func(context.Context, Turn) (Transition, error) { return Continue(0) }}, Revision: "benchmark"}))
+			program := must(kernelTestBuild.Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.history"), step: func(context.Context, Turn) (Transition, error) { return Continue(0) }}, Revision: "benchmark"}))
 			root := hostStartID().Root()
-			started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+			started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 			store := NewMemoryStore()
-			if err := store.Append(b.Context(), controlValue(NewBatch(root, 0, 0, started, Activated{}))); err != nil {
+			if err := store.Append(b.Context(), must(NewBatch(root, 0, 0, started, Activated{}))); err != nil {
 				b.Fatal(err)
 			}
 			records := make([]Record, laterEntries)
 			for index := range records {
-				records[index] = SignalAdmitted{Process: root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: controlValue(EncodePayload(index))})), At: started.At}
+				records[index] = SignalAdmitted{Process: root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: must(EncodePayload(index))})), At: started.At}
 			}
-			if err := store.Append(b.Context(), controlValue(NewBatch(root, 1, 2, records...))); err != nil {
+			if err := store.Append(b.Context(), must(NewBatch(root, 1, 2, records...))); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportAllocs()
@@ -120,16 +120,16 @@ func BenchmarkMemoryStoreReadOneEntry(b *testing.B) {
 func BenchmarkMemoryStoreAppendPayload(b *testing.B) {
 	for _, payloadBytes := range []int{1 << 10, 1 << 20, MaxPayloadBytes} {
 		b.Run(fmt.Sprint(payloadBytes), func(b *testing.B) {
-			program := controlValue(kernelTestBuild.Bind[int, int](BindingConfig{
+			program := must(kernelTestBuild.Bind[int, int](BindingConfig{
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.append"), step: func(context.Context, Turn) (Transition, error) { return Continue(0) }},
 				Revision:   "benchmark",
 			}))
 			root := hostStartID().Root()
-			started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			initial := controlValue(NewBatch(root, 0, 0, started, Activated{}))
-			payload := controlValue(EncodePayload(strings.Repeat("a", payloadBytes-2)))
+			started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+			initial := must(NewBatch(root, 0, 0, started, Activated{}))
+			payload := must(EncodePayload(strings.Repeat("a", payloadBytes-2)))
 			signal := SignalAdmitted{
-				Process: root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("benchmark")), Payload: payload})), At: started.At,
+				Process: root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("benchmark")), Payload: payload})), At: started.At,
 			}
 			b.SetBytes(int64(payloadBytes))
 			b.ReportAllocs()
@@ -140,7 +140,7 @@ func BenchmarkMemoryStoreAppendPayload(b *testing.B) {
 					b.Fatal(err)
 				}
 				b.StartTimer()
-				batch := controlValue(NewBatch(root, 1, 2, signal))
+				batch := must(NewBatch(root, 1, 2, signal))
 				if err := store.Append(b.Context(), batch); err != nil {
 					b.Fatal(err)
 				}

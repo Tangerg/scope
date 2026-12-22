@@ -29,17 +29,17 @@ func BenchmarkTreeSignalCommit(b *testing.B) {
 				records[index] = entry.Record
 			}
 			store := NewMemoryStore()
-			if err := store.Append(b.Context(), controlValue(NewBatch(log.Root, 0, 0, records...))); err != nil {
+			if err := store.Append(b.Context(), must(NewBatch(log.Root, 0, 0, records...))); err != nil {
 				b.Fatal(err)
 			}
-			runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: store}))
-			handle := controlValue(runtime.Recover(b.Context(), program, log.Root))
+			runtime := must(New(b.Context(), Config{Build: kernelTestBuild, Store: store}))
+			handle := must(runtime.Recover(b.Context(), program, log.Root))
 			if err := handle.Pause(b.Context(), "synchronize recovered actor"); !errors.Is(err, ErrInvalidProcessControl) {
 				b.Fatal(err)
 			}
 			signals := make([]Signal, b.N)
 			for index := range signals {
-				signals[index] = controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: controlValue(EncodePayload(1))}))
+				signals[index] = must(NewSignal(SignalConfig{ID: must(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: must(EncodePayload(1))}))
 			}
 			latencies := make([]time.Duration, b.N)
 			b.ReportAllocs()
@@ -66,9 +66,9 @@ func signalCommitFixture(b *testing.B, processes int, pendingMessages uint64) (P
 	b.Helper()
 	store := NewMemoryStore()
 	const expandedChildCapacity = 63
-	runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: store, TreeLimits: TreeLimits{MaxActiveChildren: expandedChildCapacity, MaxPendingMessages: max(defaultMaxPendingMessages, pendingMessages)}}))
+	runtime := must(New(b.Context(), Config{Build: kernelTestBuild, Store: store, TreeLimits: TreeLimits{MaxActiveChildren: expandedChildCapacity, MaxPendingMessages: max(defaultMaxPendingMessages, pendingMessages)}}))
 	program := treeFixtureProgram(b, runtime, processes-1, true, true, Budget{})
-	handle := controlValue(runtime.Start(b.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(b.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	waiting := 0
 	ctx, cancel := context.WithTimeout(b.Context(), kernelTestTimeout)
 	defer cancel()
@@ -93,7 +93,7 @@ func signalCommitFixture(b *testing.B, processes int, pendingMessages uint64) (P
 	if err != nil || !found {
 		b.Fatalf("fixture load found=%t error=%v", found, err)
 	}
-	view := controlValue(log.Inspect())
+	view := must(log.Inspect())
 	if len(view.Processes) != processes {
 		b.Fatalf("fixture processes=%d want=%d", len(view.Processes), processes)
 	}
@@ -108,20 +108,20 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 		descriptor: kernelDescriptor(b, "test.delivery"),
 		step:       func(context.Context, Turn) (Transition, error) { return Continue(1) },
 	}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	root := hostStartID().Root()
-	input := controlValue(EncodePayload(1))
+	input := must(EncodePayload(1))
 	now := time.Unix(1, 0).UTC()
 	start := Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: now}
-	initial := Log{Root: root, Entries: controlValue(NewBatch(root, 0, 0, start, Activated{})).Entries()}
+	initial := Log{Root: root, Entries: must(NewBatch(root, 0, 0, start, Activated{})).Entries()}
 	for _, count := range []int{1, 64, 4096} {
 		records := make([]Record, 0, 2*count)
 		for index := range count {
-			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(strconv.Itoa(index))), Payload: input}))
+			signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID(strconv.Itoa(index))), Payload: input}))
 			records = append(records, SignalAdmitted{Process: root, Signal: signal, At: now})
 		}
 		for index := range count {
-			records = append(records, Stepped{Process: root, Step: uint64(index + 1), Delivered: count - index, Transition: controlValue(Continue(1)), At: now})
+			records = append(records, Stepped{Process: root, Step: uint64(index + 1), Delivered: count - index, Transition: must(Continue(1)), At: now})
 		}
 		log := integrityAppend(initial, records...)
 		b.Run(strconv.Itoa(count), func(b *testing.B) {
@@ -148,7 +148,7 @@ func BenchmarkLongRunEffectCommit(b *testing.B) {
 	for b.Loop() {
 		b.StopTimer()
 		marks := make(chan time.Time, 1)
-		runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore()}))
+		runtime := must(New(b.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore()}))
 		definition := &effectCommitDefinition{descriptor: kernelDescriptor(b, "benchmark.effect_commit"), marks: marks}
 		dispatcher := DispatcherFunc(func(_ context.Context, request EffectRequest, _ DeltaEmitter) (Settlement, error) {
 			elapsed := time.Since(<-marks)
@@ -165,9 +165,9 @@ func BenchmarkLongRunEffectCommit(b *testing.B) {
 			if step >= benchmarkEffectCount-benchmarkSampleWindow {
 				late = append(late, elapsed)
 			}
-			return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`0`))))
+			return NewSettlement(SettlementStatusSucceeded, must(ParsePayload(json.RawMessage(`0`))))
 		})
-		program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "benchmark"}))
+		program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "benchmark"}))
 		b.StartTimer()
 		if result, err := runtime.Run(b.Context(), program, 0); err != nil || result != benchmarkEffectCount {
 			b.Fatalf("long run output=%d error=%v", result, err)
@@ -225,10 +225,10 @@ func (e *effectCommitExecution) Step(_ context.Context, turn Turn) (Transition, 
 	}
 	consumed := turn.Messages.Len()
 	if e.completed == benchmarkEffectCount {
-		return Complete(consumed, controlValue(EncodePayload(e.completed)))
+		return Complete(consumed, must(EncodePayload(e.completed)))
 	}
 	e.marks <- time.Now()
-	return Yield(consumed, []Effect{controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever))})
+	return Yield(consumed, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 }
 
 func durationMedian(samples []time.Duration) time.Duration {
@@ -245,21 +245,21 @@ func BenchmarkSiblingEffectCommit(b *testing.B) {
 	for _, bytes := range []int{64, 16 << 10} {
 		for _, bounded := range []bool{false, true} {
 			b.Run(fmt.Sprintf("payload_%d/bounded_%t", bytes, bounded), func(b *testing.B) {
-				payload := controlValue(EncodePayload(strings.Repeat("x", bytes)))
+				payload := must(EncodePayload(strings.Repeat("x", bytes)))
 				limits := TreeLimits{MaxActiveChildren: siblings}
 				if bounded {
 					limits.MaxRecordBytes = NewQuota(1 << 20)
 				}
 				b.ReportAllocs()
 				for b.Loop() {
-					runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore(), TreeLimits: limits}))
-					child := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+					runtime := must(New(b.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore(), TreeLimits: limits}))
+					child := must(runtime.Build().Bind[int, int](BindingConfig{
 						Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.sibling"), step: func(_ context.Context, turn Turn) (Transition, error) {
 							consumed := turn.Messages.Len()
 							if turn.Step > effects {
-								return Complete(consumed, controlValue(EncodePayload(0)))
+								return Complete(consumed, must(EncodePayload(0)))
 							}
-							return Yield(consumed, []Effect{controlValue(NewDispatcherEffect(payload, replayNever))})
+							return Yield(consumed, []Effect{must(NewDispatcherEffect(payload, replayNever))})
 						}},
 						Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 							return NewSettlement(SettlementStatusSucceeded, payload)
@@ -285,15 +285,15 @@ func BenchmarkRecoverySegmentIsBoundedByTheCheckpointInterval(b *testing.B) {
 	for _, effects := range []int{benchmarkEarlyEffect * 10, benchmarkEffectCount} {
 		b.Run(strconv.Itoa(effects), func(b *testing.B) {
 			store := NewMemoryStore()
-			runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: store}))
+			runtime := must(New(b.Context(), Config{Build: kernelTestBuild, Store: store}))
 			marks := make(chan time.Time, 1)
 			definition := &boundedEffectDefinition{effectCommitDefinition: effectCommitDefinition{descriptor: kernelDescriptor(b, "benchmark.recovery_cut"), marks: marks}, effects: effects}
 			dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 				<-marks
-				return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`0`))))
+				return NewSettlement(SettlementStatusSucceeded, must(ParsePayload(json.RawMessage(`0`))))
 			})
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "benchmark"}))
-			handle := controlValue(runtime.Start(b.Context(), program, StartRequest[int]{ID: hostStartID()}))
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "benchmark"}))
+			handle := must(runtime.Start(b.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			if _, err := handle.Await(b.Context()); err != nil {
 				b.Fatal(err)
 			}
@@ -348,27 +348,27 @@ func (b *boundedEffectExecution) Step(_ context.Context, turn Turn) (Transition,
 	b.completed += turn.Messages.Len()
 	consumed := turn.Messages.Len()
 	if b.completed == b.effects {
-		return Complete(consumed, controlValue(EncodePayload(b.completed)))
+		return Complete(consumed, must(EncodePayload(b.completed)))
 	}
 	b.marks <- time.Now()
-	return Yield(consumed, []Effect{controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever))})
+	return Yield(consumed, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 }
 
 // Each run crosses the public binding, Step and durable delivery boundaries.
 // The already encoded result isolates admission from user serialization.
 func BenchmarkOutputAdmission(b *testing.B) {
-	input := controlValue(jsonschema.For[int]())
-	output := controlValue(jsonschema.For[[]int]())
-	descriptor := controlValue(NewDescriptor(DescriptorConfig{Name: "benchmark.output", Description: "Measure output admission.", InputSchema: input, OutputSchema: output}))
+	input := must(jsonschema.For[int]())
+	output := must(jsonschema.For[[]int]())
+	descriptor := must(NewDescriptor(DescriptorConfig{Name: "benchmark.output", Description: "Measure output admission.", InputSchema: input, OutputSchema: output}))
 	for _, size := range []int{1, 1024} {
 		b.Run(fmt.Sprint(size), func(b *testing.B) {
-			payload := controlValue(EncodePayload(make([]int, size)))
+			payload := must(EncodePayload(make([]int, size)))
 			definition := &boundaryDefinition{descriptor: descriptor, step: func(context.Context, Turn) (Transition, error) { return Complete(0, payload) }}
 			build := kernelRuntime(b, Config{}).Build()
-			program := controlValue(build.Bind[int, []int](BindingConfig{Definition: definition, Revision: "one"}))
+			program := must(build.Bind[int, []int](BindingConfig{Definition: definition, Revision: "one"}))
 			b.ReportAllocs()
 			for b.Loop() {
-				runtime := controlValue(New(b.Context(), Config{Store: NewMemoryStore(), Build: kernelTestBuild}))
+				runtime := must(New(b.Context(), Config{Store: NewMemoryStore(), Build: kernelTestBuild}))
 				output, err := runtime.Run(b.Context(), program, 0)
 				if err != nil || len(output) != size {
 					b.Fatal(err)

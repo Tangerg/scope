@@ -18,28 +18,28 @@ const (
 )
 
 type treeWriter struct {
-	runtime         *Runtime
-	state           *treeState
-	host            context.Context
-	ctx             context.Context
-	cancel          context.CancelFunc
-	mu              sync.RWMutex
-	commands        chan commandRequest
-	results         chan jobResult
-	events          treeEvents
-	done            chan struct{}
-	stopRequested   chan struct{}
-	stopOnce        sync.Once
-	ready           readyQueue
-	jobs            map[EffectID]*dispatchJob
-	steps           map[*processState]context.CancelFunc
-	childStarts     []*childStart
-	preparing       *childPreparation
-	group           commitGroup
-	stopping        bool
-	failure         error
-	checkpointAfter uint64
-	commits         commitSignal
+	runtime              *Runtime
+	state                *treeState
+	host                 context.Context
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	mu                   sync.RWMutex
+	commands             chan commandRequest
+	results              chan jobResult
+	events               treeEvents
+	done                 chan struct{}
+	stopRequested        chan struct{}
+	stopOnce             sync.Once
+	ready                readyQueue
+	jobs                 map[EffectID]*dispatchJob
+	steps                map[*processState]context.CancelFunc
+	childStarts          []*childStart
+	preparing            *childPreparation
+	group                commitGroup
+	stopping             bool
+	failure              error
+	stepsSinceCheckpoint uint64
+	commits              commitSignal
 }
 
 func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *treeWriter {
@@ -115,7 +115,7 @@ func (t *treeWriter) interrupted(cause error) error {
 	return &WriterError{root: t.state.root, epoch: t.state.epoch, head: t.state.head, pending: ids, cause: cause}
 }
 
-// record appends what the owner itself decided.
+// record appends what the writer itself decided.
 func (t *treeWriter) record(ctx context.Context, records ...Record) error {
 	frozen, err := t.state.limits.freezeAll(records)
 	if err != nil {
@@ -235,9 +235,9 @@ func (t *treeWriter) next() *processState {
 	return t.ready.pop()
 }
 
-// run is the tree's single owner goroutine. It first resumes the Effects its
-// log left pending, which a newly started tree has none of. Pending events are
-// served before new Steps so commands, results and stop requests are never
+// run is the only goroutine that advances the tree. It first resumes the Effects
+// the log left pending, which a newly started tree has none of. Pending events
+// are served before new Steps so commands, results and stop requests are never
 // starved by ready work; it returns once no owned work remains and the tree is
 // halted or done.
 func (t *treeWriter) run() {
@@ -253,7 +253,7 @@ func (t *treeWriter) run() {
 	}
 }
 
-// treeEvents are the owner's one-shot inputs; each is cleared once handled.
+// treeEvents are the writer's one-shot inputs; each is cleared once handled.
 type treeEvents struct {
 	host <-chan struct{}
 	stop <-chan struct{}
@@ -390,7 +390,7 @@ func (t *treeWriter) advance(p *processState) error {
 }
 
 // proposeStep runs one Step and settles everything about its record that needs
-// no tree state, which leaves the owner only the state to admit it against.
+// no tree state, which leaves the writer only the state to admit it against.
 func proposeStep(ctx context.Context, program Program[Payload, Payload], execution Execution, turn Turn, limits TreeLimits) (frozenRecord, effectOperands, Failure) {
 	transition, operands, err := stepExecution(ctx, execution, turn)
 	if err != nil {
@@ -513,7 +513,7 @@ func (t *treeWriter) begin(step admittedStep) error {
 		}
 	}
 	if !t.checkpointDue() {
-		t.checkpointAfter++
+		t.stepsSinceCheckpoint++
 	}
 	return nil
 }
@@ -570,7 +570,7 @@ func (t *treeWriter) cancelWork(p *processState) {
 }
 
 func (t *treeWriter) checkpointDue() bool {
-	return t.checkpointAfter >= t.runtime.config.CheckpointInterval
+	return t.stepsSinceCheckpoint >= t.runtime.config.CheckpointInterval
 }
 
 func (t *treeWriter) checkpoint() error {
@@ -585,7 +585,7 @@ func (t *treeWriter) checkpoint() error {
 	if err := t.record(t.ctx, checkpoint); err != nil {
 		return err
 	}
-	t.checkpointAfter = 0
+	t.stepsSinceCheckpoint = 0
 	return nil
 }
 
@@ -767,7 +767,7 @@ func (t *treeWriter) performControls(start *childStart) error {
 }
 
 // Preparing one child at a time avoids a second authority for grants and paths.
-// The actor still handles controls and inbox admissions while callbacks run.
+// The writer still serves controls and signals while callbacks run.
 func (t *treeWriter) startNextChild() error {
 	if t.preparing != nil {
 		return nil

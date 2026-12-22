@@ -13,7 +13,7 @@ import (
 )
 
 func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
-	definition := mustValue(newDefinition(Config{Name: "test.failure", Description: "Settle failed model calls."}))
+	definition := must(newDefinition(Config{Name: "test.failure", Description: "Settle failed model calls."}))
 	for _, test := range []struct {
 		name    string
 		cause   error
@@ -23,7 +23,7 @@ func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
 		{name: "definite failure", cause: &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("provider refused completion")}, outcome: ModelOutcomeFailed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			settlement := mustValue(DecodeModelSettlement(mustValue(definition.settleFailure(operationModelCall, test.cause, observedWork{}))))
+			settlement := must(DecodeModelSettlement(must(definition.settleFailure(operationModelCall, test.cause, observedWork{}))))
 			if settlement.Outcome != test.outcome || settlement.Failure != test.cause.Error() || settlement.Response != nil || settlement.Validate() != nil {
 				t.Fatalf("settlement=%+v, want %s", settlement, test.outcome)
 			}
@@ -44,18 +44,18 @@ func TestFailedSettlementKeepsCompletedGenerationAcrossPersistence(t *testing.T)
 	response := finalResponse("generated before commit failed")
 	response.Metadata = &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 17, OutputTokens: 5}}
 	cause := &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("history commit rejected")}
-	settled := mustValue(operationModelCall.settleFailure(FailureModelFailed, cause, observedWork{Response: response}))
+	settled := must(operationModelCall.settleFailure(FailureModelFailed, cause, observedWork{Response: response}))
 	failure, found := settled.Failure()
 	if !found || failure.Message() != cause.Error() || settled.Status() != run.SettlementStatusFailed {
 		t.Fatal("definite failure diagnostic escaped its run owner")
 	}
-	encoded := mustValue(jsonv2.Marshal(settled))
+	encoded := must(jsonv2.Marshal(settled))
 	var restored run.Settlement
 	if err := jsonv2.Unmarshal(encoded, &restored); err != nil {
 		t.Fatal(err)
 	}
 	response.Metadata.Usage.InputTokens = 99
-	projected := mustValue(DecodeModelSettlement(restored))
+	projected := must(DecodeModelSettlement(restored))
 	if projected.Outcome != ModelOutcomeFailed || projected.Failure != failure.Message() || projected.Response.Text() != "generated before commit failed" || projected.Response.Metadata.Usage.TotalTokens() != 22 {
 		t.Fatalf("completed work was lost or advanced separately: %+v", projected)
 	}
@@ -131,15 +131,15 @@ func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 				}
 				return response, nil
 			}))}
-			d := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
-			settlement := mustValue(d.dispatchModel(t.Context(), call, nil))
-			evidence := mustValue(DecodeModelSettlement(settlement))
+			d := must(newDispatcher(must(newDefinition(config)), config))
+			settlement := must(d.dispatchModel(t.Context(), call, nil))
+			evidence := must(DecodeModelSettlement(settlement))
 			receipts := evidence.Receipts
 			if len(receipts) != 1 || receipts[0].ID != receipt.ID || receipts[0].Counts.Input != metering.Reported(7) || evidence.Outcome != scenario.outcome || (evidence.Response != nil) != scenario.completed {
 				t.Fatalf("model = %+v, receipts = %+v", evidence, receipts)
 			}
 			config.MaxResponseBytes = settlement.Payload().Size() - 1
-			bounded := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
+			bounded := must(newDispatcher(must(newDefinition(config)), config))
 			if got, err := bounded.dispatchModel(t.Context(), call, nil); got.Valid() || !errors.Is(err, ErrModelResponseTooLarge) {
 				t.Fatalf("oversize model evidence survived: %+v %v", got, err)
 			}
@@ -155,8 +155,8 @@ func TestSettlementAdmitsOnlyUniqueOrderedReceipts(t *testing.T) {
 		if _, err := result.settlement(); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("published noncanonical receipts %v: %v", receipts, err)
 		}
-		raw := mustValue(run.EncodePayload(result))
-		settled := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, raw))
+		raw := must(run.EncodePayload(result))
+		settled := must(run.NewSettlement(run.SettlementStatusSucceeded, raw))
 		if _, err := DecodeModelSettlement(settled); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("imported noncanonical receipts %v: %v", receipts, err)
 		}
@@ -184,7 +184,7 @@ func TestAuxiliaryUsageAcceptsOnlyIdenticalObservations(t *testing.T) {
 func TestPreparationRejectsAllEvidenceOnInvalidReceipts(t *testing.T) {
 	failure := FailureContextRejected.Failure("preparation failed")
 	evidence := observedWork{Receipts: []metering.Receipt{{ID: "b", Source: metering.Summary}, {ID: "a", Source: metering.Summary}}}
-	outcome := mustValue(run.NewFailedSettlement(failure, mustValue(run.EncodePayload(evidence))))
+	outcome := must(run.NewFailedSettlement(failure, must(run.EncodePayload(evidence))))
 	if receipts, err := DecodePreparationReceipts(outcome); !errors.Is(err, ErrInvalidProtocol) || receipts != nil {
 		t.Fatalf("rejected preparation leaked invalid receipts: %v %v", receipts, err)
 	}

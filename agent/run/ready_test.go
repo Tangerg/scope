@@ -8,23 +8,23 @@ import (
 )
 
 func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
-	state := controlValue(integrityInitialLog(t).fold(nil))
-	tree := newTreeWriter(t.Context(), kernelRuntime(t, Config{CheckpointInterval: 1}), state)
-	defer tree.stop()
+	state := must(integrityInitialLog(t).fold(nil))
+	writer := newTreeWriter(t.Context(), kernelRuntime(t, Config{CheckpointInterval: 1}), state)
+	defer writer.stop()
 	child := func(name string) *processState {
-		key := controlValue(ParseChildKey(name))
+		key := must(ParseChildKey(name))
 		start := state.rootProcess.started
-		start.Process = controlValue(start.Process.Child(key))
+		start.Process = must(start.Process.Child(key))
 		p := newProcessState(start)
 		state.rootProcess.retain(key, p)
-		tree.enqueue(p)
-		tree.enqueue(p)
+		writer.enqueue(p)
+		writer.enqueue(p)
 		return p
 	}
 	first, middle, last := child("first"), child("middle"), child("last")
-	tree.enqueue(first)
-	tree.checkpointAfter = 1
-	if tree.next() != nil {
+	writer.enqueue(first)
+	writer.stepsSinceCheckpoint = 1
+	if writer.next() != nil {
 		t.Fatal("started a step while the checkpoint was waiting")
 	}
 
@@ -33,36 +33,36 @@ func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 	stop := Termination{cause: TerminationCauseHostCancellation, reason: "stop"}
 	for _, p := range []*processState{last, middle} {
 		p.terminate(stop)
-		tree.stopSubtree(p)
+		writer.stopSubtree(p)
 	}
-	if tree.next() != middle || tree.next() != last || tree.next() != nil {
+	if writer.next() != middle || writer.next() != last || writer.next() != nil {
 		t.Fatal("terminal processes did not drain once in queue order")
 	}
 	after := child("after")
 	// The last running callback of a draining process can finish after
 	// the writer has already scanned the whole queue.
-	tree.enqueue(last)
-	if tree.next() != last || tree.next() != nil {
+	writer.enqueue(last)
+	if writer.next() != last || writer.next() != nil {
 		t.Fatal("missed a terminal wake behind a deferred prefix")
 	}
-	tree.checkpointAfter = 0
-	if tree.next() != first {
+	writer.stepsSinceCheckpoint = 0
+	if writer.next() != first {
 		t.Fatal("checkpoint displaced the first runnable process")
 	}
-	tree.enqueue(first)
-	tree.enqueue(first)
-	if tree.next() != after || tree.next() != first || tree.next() != nil {
+	writer.enqueue(first)
+	writer.enqueue(first)
+	if writer.next() != after || writer.next() != first || writer.next() != nil {
 		t.Fatal("a fresh wake duplicated a process or jumped the queue")
 	}
 
-	tree.enqueue(first)
+	writer.enqueue(first)
 	first.paused = true
-	if !tree.advanceNext() || !tree.idle() || tree.next() != nil {
+	if !writer.advanceNext() || !writer.idle() || writer.next() != nil {
 		t.Fatal("a pause after enqueue did not suppress dispatch")
 	}
 	first.paused = false
-	tree.enqueue(first)
-	if tree.next() != first || tree.next() != nil {
+	writer.enqueue(first)
+	if writer.next() != first || writer.next() != nil {
 		t.Fatal("resume lost a process after draining the last entry")
 	}
 }
@@ -80,10 +80,10 @@ func TestCancellationWaitsForTheOnlyRunningStepAndDiscardsItsLateResult(t *testi
 			<-ctx.Done()
 			close(canceled)
 			<-release
-			return Complete(0, controlValue(EncodePayload(42)))
+			return Complete(0, must(EncodePayload(42)))
 		}}
-		program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
-		handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+		program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+		handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 		<-entered
 		if err := handle.Pause(ctx, "hold"); err != nil {
 			t.Fatal(err)
@@ -96,15 +96,15 @@ func TestCancellationWaitsForTheOnlyRunningStepAndDiscardsItsLateResult(t *testi
 		}
 		<-canceled
 		synctest.Wait()
-		if root := controlValue(runtime.Inspect(ctx, handle.ID())).Processes[0]; root.Status != StatusDraining || root.Usage != (Usage{}) {
+		if root := must(runtime.Inspect(ctx, handle.ID())).Processes[0]; root.Status != StatusDraining || root.Usage != (Usage{}) {
 			t.Fatalf("running step was committed or abandoned: %+v", root)
 		}
 		finish()
-		result := controlValue(handle.Await(ctx))
+		result := must(handle.Await(ctx))
 		if result.Termination().Status() != StatusCanceled || result.Usage() != (Usage{}) {
 			t.Fatalf("late output superseded cancellation: %+v", result)
 		}
-		log := controlValue(runtime.History(ctx, handle.ID()))
+		log := must(runtime.History(ctx, handle.ID()))
 		if err := runtime.VerifyRecovery(ctx, program, log); err != nil {
 			t.Fatal(err)
 		}

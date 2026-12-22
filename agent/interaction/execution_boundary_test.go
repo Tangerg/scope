@@ -18,9 +18,9 @@ func TestTruncatedProposalIsRejectedAsOneAtomicRound(t *testing.T) {
 		t.Error("a truncated proposal executed external work")
 		return tool.Result{}, errors.New("must not execute")
 	}})
-	definition := mustValue(newDefinition(Config{Name: "test.truncated", Description: "Reject incomplete proposals atomically.", Tools: tools}))
+	definition := must(newDefinition(Config{Name: "test.truncated", Description: "Reject incomplete proposals atomically.", Tools: tools}))
 	models := 0
-	dispatcher := mustValue(newDispatcher(definition, Config{Tools: tools, Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+	dispatcher := must(newDispatcher(definition, Config{Tools: tools, Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		models++
 		if models == 1 {
 			response := callResponse(requested("write", "first"), requested("write", "second"))
@@ -33,9 +33,9 @@ func TestTruncatedProposalIsRejectedAsOneAtomicRound(t *testing.T) {
 		}
 		return finalResponse("replanned"), nil
 	}))}))
-	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "truncated-proposal"}, run.Config{}, mustValue(run.EncodePayload(testInput())))
-	payload := mustValue(result.Output())
-	if output := mustValue(payload.Decode[Output]()); output.ModelResponse.Text() != "replanned" || models != 2 {
+	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "truncated-proposal"}, run.Config{}, must(run.EncodePayload(testInput())))
+	payload := must(result.Output())
+	if output := must(payload.Decode[Output]()); output.ModelResponse.Text() != "replanned" || models != 2 {
 		t.Fatal("truncated proposal did not resume through model feedback")
 	}
 }
@@ -62,10 +62,10 @@ func TestDefiniteModelFailureTerminatesWithoutAnotherModelCall(t *testing.T) {
 
 func TestModelResponseBudgetAdmitsOnlyCanonicalBoundedSettlements(t *testing.T) {
 	response := finalResponse(strings.Repeat("<>&\u2028\u2029", 20))
-	encoded := mustValue((resultEnvelope{ModelResult: response}).settlement())
+	encoded := must((resultEnvelope{ModelResult: response}).settlement())
 	for _, offset := range []int{-1, 0, 1} {
 		limit := encoded.Payload().Size() + offset
-		definition := mustValue(newDefinition(Config{Name: "test.response.boundary", Description: "Bound canonical settlement bytes.", MaxResponseBytes: limit}))
+		definition := must(newDefinition(Config{Name: "test.response.boundary", Description: "Bound canonical settlement bytes.", MaxResponseBytes: limit}))
 		settlement, err := definition.settle(resultEnvelope{ModelResult: response})
 		if offset < 0 {
 			if !errors.Is(err, ErrModelResponseTooLarge) || settlement.Valid() {
@@ -92,7 +92,7 @@ func TestRefusedCallsLeadWithAReasonTheModelCanActOn(t *testing.T) {
 		t.Error("an unloaded Tool ran")
 		return tool.Result{}, nil
 	}}
-	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: hidden, Loading: chat.ToolLoadingDeferred}, {Tool: advertiser}}}))
+	tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: hidden, Loading: chat.ToolLoadingDeferred}, {Tool: advertiser}}}))
 	var refusals []string
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		if last := request.Messages[len(request.Messages)-1]; last.Role == chat.RoleTool {

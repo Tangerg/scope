@@ -38,7 +38,7 @@ func TestStreamingFinalOutputDoesNotDependOnDeltaDelivery(t *testing.T) {
 		}
 		if capacity != 0 {
 			delta := <-deltas
-			projection, ok := mustValue(ParseDelta(delta.Payload())).(ModelResponseDelta)
+			projection, ok := must(ParseDelta(delta.Payload())).(ModelResponseDelta)
 			if !ok || delta.ProcessID() != handle.ID() || projection.ResponseDelta().Text() != "hel" {
 				t.Fatal("delta lost its process or model content")
 			}
@@ -104,14 +104,14 @@ func TestStreamingUnknownOutcomesRetainCompletedGeneration(t *testing.T) {
 			if _, interrupted := pending.Outcome.Interruption(); interrupted == row.completed {
 				t.Fatal("only an attempt that completed no generation is a bare interruption")
 			}
-			settlement := mustValue(DecodeModelSettlement(pending.Outcome))
+			settlement := must(DecodeModelSettlement(pending.Outcome))
 			if settlement.Outcome != ModelOutcomeUnknown || settlement.Failure == "" || (settlement.Response != nil) != row.completed {
 				t.Fatalf("generation evidence=%+v", settlement)
 			}
 			if row.completed && settlement.Response.Text() != "observed" {
 				t.Fatal("terminal generation changed after failure")
 			}
-			resolved := mustValue(SettleModelResult(program, pending.Request, finalResponse("investigated")))
+			resolved := must(SettleModelResult(program, pending.Request, finalResponse("investigated")))
 			if err := handle.ResolveUnknownEffect(t.Context(), pending.Request.ID(), resolved); err != nil {
 				t.Fatal(err)
 			}
@@ -132,9 +132,9 @@ func TestInvalidModelEvidenceAndDeltaEncodingStayUnknown(t *testing.T) {
 		}),
 	} {
 		config := Config{Name: "test.invalid", Description: "Record uncertain work.", Model: CallModel(model)}
-		backend := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
+		bound := must(newDispatcher(must(newDefinition(config)), config))
 		request := testInput().view()
-		if outcome, err := backend.dispatchModel(t.Context(), request, nil); outcome.Valid() || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+		if outcome, err := bound.dispatchModel(t.Context(), request, nil); outcome.Valid() || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
 			t.Fatalf("invalid generation became definite: %+v %v", outcome, err)
 		}
 	}
@@ -142,7 +142,7 @@ func TestInvalidModelEvidenceAndDeltaEncodingStayUnknown(t *testing.T) {
 		t.Fatal("nil delta encoded")
 	}
 	for _, raw := range []json.RawMessage{[]byte(`{}`), []byte(`{"response_delta":{}}`)} {
-		if _, err := ParseDelta(mustValue(run.ParsePayload(raw))); err == nil {
+		if _, err := ParseDelta(must(run.ParsePayload(raw))); err == nil {
 			t.Fatal("empty transport increment admitted")
 		}
 	}
@@ -165,7 +165,7 @@ func TestInvalidModelGenerationKeepsIndependentUsage(t *testing.T) {
 			name = "no error"
 		}
 		t.Run(name, func(t *testing.T) {
-			cfg := Config{Name: "test.invalid", Description: "Preserve separately admitted work.", Model: CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
+			config := Config{Name: "test.invalid", Description: "Preserve separately admitted work.", Model: CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
 				if err := metering.FromContext(ctx).Record(receipt); err != nil {
 					return nil, err
 				}
@@ -176,9 +176,9 @@ func TestInvalidModelGenerationKeepsIndependentUsage(t *testing.T) {
 				}
 				return invalid, &invocation.Failure{Kind: kind, Cause: cause}
 			}))}
-			backend := mustValue(newDispatcher(mustValue(newDefinition(cfg)), cfg))
+			bound := must(newDispatcher(must(newDefinition(config)), config))
 			request := testInput().view()
-			evidence := mustValue(DecodeModelSettlement(mustValue(backend.dispatchModel(t.Context(), request, nil))))
+			evidence := must(DecodeModelSettlement(must(bound.dispatchModel(t.Context(), request, nil))))
 			if evidence.Outcome != ModelOutcomeUnknown || evidence.Response != nil || evidence.Failure == "" || len(evidence.Receipts) != 1 || evidence.Receipts[0] != receipt {
 				t.Fatalf("invalid generation changed the observed work: %+v", evidence)
 			}
@@ -186,8 +186,8 @@ func TestInvalidModelGenerationKeepsIndependentUsage(t *testing.T) {
 				t.Fatal("reclassified recorded usage as no execution", err)
 			}
 
-			cfg.MaxResponseBytes = 128
-			bounded := mustValue(newDispatcher(mustValue(newDefinition(cfg)), cfg))
+			config.MaxResponseBytes = 128
+			bounded := must(newDispatcher(must(newDefinition(config)), config))
 			outcome, err := bounded.dispatchModel(t.Context(), request, nil)
 			if outcome.Valid() || !errors.Is(err, ErrModelResponseTooLarge) || !errors.Is(err, chat.ErrInvalidResponse) || (kind != invocation.FailureNone && !errors.Is(err, cause)) {
 				t.Fatalf("oversized evidence lost its failure: %v", err)

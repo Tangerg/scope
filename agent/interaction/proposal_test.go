@@ -17,41 +17,41 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 		checked++
 		return nil
 	}})
-	d := mustValue(newDefinition(Config{Name: "test.schedule", Description: "Schedule the admitted calls.", Tools: tools}))
-	e := mustValue(d.Start(testPayload()))
+	d := must(newDefinition(Config{Name: "test.schedule", Description: "Schedule the admitted calls.", Tools: tools}))
+	e := must(d.Start(testPayload()))
 	start := testTurn(1)
 	if _, err := e.Step(t.Context(), start); err != nil {
 		t.Fatal(err)
 	}
 	turn := testTurn(2)
 	response := callResponse(requested("checked", "a"), requested("checked", "b"))
-	turn.Messages = mustValue(run.NewInbox(run.Completion{Effect: start.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: response}).settlement())}))
+	turn.Messages = must(run.NewInbox(run.Completion{Effect: start.EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())}))
 	transition, err := e.Step(t.Context(), turn)
 	effects := transition.Effects()
 	if err != nil || len(effects) != 2 || checked != 2 {
 		t.Fatalf("scheduling produced %d effects, %d input validations in total, error %v", len(effects), checked, err)
 	}
 	for index, effect := range effects {
-		envelope := mustValue(decodeEffect(effect.Payload()))
+		envelope := must(decodeEffect(effect.Payload()))
 		if envelope.ToolCall == nil || envelope.ToolCall.Call != *response.Message.Parts[index].ToolCall {
 			t.Fatalf("effect %d did not preserve its admitted call", index)
 		}
 	}
 	checked = 0
-	snapshot := mustValue(e.Snapshot())
-	restored := mustValue(d.Restore(t.Context(), statePoint(snapshot, turn.EffectID(0).Position(), turn.EffectID(1).Position())))
+	snapshot := must(e.Snapshot())
+	restored := must(d.Restore(t.Context(), statePoint(snapshot, turn.EffectID(0).Position(), turn.EffectID(1).Position())))
 	if checked != 2 {
 		t.Fatalf("restoring an active window ran %d validations, want 2", checked)
 	}
-	if !snapshot.Payload().Equal(mustValue(restored.Snapshot()).Payload()) {
+	if !snapshot.Payload().Equal(must(restored.Snapshot()).Payload()) {
 		t.Fatal("rebuilding proposal admission changed the recorded state")
 	}
 }
 
 func admittedRound(t testing.TB, d *definition, response *chat.Response) *toolCallRound {
 	t.Helper()
-	calls := mustValue(d.tools.propose(response.Message, nil))
-	if rejection := mustValue(calls.admit(t.Context(), d, 1)); rejection != "" {
+	calls := must(d.tools.propose(response.Message, nil))
+	if rejection := must(calls.admit(t.Context(), d, 1)); rejection != "" {
 		t.Fatal(rejection)
 	}
 	return &toolCallRound{Response: response, calls: calls}
@@ -85,7 +85,7 @@ func BenchmarkProposalScheduling(b *testing.B) {
 						calls[i] = requested("echo", fmt.Sprint(i))
 					}
 				}
-				d := mustValue(newDefinition(config))
+				d := must(newDefinition(config))
 				response := callResponse(calls...)
 				turn := testTurn(2)
 				b.ReportAllocs()
@@ -114,7 +114,7 @@ func BenchmarkAdmissionToLastWindow(b *testing.B) {
 	for _, size := range []int{16, 4096} {
 		b.Run(fmt.Sprintf("shared/%d", size), func(b *testing.B) {
 			tools := concurrentToolSetTest(b, 8, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "shared", true }})
-			d := mustValue(newDefinition(Config{Name: "test.schedule", Description: "Inspect all shared calls.", Tools: tools}))
+			d := must(newDefinition(Config{Name: "test.schedule", Description: "Inspect all shared calls.", Tools: tools}))
 			result := succeededCallResult(tool.NewTextOutput("done"))
 			calls := make([]chat.ToolCall, 32)
 			for i := range calls {

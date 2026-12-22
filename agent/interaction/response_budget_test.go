@@ -26,11 +26,11 @@ func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *test
 			response.Metadata = &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 17, OutputTokens: 5}}
 			cause := &invocation.Failure{Kind: kind, Cause: errors.New("postprocessing failed")}
 			settle := func(limit int) (run.Settlement, error) {
-				definition := mustValue(newDefinition(Config{Name: "test.failure.boundary", Description: "Bound canonical evidence bytes.", MaxResponseBytes: limit}))
-				dispatcher := mustValue(newDispatcher(definition, Config{Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return response.Clone(), cause }))}))
+				definition := must(newDefinition(Config{Name: "test.failure.boundary", Description: "Bound canonical evidence bytes.", MaxResponseBytes: limit}))
+				dispatcher := must(newDispatcher(definition, Config{Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return response.Clone(), cause }))}))
 				return dispatcher.dispatchModel(t.Context(), testInput().view(), nil)
 			}
-			encoded := mustValue(settle(0))
+			encoded := must(settle(0))
 			for _, offset := range []int{-1, 0, 1} {
 				outcome, err := settle(encoded.Payload().Size() + offset)
 				if offset < 0 {
@@ -42,7 +42,7 @@ func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *test
 				if err != nil || !outcome.Payload().Equal(encoded.Payload()) || outcome.Status() != encoded.Status() {
 					t.Fatal("budget boundary changed evidence", err)
 				}
-				observed := mustValue(DecodeModelSettlement(outcome))
+				observed := must(DecodeModelSettlement(outcome))
 				if observed.Response == nil || observed.Response.Text() != response.Text() || observed.Response.Metadata.Usage.TotalTokens() != 22 || observed.Failure == "" {
 					t.Fatal("admitted evidence lost generation, usage, or failure")
 				}
@@ -65,7 +65,7 @@ func TestOversizedFailedModelEvidenceRequiresResolutionWithoutRepeatingCall(t *t
 			handle := startInteraction(t, runtime, program)
 			var request run.EffectRequest
 			log := awaitLog(t, runtime, handle.ID(), func(log run.Log) bool {
-				process, _ := mustValue(log.Inspect()).Process(handle.ID())
+				process, _ := must(log.Inspect()).Process(handle.ID())
 				if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
 					return false
 				}
@@ -81,7 +81,7 @@ func TestOversizedFailedModelEvidenceRequiresResolutionWithoutRepeatingCall(t *t
 					t.Fatal("runtime admitted oversized evidence or concealed its rejection")
 				}
 			}
-			resolved := mustValue(SettleModelResult(program, request, finalResponse("verified")))
+			resolved := must(SettleModelResult(program, request, finalResponse("verified")))
 			if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), resolved); err != nil {
 				t.Fatal(err)
 			}
@@ -172,12 +172,12 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 				return finalResponse("finished"), nil
 			}))}
 			large := strings.Repeat("x", limit)
-			outcome := mustValue((resultEnvelope{ModelResult: finalResponse(large)}).settlement())
+			outcome := must((resultEnvelope{ModelResult: finalResponse(large)}).settlement())
 			if op == operationPrepare {
 				config.ContextPreparer = ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 					return PreparedContext{}, errors.New("preparation receipt lost")
 				})
-				outcome = mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(large))}}}}).settlement())
+				outcome = must((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(large))}}}}).settlement())
 			}
 			program := compileTest(t, runtime, config)
 			handle := startInteraction(t, runtime, program)
@@ -194,13 +194,13 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 			if err := handle.ResolveUnknownEffect(t.Context(), id, outcome); !errors.Is(err, ErrModelResponseTooLarge) || calls.Load() != before {
 				t.Fatalf("oversized %s: error=%v calls=%d, want %d", op, err, calls.Load(), before)
 			}
-			history := mustValue(runtime.History(t.Context(), handle.ID()))
+			history := must(runtime.History(t.Context(), handle.ID()))
 			if err := runtime.VerifyRecovery(t.Context(), program, historyWithOutcome(t, history, id, outcome)); !errors.Is(err, ErrModelResponseTooLarge) {
 				t.Fatalf("history admitted oversized %s: %v", op, err)
 			}
-			correct := mustValue((resultEnvelope{ModelResult: finalResponse("finished")}).settlement())
+			correct := must((resultEnvelope{ModelResult: finalResponse("finished")}).settlement())
 			if op == operationPrepare {
-				correct = mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: testInput().Messages}}}).settlement())
+				correct = must((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: testInput().Messages}}}).settlement())
 			}
 			if err := handle.ResolveUnknownEffect(t.Context(), id, correct); err != nil {
 				t.Fatal(err)
@@ -217,14 +217,14 @@ func TestRestoreAdmitsTheRecordedModelEnvelopeAtItsExactSize(t *testing.T) {
 	tools := toolSetTest(t, scriptTool{name: "echo"})
 	response := callResponse(requested("echo", "call"))
 	response.Message.Parts = append(response.Message.Parts, chat.NewTextPart(strings.Repeat("x", 512)))
-	size := mustValue((resultEnvelope{ModelResult: response}).settlement()).Payload().Size()
+	size := must((resultEnvelope{ModelResult: response}).settlement()).Payload().Size()
 	call := testTurn(2).EffectID(0).Position()
 	record := recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: &toolCallRound{
 		Response: response, Batch: callBatch{Invocations: []callInvocation{{reference: call}}},
 	}})
 	for _, limit := range []int{size - 1, size} {
-		def := mustValue(newDefinition(Config{Name: "test.restore_budget", Description: "Restore a recorded model round.", MaxResponseBytes: limit, Tools: tools}))
-		_, err := def.Restore(t.Context(), recordPoint(record, call))
+		definition := must(newDefinition(Config{Name: "test.restore_budget", Description: "Restore a recorded model round.", MaxResponseBytes: limit, Tools: tools}))
+		_, err := definition.Restore(t.Context(), recordPoint(record, call))
 		if limit < size {
 			if !errors.Is(err, ErrModelResponseTooLarge) || !errors.Is(err, ErrInvalidExecutionState) {
 				t.Errorf("restored %d-byte model envelope with limit %d: %v", size, limit, err)
@@ -252,26 +252,26 @@ func TestPreparationKeepsOnlyEvidenceForTheWholeAttempt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			send := func(limit int) (run.Settlement, error) {
-				cfg := Config{Name: "test.receipts", Description: "Check preparation receipts.", MaxResponseBytes: limit, ContextPreparer: ContextPreparerFunc(func(ctx context.Context, _ ContextInvocation) (PreparedContext, error) {
+				config := Config{Name: "test.receipts", Description: "Check preparation receipts.", MaxResponseBytes: limit, ContextPreparer: ContextPreparerFunc(func(ctx context.Context, _ ContextInvocation) (PreparedContext, error) {
 					if err := metering.FromContext(ctx).Record(receipt); err != nil {
 						return PreparedContext{}, err
 					}
 					return PreparedContext{}, tc.cause
 				})}
-				backend := dispatcher{definition: mustValue(newDefinition(cfg)), contextPreparer: cfg.ContextPreparer}
+				bound := dispatcher{definition: must(newDefinition(config)), contextPreparer: config.ContextPreparer}
 				request := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
-				return backend.prepareContext(t.Context(), run.EffectRequest{}, request)
+				return bound.prepareContext(t.Context(), run.EffectRequest{}, request)
 			}
-			outcome := mustValue(send(0))
+			outcome := must(send(0))
 			if outcome.Status() != tc.status {
 				t.Fatalf("outcome %v, want %v", outcome.Status(), tc.status)
 			}
 			size := outcome.Payload().Size()
-			exact := mustValue(send(size))
+			exact := must(send(size))
 			if !exact.Payload().Equal(outcome.Payload()) || exact.Status() != tc.status {
 				t.Fatal("exact size changed the outcome")
 			}
-			got := mustValue(DecodePreparationReceipts(exact))
+			got := must(DecodePreparationReceipts(exact))
 			if len(got) != 1 || got[0] != receipt {
 				t.Fatalf("usage = %v", got)
 			}
@@ -290,7 +290,7 @@ func TestBudgetedPreparationScopesNonExecutionToTheDeclinedOperation(t *testing.
 	for _, stage := range []string{"reduction", "recount"} {
 		t.Run(stage, func(t *testing.T) {
 			counted := false
-			budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{
+			budget := must(chat.NewRequestBudget(chat.RequestBudgetConfig{
 				ContextTokens: 3, OutputReserve: 1, Counter: requestCounterFunc(func(ctx context.Context, _ *chat.Request) (int64, error) {
 					if counted {
 						return 0, declined
@@ -305,12 +305,12 @@ func TestBudgetedPreparationScopesNonExecutionToTheDeclinedOperation(t *testing.
 				}
 				return PreparedContext{}, nil
 			})
-			preparer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
-			cfg := Config{Name: "test.prerequisite", Description: "Preserve completed work.", ContextPreparer: preparer}
-			backend := dispatcher{definition: mustValue(newDefinition(cfg)), contextPreparer: preparer}
+			preparer := must(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
+			config := Config{Name: "test.prerequisite", Description: "Preserve completed work.", ContextPreparer: preparer}
+			bound := dispatcher{definition: must(newDefinition(config)), contextPreparer: preparer}
 			request := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
-			outcome := mustValue(backend.prepareContext(t.Context(), run.EffectRequest{}, request))
-			got := mustValue(DecodePreparationReceipts(outcome))
+			outcome := must(bound.prepareContext(t.Context(), run.EffectRequest{}, request))
+			got := must(DecodePreparationReceipts(outcome))
 			if outcome.Status() != run.SettlementStatusFailed || len(got) != 1 || got[0] != receipt {
 				t.Fatalf("completed count and declined %s produced %v with usage %v", stage, outcome.Status(), got)
 			}

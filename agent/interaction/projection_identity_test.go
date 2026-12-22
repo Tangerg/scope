@@ -14,7 +14,7 @@ import (
 
 func replaceLoggedEffect(t *testing.T, log run.Log, id run.EffectID, effect run.Effect) run.Log {
 	t.Helper()
-	copy := mustValue(log.Clone())
+	copy := must(log.Clone())
 	for index, entry := range copy.Entries {
 		if record, ok := entry.Record.(run.Stepped); ok {
 			if record.Process != id.Process || record.Step != id.Step {
@@ -23,9 +23,9 @@ func replaceLoggedEffect(t *testing.T, log run.Log, id run.EffectID, effect run.
 			effects := record.Transition.Effects()
 			effects[id.Index] = effect
 			if record.Transition.Kind() == run.TransitionKindYield {
-				record.Transition = mustValue(run.Yield(record.Transition.Consumed(), effects, record.Transition.Waits()...))
+				record.Transition = must(run.Yield(record.Transition.Consumed(), effects, record.Transition.Waits()...))
 			} else {
-				record.Transition = mustValue(run.Continue(record.Transition.Consumed(), effects...))
+				record.Transition = must(run.Continue(record.Transition.Consumed(), effects...))
 			}
 			copy.Entries[index].Record = record
 		}
@@ -38,7 +38,7 @@ func replaceLoggedEffect(t *testing.T, log run.Log, id run.EffectID, effect run.
 
 func replaceLoggedOutcome(t *testing.T, log run.Log, id run.EffectID, outcome run.Settlement) run.Log {
 	t.Helper()
-	copy := mustValue(log.Clone())
+	copy := must(log.Clone())
 	for index, entry := range copy.Entries {
 		if record, ok := entry.Record.(run.EffectSettled); ok && record.ID == id {
 			record.Outcome = outcome
@@ -56,7 +56,7 @@ func requestFromIntentPrefix(t *testing.T, log run.Log, id run.EffectID) run.Eff
 	for index, entry := range log.Entries {
 		if step, ok := entry.Record.(run.Stepped); ok && step.Process == id.Process && step.Step == id.Step {
 			log.Entries = log.Entries[:index+1]
-			view := mustValue(log.Inspect())
+			view := must(log.Inspect())
 			process, found := view.Process(id.Process)
 			if found {
 				for _, pending := range process.PendingEffects {
@@ -82,17 +82,17 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	var intents []run.EffectIntent
 	for _, intent := range loggedIntents(log) {
-		if _, recognized := mustValue(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); recognized {
+		if _, recognized := must(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); recognized {
 			intents = append(intents, intent)
 		}
 	}
 	if len(intents) != 2 {
 		t.Fatal("fixture did not issue two distinct direct tool effects")
 	}
-	round := mustValue(ProjectHistory(log, program.Ref())).SettledResults()[0]
+	round := must(ProjectHistory(log, program.Ref())).SettledResults()[0]
 	for index, intent := range intents {
 		if ref, ok := round.Reference(uint32(index)); !ok || ref != intent.ID {
 			t.Fatal("call did not own its declared effect", index, ref)
@@ -111,12 +111,12 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 		} else {
 			policy.Replay = run.ReplayPolicyNever
 		}
-		changed := mustValue(run.NewDispatcherEffect(intents[0].Effect.Payload(), policy))
+		changed := must(run.NewDispatcherEffect(intents[0].Effect.Payload(), policy))
 		assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intents[0].ID, changed))
 	})
-	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
+	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	for _, resume := range []*toolResume{nil, {Reference: intents[0].ID, InputRequest: question, InputResponse: []byte(`true`)}} {
-		changed := mustValue(toolDispatchRequest{Call: requested("echo", "first"), Resume: resume}.effect(toolManifest{}))
+		changed := must(toolDispatchRequest{Call: requested("echo", "first"), Resume: resume}.effect(toolManifest{}))
 		corrupt := replaceLoggedEffect(t, log, intents[1].ID, changed)
 		assertReplayRejection(t, runtime, program, corrupt)
 	}
@@ -125,7 +125,7 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"checkpoint":1}`)))
+	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"checkpoint":1}`)))
 	program := compileTest(t, runtime, Config{Tools: toolSetTest(t, scriptTool{name: "ask", direct: true, invoke: func(_ context.Context, invocation tool.Invocation) (tool.Result, error) {
 		if _, resumed := invocation.Continuation(); !resumed {
 			return tool.Result{InputRequest: &question}, nil
@@ -148,11 +148,11 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 		t.Fatal(err)
 	}
 	awaitOutput(t, handle)
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	var intent run.EffectIntent
 	for _, candidate := range loggedIntents(log) {
 		if candidate.Effect.Target() == run.EffectTargetDispatcher {
-			envelope := mustValue(decodeEffect(candidate.Effect.Payload()))
+			envelope := must(decodeEffect(candidate.Effect.Payload()))
 			if envelope.ToolCall != nil && envelope.ToolCall.Resume != nil {
 				intent = candidate
 			}
@@ -161,24 +161,24 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 	if !intent.ID.Valid() {
 		t.Fatal("fixture did not emit a continuation")
 	}
-	rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
+	rounds := must(ProjectHistory(log, program.Ref())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("the admitted answer did not complete the call")
 	}
 	t.Run("different schema-valid answer", func(t *testing.T) {
-		envelope := mustValue(decodeEffect(intent.Effect.Payload()))
+		envelope := must(decodeEffect(intent.Effect.Payload()))
 		envelope.ToolCall.Resume.InputResponse = []byte(`false`)
-		effect := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(envelope)), intent.Effect.Policy()))
+		effect := must(run.NewDispatcherEffect(must(run.EncodePayload(envelope)), intent.Effect.Policy()))
 		assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, effect))
 	})
 	t.Run("delivered but unconsumed answer", func(t *testing.T) {
-		prefix := mustValue(log.Clone())
+		prefix := must(log.Clone())
 		for index, entry := range prefix.Entries {
 			step, ok := entry.Record.(run.Stepped)
 			if !ok || step.Process != intent.ID.Process || step.Step != intent.ID.Step {
 				continue
 			}
-			step.Transition = mustValue(run.Yield(0, step.Transition.Effects(), step.Transition.Waits()...))
+			step.Transition = must(run.Yield(0, step.Transition.Effects(), step.Transition.Waits()...))
 			prefix.Entries[index].Record = step
 			prefix.Entries = prefix.Entries[:index+1]
 			break
@@ -191,16 +191,16 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 	for _, change := range []func(*toolDispatchRequest){
 		func(request *toolDispatchRequest) { request.Call.ID = "another-provider-call" },
 		func(request *toolDispatchRequest) {
-			request.Resume.InputRequest = mustValue(newInputRequest([]byte(`"Changed question?"`), question.ResponseSchema().JSON(), question.State()))
+			request.Resume.InputRequest = must(newInputRequest([]byte(`"Changed question?"`), question.ResponseSchema().JSON(), question.State()))
 		},
 		func(request *toolDispatchRequest) {
-			request.Resume.InputRequest = mustValue(newInputRequest(question.Prompt(), question.ResponseSchema().JSON(), []byte(`{"checkpoint":2}`)))
+			request.Resume.InputRequest = must(newInputRequest(question.Prompt(), question.ResponseSchema().JSON(), []byte(`{"checkpoint":2}`)))
 		},
 		func(request *toolDispatchRequest) { request.Resume.Reference = intent.ID },
 	} {
-		envelope := mustValue(decodeEffect(intent.Effect.Payload()))
+		envelope := must(decodeEffect(intent.Effect.Payload()))
 		change(envelope.ToolCall)
-		effect := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(envelope)), unrepeatable))
+		effect := must(run.NewDispatcherEffect(must(run.EncodePayload(envelope)), unrepeatable))
 		assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, effect))
 	}
 }
@@ -235,26 +235,26 @@ func TestDelegateIntentProjectionRequiresTheExactDeclaredBinding(t *testing.T) {
 		name   string
 		change func(*run.ChildSpec)
 	}{
-		{"child key", func(spec *run.ChildSpec) { spec.Key = mustValue(run.ParseChildKey("undeclared")) }},
+		{"child key", func(spec *run.ChildSpec) { spec.Key = must(run.ParseChildKey("undeclared")) }},
 		{"program", func(spec *run.ChildSpec) { spec.Program = foreign.child.Program.Ref() }},
-		{"input", func(spec *run.ChildSpec) { spec.Input = mustValue(run.EncodePayload(delegateValue{Value: 4})) }},
+		{"input", func(spec *run.ChildSpec) { spec.Input = must(run.EncodePayload(delegateValue{Value: 4})) }},
 		{"budget", func(spec *run.ChildSpec) { spec.Budget.Steps = run.NewQuota(1) }},
 		{"capabilities", func(spec *run.ChildSpec) {
-			spec.Capabilities = mustValue(run.NewCapabilitySet(mustValue(run.ParseCapability("foreign.write"))))
+			spec.Capabilities = must(run.NewCapabilitySet(must(run.ParseCapability("foreign.write"))))
 		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			spec := childStart(t, intent.Effect)
 			row.change(&spec)
-			changed := replaceLoggedEffect(t, log, intent.ID, mustValue(run.NewChildStartEffect(spec)))
+			changed := replaceLoggedEffect(t, log, intent.ID, must(run.NewChildStartEffect(spec)))
 			assertReplayRejection(t, runtime, program, changed)
 		})
 	}
 	spec := childStart(t, intent.Effect)
-	child := mustValue(handle.ID().Child(spec.Key))
-	control := mustValue(run.NewChildCancelEffect(child, "not a delegated start"))
+	child := must(handle.ID().Child(spec.Key))
+	control := must(run.NewChildCancelEffect(child, "not a delegated start"))
 	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, control))
-	ordinary := mustValue(toolDispatchRequest{Call: proposal}.effect(toolManifest{}))
+	ordinary := must(toolDispatchRequest{Call: proposal}.effect(toolManifest{}))
 	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, ordinary))
 }
 
@@ -272,18 +272,18 @@ func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T)
 	}))})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	if rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults(); len(rounds) != 1 || !rounds[0].Complete() {
+	log := must(runtime.History(t.Context(), handle.ID()))
+	if rounds := must(ProjectHistory(log, program.Ref())).SettledResults(); len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("valid delegated output was not projected")
 	}
-	corrupt := mustValue(log.Clone())
-	output := mustValue(run.EncodePayload("wrong output type"))
-	termination := mustValue(mustValue(run.ParsePayload([]byte(`{"output":"wrong output type"}`))).Decode[run.Termination]())
+	corrupt := must(log.Clone())
+	output := must(run.EncodePayload("wrong output type"))
+	termination := must(must(run.ParsePayload([]byte(`{"output":"wrong output type"}`))).Decode[run.Termination]())
 	for index, entry := range corrupt.Entries {
 		switch record := entry.Record.(type) {
 		case run.Stepped:
 			if record.Process.Depth() > 0 && record.Transition.Kind() == run.TransitionKindComplete {
-				record.Transition = mustValue(run.Complete(record.Transition.Consumed(), output))
+				record.Transition = must(run.Complete(record.Transition.Consumed(), output))
 				corrupt.Entries[index].Record = record
 			}
 		case run.Exited:
@@ -311,10 +311,10 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	var model, invocation run.EffectIntent
 	for _, intent := range loggedIntents(log) {
-		switch mustValue(DecodeDispatchIntent(intent.Effect)).(type) {
+		switch must(DecodeDispatchIntent(intent.Effect)).(type) {
 		case ToolCallIntent:
 			invocation = intent
 		case ModelCallIntent:
@@ -329,7 +329,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 		{requested("foreign", "call"), false},
 		{chat.ToolCall{ID: "call", Name: "echo", Arguments: `{"changed":true}`}, false},
 	} {
-		effect := mustValue(toolDispatchRequest{Call: row.call}.effect(toolManifest{}))
+		effect := must(toolDispatchRequest{Call: row.call}.effect(toolManifest{}))
 		changed := replaceLoggedEffect(t, log, invocation.ID, effect)
 		assertReplayRejection(t, runtime, program, changed)
 		request := requestFromIntentPrefix(t, changed, invocation.ID)
@@ -342,7 +342,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 			t.Fatal("investigated result bypassed the captured tool contract", err)
 		}
 	}
-	malformed := mustValue(run.NewDispatcherEffect(mustValue(run.ParsePayload([]byte(`{"unknown_operation":true}`))), unrepeatable))
+	malformed := must(run.NewDispatcherEffect(must(run.ParsePayload([]byte(`{"unknown_operation":true}`))), unrepeatable))
 	malformedLog := replaceLoggedEffect(t, log, invocation.ID, malformed)
 	assertReplayRejection(t, runtime, program, malformedLog)
 	malformedRequest := requestFromIntentPrefix(t, malformedLog, invocation.ID)
@@ -365,20 +365,20 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	if _, err := SettleToolResult(program, modelRequest, tool.Result{}, ResultSucceeded); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("model request acquired tool recovery authority", err)
 	}
-	beforeProposal := mustValue(toolDispatchRequest{Call: requested("echo", "call")}.effect(toolManifest{}))
+	beforeProposal := must(toolDispatchRequest{Call: requested("echo", "call")}.effect(toolManifest{}))
 	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, model.ID, beforeProposal))
 	for _, wire := range []string{
 		`{}`,
 		`{"tool_result":{"completion":{"disposition":"succeeded","output":{"content":[{"kind":"invalid"}]}}}}`,
 		`{"prepared_context":{"messages":[{"role":"user","parts":[{"kind":"text","text":"wrong operation"}]}]}}`,
 	} {
-		outcome := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(wire)))))
+		outcome := must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.ParsePayload([]byte(wire)))))
 		assertReplayRejection(t, runtime, program, replaceLoggedOutcome(t, log, invocation.ID, outcome))
 	}
 	// The encoder rejects duplicate call IDs, so the log is forged at the wire.
-	distinct := mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "same"), requested("echo", "other"))}).settlement())
+	distinct := must((resultEnvelope{ModelResult: callResponse(requested("echo", "same"), requested("echo", "other"))}).settlement())
 	forged := bytes.ReplaceAll(distinct.Payload().JSON(), []byte(`"other"`), []byte(`"same"`))
-	duplicate := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload(forged))))
+	duplicate := must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.ParsePayload(forged))))
 	assertReplayRejection(t, runtime, program, replaceLoggedOutcome(t, log, model.ID, duplicate))
 }
 
@@ -386,7 +386,7 @@ func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
 	runtime, program, history := toolRoundHistory(t, 1)
 	var model, toolCall run.EffectIntent
 	for _, intent := range loggedIntents(history) {
-		dispatch := mustValue(decodeEffect(intent.Effect.Payload()))
+		dispatch := must(decodeEffect(intent.Effect.Payload()))
 		if model.ID.Valid() && dispatch.ToolCall != nil {
 			toolCall = intent
 			break
@@ -395,15 +395,15 @@ func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
 			model = intent
 		}
 	}
-	call := mustValue(decodeEffect(toolCall.Effect.Payload())).ToolCall.Call
+	call := must(decodeEffect(toolCall.Effect.Payload())).ToolCall.Call
 	for _, scenario := range []string{"truncated", "invalid sibling arguments", "absent from model request"} {
 		t.Run(scenario, func(t *testing.T) {
 			log := history
 			switch scenario {
 			case "absent from model request":
-				source := mustValue(decodeEffect(model.Effect.Payload()))
+				source := must(decodeEffect(model.Effect.Payload()))
 				source.ModelCall.Context.Offering.Tools = nil
-				effect := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(source)), model.Effect.Policy()))
+				effect := must(run.NewDispatcherEffect(must(run.EncodePayload(source)), model.Effect.Policy()))
 				log = replaceLoggedEffect(t, log, model.ID, effect)
 			default:
 				response := callResponse(call)
@@ -412,13 +412,13 @@ func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
 				} else {
 					response = callResponse(call, chat.ToolCall{ID: "invalid-sibling", Name: call.Name, Arguments: `{"unexpected":true}`})
 				}
-				log = replaceLoggedOutcome(t, log, model.ID, mustValue((resultEnvelope{ModelResult: response}).settlement()))
+				log = replaceLoggedOutcome(t, log, model.ID, must((resultEnvelope{ModelResult: response}).settlement()))
 			}
 			for index, entry := range log.Entries {
 				step, ok := entry.Record.(run.Stepped)
 				if ok && step.Process == toolCall.ID.Process && step.Step == toolCall.ID.Step {
 					prefix := run.Log{Root: log.Root, Entries: log.Entries[:index]}
-					rounds := mustValue(ProjectHistory(prefix, program.Ref())).SettledResults()
+					rounds := must(ProjectHistory(prefix, program.Ref())).SettledResults()
 					if len(rounds) != 0 {
 						t.Fatalf("a proposal without an external call corrupted the history: %v", rounds)
 					}

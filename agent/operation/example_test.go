@@ -13,14 +13,14 @@ import (
 // operation it calls.
 func ExampleCompile() {
 	ctx := context.Background()
-	runtime := require(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
+	runtime := must(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
 	defer func() {
 		if err := runtime.Close(ctx); err != nil {
 			panic(err)
 		}
 	}()
 	inventory := map[string]int{"keyboard": 3}
-	stock := require(operation.Compile(runtime.Build(), operation.Config[string, int]{
+	stock := must(operation.Compile(runtime.Build(), operation.Config[string, int]{
 		Name: "example.stock", Description: "Read the stock of one item.", Safety: operation.ReadOnly,
 		Perform: func(_ context.Context, request operation.Request[string]) (int, error) {
 			count, found := inventory[request.Input]
@@ -30,14 +30,14 @@ func ExampleCompile() {
 			return count, nil
 		},
 	}))
-	read := require(workflow.Call("read", run.ChildBinding{Program: stock.Erase()}))
-	report := require(workflow.Transform("report", func(count int) (string, error) {
+	read := must(workflow.Call("read", run.ChildBinding{Program: stock.Erase()}))
+	report := must(workflow.Transform("report", func(count int) (string, error) {
 		return fmt.Sprintf("%d in stock", count), nil
 	}))
-	program := require(workflow.Compile[string, string](runtime.Build(), workflow.Config{
+	program := must(workflow.Compile[string, string](runtime.Build(), workflow.Config{
 		Name: "example.report", Description: "Report the stock of one item.",
 		Stages: []workflow.Stage{read, report}, Revision: "report-1",
 	}))
-	fmt.Println(require(runtime.Run(ctx, program, "keyboard")))
+	fmt.Println(must(runtime.Run(ctx, program, "keyboard")))
 	// Output: 3 in stock
 }

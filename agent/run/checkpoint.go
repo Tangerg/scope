@@ -147,20 +147,21 @@ func (r ReapedChild) clone() ReapedChild {
 	return r
 }
 
-// ReapedEffects retains one program per process that exited with unresolved Effects.
+// UnknownEffects are the Effects one Process left Unknown when it exited, with
+// the Program that still validates their resolution.
 type UnknownEffects struct {
 	Process ProcessID          `json:"process"`
 	Program ProgramRef         `json:"program"`
 	Effects []EffectCheckpoint `json:"effects"`
 }
 
-func (r UnknownEffects) valid(ancestor Started) bool {
-	if !r.Program.Valid() || r.Program.Build() != ancestor.Program.Build() || len(r.Effects) == 0 {
+func (u UnknownEffects) valid(ancestor Started) bool {
+	if !u.Program.Valid() || u.Program.Build() != ancestor.Program.Build() || len(u.Effects) == 0 {
 		return false
 	}
 	var previous EffectPosition
-	for _, pending := range r.Effects {
-		if !pending.unknown() || !pending.validAfter(previous, r.Program, ancestor.Capabilities) {
+	for _, pending := range u.Effects {
+		if !pending.unknown() || !pending.validAfter(previous, u.Program, ancestor.Capabilities) {
 			return false
 		}
 		previous = pending.Position
@@ -458,18 +459,18 @@ type EffectCheckpoint struct {
 	Outcome  Settlement     `json:"outcome,omitzero"`
 }
 
-func (p EffectCheckpoint) unknown() bool { return p.Outcome.Status() == SettlementStatusUnknown }
+func (e EffectCheckpoint) unknown() bool { return e.Outcome.Status() == SettlementStatusUnknown }
 
-func (p EffectCheckpoint) validAfter(previous EffectPosition, program ProgramRef, grant CapabilitySet) bool {
-	if !p.Position.Valid() || previous.Compare(p.Position) >= 0 || !p.Effect.Valid() || program.admitEffect(p.Effect, grant) != nil {
+func (e EffectCheckpoint) validAfter(previous EffectPosition, program ProgramRef, grant CapabilitySet) bool {
+	if !e.Position.Valid() || previous.Compare(e.Position) >= 0 || !e.Effect.Valid() || program.admitEffect(e.Effect, grant) != nil {
 		return false
 	}
-	return !p.Outcome.Valid() || p.unknown() && p.Effect.Target() == EffectTargetDispatcher
+	return !e.Outcome.Valid() || e.unknown() && e.Effect.Target() == EffectTargetDispatcher
 }
 
-func (p EffectCheckpoint) inspect(epoch Epoch, process ProcessID, program ProgramRef) PendingEffect {
+func (e EffectCheckpoint) inspect(epoch Epoch, process ProcessID, program ProgramRef) PendingEffect {
 	return PendingEffect{
-		Request: EffectRequest{id: p.Position.ID(process), epoch: epoch, program: program, effect: p.Effect},
-		Outcome: p.Outcome,
+		Request: EffectRequest{id: e.Position.ID(process), epoch: epoch, program: program, effect: e.Effect},
+		Outcome: e.Outcome,
 	}
 }

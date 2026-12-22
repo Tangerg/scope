@@ -17,7 +17,7 @@ func ExampleQuota() {
 }
 
 func TestQuotaPreservesUnlimitedFiniteAndZero(t *testing.T) {
-	schema := controlValue(jsonschema.For[Quota]())
+	schema := must(jsonschema.For[Quota]())
 	for _, test := range []struct {
 		name      string
 		quota     Quota
@@ -116,7 +116,7 @@ func TestChildGrantsAccumulateOnlyWithinEachFiniteQuota(t *testing.T) {
 func TestBudgetUsesOneStrictRepresentation(t *testing.T) {
 	budget := Budget{Steps: NewQuota(5), Effects: NewQuota(7), Messages: NewQuota(9)}
 	var decoded Budget
-	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(budget)), &decoded); err != nil || decoded != budget {
+	if err := jsonv2.Unmarshal(must(jsonv2.Marshal(budget)), &decoded); err != nil || decoded != budget {
 		t.Fatalf("budget round trip=%+v, %v", decoded, err)
 	}
 	unlimited := `{"maximum":null}`

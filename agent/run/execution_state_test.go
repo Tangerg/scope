@@ -25,7 +25,7 @@ func TestExecutionStateRejectsInvalidEnvelope(t *testing.T) {
 		kind    string
 		payload Payload
 	}{
-		{kind: "", payload: controlValue(EncodePayload(struct{}{}))},
+		{kind: "", payload: must(EncodePayload(struct{}{}))},
 		{kind: "interaction"},
 	} {
 		if _, err := NewExecutionState(test.kind, test.payload); !errors.Is(err, ErrInvalidExecutionState) {
@@ -79,7 +79,7 @@ func TestExecutionStateDecodeEnforcesKindAndPayload(t *testing.T) {
 		{name: "wrong type", kind: "strategy.progress", payload: `{"round":"two"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			state, err := NewExecutionState(test.kind, controlValue(ParsePayload([]byte(test.payload))))
+			state, err := NewExecutionState(test.kind, must(ParsePayload([]byte(test.payload))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,11 +107,11 @@ func TestExecutionStateWireRejectsUnknownOrMissingMembers(t *testing.T) {
 
 func TestExecutionStateKeepsCanonicalValueAcrossConstructionAndRestore(t *testing.T) {
 	for _, value := range []json.RawMessage{json.RawMessage(`null`), json.RawMessage(`{"z":1.20e-3, "a":"<tag>"}`)} {
-		payload := controlValue(ParsePayload(value))
-		encoded := controlValue(NewExecutionState("strategy.step", value))
-		erased := controlValue(NewExecutionState("strategy.step", payload))
+		payload := must(ParsePayload(value))
+		encoded := must(NewExecutionState("strategy.step", value))
+		erased := must(NewExecutionState("strategy.step", payload))
 		var restored ExecutionState
-		if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(encoded)), &restored); err != nil {
+		if err := jsonv2.Unmarshal(must(jsonv2.Marshal(encoded)), &restored); err != nil {
 			t.Fatal(err)
 		}
 		for _, state := range []ExecutionState{encoded, erased, restored} {

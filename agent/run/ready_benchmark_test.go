@@ -19,14 +19,14 @@ func BenchmarkReadySiblings(b *testing.B) {
 		}
 		b.Run(name+strconv.Itoa(width), func(b *testing.B) {
 			runtime := kernelRuntime(b, Config{})
-			root := controlValue(ParseProcessID("ready"))
+			root := must(ParseProcessID("ready"))
 			parent := newProcessState(Started{Process: root})
-			tree := newTreeWriter(b.Context(), runtime, &treeState{root: root, rootProcess: parent})
-			b.Cleanup(tree.cancel)
+			writer := newTreeWriter(b.Context(), runtime, &treeState{root: root, rootProcess: parent})
+			b.Cleanup(writer.cancel)
 			children := make([]*processState, width)
 			for i := range children {
-				key := controlValue(ParseChildKey(strconv.Itoa(i)))
-				child := newProcessState(Started{Process: controlValue(root.Child(key))})
+				key := must(ParseChildKey(strconv.Itoa(i)))
+				child := newProcessState(Started{Process: must(root.Child(key))})
 				if sample.barrier && i%2 != 0 {
 					child.terminal = Termination{cause: TerminationCauseHostCancellation, reason: "stop"}
 				}
@@ -36,30 +36,30 @@ func BenchmarkReadySiblings(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				for _, child := range children {
-					tree.enqueue(child)
-					tree.enqueue(child)
+					writer.enqueue(child)
+					writer.enqueue(child)
 				}
 				if sample.barrier {
-					tree.checkpointAfter = runtime.config.CheckpointInterval
+					writer.stepsSinceCheckpoint = runtime.config.CheckpointInterval
 					for i := 1; i < len(children); i += 2 {
-						if tree.next() != children[i] {
+						if writer.next() != children[i] {
 							b.Fatal("wrong terminal child")
 						}
 					}
-					if tree.next() != nil {
+					if writer.next() != nil {
 						b.Fatal("barrier lost")
 					}
-					tree.checkpointAfter = 0
+					writer.stepsSinceCheckpoint = 0
 				}
 				for _, child := range children {
 					if child.terminal.Valid() {
 						continue
 					}
-					if tree.next() != child {
+					if writer.next() != child {
 						b.Fatal("wrong child")
 					}
 				}
-				if tree.next() != nil {
+				if writer.next() != nil {
 					b.Fatal("scheduled twice")
 				}
 			}
@@ -75,15 +75,15 @@ func BenchmarkReadyTree(b *testing.B) {
 			program := treeFixtureProgram(b, build, width, false, false, Budget{})
 			b.ReportAllocs()
 			for b.Loop() {
-				rt := controlValue(New(b.Context(), Config{
+				runtime := must(New(b.Context(), Config{
 					Build: kernelTestBuild, Store: NewMemoryStore(), TreeLimits: TreeLimits{MaxActiveChildren: uint32(width)},
 				}))
-				h := controlValue(rt.Start(b.Context(), program, StartRequest[int]{ID: hostStartID()}))
-				result := controlValue(h.Await(b.Context()))
-				if got := controlValue(result.Output()); got != width {
+				h := must(runtime.Start(b.Context(), program, StartRequest[int]{ID: hostStartID()}))
+				result := must(h.Await(b.Context()))
+				if got := must(result.Output()); got != width {
 					b.Fatalf("output = %d, want %d", got, width)
 				}
-				if err := rt.Close(b.Context()); err != nil {
+				if err := runtime.Close(b.Context()); err != nil {
 					b.Fatal(err)
 				}
 			}

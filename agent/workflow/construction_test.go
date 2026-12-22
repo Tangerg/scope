@@ -92,13 +92,13 @@ func TestMapCompilesWithOnlyItsChildIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Name: "map", Description: "Map a bound program.", Stages: []Stage{stage}}
-	program, err := Compile[[]int, []int](conformancetest.Build, cfg)
+	config := Config{Name: "map", Description: "Map a bound program.", Stages: []Stage{stage}}
+	program, err := Compile[[]int, []int](conformancetest.Build, config)
 	if err != nil || !program.Valid() {
 		t.Fatalf("a declarative map requires no callback identity: %v", err)
 	}
-	cfg.Revision = "unbound callback"
-	if _, err := Compile[[]int, []int](conformancetest.Build, cfg); !errors.Is(err, run.ErrInvalidProgram) {
+	config.Revision = "unbound callback"
+	if _, err := Compile[[]int, []int](conformancetest.Build, config); !errors.Is(err, run.ErrInvalidProgram) {
 		t.Fatalf("accepted an identity for a callback that does not exist: %v", err)
 	}
 }

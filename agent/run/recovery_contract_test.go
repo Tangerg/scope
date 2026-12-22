@@ -43,7 +43,7 @@ func (d *dynamicChildExecution) Snapshot() (ExecutionState, error) {
 
 func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, error) {
 	if turn.Step == 1 {
-		childStart := controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("temporary")), Program: d.definition.child, Input: controlValue(EncodePayload(0)), Budget: Budget{Steps: NewQuota(8)}}))
+		childStart := must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("temporary")), Program: d.definition.child, Input: must(EncodePayload(0)), Budget: Budget{Steps: NewQuota(8)}}))
 		return Yield(0, []Effect{childStart})
 	}
 	for _, message := range turn.Messages.All {
@@ -72,7 +72,7 @@ func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
 	program := bind(runtime, DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		return NewSettlement(SettlementStatusUnknown, nullPayload)
 	}))
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	var pending []EffectID
 	// Settlements may commit while a parent Step still holds up the checkpoint.
 	var checkpointed bool
@@ -105,18 +105,18 @@ func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
 	replacement := kernelRuntime(t, Config{Store: store})
 	var journal dispatchJournal
 	rebuilt := bind(replacement, succeedingDispatcher(&journal))
-	history := controlValue(replacement.History(ctx, handle.ID()))
+	history := must(replacement.History(ctx, handle.ID()))
 	if err := replacement.VerifyRecovery(ctx, rebuilt, history); err != nil {
 		t.Fatalf("replay with fresh bindings: %v", err)
 	}
-	recovered := controlValue(replacement.Recover(ctx, rebuilt, handle.ID()))
+	recovered := must(replacement.Recover(ctx, rebuilt, handle.ID()))
 	for _, id := range pending {
 		if err := recovered.ReplayUnknownEffect(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	result := controlValue(recovered.Await(ctx))
-	if exits := controlValue(result.Output()); exits != 2 || len(journal.snapshot()) != 2 {
+	result := must(recovered.Await(ctx))
+	if exits := must(result.Output()); exits != 2 || len(journal.snapshot()) != 2 {
 		t.Fatalf("recovered exits=%d, fresh dispatches=%v", exits, journal.snapshot())
 	}
 }
@@ -131,16 +131,16 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		return child.Erase(), nil
 	})})
 	// The grandchild outlives its first Step, so one checkpoint retains it.
-	grandchild := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grandchild"), step: func(_ context.Context, turn Turn) (Transition, error) {
+	grandchild := must(runtime.Build().Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grandchild"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return Continue(0)
 		}
-		return Complete(0, controlValue(EncodePayload(0)))
+		return Complete(0, must(EncodePayload(0)))
 	}}, Revision: "one"}))
 	child = treeFixtureParent(t, runtime, false, Budget{Steps: NewQuota(2)}, grandchild.Erase())
 	definition := &dynamicChildDefinition{descriptor: kernelDescriptor(t, "test.dynamic_parent"), child: child.Ref()}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Configuration: definition.child}))
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Configuration: definition.child}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	var cut LSN
@@ -167,15 +167,15 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 			continue
 		}
 		children := checkpoint.Processes[0].ReapedChildren
-		if len(children) != 1 || children[0].Descendants != 1 || children[0].SpawnLSN != starts[controlValue(handle.ID().Child(children[0].Key))] {
+		if len(children) != 1 || children[0].Descendants != 1 || children[0].SpawnLSN != starts[must(handle.ID().Child(children[0].Key))] {
 			t.Fatalf("missing reaped grandchild: %+v", children)
 		}
 		kind, encoded, err := EncodeRecord(checkpoint)
 		if err != nil {
 			t.Fatal(err)
 		}
-		entry.Record = controlValue(DecodeRecord(kind, encoded))
-		restored := controlValue((Log{Root: handle.ID(), Entries: []Entry{entry}}).fold(nil))
+		entry.Record = must(DecodeRecord(kind, encoded))
+		restored := must((Log{Root: handle.ID(), Entries: []Entry{entry}}).fold(nil))
 		if restored.startedProcesses != 3 || restored.rootProcess.allocated.Steps != 8 {
 			t.Fatalf("restored processes=%d allocation=%+v", restored.startedProcesses, restored.rootProcess.allocated)
 		}
@@ -193,14 +193,14 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	if err != nil {
 		t.Fatalf("reaped history required a retired program implementation: %v", err)
 	}
-	inspection := controlValue(replacement.Inspect(ctx, recovered.ID()))
+	inspection := must(replacement.Inspect(ctx, recovered.ID()))
 	if len(inspection.Processes) != 1 {
 		t.Fatal("recovery resurrected a reaped child")
 	}
 	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	if result := controlValue(recovered.Await(ctx)); controlValue(result.Output()) != 42 {
+	if result := must(recovered.Await(ctx)); must(result.Output()) != 42 {
 		t.Fatal("live state did not resume from the checkpoint")
 	}
 }
@@ -247,20 +247,20 @@ func TestHostContextValuesCannotChangeLiveOrRecoveredSteps(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: interval})
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: contextDefinition{descriptor: kernelDescriptor(t, "test.context")}, Revision: "one"}))
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: contextDefinition{descriptor: kernelDescriptor(t, "test.context")}, Revision: "one"}))
 			ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), contextValueKey{}, "first host"), kernelTestTimeout)
 			defer cancel()
-			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			waitForKernelStep(t, ctx, handle, 1)
 			if err := runtime.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
 			replacement := kernelRuntime(t, Config{Store: store})
-			recovered := controlValue(replacement.Recover(context.WithValue(ctx, contextValueKey{}, "second host"), program, handle.ID()))
+			recovered := must(replacement.Recover(context.WithValue(ctx, contextValueKey{}, "second host"), program, handle.ID()))
 			if err := recovered.Answer(ctx, kernelWait().Key, 11); err != nil {
 				t.Fatal(err)
 			}
-			if result := controlValue(recovered.Await(ctx)); controlValue(result.Output()) != 11 {
+			if result := must(recovered.Await(ctx)); must(result.Output()) != 11 {
 				t.Fatal("host metadata changed deterministic progress")
 			}
 		})
@@ -464,8 +464,8 @@ func TestCloseJoinsAnAcceptedStartBeforeLocalPublication(t *testing.T) {
 		t.Fatal("closed Runtime retained an unpublished writer")
 	}
 	replacement := kernelRuntime(t, Config{Store: store.store})
-	recovered := controlValue(replacement.Recover(ctx, program, id.Root()))
-	if result := controlValue(recovered.Await(ctx)); controlValue(result.Output()) != 0 {
+	recovered := must(replacement.Recover(ctx, program, id.Root()))
+	if result := must(recovered.Await(ctx)); must(result.Output()) != 0 {
 		t.Fatal("accepted start could not recover after local publication was canceled")
 	}
 }
@@ -480,7 +480,7 @@ func TestRecoveryActivationFailureDoesNotPublishAWriter(t *testing.T) {
 			store := NewMemoryStore()
 			original := kernelRuntime(t, Config{Store: store})
 			program := lifecycleEchoProgram(t, original, "test.activation")
-			handle := controlValue(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+			handle := must(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			waitForKernelStep(t, ctx, handle, 1)
@@ -507,14 +507,14 @@ func TestRecoveryActivationFailureDoesNotPublishAWriter(t *testing.T) {
 			if log.Epoch() != wantEpoch {
 				t.Fatalf("activation failure changed the durable epoch: %d", log.Epoch())
 			}
-			recovered := controlValue(replacement.Recover(ctx, program, handle.ID()))
+			recovered := must(replacement.Recover(ctx, program, handle.ID()))
 			if recovered.Epoch() != wantEpoch+1 {
 				t.Fatal("retry reused an ambiguous writer epoch")
 			}
 			if err := recovered.Answer(ctx, kernelWait().Key, 9); err != nil {
 				t.Fatal(err)
 			}
-			if result := controlValue(recovered.Await(ctx)); controlValue(result.Output()) != 9 {
+			if result := must(recovered.Await(ctx)); must(result.Output()) != 9 {
 				t.Fatal("retry could not resume the accepted computation")
 			}
 		})
@@ -525,7 +525,7 @@ func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 	store := NewMemoryStore()
 	original := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
 	program := lifecycleEchoProgram(t, original, "test.checkpoint_owner")
-	handle := controlValue(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	for entry, err := range original.Follow(ctx, handle.ID(), 0) {
@@ -547,12 +547,12 @@ func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 	for index, entry := range log.Entries {
 		records[index] = entry.Record
 		if checkpoint, ok := entry.Record.(Checkpoint); ok {
-			checkpoint.Processes[0].State = controlValue(NewExecutionState("test.foreign_state", 0))
+			checkpoint.Processes[0].State = must(NewExecutionState("test.foreign_state", 0))
 			records[index] = checkpoint
 		}
 	}
 	corrupted := NewMemoryStore()
-	if appendErr := corrupted.Append(ctx, controlValue(NewBatch(log.Root, 0, 0, records...))); appendErr != nil {
+	if appendErr := corrupted.Append(ctx, must(NewBatch(log.Root, 0, 0, records...))); appendErr != nil {
 		t.Fatal(appendErr)
 	}
 	replacement := kernelRuntime(t, Config{Store: corrupted})
@@ -595,24 +595,24 @@ func TestRecoveryStartsAProcessThatNeverSteppedAndRestoresOneThatDid(t *testing.
 		want     string
 	}{
 		{name: "unstarted", want: "start 42"},
-		{name: "stepped", progress: ProcessProgress{CommittedSteps: 1}, state: controlValue(NewExecutionState("test.boundary", 0)), want: "restore 42"},
+		{name: "stepped", progress: ProcessProgress{CommittedSteps: 1}, state: must(NewExecutionState("test.boundary", 0)), want: "restore 42"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store})
 			definition := &resumeDefinition{descriptor: kernelDescriptor(t, "test.resume"), origins: make(chan string, 4)}
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
-			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(42)), Limits: DefaultTreeLimits(), At: recordedNow()}
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: must(EncodePayload(42)), Limits: DefaultTreeLimits(), At: recordedNow()}
 			records := []Record{started, Activated{}}
 			if test.progress.CommittedSteps != 0 {
-				records = append(records, Stepped{Process: started.Process, Step: 1, Transition: controlValue(Continue(0)), At: started.At})
+				records = append(records, Stepped{Process: started.Process, Step: 1, Transition: must(Continue(0)), At: started.At})
 			}
 			records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{Started: started, Progress: test.progress, State: test.state}}})
-			if err := store.Append(t.Context(), controlValue(NewBatch(started.Process, 0, 0, records...))); err != nil {
+			if err := store.Append(t.Context(), must(NewBatch(started.Process, 0, 0, records...))); err != nil {
 				t.Fatal(err)
 			}
-			handle := controlValue(runtime.Recover(t.Context(), program, started.Process))
-			if output := controlValue(controlValue(handle.Await(t.Context())).Output()); output != 42 {
+			handle := must(runtime.Recover(t.Context(), program, started.Process))
+			if output := must(must(handle.Await(t.Context())).Output()); output != 42 {
 				t.Fatalf("recovered output = %d", output)
 			}
 			if got := <-definition.origins; got != test.want || len(definition.origins) != 0 {

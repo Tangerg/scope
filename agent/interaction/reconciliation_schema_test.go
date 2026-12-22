@@ -54,12 +54,12 @@ func TestRecoveryEnforcesTheBoundSuccessSchema(t *testing.T) {
 			t.Fatalf("failure diagnostic acquired a success schema obligation: %v", failureErr)
 		}
 	}
-	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":"state"}`)))
+	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":"state"}`)))
 	if pendingSettlement, pendingErr := SettleToolResult(program, request, tool.Result{InputRequest: &question}, ResultSucceeded); pendingErr != nil || !pendingSettlement.Valid() {
 		t.Fatalf("an unfinished call acquired a success schema obligation: %v", pendingErr)
 	}
 	valid := tool.Result{Output: tool.Output{Details: json.RawMessage(`{"id":7}`)}}
-	settlement = mustValue(SettleToolResult(program, request, valid, ResultSucceeded))
+	settlement = must(SettleToolResult(program, request, valid, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}
@@ -91,17 +91,17 @@ func TestRawResolutionCannotPublishSuccessOutsideTheBoundToolSchema(t *testing.T
 		return true
 	})
 	invalid := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(`{"id":"wrong"}`)}}
-	forged := mustValue(toolDispatchResult{Completion: &invalid}.settlement())
+	forged := must(toolDispatchResult{Completion: &invalid}.settlement())
 	if err := handle.ResolveUnknownEffect(t.Context(), effect, forged); !errors.Is(err, tool.ErrInvalidResult) {
 		t.Fatalf("invalid success acquired a receipt: %v", err)
 	}
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	err := runtime.VerifyRecovery(t.Context(), program, historyWithOutcome(t, log, effect, forged))
 	if !errors.Is(err, tool.ErrInvalidResult) {
 		t.Errorf("history accepted an invalid successful result: %v", err)
 	}
 	correct := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(`{"id":7}`)}}
-	if err := handle.ResolveUnknownEffect(t.Context(), effect, mustValue(toolDispatchResult{Completion: &correct}.settlement())); err != nil {
+	if err := handle.ResolveUnknownEffect(t.Context(), effect, must(toolDispatchResult{Completion: &correct}.settlement())); err != nil {
 		t.Fatal(err)
 	}
 	output := awaitOutput(t, handle)
@@ -121,7 +121,7 @@ func TestRestoreChecksBoundOutputsInPartialAndFlushedBatches(t *testing.T) {
 		{"partial", concurrentToolSetTest(t, 2, structuredRecoveryTool{scriptTool{name: "checked", classify: classify}}), true},
 	} {
 		t.Run(batch.name, func(t *testing.T) {
-			definition := mustValue(newDefinition(Config{Name: "test.restore.outputs", Description: "Admit the declared output of every completed call.", Tools: batch.tools}))
+			definition := must(newDefinition(Config{Name: "test.restore.outputs", Description: "Admit the declared output of every completed call.", Tools: batch.tools}))
 			for _, test := range []struct {
 				details string
 				admit   bool

@@ -9,8 +9,8 @@ import (
 func TestHandleOwnsOnlyTheHeadItsRunningWriterCommitted(t *testing.T) {
 	store := NewMemoryStore()
 	first := kernelRuntime(t, Config{Store: store})
-	handle := controlValue(first.Start(t.Context(), treeFixtureProgram(t, first, 0, true, false, Budget{}), StartRequest[int]{ID: hostStartID()}))
-	head := controlValue(first.Inspect(t.Context(), handle.ID()))
+	handle := must(first.Start(t.Context(), treeFixtureProgram(t, first, 0, true, false, Budget{}), StartRequest[int]{ID: hostStartID()}))
+	head := must(first.Inspect(t.Context(), handle.ID()))
 	if !handle.Owns(head) {
 		t.Fatal("the starting writer does not write its own head")
 	}
@@ -27,8 +27,8 @@ func TestHandleOwnsOnlyTheHeadItsRunningWriterCommitted(t *testing.T) {
 	}
 
 	second := kernelRuntime(t, Config{Store: store})
-	recovered := controlValue(second.Recover(t.Context(), treeFixtureProgram(t, second, 0, true, false, Budget{}), handle.ID()))
-	current := controlValue(second.Inspect(t.Context(), handle.ID()))
+	recovered := must(second.Recover(t.Context(), treeFixtureProgram(t, second, 0, true, false, Budget{}), handle.ID()))
+	current := must(second.Inspect(t.Context(), handle.ID()))
 	if !recovered.Owns(current) || handle.Owns(current) {
 		t.Fatal("writer ownership did not move to the recovering Runtime")
 	}

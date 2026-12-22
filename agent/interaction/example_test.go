@@ -31,7 +31,7 @@ func (s summarizer) PrepareContext(ctx context.Context, invocation interaction.C
 
 func ExampleContextPreparer() {
 	ctx := context.Background()
-	runtime := exampleValue(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
+	runtime := must(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
 	defer func() {
 		if err := runtime.Close(ctx); err != nil {
 			panic(err)
@@ -48,7 +48,7 @@ func ExampleContextPreparer() {
 		return reply(fmt.Sprintf("call %d answered from %d messages, the first %q", current.Intent().Sequence, len(request.Messages), request.Messages[0].Text())), nil
 	})
 	memory := make(map[run.EffectID]string)
-	program := exampleValue(interaction.Compile(runtime.Build(), interaction.Config{
+	program := must(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.compacting", Description: "Answer from a compacted history.",
 		// Revision identifies PreparationTrigger, a callback the Step replays.
 		Revision:           "compacting/above-2",
@@ -61,7 +61,7 @@ func ExampleContextPreparer() {
 		chat.NewUserMessage(chat.NewTextPart("two")),
 		chat.NewUserMessage(chat.NewTextPart("three")),
 	}}
-	output := exampleValue(runtime.Run(ctx, program, input))
+	output := must(runtime.Run(ctx, program, input))
 	fmt.Println(output.ModelResponse.Text())
 	fmt.Println(len(memory), "summary kept")
 	// Output:
@@ -74,7 +74,7 @@ func reply(text string) *chat.Response {
 	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}
 }
 
-func exampleValue[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -83,7 +83,7 @@ func exampleValue[T any](value T, err error) T {
 
 func ExampleContextPolicy() {
 	ctx := context.Background()
-	runtime := exampleValue(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
+	runtime := must(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
 	defer func() {
 		if err := runtime.Close(ctx); err != nil {
 			panic(err)
@@ -97,7 +97,7 @@ func ExampleContextPolicy() {
 	assistant := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		return reply(fmt.Sprintf("answered from %d messages, the first %q", len(request.Messages), request.Messages[0].Text())), nil
 	})
-	program := exampleValue(interaction.Compile(runtime.Build(), interaction.Config{
+	program := must(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.recent", Description: "Answer from the most recent messages.",
 		// Revision identifies keepRecent, a callback the Step replays.
 		Revision:      "recent/2",
@@ -109,7 +109,7 @@ func ExampleContextPolicy() {
 		chat.NewUserMessage(chat.NewTextPart("two")),
 		chat.NewUserMessage(chat.NewTextPart("three")),
 	}}
-	output := exampleValue(runtime.Run(ctx, program, input))
+	output := must(runtime.Run(ctx, program, input))
 	fmt.Println(output.ModelResponse.Text())
 	// Output: answered from 2 messages, the first "two"
 }

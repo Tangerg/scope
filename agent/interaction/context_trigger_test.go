@@ -61,8 +61,8 @@ func TestPreparationTriggerSelectsWhichModelCallsArePrepared(t *testing.T) {
 		t.Fatalf("trigger observed %+v, want each model call's sequence and request", observed)
 	}
 	var operations []operation
-	for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
-		operations = append(operations, mustValue(decodeEffect(intent.Effect.Payload())).operation())
+	for _, intent := range loggedIntents(must(runtime.History(t.Context(), handle.ID()))) {
+		operations = append(operations, must(decodeEffect(intent.Effect.Payload())).operation())
 	}
 	if want := []operation{operationModelCall, operationToolCall, operationPrepare, operationModelCall}; !slices.Equal(operations, want) || !slices.Equal(prepared, []uint64{2}) {
 		t.Fatalf("operations=%v prepared=%v, want only the selected call prepared", operations, prepared)

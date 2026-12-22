@@ -38,7 +38,7 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 		{ModelCallIntent: ModelCallIntent{Sequence: 1}, Context: wholeContext(testInput(), tool.Definition{})},
 		{ModelCallIntent: ModelCallIntent{Sequence: 1, AppliedSteerSignalIDs: []run.SignalID{id, id}}, Context: whole},
 		{ModelCallIntent: ModelCallIntent{Sequence: 1, AppliedSteerSignalIDs: []run.SignalID{{}}}, Context: whole},
-		{ModelCallIntent: ModelCallIntent{Sequence: 1, Annotation: mustValue(run.EncodePayload("orphan"))}, Context: whole},
+		{ModelCallIntent: ModelCallIntent{Sequence: 1, Annotation: must(run.EncodePayload("orphan"))}, Context: whole},
 	} {
 		if _, err := (effectEnvelope{ModelCall: &call}).effect(unrepeatable); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("invalid model call accepted: %+v, %v", call, err)
@@ -65,10 +65,10 @@ func TestToolEffectConstructionRequiresItsExactContinuationContract(t *testing.T
 }
 
 func TestDispatchAndObservationRejectTheSameInvalidAnswer(t *testing.T) {
-	question := mustValue(newInputRequest([]byte(`"confirm"`), []byte(`{"type":"boolean"}`), []byte(`{"step":2}`)))
+	question := must(newInputRequest([]byte(`"confirm"`), []byte(`{"type":"boolean"}`), []byte(`{"step":2}`)))
 	resume := &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: question, InputResponse: []byte(`"yes"`)}
 	envelope := effectEnvelope{ToolCall: &toolDispatchRequest{Call: requested("inspect", "one"), Resume: resume}}
-	invalid := mustValue(run.EncodePayload(envelope))
+	invalid := must(run.EncodePayload(envelope))
 	if _, answer, err := decodeDispatch(invalid); answer != nil || !errors.Is(err, tool.ErrInvalidInputRequest) {
 		t.Fatalf("invalid answer reached dispatch: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestDispatchAndObservationRejectTheSameInvalidAnswer(t *testing.T) {
 		t.Fatalf("observer lost the answer error: %v", err)
 	}
 	resume.InputResponse = []byte("false")
-	_, answer, err := decodeDispatch(mustValue(run.EncodePayload(envelope)))
+	_, answer, err := decodeDispatch(must(run.EncodePayload(envelope)))
 	if err != nil || answer == nil || string(answer.State()) != `{"step":2}` || string(answer.Response()) != "false" {
 		t.Fatalf("valid continuation changed at dispatch: %v", err)
 	}

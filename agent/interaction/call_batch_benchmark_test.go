@@ -13,7 +13,7 @@ func BenchmarkCallBatchAdmission(b *testing.B) {
 	for _, size := range []int{4, 64, 256} {
 		b.Run(fmt.Sprintf("calls_%d", size), func(b *testing.B) {
 			tools := concurrentToolSetTest(b, size, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
-			current := mustValue(newDefinition(Config{Name: "test.batch", Description: "Admit a pending batch.", Tools: tools}))
+			current := must(newDefinition(Config{Name: "test.batch", Description: "Admit a pending batch.", Tools: tools}))
 			calls := make([]chat.ToolCall, size)
 			batch := callBatch{Invocations: make([]callInvocation, size)}
 			turn := testTurn(3)
@@ -40,14 +40,14 @@ func BenchmarkReversedToolCompletions(b *testing.B) {
 		b.Run(fmt.Sprintf("calls_%d", n), func(b *testing.B) {
 			// One call never settles, so each iteration measures matching alone.
 			tools := concurrentToolSetTest(b, n+1, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
-			d := mustValue(newDefinition(Config{Name: "test.completions", Description: "Consume a reversed batch.", Tools: tools}))
+			d := must(newDefinition(Config{Name: "test.completions", Description: "Consume a reversed batch.", Tools: tools}))
 			calls := make([]chat.ToolCall, n+1)
 			messages := make([]run.Message, n)
 			round := &toolCallRound{Batch: callBatch{Invocations: make([]callInvocation, n+1)}}
 			declared := testTurn(3)
 			turn := testTurn(4)
 			result := succeededCallResult(tool.NewTextOutput("ok"))
-			outcome := mustValue((toolDispatchResult{Completion: &result}).settlement())
+			outcome := must((toolDispatchResult{Completion: &result}).settlement())
 			initial := make([]callInvocation, n+1)
 			for index := range calls {
 				id := declared.EffectID(uint32(index))
@@ -58,7 +58,7 @@ func BenchmarkReversedToolCompletions(b *testing.B) {
 				}
 			}
 			round.Batch.window = admittedCalls(b, d.tools, calls...)
-			turn.Messages = mustValue(run.NewInbox(messages...))
+			turn.Messages = must(run.NewInbox(messages...))
 			e := execution{definition: d, state: executionState{ToolRound: round}}
 			b.ReportAllocs()
 			for b.Loop() {
@@ -78,21 +78,21 @@ func BenchmarkPendingCallCheckpoint(b *testing.B) {
 	for _, size := range []int{4, 64, 256} {
 		b.Run(fmt.Sprintf("calls_%d", size), func(b *testing.B) {
 			tools := concurrentToolSetTest(b, size, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
-			d := mustValue(newDefinition(Config{Name: "test.checkpoint", Description: "Checkpoint a dispatched window.", Tools: tools}))
+			d := must(newDefinition(Config{Name: "test.checkpoint", Description: "Checkpoint a dispatched window.", Tools: tools}))
 			calls := make([]chat.ToolCall, size)
 			ids := make([]run.EffectPosition, size)
 			for i := range calls {
 				calls[i] = requested("echo", fmt.Sprint(i))
 				ids[i] = testTurn(2).EffectID(uint32(i)).Position()
 			}
-			current := mustValue(d.Start(testPayload()))
+			current := must(d.Start(testPayload()))
 			advance(b, current, 1)
-			advance(b, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(calls...)}).settlement())})
-			point := statePoint(mustValue(current.Snapshot()), ids...)
+			advance(b, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: callResponse(calls...)}).settlement())})
+			point := statePoint(must(current.Snapshot()), ids...)
 			b.ReportAllocs()
 			for b.Loop() {
-				point.State = mustValue(current.Snapshot())
-				current = mustValue(d.Restore(b.Context(), point))
+				point.State = must(current.Snapshot())
+				current = must(d.Restore(b.Context(), point))
 			}
 			b.ReportMetric(float64(len(point.State.Payload().JSON())), "wire-B")
 		})

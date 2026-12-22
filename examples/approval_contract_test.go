@@ -19,17 +19,17 @@ func Example_approval() {
 	defer cancel()
 	store := run.NewMemoryStore()
 	config := run.Config{Build: "example.approval", Store: store}
-	runtime := contractValue(run.New(ctx, config))
+	runtime := must(run.New(ctx, config))
 	defer runtime.Close(ctx)
 	var calls atomic.Int32
-	executable := contractValue(tool.NewFunc(tool.FuncConfig{Name: "quote", Effect: tool.EffectUnsafe}, func(_ context.Context, request struct {
+	executable := must(tool.NewFunc(tool.FuncConfig{Name: "quote", Effect: tool.EffectUnsafe}, func(_ context.Context, request struct {
 		Order string `json:"order"`
 	}) (string, error) {
 		calls.Add(1)
 		return request.Order + " confirmed", nil
 	}))
-	approved := contractValue(approval.New(approval.Config{Tool: executable, Prompt: "Confirm this order quote."}))
-	tools := contractValue(interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: approved}}}))
+	approved := must(approval.New(approval.Config{Tool: executable, Prompt: "Confirm this order quote."}))
+	tools := must(interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: approved}}}))
 	program := contractInteraction(runtime.Build(), interaction.Config{Name: "example.approval", Description: "Request approval before processing the order.", Tools: tools},
 		chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 			if len(request.Messages) == 1 {
@@ -38,7 +38,7 @@ func Example_approval() {
 			text, _ := request.Messages[len(request.Messages)-1].Parts[0].ToolResult.Output.Text()
 			return contractText(text), nil
 		}))
-	handle := contractValue(runtime.Start(ctx, program, run.StartRequest[interaction.Input]{
+	handle := must(runtime.Start(ctx, program, run.StartRequest[interaction.Input]{
 		ID:    run.StartID{Scope: "example", Key: "quote"},
 		Input: interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("Process the order."))}},
 	}))
@@ -59,14 +59,14 @@ func Example_approval() {
 	if err := runtime.Close(ctx); err != nil {
 		panic(err)
 	}
-	replacement := contractValue(run.New(ctx, config))
+	replacement := must(run.New(ctx, config))
 	defer replacement.Close(ctx)
-	resumed := contractValue(replacement.Recover(ctx, program, handle.ID()))
+	resumed := must(replacement.Recover(ctx, program, handle.ID()))
 	if err := resumed.Answer(ctx, question.WaitKey(), true); err != nil {
 		panic(err)
 	}
-	result := contractValue(resumed.Await(ctx))
-	output := contractValue(result.Output())
+	result := must(resumed.Await(ctx))
+	output := must(result.Output())
 	fmt.Println("Same run", result.ProcessID() == handle.ID())
 	fmt.Println(output.ModelResponse.Text(), calls.Load())
 	// Output:

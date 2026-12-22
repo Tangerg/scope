@@ -37,12 +37,12 @@ func kernelRuntime(t testing.TB, config Config) *Runtime {
 
 func kernelDescriptor(t testing.TB, name string) Descriptor {
 	t.Helper()
-	schema := controlValue(jsonschema.For[int]())
-	return controlValue(NewDescriptor(DescriptorConfig{Name: name, Description: "Exercise durable kernel contracts.", InputSchema: schema, OutputSchema: schema, SignalSchema: schema}))
+	schema := must(jsonschema.For[int]())
+	return must(NewDescriptor(DescriptorConfig{Name: name, Description: "Exercise durable kernel contracts.", InputSchema: schema, OutputSchema: schema, SignalSchema: schema}))
 }
 
 func kernelWait() Wait {
-	return Wait{Key: controlValue(ParseWaitKey("input")), Question: controlValue(EncodePayload("Continue?")), AnswerSchema: controlValue(jsonschema.For[int]()), MaxAnswerBytes: 128}
+	return Wait{Key: must(ParseWaitKey("input")), Question: must(EncodePayload("Continue?")), AnswerSchema: must(jsonschema.For[int]()), MaxAnswerBytes: 128}
 }
 
 type treeFixtureDefinition struct {
@@ -86,7 +86,7 @@ func (t *treeFixtureExecution) Step(_ context.Context, turn Turn) (Transition, e
 		t.state.ChildStarted = true
 		effects := make([]Effect, len(t.definition.children))
 		for index, child := range t.definition.children {
-			effects[index] = controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("child-" + strconv.Itoa(index))), Program: child.Ref(), Input: controlValue(EncodePayload(0)), Budget: t.definition.budget}))
+			effects[index] = must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("child-" + strconv.Itoa(index))), Program: child.Ref(), Input: must(EncodePayload(0)), Budget: t.definition.budget}))
 		}
 		return Yield(consumed, effects)
 	}
@@ -101,12 +101,12 @@ func (t *treeFixtureExecution) Step(_ context.Context, turn Turn) (Transition, e
 	if t.definition.hold {
 		return Yield(consumed, nil, kernelWait())
 	}
-	return Complete(consumed, controlValue(EncodePayload(t.state.Exits)))
+	return Complete(consumed, must(EncodePayload(t.state.Exits)))
 }
 
 func treeFixtureProgram(t testing.TB, runtime *Runtime, count int, holdRoot, holdChildren bool, budget Budget) Program[int, int] {
 	t.Helper()
-	child := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.leaf"), hold: holdChildren}, Revision: "leaf", Configuration: holdChildren}))
+	child := must(runtime.Build().Bind[int, int](BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.leaf"), hold: holdChildren}, Revision: "leaf", Configuration: holdChildren}))
 	children := make([]Program[Payload, Payload], count)
 	for index := range children {
 		children[index] = child.Erase()
@@ -116,7 +116,7 @@ func treeFixtureProgram(t testing.TB, runtime *Runtime, count int, holdRoot, hol
 
 func treeFixtureParent(t testing.TB, runtime *Runtime, hold bool, budget Budget, children ...Program[Payload, Payload]) Program[int, int] {
 	t.Helper()
-	return controlValue(runtime.Build().Bind[int, int](BindingConfig{
+	return must(runtime.Build().Bind[int, int](BindingConfig{
 		Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: children, budget: budget, hold: hold},
 		Children:   children,
 		Revision:   "parent",

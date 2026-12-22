@@ -19,7 +19,7 @@ func TestKeywordRanksDeterministically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{
+	candidates := must(interaction.NewToolDirectory([]interaction.ToolCandidate{
 		{Name: "z_location", Description: "Find weather reports"},
 		{Name: "lookup_weather", Description: "Find recent reports"},
 		{Name: "a_location", Description: "Find weather reports"},
@@ -43,9 +43,9 @@ func TestKeywordRanksDeterministically(t *testing.T) {
 }
 
 func TestKeywordIndexCanBeEvictedIndependentlyOfItsCatalog(t *testing.T) {
-	searcher := exampleValue(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{CacheIndex: true}))
+	searcher := must(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{CacheIndex: true}))
 	source := []interaction.ToolCandidate{{Name: "lookup_weather", Description: "Read a report"}}
-	directory := exampleValue(interaction.NewToolDirectory(source))
+	directory := must(interaction.NewToolDirectory(source))
 	for range 2 {
 		got, err := searcher.Search(t.Context(), "weather", directory)
 		if err != nil || !slices.Equal(got, []string{"lookup_weather"}) {
@@ -60,7 +60,7 @@ func TestKeywordIndexCanBeEvictedIndependentlyOfItsCatalog(t *testing.T) {
 	if got, err := searcher.Search(t.Context(), "weather", directory); err != nil || !slices.Equal(got, []string{"lookup_weather"}) {
 		t.Fatalf("caller mutation changed the index: %v, %v", got, err)
 	}
-	directory = exampleValue(interaction.NewToolDirectory(source))
+	directory = must(interaction.NewToolDirectory(source))
 	if got, err := searcher.Search(t.Context(), "weather", directory); err != nil || len(got) != 0 {
 		t.Fatalf("stale index hit = %v, %v", got, err)
 	}
@@ -69,14 +69,14 @@ func TestKeywordIndexCanBeEvictedIndependentlyOfItsCatalog(t *testing.T) {
 
 func Example() {
 	ctx := context.Background()
-	lookup := exampleValue(tool.NewFunc(tool.FuncConfig{Name: "weather.lookup", Description: "Read a local weather report", Effect: tool.EffectSafe},
+	lookup := must(tool.NewFunc(tool.FuncConfig{Name: "weather.lookup", Description: "Read a local weather report", Effect: tool.EffectSafe},
 		func(_ context.Context, _ struct{}) (string, error) { return "sunny", nil }))
-	searcher := exampleValue(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{}))
-	tools := exampleValue(interaction.NewToolSet(interaction.ToolSetConfig{
+	searcher := must(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{}))
+	tools := must(interaction.NewToolSet(interaction.ToolSetConfig{
 		Entries:   []interaction.ToolEntry{{Tool: lookup, Loading: chat.ToolLoadingDeferred}},
 		Discovery: interaction.DiscoveryConfig{Searcher: searcher},
 	}))
-	runtime := exampleValue(run.New(ctx, run.Config{Build: "example.toolsearch", Store: run.NewMemoryStore()}))
+	runtime := must(run.New(ctx, run.Config{Build: "example.toolsearch", Store: run.NewMemoryStore()}))
 	defer func() {
 		if err := runtime.Close(ctx); err != nil {
 			panic(err)
@@ -100,11 +100,11 @@ func Example() {
 		message := chat.NewAssistantMessage(chat.NewTextPart(text))
 		return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 	})
-	program := exampleValue(interaction.Compile(runtime.Build(), interaction.Config{
+	program := must(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.toolsearch", Description: "Find and run the weather reader.",
 		Model: interaction.CallModel(model), Tools: tools, MaxModelCalls: run.NewQuota(3),
 	}))
-	output := exampleValue(runtime.Run(ctx, program, interaction.Input{Messages: []chat.Message{
+	output := must(runtime.Run(ctx, program, interaction.Input{Messages: []chat.Message{
 		chat.NewUserMessage(chat.NewTextPart("What is the weather?")),
 	}}))
 	fmt.Println(output.ModelResponse.Text())
@@ -113,10 +113,10 @@ func Example() {
 
 func propose(id, name, arguments string) *chat.Response {
 	message := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: id, Name: name, Arguments: arguments}))
-	return exampleValue(chat.NewResponse(&message, chat.FinishReasonToolCalls, nil))
+	return must(chat.NewResponse(&message, chat.FinishReasonToolCalls, nil))
 }
 
-func exampleValue[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -124,14 +124,14 @@ func exampleValue[T any](value T, err error) T {
 }
 
 func TestKeywordRanksEachWordOncePerTool(t *testing.T) {
-	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{
+	candidates := must(interaction.NewToolDirectory([]interaction.ToolCandidate{
 		{Name: "z_rain_rain", Description: "rain RAIN"},
 		{Name: "b_rain", Description: "Météo"},
 		{Name: "a", Description: "rain rain MÉTÉO"},
 		{Name: "c", Description: "rain"},
 	}))
 	for _, cached := range []bool{false, true} {
-		search := exampleValue(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{CacheIndex: cached}))
+		search := must(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{CacheIndex: cached}))
 		for _, query := range []string{"rain Météo", "rain RAIN, météo météo"} {
 			got, err := search.Search(t.Context(), query, candidates)
 			if err != nil || !slices.Equal(got, []string{"b_rain", "a", "z_rain_rain", "c"}) {

@@ -18,7 +18,7 @@ func ExampleDispatchMiddleware() {
 			return next.Dispatch(ctx, request, emit)
 		})
 	}
-	runtime := exampleValue(run.New(ctx, run.Config{
+	runtime := must(run.New(ctx, run.Config{
 		Build: "example", Store: run.NewMemoryStore(),
 		DispatchMiddlewares: []run.DispatchMiddleware{logDispatch},
 	}))
@@ -27,13 +27,13 @@ func ExampleDispatchMiddleware() {
 			panic(err)
 		}
 	}()
-	program := exampleValue(operation.Compile(runtime.Build(), operation.Config[string, string]{
+	program := must(operation.Compile(runtime.Build(), operation.Config[string, string]{
 		Name: "example.shout", Description: "Upper-case the input through an external call.",
 		Perform: func(_ context.Context, request operation.Request[string]) (string, error) {
 			return strings.ToUpper(request.Input), nil
 		},
 	}))
-	fmt.Println(exampleValue(runtime.Run(ctx, program, "hello")))
+	fmt.Println(must(runtime.Run(ctx, program, "hello")))
 	// Output:
 	// dispatching example.shout under never
 	// HELLO

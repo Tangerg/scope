@@ -14,13 +14,13 @@ import (
 func openTaskRecord(t testing.TB) (run.Definition, run.ExecutionState) {
 	t.Helper()
 	runtime, config := validationPrograms(t)
-	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
+	definition := must(Compile[string, string](runtime.Build(), config)).Definition()
 	worker := config.Workers[0].Program.Descriptor().Name()
 	state := executionState{
 		WorkingState: input("working"), TurnNumber: 1, ReportedEnds: new(uint64(0)),
 		Tasks: []taskState{{Request: request("first", worker, "a"), Invocation: child.Open(run.ProcessID{})}},
 	}
-	return definition, require(run.NewExecutionState(executionStateKind, state))
+	return definition, must(run.NewExecutionState(executionStateKind, state))
 }
 
 func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.ExecutionState {
@@ -30,7 +30,7 @@ func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.Executi
 		t.Fatal(err)
 	}
 	delete(record["tasks"].([]any)[0].(map[string]any), "invocation")
-	return require(run.NewExecutionState(executionStateKind, record))
+	return must(run.NewExecutionState(executionStateKind, record))
 }
 
 // An absent member never reaches its type's decoder, so a task record without

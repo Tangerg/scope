@@ -36,8 +36,8 @@ func TestDefinitionConformancePreservesTypedPanicEvidence(t *testing.T) {
 	} {
 		t.Run(operation, func(t *testing.T) {
 			err := call()
-			panicErr, ok := errors.AsType[*run.CallbackPanicError](err)
-			if !ok || panicErr.Operation != operation || !errors.Is(err, cause) {
+			callbackErr, ok := errors.AsType[*run.CallbackPanicError](err)
+			if !ok || callbackErr.Operation != operation || !errors.Is(err, cause) {
 				t.Fatalf("panic evidence=%v", err)
 			}
 		})

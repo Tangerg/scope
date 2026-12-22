@@ -26,7 +26,7 @@ func (fixtureModel) SupportsToolDiscovery(mode chat.ToolDiscoveryMode) bool {
 
 func Example_native() {
 	for _, mode := range []chat.ToolDiscoveryMode{chat.ToolDiscoveryHosted, chat.ToolDiscoveryClient} {
-		result := exampleValue(discoveryScenario(context.Background(), 4, string(mode), findWeather))
+		result := must(discoveryScenario(context.Background(), 4, string(mode), findWeather))
 		fmt.Println(mode, result.finished, result.finds, result.executions)
 	}
 	// Output:

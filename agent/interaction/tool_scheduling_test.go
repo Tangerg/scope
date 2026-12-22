@@ -19,7 +19,7 @@ import (
 
 func admittedCalls(t testing.TB, manifest toolManifest, calls ...chat.ToolCall) []proposedCall {
 	t.Helper()
-	p := mustValue(manifest.propose(callResponse(calls...).Message, nil))
+	p := must(manifest.propose(callResponse(calls...).Message, nil))
 	if rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1); err != nil || rejection != "" {
 		t.Fatalf("admission: %q %v", rejection, err)
 	}
@@ -47,7 +47,7 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 				set = func(t testing.TB, tools ...tool.Tool) ToolSet { return concurrentToolSetTest(t, 0, tools...) }
 			}
 			manifest := set(t, executable).manifest()
-			p := mustValue(manifest.propose(callResponse(row.calls...).Message, nil))
+			p := must(manifest.propose(callResponse(row.calls...).Message, nil))
 			rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1)
 			if err != nil || (rejection != "") != (row.count == 0) {
 				t.Fatalf("admission: %q %v", rejection, err)
@@ -69,7 +69,7 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 	}
 	remaining := admittedCalls(t, manifest, calls...)
 	for len(remaining) != 0 {
-		count := mustValue(manifest.concurrentBatchEnd(t.Context(), remaining))
+		count := must(manifest.concurrentBatchEnd(t.Context(), remaining))
 		remaining = remaining[count:]
 	}
 	if inspections != 199 {
@@ -111,13 +111,13 @@ func TestMixedCallsLaunchInTheProposedBatches(t *testing.T) {
 	if output := awaitOutput(t, handle); output.ModelCalls != 2 {
 		t.Fatalf("model calls = %d", output.ModelCalls)
 	}
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	for _, entry := range log.Entries {
 		if step, ok := entry.Record.(run.Stepped); ok && step.Transition.Kind() == run.TransitionKindContinue {
 			t.Fatalf("Step %d spent a commit without declaring the next operation", step.Step)
 		}
 	}
-	rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
+	rounds := must(ProjectHistory(log, program.Ref())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].CallCount() != uint32(len(calls)) {
 		t.Fatal("mixed round did not complete all four calls")
 	}
@@ -178,7 +178,7 @@ func TestConcurrentToolCompletionRetainsTheProviderOrder(t *testing.T) {
 		}
 		return false
 	})
-	rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
+	rounds := must(ProjectHistory(log, program.Ref())).SettledResults()
 	if len(rounds) != 1 || rounds[0].Complete() || len(rounds[0].Entries()) != 1 || rounds[0].Entries()[0].ToolCallIndex != 1 || idempotencyKey(rounds[0].Entries()[0].Reference) != second {
 		t.Fatal("an early second result changed the provider's proposal indexes")
 	}
@@ -266,8 +266,8 @@ func TestProposalAdmissionRejectsTheWholeBatchBeforeAnyToolEffect(t *testing.T) 
 			if output := awaitOutput(t, handle); writes.Load() != 0 || models != 2 || output.ModelResponse.Text() != "corrected" {
 				t.Fatalf("admission ran a valid prefix: writes=%d models=%d", writes.Load(), models)
 			}
-			for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
-				if _, isTool := mustValue(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); isTool {
+			for _, intent := range loggedIntents(must(runtime.History(t.Context(), handle.ID()))) {
+				if _, isTool := must(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); isTool {
 					t.Fatal("rejected proposal committed a tool intent")
 				}
 			}
@@ -299,7 +299,7 @@ func TestInputValidatorDefectCannotExecuteOrLeakToModelFeedback(t *testing.T) {
 			var called atomic.Bool
 			tools := concurrentToolSetTest(t, 0, inputValidatorTool{called: &called, validate: row.validate})
 			manifest := tools.manifest()
-			p := mustValue(manifest.propose(callResponse(requested("checked", "call")).Message, nil))
+			p := must(manifest.propose(callResponse(requested("checked", "call")).Message, nil))
 			if _, err := p.admit(t.Context(), &definition{tools: manifest}, 1); !errors.Is(err, errToolInputValidatorDefect) {
 				t.Fatal("validator defect became a scheduling decision", err)
 			}
@@ -316,9 +316,9 @@ func TestInputValidatorDefectCannotExecuteOrLeakToModelFeedback(t *testing.T) {
 			if !ok || called.Load() || strings.Contains(failure.Message(), "private-validator-detail") {
 				t.Fatalf("validator defect lost its boundary: %+v called=%v", failure, called.Load())
 			}
-			bound := mustValue(newDispatcher(mustValue(definitionOf(program)), config))
+			bound := must(newDispatcher(must(definitionOf(program)), config))
 			call := toolDispatchRequest{Call: requested("checked", "call")}
-			conformancetest.CheckDispatcherRejection(t, bound, mustValue(call.effect(manifest)))
+			conformancetest.CheckDispatcherRejection(t, bound, must(call.effect(manifest)))
 			if called.Load() {
 				t.Fatal("dispatch executed a tool after its validator failed")
 			}
@@ -332,7 +332,7 @@ func TestToolDefiniteFailuresRemainModelFeedbackAndNeverAdvertise(t *testing.T) 
 		calls, models := 0, 0
 		tools := toolSetTest(t, scriptTool{name: "write", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 			calls++
-			return tool.Result{}, mustValue(tool.NewFailure(tool.FailureConfig{Kind: kind, Cause: errors.New("private cause"), Output: tool.NewTextOutput("public refusal")}))
+			return tool.Result{}, must(tool.NewFailure(tool.FailureConfig{Kind: kind, Cause: errors.New("private cause"), Output: tool.NewTextOutput("public refusal")}))
 		}, discover: func(tool.Output) (*chat.ToolDiscoveryResult, error) {
 			t.Error("unsuccessful tool was given advertisement authority")
 			return nil, nil
@@ -380,11 +380,11 @@ func TestToolPanicRequiresReconciliationOfTheSameDirectEffect(t *testing.T) {
 		}
 		return false
 	})
-	projection := mustValue(DecodeToolSettlement(requested("panic", "call"), pending.Outcome))
+	projection := must(DecodeToolSettlement(requested("panic", "call"), pending.Outcome))
 	if projection.Result != nil || projection.Evidence != nil || projection.Outcome != ToolOutcomeUnknown || projection.Failure == "" {
 		t.Fatal("panic established an outcome or evidence of one")
 	}
-	settlement := mustValue(SettleToolResult(program, pending.Request, tool.Result{Output: tool.NewTextOutput("investigated write")}, ResultSucceeded))
+	settlement := must(SettleToolResult(program, pending.Request, tool.Result{Output: tool.NewTextOutput("investigated write")}, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), pending.Request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}
@@ -396,25 +396,25 @@ func TestToolPanicRequiresReconciliationOfTheSameDirectEffect(t *testing.T) {
 
 func TestEachToolCallIsDeclaredUnderItsToolsReplayPolicy(t *testing.T) {
 	tools := toolSetTest(t, scriptTool{name: "read", idempotent: true}, scriptTool{name: "write"})
-	definition := mustValue(newDefinition(Config{Name: "test.replay", Description: "Mix replayable and unreplayable tools.", Tools: tools}))
+	definition := must(newDefinition(Config{Name: "test.replay", Description: "Mix replayable and unreplayable tools.", Tools: tools}))
 	for name, want := range map[string]run.ReplayPolicy{"read": run.ReplayPolicySameIdentity, "write": run.ReplayPolicyNever, "unbound": run.ReplayPolicyNever} {
-		effect := mustValue(toolDispatchRequest{Call: requested(name, name)}.effect(definition.tools))
+		effect := must(toolDispatchRequest{Call: requested(name, name)}.effect(definition.tools))
 		if got := effect.Policy().Replay; got != want {
 			t.Errorf("%s replay = %s; want %s", name, got, want)
 		}
 	}
 	for _, envelope := range []effectEnvelope{{ModelCall: &modelDispatch{ModelCallIntent: ModelCallIntent{Sequence: 1}, Context: wholeContext(testInput())}}, {Preparation: &preparationDispatch{Sequence: 1, Context: wholeContext(testInput())}}} {
-		if got := mustValue(envelope.effect(unrepeatable)).Policy().Replay; got != run.ReplayPolicyNever {
+		if got := must(envelope.effect(unrepeatable)).Policy().Replay; got != run.ReplayPolicyNever {
 			t.Errorf("model operation replay = %s; want never", got)
 		}
 	}
 }
 
 func TestToolSetOwnsTheCapabilitiesEveryToolCallRequires(t *testing.T) {
-	write := mustValue(run.ParseCapability("test.write"))
-	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: scriptTool{name: "write"}}}, RequiredCapabilities: mustValue(run.NewCapabilitySet(write))}))
-	definition := mustValue(newDefinition(Config{Name: "test.capability", Description: "Require a grant for every tool call.", Tools: tools}))
-	effect := mustValue(toolDispatchRequest{Call: requested("write", "call")}.effect(definition.tools))
+	write := must(run.ParseCapability("test.write"))
+	tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: scriptTool{name: "write"}}}, RequiredCapabilities: must(run.NewCapabilitySet(write))}))
+	definition := must(newDefinition(Config{Name: "test.capability", Description: "Require a grant for every tool call.", Tools: tools}))
+	effect := must(toolDispatchRequest{Call: requested("write", "call")}.effect(definition.tools))
 	if got := effect.Policy().RequiredCapabilities.Values(); !slices.Equal(got, []run.Capability{write}) {
 		t.Fatalf("tool call requires %v", got)
 	}

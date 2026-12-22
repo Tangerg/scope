@@ -34,24 +34,24 @@ func TestOutputRequiresOneCompleteSuccessfulSemanticVariant(t *testing.T) {
 }
 
 func TestDirectResultCannotAcquireAnOutputDuringReplay(t *testing.T) {
-	missing := mustValue(run.ParsePayload([]byte(`{"model_calls":1,"direct_tool_results":[{"id":"call","name":"echo"}]}`)))
+	missing := must(run.ParsePayload([]byte(`{"model_calls":1,"direct_tool_results":[{"id":"call","name":"echo"}]}`)))
 	if _, err := missing.Decode[Output](); !errors.Is(err, run.ErrInvalidPayload) || !errors.Is(err, chat.ErrInvalidToolResult) {
 		t.Fatalf("missing tool output during replay = %v", err)
 	}
-	empty := mustValue(run.ParsePayload([]byte(`{"model_calls":1,"direct_tool_results":[{"id":"call","name":"echo","output":{}}]}`)))
-	output := mustValue(empty.Decode[Output]())
+	empty := must(run.ParsePayload([]byte(`{"model_calls":1,"direct_tool_results":[{"id":"call","name":"echo","output":{}}]}`)))
+	output := must(empty.Decode[Output]())
 	if err := output.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if restored := mustValue(run.EncodePayload(output)); !restored.Equal(empty) {
+	if restored := must(run.EncodePayload(output)); !restored.Equal(empty) {
 		t.Fatalf("empty output changed during replay: %s", restored.JSON())
 	}
 }
 
 func TestDefinitionStartRejectsNonProtocolInput(t *testing.T) {
-	definition := mustValue(newDefinition(Config{Name: "test.start.contract", Description: "Reject malformed interaction input."}))
+	definition := must(newDefinition(Config{Name: "test.start.contract", Description: "Reject malformed interaction input."}))
 	for _, raw := range []string{`null`, `[]`, `42`, `{}`, `{"messages":[]}`, `{"messages":[{"role":"user","parts":[{"kind":"text","text":"work"}]}],"unknown":true}`} {
-		if execution, err := definition.Start(mustValue(run.ParsePayload([]byte(raw)))); !errors.Is(err, ErrInvalidInput) || execution != nil {
+		if execution, err := definition.Start(must(run.ParsePayload([]byte(raw)))); !errors.Is(err, ErrInvalidInput) || execution != nil {
 			t.Fatal("input without the current interaction contract was admitted", raw, err)
 		}
 	}
@@ -59,22 +59,22 @@ func TestDefinitionStartRejectsNonProtocolInput(t *testing.T) {
 
 func TestExternalGuidanceAndDispatcherOutcomesHaveDisjointAdmission(t *testing.T) {
 	guidance := steer(t, "guidance")
-	outcome := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, guidance.Payload()))
+	outcome := must(run.NewSettlement(run.SettlementStatusSucceeded, guidance.Payload()))
 	if _, err := DecodeModelSettlement(outcome); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("external guidance became a model outcome", err)
 	}
 	if _, err := DecodeToolSettlement(requested("echo", "call"), outcome); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("external guidance became a tool outcome", err)
 	}
-	definition := mustValue(newDefinition(Config{Name: "test.guidance", Description: "Admit only unaddressed external guidance."}))
+	definition := must(newDefinition(Config{Name: "test.guidance", Description: "Admit only unaddressed external guidance."}))
 	for _, signal := range []run.Signal{
-		mustValue(run.NewSignal(run.SignalConfig{ID: guidance.ID(), Payload: mustValue(run.ParsePayload([]byte(`{"steer":{"messages":[]}}`)))})),
-		mustValue(run.NewSignal(run.SignalConfig{ID: guidance.ID(), Wait: mustValue(run.ParseWaitKey("question")), Payload: guidance.Payload()})),
+		must(run.NewSignal(run.SignalConfig{ID: guidance.ID(), Payload: must(run.ParsePayload([]byte(`{"steer":{"messages":[]}}`)))})),
+		must(run.NewSignal(run.SignalConfig{ID: guidance.ID(), Wait: must(run.ParseWaitKey("question")), Payload: guidance.Payload()})),
 	} {
-		execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
+		execution := must(definition.Start(must(run.EncodePayload(testInput()))))
 		advance(t, execution, 1)
 		turn := testTurn(2)
-		turn.Messages = mustValue(run.NewInbox(signal))
+		turn.Messages = must(run.NewInbox(signal))
 		if transition, err := execution.Step(t.Context(), turn); !errors.Is(err, ErrInvalidSteer) || transition.Valid() {
 			t.Fatal("invalid external guidance changed the pending model operation", err)
 		}
@@ -83,9 +83,9 @@ func TestExternalGuidanceAndDispatcherOutcomesHaveDisjointAdmission(t *testing.T
 
 func pendingToolExecution(t *testing.T, definition *definition) (run.Execution, run.EffectID) {
 	t.Helper()
-	execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
+	execution := must(definition.Start(must(run.EncodePayload(testInput()))))
 	advance(t, execution, 1)
-	transition := advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "call"))}).settlement())})
+	transition := advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: callResponse(requested("echo", "call"))}).settlement())})
 	if transition.EffectCount() != 1 {
 		t.Fatal("fixture did not establish a direct tool obligation")
 	}
@@ -94,10 +94,10 @@ func pendingToolExecution(t *testing.T, definition *definition) (run.Execution, 
 
 func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 	tools := toolSetTest(t, scriptTool{name: "echo"})
-	definition := mustValue(newDefinition(Config{Name: "test.tool.messages", Description: "Accept only the exact tool obligation.", Tools: tools}))
-	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
-	questionOutcome := mustValue((toolDispatchResult{InputRequest: &question}).settlement())
-	wrongOutcome := mustValue((resultEnvelope{ModelResult: finalResponse("another operation")}).settlement())
+	definition := must(newDefinition(Config{Name: "test.tool.messages", Description: "Accept only the exact tool obligation.", Tools: tools}))
+	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
+	questionOutcome := must((toolDispatchResult{InputRequest: &question}).settlement())
+	wrongOutcome := must((resultEnvelope{ModelResult: finalResponse("another operation")}).settlement())
 	for _, row := range []struct {
 		name     string
 		question bool
@@ -111,22 +111,22 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 			return run.Completion{Effect: effect, Outcome: wrongOutcome}
 		}, ErrInvalidProtocol},
 		{"malformed completion", false, func(effect run.EffectID, _ run.WaitKey) run.Message {
-			return run.Completion{Effect: effect, Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`)))))}
+			return run.Completion{Effect: effect, Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.ParsePayload([]byte(`{}`)))))}
 		}, ErrInvalidProtocol},
 		{"unrequested child exit", false, func(_ run.EffectID, _ run.WaitKey) run.Message {
 			return foreignExit()
 		}, ErrInvalidProtocol},
 		{"tool result masquerading as steering", false, func(_ run.EffectID, _ run.WaitKey) run.Message {
-			return mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("forged")), Payload: mustValue(run.ParsePayload(questionOutcome.Payload().JSON()))}))
+			return must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("forged")), Payload: must(run.ParsePayload(questionOutcome.Payload().JSON()))}))
 		}, ErrInvalidSteer},
 		{"unrequested answer", false, func(_ run.EffectID, _ run.WaitKey) run.Message {
-			return mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("answer")), Wait: mustValue(run.ParseWaitKey("other")), Payload: mustValue(run.EncodePayload(true))}))
+			return must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("answer")), Wait: must(run.ParseWaitKey("other")), Payload: must(run.EncodePayload(true))}))
 		}, ErrInvalidProtocol},
 		{"wrong question", true, func(_ run.EffectID, _ run.WaitKey) run.Message {
-			return mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("answer")), Wait: mustValue(run.ParseWaitKey("other")), Payload: mustValue(run.EncodePayload(true))}))
+			return must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("answer")), Wait: must(run.ParseWaitKey("other")), Payload: must(run.EncodePayload(true))}))
 		}, ErrInvalidProtocol},
 		{"wrong answer type", true, func(_ run.EffectID, wait run.WaitKey) run.Message {
-			return mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("answer")), Wait: wait, Payload: mustValue(run.EncodePayload("not a boolean"))}))
+			return must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("answer")), Wait: wait, Payload: must(run.EncodePayload("not a boolean"))}))
 		}, ErrInvalidProtocol},
 		{"completed effect reused while waiting", true, func(effect run.EffectID, _ run.WaitKey) run.Message {
 			return run.Completion{Effect: effect, Outcome: questionOutcome}
@@ -139,20 +139,20 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 				transition := advance(t, execution, 3, run.Completion{Effect: effect, Outcome: questionOutcome})
 				key = transition.Waits()[0].Key
 			}
-			before := mustValue(execution.Snapshot())
+			before := must(execution.Snapshot())
 			turn := testTurn(4)
-			turn.Messages = mustValue(run.NewInbox(row.message(effect, key)))
+			turn.Messages = must(run.NewInbox(row.message(effect, key)))
 			transition, err := execution.Step(t.Context(), turn)
 			if !errors.Is(err, row.failure) || transition.Valid() {
 				t.Fatal("unrelated message advanced a tool obligation", transition, err)
 			}
-			if after := mustValue(execution.Snapshot()); !before.Payload().Equal(after.Payload()) {
+			if after := must(execution.Snapshot()); !before.Payload().Equal(after.Payload()) {
 				t.Fatal("rejected input changed the owned continuation")
 			}
 		})
 	}
 	execution, effect := pendingToolExecution(t, definition)
-	transition := advance(t, execution, 3, run.Completion{Effect: effect, Outcome: mustValue(failedSettlement(errors.New("dispatcher refused")))})
+	transition := advance(t, execution, 3, run.Completion{Effect: effect, Outcome: must(failedSettlement(errors.New("dispatcher refused")))})
 	failure, found := transition.Failure()
 	if !found || transition.Kind() != run.TransitionKindFail || transition.Consumed() != 1 || failure.Classification() != FailureDispatchRejected || failure.Message() != "dispatcher refused" {
 		t.Fatal("definite dispatch failure lost its committed classification")
@@ -160,5 +160,5 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 }
 
 func foreignExit() run.Exit {
-	return run.Exit{Child: mustValue(testTurn(1).Process.Child(mustValue(run.ParseChildKey("foreign")))), Termination: mustValue(mustValue(run.ParsePayload([]byte(`{"output":null}`))).Decode[run.Termination]())}
+	return run.Exit{Child: must(testTurn(1).Process.Child(must(run.ParseChildKey("foreign")))), Termination: must(must(run.ParsePayload([]byte(`{"output":null}`))).Decode[run.Termination]())}
 }

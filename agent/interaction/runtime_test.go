@@ -64,7 +64,7 @@ func loggedIntents(log run.Log) []run.EffectIntent {
 	return intents
 }
 
-func mustValue[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -187,7 +187,7 @@ func awaitLog(t *testing.T, runtime *run.Runtime, root run.ProcessID, accept fun
 	t.Helper()
 	var history run.Log
 	awaitInspection(t, runtime, root, func(run.TreeInspection) bool {
-		history = mustValue(runtime.History(t.Context(), root))
+		history = must(runtime.History(t.Context(), root))
 		return accept(history)
 	})
 	return history
@@ -237,7 +237,7 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	if output.ModelCalls != 2 || len(calls) != 2 {
 		t.Fatalf("models=%d tools=%d", output.ModelCalls, len(calls))
 	}
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	starts := 0
 	var intents []run.EffectID
 	for _, entry := range log.Entries {
@@ -260,7 +260,7 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	if !slices.Equal(calls, []tool.IdempotencyKey{idempotencyKey(intents[1]), idempotencyKey(intents[2])}) {
 		t.Fatalf("idempotency keys %v are not the committed tool intents %v", calls, intents)
 	}
-	rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
+	rounds := must(ProjectHistory(log, program.Ref())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatalf("rounds=%+v", rounds)
 	}
@@ -315,14 +315,14 @@ func TestContinuationsUseFreshWaitKeysAndOneLogicalReference(t *testing.T) {
 		if string(pending.Prompt().JSON()) != `"question"` || string(pending.ResponseSchema().JSON()) != `{"type":"string"}` {
 			t.Fatal("input projection lost its question contract")
 		}
-		response := mustValue(pending.ResponseSignal(mustValue(run.ParseSignalID("valid-answer")), mustValue(run.EncodePayload("answer"))))
+		response := must(pending.ResponseSignal(must(run.ParseSignalID("valid-answer")), must(run.EncodePayload("answer"))))
 		if response.Wait() != pending.WaitKey() || string(response.Payload().JSON()) != `"answer"` {
 			t.Fatal("answer lost wait ownership")
 		}
 		if pending.ProcessID() != handle.ID() {
 			t.Fatal("input belongs to a synthetic tool process")
 		}
-		if _, err := pending.ResponseSignal(mustValue(run.ParseSignalID("invalid")), mustValue(run.EncodePayload(4))); err == nil {
+		if _, err := pending.ResponseSignal(must(run.ParseSignalID("invalid")), must(run.EncodePayload(4))); err == nil {
 			t.Fatal("wrong answer schema admitted")
 		}
 		if err := handle.Answer(t.Context(), pending.WaitKey(), "answer"); err != nil {
@@ -340,7 +340,7 @@ func TestContinuationsUseFreshWaitKeysAndOneLogicalReference(t *testing.T) {
 	if slices.ContainsFunc(keys, func(key tool.IdempotencyKey) bool { return key != keys[0] }) {
 		t.Fatalf("continuations changed the logical call key: %v", keys)
 	}
-	if pending := PendingToolInputs(program, mustValue(mustValue(runtime.History(t.Context(), handle.ID())).Inspect())); len(pending) != 0 {
+	if pending := PendingToolInputs(program, must(must(runtime.History(t.Context(), handle.ID())).Inspect())); len(pending) != 0 {
 		t.Fatalf("finished input remains: %+v", pending)
 	}
 }
@@ -482,8 +482,8 @@ func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T)
 	}})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	projection := mustValue(ProjectHistory(log, program.Ref()))
+	log := must(runtime.History(t.Context(), handle.ID()))
+	projection := must(ProjectHistory(log, program.Ref()))
 	attributed := projection.DelegateAttributions()
 	if len(attributed) != 1 || attributed[0].ProcessID().Depth() != 1 {
 		t.Fatalf("attribution=%+v", attributed)
@@ -529,7 +529,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := testTurn(2)
-	second.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(1).EffectID(0), Outcome: response}))
+	second.Messages = must(run.NewInbox(run.Completion{Effect: testTurn(1).EffectID(0), Outcome: response}))
 	effects, err := execution.Step(t.Context(), second)
 	if err != nil || effects.EffectCount() != 1 {
 		t.Fatalf("tool effects=%v err=%v", effects, err)
@@ -543,7 +543,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := testTurn(3)
-	third.Messages = mustValue(run.NewInbox(run.Completion{Effect: second.EffectID(0), Outcome: settlement}))
+	third.Messages = must(run.NewInbox(run.Completion{Effect: second.EffectID(0), Outcome: settlement}))
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", Point: runtest.RestorePoint(input, state, testTurn(1).Process, second.EffectID(0).Position()), Turn: third}}})
 }
 
@@ -555,7 +555,7 @@ func TestCompileOwnsConfigurationIdentityAndExactModelRequest(t *testing.T) {
 	if first.Ref() == second.Ref() {
 		t.Fatal("build omitted model policy")
 	}
-	invocation, err := first.Definition().Start(mustValue(run.EncodePayload(testInput())))
+	invocation, err := first.Definition().Start(must(run.EncodePayload(testInput())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -592,12 +592,12 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := run.NewMemoryStore()
-			rt := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
-			stage := mustValue(workflow.Transform("report", func(delegateValue) (string, error) { return report, nil }))
-			child := mustValue(workflow.Compile[delegateValue, string](rt.Build(), workflow.Config{Name: "test.report", Description: "Produce a report.", Revision: "report", Stages: []workflow.Stage{stage}}))
-			delegate := mustValue(NewDelegate(DelegateConfig{Name: "report", Description: "Produce a report.", Child: run.ChildBinding{Program: child.Erase()}}))
+			runtime := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
+			stage := must(workflow.Transform("report", func(delegateValue) (string, error) { return report, nil }))
+			child := must(workflow.Compile[delegateValue, string](runtime.Build(), workflow.Config{Name: "test.report", Description: "Produce a report.", Revision: "report", Stages: []workflow.Stage{stage}}))
+			delegate := must(NewDelegate(DelegateConfig{Name: "report", Description: "Produce a report.", Child: run.ChildBinding{Program: child.Erase()}}))
 			calls := 0
-			cfg := Config{
+			config := Config{
 				Output: tc.output, MaxModelCalls: run.NewQuota(2),
 				Delegates: []Delegate{delegate},
 				Revision:  "compact",
@@ -613,20 +613,20 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 				})),
 			}
 			if tc.withValidator {
-				cfg.CompletionValidator = func(candidate CompletionCandidate) (CompletionDecision, error) {
+				config.CompletionValidator = func(candidate CompletionCandidate) (CompletionDecision, error) {
 					proof := candidate.Artifacts()
-					if len(proof) != 1 || mustValue(proof[0].Output().Decode[string]()) != report {
+					if len(proof) != 1 || must(proof[0].Output().Decode[string]()) != report {
 						return CompletionDecision{}, errors.New("lost delegated report")
 					}
 					return AcceptCompletion(), nil
 				}
 			}
-			program := compileTest(t, rt, cfg)
-			handle := startInteraction(t, rt, program)
+			program := compileTest(t, runtime, config)
+			handle := startInteraction(t, runtime, program)
 			if got := awaitOutput(t, handle); got.ModelCalls != 2 || got.ModelResponse.Text() != "done" {
 				t.Fatal("unexpected completion", got)
 			}
-			log := mustValue(rt.History(t.Context(), handle.ID()))
+			log := must(runtime.History(t.Context(), handle.ID()))
 			for _, entry := range log.Entries {
 				checkpoint, ok := entry.Record.(run.Checkpoint)
 				if !ok {
@@ -636,7 +636,7 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 					if process.Started.Process != handle.ID() || !process.State.Valid() {
 						continue
 					}
-					state := mustValue(process.State.Decode[executionRecord](executionStateKind))
+					state := must(process.State.Decode[executionRecord](executionStateKind))
 					if state.ModelCallCount != 2 || state.ToolRound != nil {
 						continue
 					}

@@ -12,7 +12,7 @@ func TestDigestHasOneCanonicalText(t *testing.T) {
 		t.Fatalf("ParseDigest() = %q, %v; want %q", parsed, err, want)
 	}
 	var decoded Digest
-	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(want)), &decoded); err != nil || decoded != want {
+	if err := jsonv2.Unmarshal(must(jsonv2.Marshal(want)), &decoded); err != nil || decoded != want {
 		t.Fatalf("decoded Digest = %q, %v; want %q", decoded, err, want)
 	}
 	for _, value := range []string{"", "sha256:abc", "SHA256:abc", "sha256:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"} {

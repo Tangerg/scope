@@ -20,11 +20,11 @@ func completedDispatch(result toolCallResult) toolDispatchResult {
 // cause, including a joined independent error, leaves the outcome unknown.
 // A Failure's own cause is a diagnostic and never changes its disposition.
 func TestSettleToolCallPolicy(t *testing.T) {
-	structured := mustValue(tool.NewJSONOutput(json.RawMessage(`{"value":42}`)))
+	structured := must(tool.NewJSONOutput(json.RawMessage(`{"value":42}`)))
 	refused := tool.NewTextOutput("current call refused")
 	invalidOutput := tool.Output{Details: json.RawMessage(`{`)}
 	failure := func(kind tool.FailureKind, output tool.Output, cause error) *tool.Failure {
-		return mustValue(tool.NewFailure(tool.FailureConfig{Kind: kind, Output: output, Cause: cause}))
+		return must(tool.NewFailure(tool.FailureConfig{Kind: kind, Output: output, Cause: cause}))
 	}
 	unknown := errors.New(strings.Repeat("x", 3_000))
 	joined := errors.Join(failure(tool.FailureKindRejected, refused, nil), unknown)
@@ -65,7 +65,7 @@ func TestSettleToolCallPolicy(t *testing.T) {
 		})
 	}
 
-	success := mustValue(settleToolCall(tool.Result{Output: structured}, nil))
+	success := must(settleToolCall(tool.Result{Output: structured}, nil))
 	structured.Details[0] = '['
 	if string(success.Completion.Output.Details) != `{"value":42}` {
 		t.Fatal("model feedback retained caller-owned output")

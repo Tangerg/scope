@@ -17,10 +17,10 @@ func TestChildAdmissionReservesTheOneMessageThatAnswersIt(t *testing.T) {
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store, Budget: Budget{Messages: NewQuota(maximum)}})
 			program := treeFixtureProgram(t, runtime, 1, false, false, Budget{Messages: NewQuota(0)})
-			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID(), Input: 0}))
+			handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID(), Input: 0}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
-			result := controlValue(handle.Await(ctx))
+			result := must(handle.Await(ctx))
 			log, _, err := store.Load(ctx, handle.ID())
 			if err != nil {
 				t.Fatal(err)
@@ -46,7 +46,7 @@ func TestBindingIdentityOwnsBuildRevisionConfigurationAndChildren(t *testing.T) 
 	definition := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.identity")}
 	configuration := map[string]int{"limit": 3}
 	bind := func(revision string, value any) Program[int, int] {
-		return controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision, Configuration: value}))
+		return must(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision, Configuration: value}))
 	}
 	unconfigured := bind("one", nil).Ref()
 	if unconfigured != bind("one", json.RawMessage("null")).Ref() || unconfigured == bind("one", []int(nil)).Ref() {
@@ -60,7 +60,7 @@ func TestBindingIdentityOwnsBuildRevisionConfigurationAndChildren(t *testing.T) 
 	if original.Ref() == bind("two", map[string]int{"limit": 3}).Ref() || original.Ref() == bind("one", configuration).Ref() {
 		t.Fatal("changed declaration reused a ProgramRef")
 	}
-	changed := controlValue(Build("another-build").Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Configuration: map[string]int{"limit": 3}}))
+	changed := must(Build("another-build").Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Configuration: map[string]int{"limit": 3}}))
 	if changed.Ref() == original.Ref() {
 		t.Fatal("Build did not participate in the reference")
 	}
@@ -74,11 +74,11 @@ func TestCallbackClassificationCannotPanicAfterTheBoundary(t *testing.T) {
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.hostile_error"), step: func(context.Context, Turn) (Transition, error) {
 		return Transition{}, hostileError{}
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	result := controlValue(handle.Await(ctx))
+	result := must(handle.Await(ctx))
 	failure, ok := result.Termination().Failure()
 	if !ok || failure.Kind() != FailureKindPanic {
 		t.Fatalf("unsealed error escaped as %+v", failure)
@@ -109,23 +109,23 @@ func (hostileStore) Read(context.Context, ProcessID, LSN) iter.Seq2[Entry, error
 func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 	deltas := make(chan Delta, 4)
 	runtime := kernelRuntime(t, Config{Deltas: deltas})
-	effect := controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replaySameIdentity))
+	effect := must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replaySameIdentity))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.delta"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect})
 		}
-		return Complete(turn.Messages.Len(), controlValue(EncodePayload(1)))
+		return Complete(turn.Messages.Len(), must(EncodePayload(1)))
 	}}
 	var calls atomic.Uint32
 	dispatcher := DispatcherFunc(func(_ context.Context, _ EffectRequest, emit DeltaEmitter) (Settlement, error) {
-		emit(controlValue(EncodePayload("increment")))
+		emit(must(EncodePayload("increment")))
 		if calls.Add(1) == 1 {
-			return NewSettlement(SettlementStatusUnknown, controlValue(ParsePayload(json.RawMessage(`null`))))
+			return NewSettlement(SettlementStatusUnknown, must(ParsePayload(json.RawMessage(`null`))))
 		}
-		return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`1`))))
+		return NewSettlement(SettlementStatusSucceeded, must(ParsePayload(json.RawMessage(`1`))))
 	})
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	var id EffectID
@@ -141,7 +141,7 @@ func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 	if err := handle.ReplayUnknownEffect(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(handle.Await(ctx))
+	result := must(handle.Await(ctx))
 	if result.Usage().PreparedEffects != 1 || result.Usage().AcceptedMessages != 1 {
 		t.Fatalf("physical replay changed logical usage: %+v", result.Usage())
 	}
@@ -170,24 +170,24 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 			var calls atomic.Int32
 			dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 				if calls.Add(1) == 1 {
-					return NewSettlement(SettlementStatusUnknown, controlValue(EncodePayload("still unknown")))
+					return NewSettlement(SettlementStatusUnknown, must(EncodePayload("still unknown")))
 				}
 				close(entered)
 				select {
 				case <-release:
-					return NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(99)))
+					return NewSettlement(SettlementStatusSucceeded, must(EncodePayload(99)))
 				case <-ctx.Done():
 					return Settlement{}, ctx.Err()
 				}
 			})
 			base := lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher)
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+			program := must(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: echoResolutionDefinition{base.Definition()}, Dispatcher: dispatcher, Revision: "echo",
 			}))
-			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			id := lifecycleUnknown(t, ctx, handle)
-			correct := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(0))))
-			head := controlValue(runtime.Inspect(ctx, handle.ID())).Head
+			correct := must(NewSettlement(SettlementStatusSucceeded, must(EncodePayload(0))))
+			head := must(runtime.Inspect(ctx, handle.ID())).Head
 			reply := make(chan error, 1)
 			go func() { reply <- handle.ReplayUnknownEffect(ctx, id) }()
 			select {
@@ -201,7 +201,7 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 			if err := handle.ReplayUnknownEffect(ctx, id); !errors.Is(err, ErrEffectNotPending) {
 				t.Fatalf("second concurrent replay: %v", err)
 			}
-			if got := controlValue(runtime.Inspect(ctx, handle.ID())).Head; got != head || calls.Load() != 2 {
+			if got := must(runtime.Inspect(ctx, handle.ID())).Head; got != head || calls.Load() != 2 {
 				t.Fatalf("concurrent commands advanced the log from %d to %d or dispatched again: %d calls", head, got, calls.Load())
 			}
 			if phase == "draining" {
@@ -213,12 +213,12 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 			if err := <-reply; !errors.Is(err, ErrInvalidSettlement) {
 				t.Fatalf("replay accepted a different outcome: %v", err)
 			}
-			view, _ := controlValue(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
-			if len(view.PendingEffects) != 1 || !view.PendingEffects[0].Outcome.Payload().Equal(controlValue(EncodePayload("still unknown"))) {
+			view, _ := must(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
+			if len(view.PendingEffects) != 1 || !view.PendingEffects[0].Outcome.Payload().Equal(must(EncodePayload("still unknown"))) {
 				t.Fatalf("lost original evidence: %+v", view.PendingEffects)
 			}
 			if phase == "draining" {
-				if result := controlValue(handle.Await(ctx)); result.Termination().Status() != StatusCanceled {
+				if result := must(handle.Await(ctx)); result.Termination().Status() != StatusCanceled {
 					t.Fatalf("drain ended with %s", result.Termination().Status())
 				}
 				return
@@ -226,7 +226,7 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 			if err := handle.ResolveUnknownEffect(ctx, id, correct); err != nil {
 				t.Fatal(err)
 			}
-			if result := controlValue(handle.Await(ctx)); result.Termination().Status() != StatusCompleted {
+			if result := must(handle.Await(ctx)); result.Termination().Status() != StatusCompleted {
 				t.Fatalf("correction ended with %s", result.Termination().Status())
 			}
 		})
@@ -239,23 +239,23 @@ func TestContinueDoesNotWaitForUnrelatedPendingWork(t *testing.T) {
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.continue"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		switch turn.Step {
 		case 1:
-			return Continue(0, controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever)))
+			return Continue(0, must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever)))
 		case 2:
 			close(continued)
 			return Yield(0, nil, kernelWait())
 		default:
-			return Complete(turn.Messages.Len(), controlValue(EncodePayload(1)))
+			return Complete(turn.Messages.Len(), must(EncodePayload(1)))
 		}
 	}}
 	dispatcher := DispatcherFunc(func(ctx context.Context, _ EffectRequest, _ DeltaEmitter) (Settlement, error) {
 		select {
 		case <-continued:
-			return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`0`))))
+			return NewSettlement(SettlementStatusSucceeded, must(ParsePayload(json.RawMessage(`0`))))
 		case <-ctx.Done():
 			return Settlement{}, ctx.Err()
 		}
 	})
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	if result, err := runtime.Run(ctx, program, 0); err != nil || result != 1 {
@@ -268,19 +268,19 @@ func TestYieldDoesNotSpinOnUnconsumedMessages(t *testing.T) {
 	unexpectedStep := make(chan struct{}, 1)
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.yield"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Messages.Len() == 2 {
-			return Complete(2, controlValue(EncodePayload(2)))
+			return Complete(2, must(EncodePayload(2)))
 		}
 		if turn.Step > 2 {
 			unexpectedStep <- struct{}{}
 		}
 		return Yield(0, nil, kernelWait())
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("first")), Payload: controlValue(EncodePayload(1))}))); err != nil {
+	if _, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("first")), Payload: must(EncodePayload(1))}))); err != nil {
 		t.Fatal(err)
 	}
 	waitForKernelStep(t, ctx, handle, 2)
@@ -290,10 +290,10 @@ func TestYieldDoesNotSpinOnUnconsumedMessages(t *testing.T) {
 		t.Fatal("Yield reprocessed an unchanged inbox")
 	case <-time.After(quietWindow):
 	}
-	if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("second")), Payload: controlValue(EncodePayload(2))}))); err != nil {
+	if _, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("second")), Payload: must(EncodePayload(2))}))); err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(handle.Await(ctx))
+	result := must(handle.Await(ctx))
 	if output, err := result.Output(); err != nil || output != 2 || result.Usage().CommittedSteps != 3 {
 		t.Fatalf("Yield lost the unconsumed prefix: output=%d err=%v usage=%+v", output, err, result.Usage())
 	}
@@ -319,12 +319,12 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 			return Complete(1, signal.Payload())
 		}
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("steering")), Payload: controlValue(EncodePayload(0))}))); err != nil {
+	if _, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("steering")), Payload: must(EncodePayload(0))}))); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -336,11 +336,11 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(release)
-	result := controlValue(handle.Await(ctx))
+	result := must(handle.Await(ctx))
 	if output, err := result.Output(); err != nil || output != 42 {
 		t.Fatalf("concurrent answer changed the transition: output=%d error=%v", output, err)
 	}
-	view := controlValue(runtime.Inspect(ctx, handle.ID()))
+	view := must(runtime.Inspect(ctx, handle.ID()))
 	if process, _ := view.Process(handle.ID()); len(process.Waits) != 0 {
 		t.Fatal("the answered wait reopened")
 	}

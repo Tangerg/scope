@@ -24,23 +24,23 @@ func lifecycleEchoProgram(t testing.TB, runtime *Runtime, name string) Program[i
 		}
 		return Complete(1, signal.Payload())
 	}}
-	return controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	return must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 }
 
 func lifecycleCallDefinition(t testing.TB, policy EffectPolicy) *boundaryDefinition {
 	t.Helper()
-	effect := controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`0`))), policy))
+	effect := must(NewDispatcherEffect(must(ParsePayload([]byte(`0`))), policy))
 	return &boundaryDefinition{descriptor: kernelDescriptor(t, "test.lifecycle.call"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect})
 		}
-		return Complete(turn.Messages.Len(), controlValue(EncodePayload(7)))
+		return Complete(turn.Messages.Len(), must(EncodePayload(7)))
 	}}
 }
 
 func lifecycleCallProgram(t testing.TB, runtime *Runtime, policy EffectPolicy, dispatcher Dispatcher) Program[int, int] {
 	t.Helper()
-	return controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: lifecycleCallDefinition(t, policy), Dispatcher: dispatcher, Revision: "one"}))
+	return must(runtime.Build().Bind[int, int](BindingConfig{Definition: lifecycleCallDefinition(t, policy), Dispatcher: dispatcher, Revision: "one"}))
 }
 
 func lifecycleUnknown(t *testing.T, ctx context.Context, handle *Handle[int]) EffectID {
@@ -63,21 +63,21 @@ func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 	var calls atomic.Int32
 	dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		calls.Add(1)
-		return NewSettlement(SettlementStatusUnknown, controlValue(ParsePayload([]byte(`null`))))
+		return NewSettlement(SettlementStatusUnknown, must(ParsePayload([]byte(`null`))))
 	})
 	program := lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher)
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	effect := lifecycleUnknown(t, ctx, handle)
 	if err := handle.Kill(ctx, "kill requested"); err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(handle.Await(ctx))
+	result := must(handle.Await(ctx))
 	if result.Termination().Status() != StatusKilled || result.Termination().Reason() != "kill requested" || calls.Load() != 1 {
 		t.Fatalf("kill waited on or replaced its uncertain work: %+v calls=%d", result.Termination(), calls.Load())
 	}
-	process, found := controlValue(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
+	process, found := must(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 	if !found || process.Status != StatusKilled || len(process.PendingEffects) != 1 || process.PendingEffects[0].Request.ID() != effect || process.PendingEffects[0].Outcome.Status() != SettlementStatusUnknown {
 		t.Fatalf("exit discarded the unknown outcome: %+v", process)
 	}
@@ -103,13 +103,13 @@ func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 	// The Exit closes the process history: no later record can settle the
 	// Effect the exited process still reports as Unknown.
 	late := log
-	late.Entries = append(slices.Clone(log.Entries), Entry{LSN: log.Head() + 1, Epoch: log.Entries[len(log.Entries)-1].Epoch, Record: EffectSettled{ID: effect, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`7`))))), At: recordedNow()}})
+	late.Entries = append(slices.Clone(log.Entries), Entry{LSN: log.Head() + 1, Epoch: log.Entries[len(log.Entries)-1].Epoch, Record: EffectSettled{ID: effect, Outcome: must(NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))), At: recordedNow()}})
 	if err := late.Validate(); !errors.Is(err, ErrInvalidLog) {
 		t.Fatalf("a settlement after Exit was admitted: %v", err)
 	}
-	checkpoint := controlValue(controlValue(log.fold(nil)).checkpoint())
+	checkpoint := must(must(log.fold(nil)).checkpoint())
 	segment := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Entries[len(log.Entries)-1].Epoch, Record: checkpoint}}}
-	restored, found := controlValue(segment.Inspect()).Process(handle.ID())
+	restored, found := must(segment.Inspect()).Process(handle.ID())
 	if !found || restored.Status != StatusKilled || len(restored.PendingEffects) != 1 || restored.PendingEffects[0].Outcome.Status() != SettlementStatusUnknown {
 		t.Fatalf("checkpoint lost the exited process's Unknown Effect: %+v", restored)
 	}
@@ -120,8 +120,8 @@ func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 		}
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
-	recovered := controlValue(replacement.Recover(ctx, lifecycleCallProgram(t, replacement, replaySameIdentity, dispatcher), handle.ID()))
-	if result := controlValue(recovered.Await(ctx)); result.Termination().Status() != StatusKilled || calls.Load() != 1 {
+	recovered := must(replacement.Recover(ctx, lifecycleCallProgram(t, replacement, replaySameIdentity, dispatcher), handle.ID()))
+	if result := must(recovered.Await(ctx)); result.Termination().Status() != StatusKilled || calls.Load() != 1 {
 		t.Fatalf("recovery replayed killed work or changed its Exit: %+v calls=%d", result.Termination(), calls.Load())
 	}
 }
@@ -142,7 +142,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 				}
 				return Yield(turn.Messages.Len(), nil, kernelWait())
 			}}
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 			ctx, cancel := context.WithCancel(t.Context())
 			if deadline {
 				cancel()
@@ -179,8 +179,8 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 			if _, present := runtime.Process(root); present {
 				t.Fatal("Run retained its anonymous local writer")
 			}
-			recovered := controlValue(runtime.Recover(observation, program, root))
-			result := controlValue(recovered.Await(observation))
+			recovered := must(runtime.Recover(observation, program, root))
+			result := must(recovered.Await(observation))
 			if result.Termination().Cause() != wantCause {
 				t.Fatalf("foreground context cause=%s", result.Termination().Cause())
 			}
@@ -194,7 +194,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 				ctx, cancel = context.WithTimeout(t.Context(), 100*time.Millisecond)
 			}
 			defer cancel()
-			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			observation, observationCancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer observationCancel()
 			waitForKernelStep(t, observation, handle, 1)
@@ -205,7 +205,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 			if err := handle.Answer(observation, kernelWait().Key, 42); err != nil {
 				t.Fatal(err)
 			}
-			result := controlValue(handle.Await(observation))
+			result := must(handle.Await(observation))
 			if output, err := result.Output(); err != nil || output != 42 {
 				t.Fatalf("Start retained caller cancellation: output=%d error=%v", output, err)
 			}
@@ -218,7 +218,7 @@ func TestReleaseTreeDropsOnlyStoppedLocalOwnership(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: store})
 	program := lifecycleEchoProgram(t, runtime, "test.release")
 	request := StartRequest[int]{ID: hostStartID()}
-	handle := controlValue(runtime.Start(t.Context(), program, request))
+	handle := must(runtime.Start(t.Context(), program, request))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
@@ -248,22 +248,22 @@ func TestReleaseTreeDropsOnlyStoppedLocalOwnership(t *testing.T) {
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
 	replacementProgram := lifecycleEchoProgram(t, replacement, "test.release")
-	recovered := controlValue(replacement.Recover(ctx, replacementProgram, handle.ID()))
+	recovered := must(replacement.Recover(ctx, replacementProgram, handle.ID()))
 	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(recovered.Await(ctx))
+	result := must(recovered.Await(ctx))
 	if output, err := result.Output(); err != nil || output != 42 {
 		t.Fatalf("released work did not recover: %d %v", output, err)
 	}
 	if err := replacement.ReleaseTree(ctx, handle.ID()); err != nil {
 		t.Fatal(err)
 	}
-	observer := controlValue(replacement.Start(ctx, replacementProgram, request))
+	observer := must(replacement.Start(ctx, replacementProgram, request))
 	if observer.writer != nil || observer.Epoch() != recovered.Epoch() {
 		t.Fatal("retry recreated local ownership after release")
 	}
-	if output, err := controlValue(observer.Await(ctx)).Output(); err != nil || output != 42 {
+	if output, err := must(observer.Await(ctx)).Output(); err != nil || output != 42 {
 		t.Fatalf("released result disappeared: %d %v", output, err)
 	}
 }
@@ -276,19 +276,19 @@ func TestStartReconnectionRequiresAnExistingMatchingIntent(t *testing.T) {
 		return nil
 	})})
 	program := lifecycleEchoProgram(t, runtime, "test.reconnect")
-	req := StartRequest[int]{ID: hostStartID(), Input: 7, RequireExisting: true}
-	if handle, err := runtime.Start(ctx, program, req); handle != nil || !errors.Is(err, ErrTreeNotFound) || admissions.Load() != 0 {
+	request := StartRequest[int]{ID: hostStartID(), Input: 7, RequireExisting: true}
+	if handle, err := runtime.Start(ctx, program, request); handle != nil || !errors.Is(err, ErrTreeNotFound) || admissions.Load() != 0 {
 		t.Fatalf("missing log: handle=%v err=%v admissions=%d", handle, err, admissions.Load())
 	}
-	start := req
+	start := request
 	start.RequireExisting = false
-	original := controlValue(runtime.Start(ctx, program, start))
-	attached := controlValue(runtime.Start(ctx, program, req))
+	original := must(runtime.Start(ctx, program, start))
+	attached := must(runtime.Start(ctx, program, request))
 	if attached.ID() != original.ID() || attached.Epoch() != original.Epoch() || admissions.Load() != 1 {
 		t.Fatalf("reconnected to %v at epoch %d with %d admissions", attached.ID(), attached.Epoch(), admissions.Load())
 	}
-	req.Input++
-	failed, err := runtime.Start(ctx, program, req)
+	request.Input++
+	failed, err := runtime.Start(ctx, program, request)
 	if conflict, ok := errors.AsType[*StartConflictError](err); !ok || failed != nil || conflict.Root != original.ID() {
 		t.Fatalf("conflicting intent: handle=%v err=%v", failed, err)
 	}
@@ -396,34 +396,34 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	program := lifecycleEchoProgram(t, runtime, "test.terminal_receipt")
 	request := StartRequest[int]{ID: hostStartID()}
-	handle := controlValue(runtime.Start(t.Context(), program, request))
+	handle := must(runtime.Start(t.Context(), program, request))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
 	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	controlValue(handle.Await(ctx))
+	must(handle.Await(ctx))
 	<-handle.writer.done
-	signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
+	signal := must(answerSignal(kernelWait().Key, must(EncodePayload(42))))
 	if accepted, err := handle.DeliverSignals(ctx, signal); err != nil || accepted {
 		t.Fatalf("acknowledged signal could not be retried after Exit: accepted=%t error=%v", accepted, err)
 	}
 	if err := handle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
 		t.Fatalf("changed terminal answer was accepted: %v", err)
 	}
-	before := controlValue(runtime.Inspect(ctx, handle.ID())).Head
-	fresh := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("new-after-exit")), Payload: controlValue(EncodePayload(1))}))
+	before := must(runtime.Inspect(ctx, handle.ID())).Head
+	fresh := must(NewSignal(SignalConfig{ID: must(ParseSignalID("new-after-exit")), Payload: must(EncodePayload(1))}))
 	if accepted, err := handle.DeliverSignals(ctx, signal, fresh); err == nil || accepted {
 		t.Fatalf("partial terminal batch admitted a new signal: accepted=%t error=%v", accepted, err)
 	}
-	if after := controlValue(runtime.Inspect(ctx, handle.ID())).Head; after != before {
+	if after := must(runtime.Inspect(ctx, handle.ID())).Head; after != before {
 		t.Fatal("terminal retry advanced the durable log")
 	}
 	if err := runtime.ReleaseTree(ctx, handle.ID()); err != nil {
 		t.Fatal(err)
 	}
-	observer := controlValue(runtime.Start(ctx, program, request))
+	observer := must(runtime.Start(ctx, program, request))
 	if err := observer.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatalf("receipt disappeared with local actor: %v", err)
 	}
@@ -434,11 +434,11 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: store})
 	child := lifecycleEchoProgram(t, runtime, "test.child_receipt")
 	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent_receipt"), children: []Program[Payload, Payload]{child.Erase()}, hold: true}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: parent, Children: parent.children, Revision: "one"}))
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: parent, Children: parent.children, Revision: "one"}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	childID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
+	childID := must(handle.ID().Child(must(ParseChildKey("child-0"))))
 	var childStarted, childAnswered, childExited LSN
 	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
@@ -469,7 +469,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 			t.Fatal("drained child still owns active process state", ctx.Err())
 		}
 	}
-	history := controlValue(runtime.History(ctx, handle.ID()))
+	history := must(runtime.History(ctx, handle.ID()))
 	for _, entry := range history.Entries {
 		if answer, ok := entry.Record.(SignalAdmitted); ok && answer.Process == childID {
 			childAnswered = entry.LSN
@@ -485,15 +485,15 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	if span := store.span.Load(); span == nil || span.after != childStarted-1 || span.last != childExited {
 		t.Fatalf("receipt lookup read %+v, want the child's lifetime (%d, %d]", span, childStarted-1, childExited)
 	}
-	absent := controlValue(handle.ID().Child(controlValue(ParseChildKey("never-started"))))
-	if _, err := runtime.Answered(ctx, absent, kernelWait().Key, controlValue(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
+	absent := must(handle.ID().Child(must(ParseChildKey("never-started"))))
+	if _, err := runtime.Answered(ctx, absent, kernelWait().Key, must(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
 		t.Fatalf("unstarted child answered with %v", err)
 	}
 	if err := childHandle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
 		t.Fatalf("changed answer after reaping=%v", err)
 	}
-	missing := controlValue(childID.Child(controlValue(ParseChildKey("never-started"))))
-	if _, err := runtime.Answered(ctx, missing, kernelWait().Key, controlValue(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
+	missing := must(childID.Child(must(ParseChildKey("never-started"))))
+	if _, err := runtime.Answered(ctx, missing, kernelWait().Key, must(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
 		t.Fatalf("unstarted descendant answered with %v", err)
 	}
 	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "test finished"}); err != nil {
@@ -505,9 +505,9 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	lifetime := history.Entries[childStarted-1 : childExited]
 	admitted := history.Entries[childAnswered-1].Record.(SignalAdmitted)
 	changed := admitted
-	changed.Signal = controlValue(NewSignal(SignalConfig{ID: changed.Signal.ID(), Wait: changed.Signal.Wait(), Payload: controlValue(EncodePayload(43))}))
+	changed.Signal = must(NewSignal(SignalConfig{ID: changed.Signal.ID(), Wait: changed.Signal.Wait(), Payload: must(EncodePayload(43))}))
 	second := changed
-	second.Signal = controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("another-answer")), Wait: second.Signal.Wait(), Payload: second.Signal.Payload()}))
+	second.Signal = must(NewSignal(SignalConfig{ID: must(ParseSignalID("another-answer")), Wait: second.Signal.Wait(), Payload: second.Signal.Payload()}))
 	replace := func(lsn LSN, record Record) []Entry {
 		entries := slices.Clone(lifetime)
 		entries[lsn-childStarted].Record = record
@@ -602,10 +602,10 @@ func TestWriterErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T) 
 			var calls atomic.Int32
 			dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 				calls.Add(1)
-				return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`7`))))
+				return NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))
 			})
 			program := lifecycleCallProgram(t, runtime, replayNever, dispatcher)
-			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+			handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			_, err := handle.Await(ctx)
@@ -633,14 +633,14 @@ func TestWriterErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T) 
 				t.Fatalf("acknowledged head=%d durable head=%d", writerErr.Head(), log.Head())
 			}
 			replacement := kernelRuntime(t, Config{Store: store})
-			recovered := controlValue(replacement.Recover(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), handle.ID()))
+			recovered := must(replacement.Recover(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), handle.ID()))
 			if !commitFirst {
 				id := lifecycleUnknown(t, ctx, recovered)
-				if err := recovered.ResolveUnknownEffect(ctx, id, controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`7`)))))); err != nil {
+				if err := recovered.ResolveUnknownEffect(ctx, id, must(NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`)))))); err != nil {
 					t.Fatal(err)
 				}
 			}
-			result := controlValue(recovered.Await(ctx))
+			result := must(recovered.Await(ctx))
 			if output, outputErr := result.Output(); outputErr != nil || output != 7 || calls.Load() != 1 {
 				t.Fatalf("storage recovery repeated external work: output=%d calls=%d err=%v", output, calls.Load(), outputErr)
 			}
@@ -654,11 +654,11 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 	fault := &lifecycleFaultStore{store: store, kind: RecordKindSignalAdmitted, cause: cause}
 	runtime := kernelRuntime(t, Config{Store: fault})
 	program := lifecycleEchoProgram(t, runtime, "test.failed_signal")
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	before := controlValue(runtime.Inspect(ctx, handle.ID())).Head
+	before := must(runtime.Inspect(ctx, handle.ID())).Head
 	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, cause) {
 		t.Fatalf("failed acknowledgment lost its storage cause: %v", err)
 	}
@@ -671,15 +671,15 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, cause) || !errors.Is(err, ErrProcessNotActive) || !errors.As(err, &writerErr) {
 		t.Fatalf("stopped writer retry hid its admission failure: %v", err)
 	}
-	if after := controlValue(runtime.Inspect(ctx, handle.ID())).Head; after != before || writerErr.Head() != before {
+	if after := must(runtime.Inspect(ctx, handle.ID())).Head; after != before || writerErr.Head() != before {
 		t.Fatalf("failed admission advanced durable history: before=%d after=%d diagnostic=%d", before, after, writerErr.Head())
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
-	recovered := controlValue(replacement.Recover(ctx, lifecycleEchoProgram(t, replacement, "test.failed_signal"), handle.ID()))
+	recovered := must(replacement.Recover(ctx, lifecycleEchoProgram(t, replacement, "test.failed_signal"), handle.ID()))
 	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(recovered.Await(ctx))
+	result := must(recovered.Await(ctx))
 	if output, err := result.Output(); err != nil || output != 42 || result.Usage().AcceptedMessages != 1 {
 		t.Fatalf("recovery treated a failed admission as committed: output=%d usage=%+v error=%v", output, result.Usage(), err)
 	}
@@ -695,22 +695,22 @@ func TestRejectedSignalDoesNotClaimAcceptanceWhileTheWriterDrains(t *testing.T) 
 	dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		close(entered)
 		<-release
-		return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`0`))))
+		return NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`0`))))
 	})
-	effect := controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`0`))), replayNever))
+	effect := must(NewDispatcherEffect(must(ParsePayload([]byte(`0`))), replayNever))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.admission_failure"), step: func(context.Context, Turn) (Transition, error) {
 		return Yield(0, []Effect{effect}, kernelWait())
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	select {
 	case <-entered:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
+	signal := must(answerSignal(kernelWait().Key, must(EncodePayload(42))))
 	if accepted, err := handle.DeliverSignals(ctx, signal); accepted || !errors.Is(err, cause) {
 		t.Errorf("uncommitted signal claimed acceptance while draining: accepted=%t error=%v", accepted, err)
 	}
@@ -757,9 +757,9 @@ func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, 
 	consumed := turn.Messages.Len()
 	if !c.started {
 		c.started = true
-		key := controlValue(ParseChildKey("controlled"))
-		start := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: c.definition.child.Ref(), Input: controlValue(EncodePayload(0))}))
-		control, err := c.definition.control(controlValue(turn.Process.Child(key)))
+		key := must(ParseChildKey("controlled"))
+		start := must(NewChildStartEffect(ChildSpec{Key: key, Program: c.definition.child.Ref(), Input: must(EncodePayload(0))}))
+		control, err := c.definition.control(must(turn.Process.Child(key)))
 		if err != nil {
 			return Transition{}, err
 		}
@@ -767,14 +767,14 @@ func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, 
 	}
 	for _, message := range turn.Messages.All {
 		if _, ok := message.(Exit); ok {
-			return Complete(consumed, controlValue(EncodePayload(1)))
+			return Complete(consumed, must(EncodePayload(1)))
 		}
 	}
 	return Yield(consumed, nil)
 }
 
 func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) {
-	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("child-input")), Payload: controlValue(EncodePayload(42))}))
+	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("child-input")), Payload: must(EncodePayload(42))}))
 	for _, test := range []struct {
 		name    string
 		control func(ProcessID) (Effect, error)
@@ -787,11 +787,11 @@ func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) 
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store})
 			definition := &childControlDefinition{descriptor: kernelDescriptor(t, "test.child_control"), child: lifecycleEchoProgram(t, runtime, "test.controlled_child"), control: test.control}
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: test.name}))
-			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: test.name}))
+			handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
-			result := controlValue(handle.Await(ctx))
+			result := must(handle.Await(ctx))
 			if output, err := result.Output(); err != nil || output != 1 || result.Usage().PreparedEffects != 2 {
 				t.Fatalf("framework control did not drain: output=%d err=%v usage=%+v", output, err, result.Usage())
 			}
@@ -837,10 +837,10 @@ func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) 
 func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	owner := treeFixtureProgram(t, runtime, 1, false, true, Budget{})
-	owned := controlValue(runtime.Start(t.Context(), owner, StartRequest[int]{ID: hostStartID()}))
+	owned := must(runtime.Start(t.Context(), owner, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	child := controlValue(owned.ID().Child(controlValue(ParseChildKey("child-0"))))
+	child := must(owned.ID().Child(must(ParseChildKey("child-0"))))
 	for entry, err := range runtime.Follow(ctx, owned.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
@@ -854,7 +854,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 		control func(ProcessID) (Effect, error)
 	}{
 		{"send", func(id ProcessID) (Effect, error) {
-			return NewChildSignalEffect(id, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("unauthorized")), Payload: controlValue(EncodePayload(42))})))
+			return NewChildSignalEffect(id, must(NewSignal(SignalConfig{ID: must(ParseSignalID("unauthorized")), Payload: must(EncodePayload(42))})))
 		}},
 		{"cancel", func(id ProcessID) (Effect, error) { return NewChildCancelEffect(id, "unauthorized cancellation") }},
 	} {
@@ -865,11 +865,11 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 						recipient := child
 						switch target {
 						case "missing child":
-							recipient = controlValue(turn.Process.Child(controlValue(ParseChildKey("absent"))))
+							recipient = must(turn.Process.Child(must(ParseChildKey("absent"))))
 						case "root":
 							recipient = turn.Process
 						}
-						return Yield(0, []Effect{controlValue(test.control(recipient))})
+						return Yield(0, []Effect{must(test.control(recipient))})
 					}
 					completion, ok := turn.Messages.At(0).(Completion)
 					if !ok || completion.Outcome.Status() != SettlementStatusFailed {
@@ -879,13 +879,13 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 					if failure.Kind() != FailureKindContract || failure.Code() != failureChildRequestInvalid.Code() {
 						return Transition{}, errors.New("framework rejection lost its contract classification")
 					}
-					return Complete(1, controlValue(EncodePayload(1)))
+					return Complete(1, must(EncodePayload(1)))
 				}}
-				program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: test.name + target}))
+				program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: test.name + target}))
 				if output, err := runtime.Run(ctx, program, 0); err != nil || output != 1 {
 					t.Fatalf("unauthorized operation=%d %v", output, err)
 				}
-				view := controlValue(runtime.Inspect(ctx, owned.ID()))
+				view := must(runtime.Inspect(ctx, owned.ID()))
 				process, exists := view.Process(child)
 				if !exists || process.Status != StatusWaiting || process.Usage.AcceptedMessages != 0 {
 					t.Fatalf("foreign operation changed owned child: %+v", process)
@@ -918,27 +918,27 @@ func TestForeignBuildCannotStartDurableWork(t *testing.T) {
 func TestStartAndRecoverUseTheContractAndChildrenFrozenAtBind(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	leaf := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.frozen_leaf"), step: func(context.Context, Turn) (Transition, error) {
-		return Complete(0, controlValue(EncodePayload(7)))
+		return Complete(0, must(EncodePayload(7)))
 	}}
-	child := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "one"}))
+	child := must(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "one"}))
 	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.frozen_parent"), children: []Program[Payload, Payload]{child.Erase()}}
 	static := []Program[Payload, Payload]{child.Erase()}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: parent, Children: static, Revision: "one"}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: parent, Children: static, Revision: "one"}))
 	static[0] = lifecycleEchoProgram(t, runtime, "test.replacement").Erase()
 	parent.descriptor, leaf.descriptor = Descriptor{}, Descriptor{}
 
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	if got := controlValue(controlValue(handle.Await(ctx)).Output()); got != 1 {
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	if got := must(must(handle.Await(ctx)).Output()); got != 1 {
 		t.Fatalf("parent received %d child exits", got)
 	}
-	history := controlValue(runtime.History(ctx, handle.ID()))
+	history := must(runtime.History(ctx, handle.ID()))
 	var childExited bool
 	for _, entry := range history.Entries {
 		if exit, ok := entry.Record.(Exited); ok && exit.Process != handle.ID() {
 			output, completed := exit.Termination.Output()
-			childExited = completed && controlValue(output.Decode[int]()) == 7
+			childExited = completed && must(output.Decode[int]()) == 7
 		}
 	}
 	if !childExited {
@@ -947,8 +947,8 @@ func TestStartAndRecoverUseTheContractAndChildrenFrozenAtBind(t *testing.T) {
 	if err := runtime.ReleaseTree(ctx, handle.ID()); err != nil {
 		t.Fatal(err)
 	}
-	recovered := controlValue(runtime.Recover(ctx, program, handle.ID()))
-	if got := controlValue(controlValue(recovered.Await(ctx)).Output()); got != 1 {
+	recovered := must(runtime.Recover(ctx, program, handle.ID()))
+	if got := must(must(recovered.Await(ctx)).Output()); got != 1 {
 		t.Fatalf("recovered parent received %d child exits", got)
 	}
 }
@@ -956,27 +956,27 @@ func TestStartAndRecoverUseTheContractAndChildrenFrozenAtBind(t *testing.T) {
 func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	program := lifecycleEchoProgram(t, runtime, "test.answer_contract")
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	before := controlValue(runtime.Inspect(ctx, handle.ID())).Head
+	before := must(runtime.Inspect(ctx, handle.ID())).Head
 	for _, test := range []struct {
 		name  string
 		apply func() error
 	}{
 		{"zero wait", func() error { return handle.Answer(ctx, WaitKey{}, 42) }},
-		{"unknown wait", func() error { return handle.Answer(ctx, controlValue(ParseWaitKey("other")), 42) }},
+		{"unknown wait", func() error { return handle.Answer(ctx, must(ParseWaitKey("other")), 42) }},
 		{"answer schema", func() error { return handle.Answer(ctx, kernelWait().Key, "wrong type") }},
 		{"unencodable answer", func() error { return handle.Answer(ctx, kernelWait().Key, make(chan int)) }},
 		{"duplicate answer identity", func() error {
-			signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
+			signal := must(answerSignal(kernelWait().Key, must(EncodePayload(42))))
 			_, err := handle.DeliverSignals(ctx, signal, signal)
 			return err
 		}},
 		{"two answers for one wait", func() error {
-			first := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
-			second := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("second-answer")), Wait: first.Wait(), Payload: first.Payload()}))
+			first := must(answerSignal(kernelWait().Key, must(EncodePayload(42))))
+			second := must(NewSignal(SignalConfig{ID: must(ParseSignalID("second-answer")), Wait: first.Wait(), Payload: first.Payload()}))
 			_, err := handle.DeliverSignals(ctx, first, second)
 			return err
 		}},
@@ -985,7 +985,7 @@ func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 			if err := test.apply(); err == nil {
 				t.Fatal("invalid answer admitted")
 			}
-			view := controlValue(runtime.Inspect(ctx, handle.ID()))
+			view := must(runtime.Inspect(ctx, handle.ID()))
 			process, _ := view.Process(handle.ID())
 			if view.Head != before || len(process.Waits) != 1 || process.Usage.AcceptedMessages != 0 {
 				t.Fatal("invalid answer consumed the outstanding wait")
@@ -995,7 +995,7 @@ func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	if result := controlValue(handle.Await(ctx)); controlValue(result.Output()) != 42 {
+	if result := must(handle.Await(ctx)); must(result.Output()) != 42 {
 		t.Fatal("valid answer could not complete the untouched wait")
 	}
 }
@@ -1007,18 +1007,18 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 	replaying, release := make(chan struct{}), make(chan struct{})
 	dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		if calls.Add(1) == 1 {
-			return NewSettlement(SettlementStatusUnknown, controlValue(ParsePayload([]byte(`null`))))
+			return NewSettlement(SettlementStatusUnknown, must(ParsePayload([]byte(`null`))))
 		}
 		// The replay ignores cancellation, so its settlement arrives only after
 		// the Host has terminated the process.
 		close(replaying)
 		<-release
-		return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`7`))))
+		return NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))
 	})
 	program := lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher)
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	effect := lifecycleUnknown(t, ctx, handle)
 	replayed := make(chan error, 1)
 	go func() { replayed <- handle.ReplayUnknownEffect(ctx, effect) }()
@@ -1030,7 +1030,7 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "stop during replay"}); err != nil {
 		t.Fatal(err)
 	}
-	process, found := controlValue(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
+	process, found := must(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 	if !found || process.Status != StatusDraining {
 		t.Fatalf("process exited while its replay was in flight: %+v", process)
 	}
@@ -1038,7 +1038,7 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 	if err := <-replayed; err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(handle.Await(ctx))
+	result := must(handle.Await(ctx))
 	if result.Termination().Status() != StatusCanceled || calls.Load() != 2 {
 		t.Fatalf("termination=%+v calls=%d", result.Termination(), calls.Load())
 	}
@@ -1050,7 +1050,7 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("log invalid after a replay settled during termination: %v", err)
 	}
-	cut := controlValue(state.rootProcess.checkpoint())
+	cut := must(state.rootProcess.checkpoint())
 	if cut.Inbox.Len() != 0 || len(cut.Pending) != 0 || result.Usage().AcceptedMessages != 1 || state.rootProcess.usage().AcceptedMessages != 1 {
 		t.Fatalf("late settlement was not counted exactly once and retired: %+v", cut)
 	}
@@ -1089,23 +1089,23 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 			return Yield(0, nil, kernelWait())
 		case 2:
 			parent, _ := turn.Process.Parent()
-			sibling := controlValue(parent.Child(controlValue(ParseChildKey("child-0"))))
-			return Yield(1, []Effect{controlValue(NewChildCancelEffect(sibling, "outside my subtree"))})
+			sibling := must(parent.Child(must(ParseChildKey("child-0"))))
+			return Yield(1, []Effect{must(NewChildCancelEffect(sibling, "outside my subtree"))})
 		default:
 			completion := turn.Messages.At(0).(Completion)
 			failure, failed := completion.Outcome.Failure()
 			if !failed || failure.Code() != failureChildRequestInvalid.Code() {
 				return Transition{}, errors.New("sibling cancellation was not rejected")
 			}
-			return Complete(1, controlValue(EncodePayload(1)))
+			return Complete(1, must(EncodePayload(1)))
 		}
 	}}
-	sender := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: requester, Revision: "one"}))
+	sender := must(runtime.Build().Bind[int, int](BindingConfig{Definition: requester, Revision: "one"}))
 	parent := treeFixtureParent(t, runtime, false, Budget{}, worker.Erase(), sender.Erase())
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
-	senderID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-1"))))
+	handle := must(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
+	senderID := must(handle.ID().Child(must(ParseChildKey("child-1"))))
 	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
@@ -1127,12 +1127,12 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 	if err := child.Answer(ctx, kernelWait().Key, 1); err != nil {
 		t.Fatal(err)
 	}
-	result := controlValue(child.Await(ctx))
+	result := must(child.Await(ctx))
 	if result.Termination().Status() != StatusCompleted || dispatch.Err() != nil {
 		t.Fatalf("requester=%v sibling dispatch=%v", result.Termination(), dispatch.Err())
 	}
 	close(release)
-	if exits := controlValue(controlValue(handle.Await(ctx)).Output()); exits != 2 {
+	if exits := must(must(handle.Await(ctx)).Output()); exits != 2 {
 		t.Fatalf("got %d child exits", exits)
 	}
 }

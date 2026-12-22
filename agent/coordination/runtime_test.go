@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/scope/agent/workflow"
 )
 
-func require[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -21,17 +21,17 @@ func require[T any](value T, err error) T {
 }
 
 func turn(step uint64, messages ...run.Message) run.Turn {
-	return run.Turn{Process: require(run.ParseProcessID("coordination-test")), Step: step, Messages: require(run.NewInbox(messages...))}
+	return run.Turn{Process: must(run.ParseProcessID("coordination-test")), Step: step, Messages: must(run.NewInbox(messages...))}
 }
 
 func settled(value any) run.Settlement {
-	return require(run.NewSettlement(run.SettlementStatusSucceeded, require(run.EncodePayload(value))))
+	return must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.EncodePayload(value))))
 }
 
 func ended(value any) run.Termination {
-	wire := require(jsonv2.Marshal(struct {
+	wire := must(jsonv2.Marshal(struct {
 		Output run.Payload `json:"output"`
-	}{require(run.EncodePayload(value))}))
+	}{must(run.EncodePayload(value))}))
 	var result run.Termination
 	if err := jsonv2.Unmarshal(wire, &result); err != nil {
 		panic(err)
@@ -57,17 +57,17 @@ func waitFor(t *testing.T, runtime *run.Runtime, id run.ProcessID) run.Wait {
 }
 
 func TestInputGateDeclaresLocalWaitWithoutHandshake(t *testing.T) {
-	program := require(CompileInputGate[string, string](conformancetest.Build, InputGateConfig{Name: "test.input", Description: "Ask one question.", MaxAnswerBytes: 16}))
-	input := require(run.EncodePayload("question"))
+	program := must(CompileInputGate[string, string](conformancetest.Build, InputGateConfig{Name: "test.input", Description: "Ask one question.", MaxAnswerBytes: 16}))
+	input := must(run.EncodePayload("question"))
 	definition := program.Definition()
-	execution := require(definition.Start(input))
-	transition := require(execution.Step(t.Context(), turn(1)))
+	execution := must(definition.Start(input))
+	transition := must(execution.Step(t.Context(), turn(1)))
 	if transition.Kind() != run.TransitionKindYield || transition.EffectCount() != 0 || len(transition.Waits()) != 1 {
 		t.Fatalf("wait requires extra lifecycle: %+v", transition)
 	}
-	state := require(execution.Snapshot())
+	state := must(execution.Snapshot())
 	key := transition.Waits()[0].Key
-	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Wait: key, Payload: require(run.EncodePayload("yes"))}))
+	signal := must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("answer")), Wait: key, Payload: must(run.EncodePayload("yes"))}))
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{turn(2, signal)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "local wait", Point: runtest.RestorePoint(input, state, turn(1).Process), Turn: turn(2, signal)}}})
 }
 
@@ -75,8 +75,8 @@ func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
 	config := InputGateConfig{Name: "test.input", Description: "Ask one question.", MaxAnswerBytes: 16}
-	program := require(CompileInputGate[string, string](runtime.Build(), config))
-	handle := require(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "question"}))
+	program := must(CompileInputGate[string, string](runtime.Build(), config))
+	handle := must(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "question"}))
 	wait := waitFor(t, runtime, handle.ID())
 	if err := handle.Answer(t.Context(), wait.Key, 42); !errors.Is(err, run.ErrSignalRejected) {
 		t.Fatalf("wrong answer admitted: %v", err)
@@ -85,16 +85,16 @@ func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	recoveredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
-	recoveredProgram := require(CompileInputGate[string, string](recoveredRuntime.Build(), config))
-	recovered := require(recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID()))
+	recoveredProgram := must(CompileInputGate[string, string](recoveredRuntime.Build(), config))
+	recovered := must(recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID()))
 	if restored := waitFor(t, recoveredRuntime, recovered.ID()); restored.Key != wait.Key {
 		t.Fatal("recovery changed question identity")
 	}
 	if err := recovered.Answer(t.Context(), wait.Key, "yes"); err != nil {
 		t.Fatal(err)
 	}
-	result := require(recovered.Await(t.Context()))
-	answer := require(result.Output())
+	result := must(recovered.Await(t.Context()))
+	answer := must(result.Output())
 	if answer != "yes" {
 		t.Fatalf("answer=%+v", answer)
 	}
@@ -114,18 +114,18 @@ func TestFirstSuccessCancelsAndDrainsLosingSubtrees(t *testing.T) {
 	store := run.NewMemoryStore()
 	programs := resolver{}
 	runtime := conformancetest.Runtime(t, run.Config{Store: store, ProgramResolver: programs})
-	stage := require(workflow.Transform("identity", func(input string) (string, error) { return input, nil }))
-	winner := require(workflow.Compile[string, string](runtime.Build(), workflow.Config{Name: "test.winner", Description: "Return immediately.", Revision: "identity", Stages: []workflow.Stage{stage}}))
-	loser := require(CompileDeadline(runtime.Build(), DeadlineConfig{Name: "test.loser", Description: "Wait for later."}))
+	stage := must(workflow.Transform("identity", func(input string) (string, error) { return input, nil }))
+	winner := must(workflow.Compile[string, string](runtime.Build(), workflow.Config{Name: "test.winner", Description: "Return immediately.", Revision: "identity", Stages: []workflow.Stage{stage}}))
+	loser := must(CompileDeadline(runtime.Build(), DeadlineConfig{Name: "test.loser", Description: "Wait for later."}))
 	programs[winner.Ref()] = winner.Erase()
 	programs[loser.Ref()] = loser.Erase()
-	program := require(CompileFirstSuccess(runtime.Build(), FirstSuccessConfig{Name: "test.competition", Description: "Choose the first completed candidate.", MaxCandidates: 2, Revision: "completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
-	candidates := []run.ChildSpec{{Key: require(run.ParseChildKey("winner")), Program: winner.Ref(), Input: require(run.EncodePayload("yes"))}, {Key: require(run.ParseChildKey("loser")), Program: loser.Ref(), Input: require(run.EncodePayload(time.Now().Add(time.Hour)))}}
-	handle := require(runtime.Start(t.Context(), program, run.StartRequest[[]run.ChildSpec]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: candidates}))
+	program := must(CompileFirstSuccess(runtime.Build(), FirstSuccessConfig{Name: "test.competition", Description: "Choose the first completed candidate.", MaxCandidates: 2, Revision: "completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
+	candidates := []run.ChildSpec{{Key: must(run.ParseChildKey("winner")), Program: winner.Ref(), Input: must(run.EncodePayload("yes"))}, {Key: must(run.ParseChildKey("loser")), Program: loser.Ref(), Input: must(run.EncodePayload(time.Now().Add(time.Hour)))}}
+	handle := must(runtime.Start(t.Context(), program, run.StartRequest[[]run.ChildSpec]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: candidates}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	result := require(handle.Await(ctx))
-	output := require(result.Output())
+	result := must(handle.Await(ctx))
+	output := must(result.Output())
 	if output.Winner == nil || *output.Winner != 0 || output.Candidates[1].Outcome.Status() != run.StatusCanceled {
 		t.Fatalf("result=%+v", output)
 	}
@@ -133,7 +133,7 @@ func TestFirstSuccessCancelsAndDrainsLosingSubtrees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inspection := require(log.Inspect())
+	inspection := must(log.Inspect())
 	if len(inspection.Processes) != 1 {
 		t.Fatal("competition returned before children reaped")
 	}
@@ -149,26 +149,26 @@ func TestFirstSuccessCancelsAndDrainsLosingSubtrees(t *testing.T) {
 }
 
 func TestFirstSuccessMatchesExplicitCompletionAndExit(t *testing.T) {
-	deadline := require(CompileDeadline(conformancetest.Build, DeadlineConfig{Name: "test.deadline", Description: "Wait."}))
-	definition := require(CompileFirstSuccess(conformancetest.Build, FirstSuccessConfig{Name: "test.competition", Description: "Choose an acceptable result.", MaxCandidates: 2, Revision: "positive", Accept: func(_ run.ChildKey, result run.Termination) (bool, error) {
+	deadline := must(CompileDeadline(conformancetest.Build, DeadlineConfig{Name: "test.deadline", Description: "Wait."}))
+	definition := must(CompileFirstSuccess(conformancetest.Build, FirstSuccessConfig{Name: "test.competition", Description: "Choose an acceptable result.", MaxCandidates: 2, Revision: "positive", Accept: func(_ run.ChildKey, result run.Termination) (bool, error) {
 		output, _ := result.Output()
 		value, err := output.Decode[int]()
 		return value > 0, err
 	}})).Definition()
-	input := require(run.EncodePayload([]run.ChildSpec{{Key: require(run.ParseChildKey("a")), Program: deadline.Ref(), Input: require(run.EncodePayload(time.Now()))}, {Key: require(run.ParseChildKey("b")), Program: deadline.Ref(), Input: require(run.EncodePayload(time.Now()))}}))
-	execution := require(definition.Start(input))
-	first := require(execution.Step(t.Context(), turn(1)))
+	input := must(run.EncodePayload([]run.ChildSpec{{Key: must(run.ParseChildKey("a")), Program: deadline.Ref(), Input: must(run.EncodePayload(time.Now()))}, {Key: must(run.ParseChildKey("b")), Program: deadline.Ref(), Input: must(run.EncodePayload(time.Now()))}}))
+	execution := must(definition.Start(input))
+	first := must(execution.Step(t.Context(), turn(1)))
 	if first.EffectCount() != 2 {
 		t.Fatal(first)
 	}
-	a := require(turn(1).Process.Child(require(run.ParseChildKey("a"))))
-	b := require(turn(1).Process.Child(require(run.ParseChildKey("b"))))
+	a := must(turn(1).Process.Child(must(run.ParseChildKey("a"))))
+	b := must(turn(1).Process.Child(must(run.ParseChildKey("b"))))
 	second := turn(2, run.Exit{Child: b, Termination: ended(2)})
-	transition := require(execution.Step(t.Context(), second))
+	transition := must(execution.Step(t.Context(), second))
 	if transition.Kind() != run.TransitionKindYield || transition.EffectCount() != 1 {
 		t.Fatal("loser was not canceled")
 	}
-	state := require(execution.Snapshot())
+	state := must(execution.Snapshot())
 	third := turn(3, run.Completion{Effect: second.EffectID(0), Outcome: settled(struct{}{})}, run.Exit{Child: a, Termination: ended(-1)})
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "cancel drain", Point: runtest.RestorePoint(input, state, turn(1).Process, second.EffectID(0).Position()), Turn: third}}})
 }

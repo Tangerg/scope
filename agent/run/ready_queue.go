@@ -34,32 +34,32 @@ func (r *readyQueue) pop() *processState {
 // others in order. Repeated calls resume where the last one stopped, even when
 // new work arrives behind it.
 func (r *readyQueue) popTerminal() *processState {
-	prev, p := r.deferred, r.head
-	if prev != nil {
-		p = prev.nextReady
+	previous, p := r.deferred, r.head
+	if previous != nil {
+		p = previous.nextReady
 	}
 	for p != nil && !p.terminal.Valid() {
-		prev, p = p, p.nextReady
+		previous, p = p, p.nextReady
 	}
-	r.deferred = prev
-	return r.unlink(prev, p)
+	r.deferred = previous
+	return r.unlink(previous, p)
 }
 
 // reconsider lets popTerminal see the processes it passed over again, because
 // one of them has since terminated.
 func (r *readyQueue) reconsider() { r.deferred = nil }
 
-func (r *readyQueue) unlink(prev, p *processState) *processState {
+func (r *readyQueue) unlink(previous, p *processState) *processState {
 	if p == nil {
 		return nil
 	}
-	if prev == nil {
+	if previous == nil {
 		r.head = p.nextReady
 	} else {
-		prev.nextReady = p.nextReady
+		previous.nextReady = p.nextReady
 	}
 	if r.tail == p {
-		r.tail = prev
+		r.tail = previous
 	}
 	p.nextReady = nil
 	return p

@@ -23,16 +23,16 @@ func TestExhaustedWorkBudgetsFailBeforeDispatch(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := kernelRuntime(t, Config{Budget: test.budget})
 			definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.budget"), step: func(context.Context, Turn) (Transition, error) {
-				return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever))})
+				return Yield(0, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 			}}
 			var calls atomic.Int32
 			dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 				calls.Add(1)
-				return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`0`))))
+				return NewSettlement(SettlementStatusSucceeded, must(ParsePayload(json.RawMessage(`0`))))
 			})
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
-			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
-			result := controlValue(handle.Await(t.Context()))
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+			handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+			result := must(handle.Await(t.Context()))
 			failure, ok := result.Termination().Failure()
 			if !ok || failure.Kind() != FailureKindExecution || failure.Code() != "runtime.resource.limit_exceeded" || calls.Load() != 0 || result.Usage().PreparedEffects != 0 {
 				t.Fatalf("quota became a partial dispatch: failure=%+v calls=%d usage=%+v", failure, calls.Load(), result.Usage())
@@ -46,33 +46,33 @@ func TestExternalSignalCannotConsumeAReservedCompletionSlot(t *testing.T) {
 	release := make(chan struct{})
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.reservation"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever))})
+			return Yield(0, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 		}
-		return Complete(1, controlValue(EncodePayload(1)))
+		return Complete(1, must(EncodePayload(1)))
 	}}
 	dispatcher := DispatcherFunc(func(ctx context.Context, _ EffectRequest, _ DeltaEmitter) (Settlement, error) {
 		select {
 		case <-release:
-			return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`0`))))
+			return NewSettlement(SettlementStatusSucceeded, must(ParsePayload(json.RawMessage(`0`))))
 		case <-ctx.Done():
 			return Settlement{}, ctx.Err()
 		}
 	})
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	view := controlValue(runtime.Inspect(ctx, handle.ID()))
+	view := must(runtime.Inspect(ctx, handle.ID()))
 	before := view.Head
-	if accepted, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("extra")), Payload: controlValue(EncodePayload(2))}))); accepted || !errors.Is(err, ErrResourceLimitExceeded) {
+	if accepted, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("extra")), Payload: must(EncodePayload(2))}))); accepted || !errors.Is(err, ErrResourceLimitExceeded) {
 		t.Fatalf("reserved slot was stolen: accepted=%t error=%v", accepted, err)
 	}
-	if after := controlValue(runtime.Inspect(ctx, handle.ID())); after.Head != before {
+	if after := must(runtime.Inspect(ctx, handle.ID())); after.Head != before {
 		t.Fatal("rejected input advanced the durable log")
 	}
 	close(release)
-	result := controlValue(handle.Await(ctx))
+	result := must(handle.Await(ctx))
 	if output, err := result.Output(); err != nil || output != 1 || result.Usage().AcceptedMessages != 1 {
 		t.Fatalf("admitted effect could not finish: output=%d error=%v usage=%+v", output, err, result.Usage())
 	}
@@ -107,7 +107,7 @@ func TestCheckpointByteBoundStopsTheWriterWithoutInventingProgress(t *testing.T)
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1, TreeLimits: TreeLimits{MaxCheckpointBytes: NewQuota(1)}})
 	program := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	_, err := handle.Await(ctx)
@@ -130,7 +130,7 @@ func TestCheckpointByteBoundStopsTheWriterWithoutInventingProgress(t *testing.T)
 }
 
 func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
-	read := controlValue(ParseCapability("resource.read"))
+	read := must(ParseCapability("resource.read"))
 	for _, test := range []struct {
 		name         string
 		parentBudget Budget
@@ -140,12 +140,12 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 		limits       TreeLimits
 		admitted     bool
 	}{
-		{"finite grant", Budget{Steps: NewQuota(10), Effects: NewQuota(10), Messages: NewQuota(10)}, Budget{Steps: NewQuota(1), Effects: NewQuota(0), Messages: NewQuota(0)}, controlValue(NewCapabilitySet(read)), controlValue(NewCapabilitySet(read)), TreeLimits{}, true},
+		{"finite grant", Budget{Steps: NewQuota(10), Effects: NewQuota(10), Messages: NewQuota(10)}, Budget{Steps: NewQuota(1), Effects: NewQuota(0), Messages: NewQuota(0)}, must(NewCapabilitySet(read)), must(NewCapabilitySet(read)), TreeLimits{}, true},
 		{"unlimited child under finite parent", Budget{Steps: NewQuota(10)}, Budget{}, CapabilitySet{}, CapabilitySet{}, TreeLimits{}, false},
 		{"steps already spent by parent", Budget{Steps: NewQuota(4)}, Budget{Steps: NewQuota(4)}, CapabilitySet{}, CapabilitySet{}, TreeLimits{}, false},
 		{"effects already spent by parent", Budget{Effects: NewQuota(3)}, Budget{Effects: NewQuota(3)}, CapabilitySet{}, CapabilitySet{}, TreeLimits{}, false},
 		{"messages reserved for completion and exit", Budget{Messages: NewQuota(4)}, Budget{Messages: NewQuota(4)}, CapabilitySet{}, CapabilitySet{}, TreeLimits{}, false},
-		{"capability escalation", Budget{}, Budget{}, CapabilitySet{}, controlValue(NewCapabilitySet(read)), TreeLimits{}, false},
+		{"capability escalation", Budget{}, Budget{}, CapabilitySet{}, must(NewCapabilitySet(read)), TreeLimits{}, false},
 		{"parent disallows children", Budget{}, Budget{}, CapabilitySet{}, CapabilitySet{}, TreeLimits{MaxChildren: NewQuota(0)}, false},
 		{"tree contains only root", Budget{}, Budget{}, CapabilitySet{}, CapabilitySet{}, TreeLimits{MaxTreeProcesses: NewQuota(1)}, false},
 	} {
@@ -165,22 +165,22 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 				}),
 			})
 			child = treeFixtureProgram(t, runtime, 0, false, false, Budget{})
-			spec := ChildSpec{Key: controlValue(ParseChildKey("grant")), Program: child.Ref(), Input: controlValue(EncodePayload(0)), Budget: test.childBudget, Capabilities: test.childGrants}
+			spec := ChildSpec{Key: must(ParseChildKey("grant")), Program: child.Ref(), Input: must(EncodePayload(0)), Budget: test.childBudget, Capabilities: test.childGrants}
 			definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grant"), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
-					return Yield(0, []Effect{controlValue(NewChildStartEffect(spec))})
+					return Yield(0, []Effect{must(NewChildStartEffect(spec))})
 				}
 				admitted := 0
 				if _, started := turn.Messages.At(0).(Exit); started {
 					admitted = 1
 				}
-				return Complete(1, controlValue(EncodePayload(admitted)))
+				return Complete(1, must(EncodePayload(admitted)))
 			}}
-			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Configuration: spec, Revision: "one"}))
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Configuration: spec, Revision: "one"}))
 			id := hostStartID()
-			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: id}))
-			result := controlValue(handle.Await(t.Context()))
-			output := controlValue(result.Output())
+			handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: id}))
+			result := must(handle.Await(t.Context()))
+			output := must(result.Output())
 			if (output == 1) != test.admitted {
 				t.Fatalf("child admitted=%t want=%t", output == 1, test.admitted)
 			}
@@ -215,8 +215,8 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 				defer cancel()
-				first := controlValue(ParseChildKey("first"))
-				second := controlValue(ParseChildKey("second"))
+				first := must(ParseChildKey("first"))
+				second := must(ParseChildKey("second"))
 				entered, release := make(chan struct{}), make(chan struct{})
 				var callbacks atomic.Int32
 				runtime := kernelRuntime(t, Config{
@@ -240,23 +240,23 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 				})
 				leaf := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 				start := func(key ChildKey, messages uint64) Effect {
-					return controlValue(NewChildStartEffect(ChildSpec{
-						Key: key, Program: leaf.Ref(), Input: controlValue(EncodePayload(0)),
+					return must(NewChildStartEffect(ChildSpec{
+						Key: key, Program: leaf.Ref(), Input: must(EncodePayload(0)),
 						Budget: Budget{Messages: NewQuota(messages)},
 					}))
 				}
 				wait := kernelWait()
-				initial := controlValue(Yield(0, []Effect{start(first, 2), start(second, 0)}, wait))
+				initial := must(Yield(0, []Effect{start(first, 2), start(second, 0)}, wait))
 				parent := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.queued_starts"), step: func(_ context.Context, turn Turn) (Transition, error) {
 					if turn.Step == 1 {
 						return initial, nil
 					}
-					return Complete(turn.Messages.Len(), controlValue(EncodePayload(turn.Messages.Len())))
+					return Complete(turn.Messages.Len(), must(EncodePayload(turn.Messages.Len())))
 				}}
-				program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+				program := must(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: parent, Revision: "one", Children: []Program[Payload, Payload]{leaf.Erase()},
 				}))
-				handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+				handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 				<-entered
 				synctest.Wait()
 				if callbacks.Load() != 1 {
@@ -281,8 +281,8 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 						t.Fatal(err)
 					}
 				}
-				result := controlValue(handle.Await(ctx))
-				log := controlValue(runtime.History(ctx, handle.ID()))
+				result := must(handle.Await(ctx))
+				log := must(runtime.History(ctx, handle.ID()))
 				if err := runtime.VerifyRecovery(ctx, program, log); err != nil {
 					t.Fatal(err)
 				}
@@ -304,10 +304,10 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 					}
 					return
 				}
-				if callbacks.Load() != 2 || len(children) != 1 || children[0].Position.Index != 1 || children[0].Process != controlValue(handle.ID().Child(second)) || !slices.Equal(rejected, []uint32{0}) {
+				if callbacks.Load() != 2 || len(children) != 1 || children[0].Position.Index != 1 || children[0].Process != must(handle.ID().Child(second)) || !slices.Equal(rejected, []uint32{0}) {
 					t.Fatalf("grant reassigned: callbacks=%d children=%v rejected=%v", callbacks.Load(), children, rejected)
 				}
-				if got := controlValue(result.Output()); got != 3 || result.Usage().AcceptedMessages != 3 {
+				if got := must(result.Output()); got != 3 || result.Usage().AcceptedMessages != 3 {
 					t.Fatalf("delivered %d, usage %+v", got, result.Usage())
 				}
 			})
@@ -316,19 +316,19 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 }
 
 func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
-	oversized := controlValue(EncodePayload(strings.Repeat("x", 8<<10)))
+	oversized := must(EncodePayload(strings.Repeat("x", 8<<10)))
 	succeeded := func(payload Payload) Settlement {
-		return controlValue(NewSettlement(SettlementStatusSucceeded, payload))
+		return must(NewSettlement(SettlementStatusSucceeded, payload))
 	}
 	runtime := kernelRuntime(t, Config{TreeLimits: TreeLimits{MaxRecordBytes: NewQuota(4 << 10)}})
 	call := func(name string, effect Payload, outcome Settlement) Program[int, int] {
-		request := controlValue(NewDispatcherEffect(effect, replaySameIdentity))
-		return controlValue(runtime.Build().Bind[int, int](BindingConfig{
+		request := must(NewDispatcherEffect(effect, replaySameIdentity))
+		return must(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
 					return Yield(0, []Effect{request})
 				}
-				return Complete(turn.Messages.Len(), controlValue(EncodePayload(7)))
+				return Complete(turn.Messages.Len(), must(EncodePayload(7)))
 			}},
 			Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return outcome, nil }),
 			Revision:   "one",
@@ -340,12 +340,12 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 	t.Run("step", func(t *testing.T) {
 		child := call("test.oversized_step", oversized, succeeded(nullPayload))
 		parent := treeFixtureParent(t, runtime, false, Budget{}, child.Erase())
-		handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
-		if exits := controlValue(controlValue(handle.Await(ctx)).Output()); exits != 1 {
+		handle := must(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
+		if exits := must(must(handle.Await(ctx)).Output()); exits != 1 {
 			t.Fatalf("the parent saw %d exits", exits)
 		}
-		id := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
-		for _, entry := range controlValue(runtime.History(ctx, handle.ID())).Entries {
+		id := must(handle.ID().Child(must(ParseChildKey("child-0"))))
+		for _, entry := range must(runtime.History(ctx, handle.ID())).Entries {
 			if exited, ok := entry.Record.(Exited); ok && exited.Process == id {
 				if failure, _ := exited.Termination.Failure(); failure.Classification() != ErrResourceLimitExceeded.Classification() {
 					t.Fatalf("child ended with %+v", exited.Termination)
@@ -354,7 +354,7 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 		}
 	})
 	t.Run("settlement", func(t *testing.T) {
-		handle := controlValue(runtime.Start(ctx, call("test.oversized_settlement", nullPayload, succeeded(oversized)), StartRequest[int]{ID: hostStartID()}))
+		handle := must(runtime.Start(ctx, call("test.oversized_settlement", nullPayload, succeeded(oversized)), StartRequest[int]{ID: hostStartID()}))
 		effect := lifecycleUnknown(t, ctx, handle)
 		if err := handle.ReplayUnknownEffect(ctx, effect); !errors.Is(err, ErrEffectOutcomeUnknown) {
 			t.Fatalf("replayed the same oversized outcome: %v", err)
@@ -365,7 +365,7 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 		if err := handle.ResolveUnknownEffect(ctx, effect, succeeded(nullPayload)); err != nil {
 			t.Fatal(err)
 		}
-		if output := controlValue(controlValue(handle.Await(ctx)).Output()); output != 7 {
+		if output := must(must(handle.Await(ctx)).Output()); output != 7 {
 			t.Fatalf("output = %d", output)
 		}
 	})

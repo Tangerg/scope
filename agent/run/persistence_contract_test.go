@@ -14,9 +14,9 @@ import (
 func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)
-	child := ReapedChild{Key: controlValue(ParseChildKey("past")), SpawnLSN: 5}
-	state := controlValue(NewExecutionState("fixture", parent.Input))
-	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []EffectCheckpoint{{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(nullPayload, replayNever))}}}}}
+	child := ReapedChild{Key: must(ParseChildKey("past")), SpawnLSN: 5}
+	state := must(NewExecutionState("fixture", parent.Input))
+	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []EffectCheckpoint{{Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(nullPayload, replayNever))}}}}}
 	kind, encoded, err := EncodeRecord(cut)
 	if err != nil {
 		t.Fatal(err)
@@ -42,11 +42,11 @@ func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	}
 }
 
-func TestCheckpointRequiresExplicitRecoveryFacts(t *testing.T) {
+func TestCheckpointRequiresEveryRecoveryMember(t *testing.T) {
 	log := integrityInitialLog(t)
 	start := log.Entries[0].Record.(Started)
 	start.Budget.Steps = NewQuota(7)
-	state := controlValue(NewExecutionState("fixture", start.Input))
+	state := must(NewExecutionState("fixture", start.Input))
 	cut := Checkpoint{Processes: []ProcessCheckpoint{{
 		Started:  start,
 		State:    state,
@@ -86,15 +86,15 @@ func TestCheckpointRequiresExplicitRecoveryFacts(t *testing.T) {
 				}
 				delete(members, field)
 				if group.container == "started" {
-					if _, err := DecodeRecord(RecordKindStarted, controlValue(jsonv2.Marshal(members))); !errors.Is(err, ErrInvalidLog) {
+					if _, err := DecodeRecord(RecordKindStarted, must(jsonv2.Marshal(members))); !errors.Is(err, ErrInvalidLog) {
 						t.Fatalf("standalone start admitted missing %s: %v", field, err)
 					}
 				}
-				if _, err := DecodeRecord(kind, controlValue(jsonv2.Marshal(object))); !errors.Is(err, ErrInvalidLog) {
+				if _, err := DecodeRecord(kind, must(jsonv2.Marshal(object))); !errors.Is(err, ErrInvalidLog) {
 					t.Fatalf("missing %s admitted: %v", field, err)
 				}
 				members[field] = nil
-				if _, err := DecodeRecord(kind, controlValue(jsonv2.Marshal(object))); !errors.Is(err, ErrInvalidLog) {
+				if _, err := DecodeRecord(kind, must(jsonv2.Marshal(object))); !errors.Is(err, ErrInvalidLog) {
 					t.Fatalf("null %s admitted: %v", field, err)
 				}
 			})
@@ -115,9 +115,9 @@ func TestDurableRecordCodecsPreserveRuntimeHistories(t *testing.T) {
 				program = lifecycleEchoProgram(t, runtime, "test.wire_wait")
 			case "execution rejected":
 				definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.wire_rejection"), step: func(context.Context, Turn) (Transition, error) { return Transition{}, nil }}
-				program = controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+				program = must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 			}
-			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+			handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			if scenario == "answered wait" {
@@ -132,23 +132,23 @@ func TestDurableRecordCodecsPreserveRuntimeHistories(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			result := controlValue(handle.Await(ctx))
+			result := must(handle.Await(ctx))
 			log, _, err := store.Load(ctx, handle.ID())
 			if err != nil {
 				t.Fatal(err)
 			}
-			encoded := controlValue(jsonv2.Marshal(log))
+			encoded := must(jsonv2.Marshal(log))
 			var restored Log
-			if err := jsonv2.Unmarshal(encoded, &restored); err != nil || restored.Validate() != nil || !bytes.Equal(encoded, controlValue(jsonv2.Marshal(restored))) {
+			if err := jsonv2.Unmarshal(encoded, &restored); err != nil || restored.Validate() != nil || !bytes.Equal(encoded, must(jsonv2.Marshal(restored))) {
 				t.Fatalf("runtime history changed at the storage wire boundary: %v", err)
 			}
-			inspection := controlValue(restored.Inspect())
+			inspection := must(restored.Inspect())
 			process, found := inspection.Process(handle.ID())
 			if !found || !process.Termination.equal(result.Termination()) || process.Usage != result.Usage() || !process.StartedAt.Equal(result.StartedAt()) || !process.FinishedAt.Equal(result.FinishedAt()) {
 				t.Fatal("wire restoration changed terminal evidence")
 			}
 			if scenario == "answered wait" {
-				if answered, err := runtime.Answered(ctx, handle.ID(), kernelWait().Key, controlValue(EncodePayload(42))); !answered || err != nil {
+				if answered, err := runtime.Answered(ctx, handle.ID(), kernelWait().Key, must(EncodePayload(42))); !answered || err != nil {
 					t.Fatalf("wire restoration lost the answer receipt: %t %v", answered, err)
 				}
 			}
@@ -164,7 +164,7 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 		mutate func(*Log)
 	}{
 		{"absent root", func(log *Log) { log.Root = ProcessID{} }},
-		{"child as root", func(log *Log) { log.Root = controlValue(log.Root.Child(controlValue(ParseChildKey("child")))) }},
+		{"child as root", func(log *Log) { log.Root = must(log.Root.Child(must(ParseChildKey("child")))) }},
 		{"empty history", func(log *Log) { log.Entries = nil }},
 		{"unactivated start", func(log *Log) { log.Entries = log.Entries[:1] }},
 		{"foreign root declaration", func(log *Log) {
@@ -175,7 +175,7 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 		{"missing started record", func(log *Log) { log.Entries[0].Record = Activated{} }},
 		{"first epoch skipped", func(log *Log) { log.Entries[1].Epoch = 2 }},
 		{"first activation replaced", func(log *Log) {
-			log.Entries[1].Record = Stepped{Process: log.Root, Step: 1, Transition: controlValue(Continue(0)), At: recordedNow()}
+			log.Entries[1].Record = Stepped{Process: log.Root, Step: 1, Transition: must(Continue(0)), At: recordedNow()}
 		}},
 		{"LSN gap", func(log *Log) { log.Entries[1].LSN++ }},
 		{"unadvanced epoch", func(log *Log) {
@@ -198,7 +198,7 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			log := controlValue(valid.Clone())
+			log := must(valid.Clone())
 			test.mutate(&log)
 			if err := log.Validate(); err == nil {
 				t.Fatal("invalid durable envelope was accepted")
@@ -223,16 +223,16 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	initial := controlValue(NewBatch(log.Root, 0, 0, started, Activated{}))
-	signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("request")), Payload: started.Input})), At: started.At}
+	initial := must(NewBatch(log.Root, 0, 0, started, Activated{}))
+	signal := SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("request")), Payload: started.Input})), At: started.At}
 	for _, batch := range []Batch{
 		initial,
-		controlValue(NewBatch(log.Root, 1, 2, signal)),
-		controlValue(NewBatch(log.Root, 1, 3, Activated{})),
+		must(NewBatch(log.Root, 1, 2, signal)),
+		must(NewBatch(log.Root, 1, 3, Activated{})),
 	} {
-		wire := controlValue(jsonv2.Marshal(batch))
+		wire := must(jsonv2.Marshal(batch))
 		var restored Batch
-		if err := jsonv2.Unmarshal(wire, &restored); err != nil || !bytes.Equal(wire, controlValue(jsonv2.Marshal(restored))) {
+		if err := jsonv2.Unmarshal(wire, &restored); err != nil || !bytes.Equal(wire, must(jsonv2.Marshal(restored))) {
 			t.Fatalf("batch changed across persistence: %s %v", wire, err)
 		}
 		entries := restored.EncodedEntries()
@@ -284,7 +284,7 @@ func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 
 func TestRetryComparesTheEntireStoredRange(t *testing.T) {
 	log := integrityInitialLog(t)
-	batch := controlValue(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))
+	batch := must(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))
 	for _, test := range []struct {
 		name string
 		edit func([]EncodedEntry)
@@ -312,13 +312,13 @@ func TestRetryComparesTheEntireStoredRange(t *testing.T) {
 func TestLogRejectsFactsWithoutTheirOwningProcess(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	missing := controlValue(log.Root.Child(controlValue(ParseChildKey("missing"))))
+	missing := must(log.Root.Child(must(ParseChildKey("missing"))))
 	id := EffectID{Process: missing, Step: 1}
 	failure := NewFailureClassification(FailureKindExecution, "test.failure").Failure("missing process")
 	for _, record := range []Record{
-		SignalAdmitted{Process: missing, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("signal")), Payload: started.Input})), At: started.At},
-		Stepped{Process: missing, Step: 1, Transition: controlValue(Continue(0)), At: recordedNow()},
-		EffectSettled{ID: id, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, started.Input)), At: started.At},
+		SignalAdmitted{Process: missing, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("signal")), Payload: started.Input})), At: started.At},
+		Stepped{Process: missing, Step: 1, Transition: must(Continue(0)), At: recordedNow()},
+		EffectSettled{ID: id, Outcome: must(NewSettlement(SettlementStatusSucceeded, started.Input)), At: started.At},
 		Exited{Process: missing, Termination: Termination{output: started.Input}, At: started.At},
 		ExecutionFailed{Process: missing, Failure: failure, At: started.At},
 		ControlRequested{Process: missing, Kind: ControlKindPause, Reason: "pause", At: started.At},
@@ -335,11 +335,11 @@ func TestLogRejectsFactsWithoutTheirOwningProcess(t *testing.T) {
 func TestLogRejectsProgressThatDoesNotFollowItsPrefix(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("signal")), Payload: started.Input})), At: started.At}
+	signal := SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("signal")), Payload: started.Input})), At: started.At}
 	conflict := signal
-	conflict.Signal = controlValue(NewSignal(SignalConfig{ID: conflict.Signal.ID(), Wait: conflict.Signal.Wait(), Payload: controlValue(EncodePayload("changed"))}))
-	escalated := controlValue(NewDispatcherEffect(started.Input, EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: controlValue(NewCapabilitySet(controlValue(ParseCapability("files.write"))))}))
-	complete := Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()}
+	conflict.Signal = must(NewSignal(SignalConfig{ID: conflict.Signal.ID(), Wait: conflict.Signal.Wait(), Payload: must(EncodePayload("changed"))}))
+	escalated := must(NewDispatcherEffect(started.Input, EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: must(NewCapabilitySet(must(ParseCapability("files.write"))))}))
+	complete := Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: recordedNow()}
 	failure := ExecutionFailed{Process: log.Root, Failure: NewFailureClassification(FailureKindExecution, "test.failure").Failure("rejected"), At: started.At}
 	pause := ControlRequested{Process: log.Root, Kind: ControlKindPause, Reason: "hold", At: started.At}
 	resume := ControlRequested{Process: log.Root, Kind: ControlKindResume, At: started.At}
@@ -351,9 +351,9 @@ func TestLogRejectsProgressThatDoesNotFollowItsPrefix(t *testing.T) {
 		{"repeated signal", []Record{signal, signal}},
 		{"conflicting signal", []Record{signal, conflict}},
 		{"signal after terminal intent", []Record{complete, signal}},
-		{"step skipped", []Record{Stepped{Process: log.Root, Step: 2, Transition: controlValue(Continue(0)), At: recordedNow()}}},
-		{"message never delivered", []Record{Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: controlValue(Continue(1)), At: recordedNow()}}},
-		{"effect exceeds capabilities", []Record{Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{escalated})), At: recordedNow()}}},
+		{"step skipped", []Record{Stepped{Process: log.Root, Step: 2, Transition: must(Continue(0)), At: recordedNow()}}},
+		{"message never delivered", []Record{Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: must(Continue(1)), At: recordedNow()}}},
+		{"effect exceeds capabilities", []Record{Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{escalated})), At: recordedNow()}}},
 		{"failure after terminal intent", []Record{complete, failure}},
 		{"repeated failure", []Record{failure, failure}},
 		{"repeated pause", []Record{pause, pause}},
@@ -398,16 +398,16 @@ func TestPersistedAnswersCannotInventOrReuseAWait(t *testing.T) {
 	started := log.Entries[0].Record.(Started)
 	wait := kernelWait()
 	wait.MaxAnswerBytes = 2
-	yield := Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, nil, wait)), At: recordedNow()}
-	answer := SignalAdmitted{Process: log.Root, Signal: controlValue(answerSignal(wait.Key, controlValue(EncodePayload(1)))), At: started.At}
+	yield := Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, nil, wait)), At: recordedNow()}
+	answer := SignalAdmitted{Process: log.Root, Signal: must(answerSignal(wait.Key, must(EncodePayload(1)))), At: started.At}
 	for _, test := range []struct {
 		name    string
 		records []Record
 	}{
 		{"wait never declared", []Record{answer}},
-		{"answer exceeds byte limit", []Record{yield, SignalAdmitted{Process: log.Root, Signal: controlValue(answerSignal(wait.Key, controlValue(EncodePayload(100)))), At: started.At}}},
-		{"answer violates schema", []Record{yield, SignalAdmitted{Process: log.Root, Signal: controlValue(answerSignal(wait.Key, controlValue(EncodePayload("")))), At: started.At}}},
-		{"answered wait reused", []Record{yield, answer, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, nil, wait)), At: recordedNow()}}},
+		{"answer exceeds byte limit", []Record{yield, SignalAdmitted{Process: log.Root, Signal: must(answerSignal(wait.Key, must(EncodePayload(100)))), At: started.At}}},
+		{"answer violates schema", []Record{yield, SignalAdmitted{Process: log.Root, Signal: must(answerSignal(wait.Key, must(EncodePayload("")))), At: started.At}}},
+		{"answered wait reused", []Record{yield, answer, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: must(Yield(1, nil, wait)), At: recordedNow()}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if err := integrityAppend(log, test.records...).Validate(); !errors.Is(err, ErrInvalidLog) {
@@ -423,13 +423,13 @@ func TestPersistedWorkCannotSpendUnfundedBudgets(t *testing.T) {
 		started := log.Entries[0].Record.(Started)
 		started.Budget = budget
 		log.Entries[0].Record = started
-		effect := controlValue(NewDispatcherEffect(started.Input, replayNever))
-		step := Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect})), At: recordedNow()}
+		effect := must(NewDispatcherEffect(started.Input, replayNever))
+		step := Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{effect})), At: recordedNow()}
 		if err := integrityAppend(log, step).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
 			t.Fatalf("persisted work escaped accepted budgets: %+v %v", budget, err)
 		}
 		if budget.Messages.limited {
-			signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("unfunded")), Payload: started.Input})), At: started.At}
+			signal := SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("unfunded")), Payload: started.Input})), At: started.At}
 			if err := integrityAppend(log, signal).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
 				t.Fatalf("persisted input created an unfunded message: %v", err)
 			}
@@ -442,7 +442,7 @@ func TestCheckpointWireRequiresRecoverableProcessMaterialization(t *testing.T) {
 	for _, checkpoint := range []Checkpoint{
 		{},
 		{Processes: []ProcessCheckpoint{{Started: started, Progress: ProcessProgress{CommittedSteps: 1}}}},
-		{Processes: []ProcessCheckpoint{{State: controlValue(NewExecutionState("fixture", 0))}}},
+		{Processes: []ProcessCheckpoint{{State: must(NewExecutionState("fixture", 0))}}},
 	} {
 		if _, _, err := EncodeRecord(checkpoint); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("unrecoverable checkpoint encoded as committed state: %v", err)
@@ -464,18 +464,18 @@ func TestEntryWriterFailureLeavesTheRecordValid(t *testing.T) {
 func TestTransportPreservesExactRecordsAndRetryIdentity(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	started.Input = controlValue(ParsePayload([]byte(`[9007199254740993,1e1000,-0,1.0000000000000001]`)))
-	batch := controlValue(NewBatch(log.Root, 0, 0, started, Activated{}))
+	started.Input = must(ParsePayload([]byte(`[9007199254740993,1e1000,-0,1.0000000000000001]`)))
+	batch := must(NewBatch(log.Root, 0, 0, started, Activated{}))
 	stored := batch.EncodedEntries()
 	normalize := jsonv2.JoinOptions(jsontext.CanonicalizeRawInts(true), jsontext.CanonicalizeRawFloats(true), jsonv2.OmitZeroStructFields(true), jsonv2.StringifyNumbers(true))
-	for _, value := range []any{started.Input, controlValue(NewExecutionState("worker", started.Input)), batch.Entries()[0], stored[0], batch} {
-		encoded := controlValue(jsonv2.Marshal(value, normalize))
-		if !bytes.Equal(encoded, controlValue(jsonv2.Marshal(value))) || !bytes.Contains(encoded, started.Input.JSON()) {
+	for _, value := range []any{started.Input, must(NewExecutionState("worker", started.Input)), batch.Entries()[0], stored[0], batch} {
+		encoded := must(jsonv2.Marshal(value, normalize))
+		if !bytes.Equal(encoded, must(jsonv2.Marshal(value))) || !bytes.Contains(encoded, started.Input.JSON()) {
 			t.Fatalf("%T changed the stored facts: %s", value, encoded)
 		}
 	}
 	var retry Batch
-	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(batch, normalize)), &retry); err != nil {
+	if err := jsonv2.Unmarshal(must(jsonv2.Marshal(batch, normalize)), &retry); err != nil {
 		t.Fatal(err)
 	}
 	if same, err := retry.Admit(1, batch.Head(), stored); err != nil || !same {

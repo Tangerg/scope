@@ -15,13 +15,13 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 	for _, operation := range []string{"signal", "cancel"} {
 		t.Run(operation, func(t *testing.T) {
 			runtime := conformancetest.Runtime(t, run.Config{})
-			worker := require(coordination.CompileInputGate[string, string](runtime.Build(), coordination.InputGateConfig{
+			worker := must(coordination.CompileInputGate[string, string](runtime.Build(), coordination.InputGateConfig{
 				Name: "test.worker", Description: "Complete after the test answers.",
 			})).Erase()
-			coordinator := require(coordination.CompileInputGate[Turn, Decision](runtime.Build(), coordination.InputGateConfig{
+			coordinator := must(coordination.CompileInputGate[Turn, Decision](runtime.Build(), coordination.InputGateConfig{
 				Name: "test.coordinator", Description: "Select the next team decision.",
 			})).Erase()
-			handle := require(runtime.Start(t.Context(), compileTeam(t, runtime, coordinator, worker), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: operation}, Input: "initial"}))
+			handle := must(runtime.Start(t.Context(), compileTeam(t, runtime, coordinator, worker), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: operation}, Input: "initial"}))
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			next, stop := iter.Pull2(runtime.Watch(ctx, handle.ID()))
@@ -62,12 +62,12 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			first, question := awaitWait(require(handle.ID().Child(require(turnKey(1)))))
+			first, question := awaitWait(must(handle.ID().Child(must(turnKey(1)))))
 			answer(first, question, Decision{Mode: ModeContinue, State: input("working"), Tasks: []TaskRequest{request("task", "test.worker", "value")}})
-			taskID := require(handle.ID().Child(require(run.ParseChildKey("task"))))
+			taskID := must(handle.ID().Child(must(run.ParseChildKey("task"))))
 			workerID, workerQuestion := awaitWait(taskID)
-			second, question := awaitWait(require(handle.ID().Child(require(turnKey(2)))))
-			visible := require(question.Question.Decode[Turn]())
+			second, question := awaitWait(must(handle.ID().Child(must(turnKey(2)))))
+			visible := must(question.Question.Decode[Turn]())
 			if len(visible.Tasks) != 1 || visible.Tasks[0].Process != taskID {
 				t.Fatal("coordinator did not observe the admitted task")
 			}
@@ -75,18 +75,18 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 			observeUntil(func() bool { _, active := tree.Process(taskID); return !active })
 			control := Control{Task: visible.Tasks[0].Request.Key}
 			if operation == "signal" {
-				control.Signal = require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")}))
+				control.Signal = must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("follow-up")), Payload: input("continue")}))
 			} else {
 				control.CancelReason = "no longer needed"
 			}
 			answer(second, question, Decision{Mode: ModeContinue, State: visible.State, Controls: []Control{control}})
-			third, question := awaitWait(require(handle.ID().Child(require(turnKey(3)))))
-			visible = require(question.Question.Decode[Turn]())
+			third, question := awaitWait(must(handle.ID().Child(must(turnKey(3)))))
+			visible = must(question.Question.Decode[Turn]())
 			if len(visible.Controls) != 1 || visible.Controls[0].Result.Status() != run.SettlementStatusFailed || !visible.Tasks[0].Outcome.Valid() || visible.Tasks[0].Process.Valid() {
 				t.Fatalf("task exit or control rejection was lost: %+v", visible)
 			}
 			answer(third, question, Decision{State: visible.State, Output: input("done")})
-			if output := require(require(handle.Await(ctx)).Output()); output != "done" {
+			if output := must(must(handle.Await(ctx)).Output()); output != "done" {
 				t.Fatal(output)
 			}
 		})

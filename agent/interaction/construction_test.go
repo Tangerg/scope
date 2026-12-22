@@ -191,8 +191,8 @@ func TestDelegateConstructionAndOutputAdmissionUseTheBoundContract(t *testing.T)
 			t.Fatal("invalid delegate admitted", value, err)
 		}
 	}
-	d := mustValue(newDefinition(Config{Name: "test.artifact", Description: "Check delegated artifacts.", Delegates: []Delegate{delegate}}))
-	for _, output := range []run.Payload{{}, mustValue(run.EncodePayload("wrong shape"))} {
+	d := must(newDefinition(Config{Name: "test.artifact", Description: "Check delegated artifacts.", Delegates: []Delegate{delegate}}))
+	for _, output := range []run.Payload{{}, must(run.EncodePayload("wrong shape"))} {
 		record := artifactRecord{ModelCallSequence: 1, ToolCallID: "answer", DelegateName: "worker", Output: output}
 		if err := record.validate(d, 1); err == nil {
 			t.Fatal("delegate output contract was bypassed")
@@ -207,13 +207,13 @@ func TestDelegateConstructionAndOutputAdmissionUseTheBoundContract(t *testing.T)
 }
 
 func TestMalformedDispatcherProtocolsFailAtTheCommittedBoundary(t *testing.T) {
-	definition := mustValue(newDefinition(Config{Name: "test.rejection", Description: "Reject malformed dispatch requests."}))
-	dispatcher := mustValue(newDispatcher(definition, Config{Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+	definition := must(newDefinition(Config{Name: "test.rejection", Description: "Reject malformed dispatch requests."}))
+	dispatcher := must(newDispatcher(definition, Config{Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		t.Error("malformed request invoked a model")
 		return nil, errors.New("must not run")
 	}))}))
 	for _, payload := range []string{`{}`, `{"model_call":{}}`, `{"tool_call":{"call":{"id":"call","name":"absent","arguments":"{}"}}}`, `{"prepare_context":{"model_call_sequence":1,"request":{"messages":[{"role":"user","parts":[{"kind":"text","text":"question"}]}]}}}`} {
-		effect := mustValue(run.NewDispatcherEffect(mustValue(run.ParsePayload([]byte(payload))), unrepeatable))
+		effect := must(run.NewDispatcherEffect(must(run.ParsePayload([]byte(payload))), unrepeatable))
 		conformancetest.CheckDispatcherRejection(t, dispatcher, effect)
 	}
 }
@@ -231,11 +231,11 @@ func TestDispatcherRejectsToolContinuationFromAnotherProcess(t *testing.T) {
 			return nil, errors.New("unexpected model call")
 		})),
 	}
-	bound := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
-	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
+	bound := must(newDispatcher(must(newDefinition(config)), config))
+	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	call := toolDispatchRequest{
 		Call:   requested("bound", "call"),
 		Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: question, InputResponse: []byte(`true`)},
 	}
-	conformancetest.CheckDispatcherRejection(t, bound, mustValue(call.effect(tools.manifest())))
+	conformancetest.CheckDispatcherRejection(t, bound, must(call.effect(tools.manifest())))
 }

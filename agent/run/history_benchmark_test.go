@@ -14,17 +14,17 @@ func BenchmarkRuntimeHistory(b *testing.B) {
 			program := treeFixtureProgram(b, runtime, 0, true, false, Budget{})
 			root := hostStartID().Root()
 			when := time.Unix(1, 0).UTC()
-			started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: when}
+			started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: when}
 			records := []Record{started, Activated{}}
-			state := controlValue(NewExecutionState("fixture", started.Input))
+			state := must(NewExecutionState("fixture", started.Input))
 			for step := uint64(1); step <= uint64(steps); step++ {
-				records = append(records, Stepped{Process: root, Step: step, Transition: controlValue(Continue(0)), At: when})
+				records = append(records, Stepped{Process: root, Step: step, Transition: must(Continue(0)), At: when})
 				if step%8 == 0 {
 					capture := ProcessCheckpoint{Started: started, State: state, Progress: ProcessProgress{CommittedSteps: step}}
 					records = append(records, Checkpoint{Processes: []ProcessCheckpoint{capture}})
 				}
 			}
-			if err := store.Append(b.Context(), controlValue(NewBatch(root, 0, 0, records...))); err != nil {
+			if err := store.Append(b.Context(), must(NewBatch(root, 0, 0, records...))); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportAllocs()

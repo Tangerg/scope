@@ -23,8 +23,8 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					execution := firstSuccessExecution{definition: &definition, state: firstSuccessState{candidates: candidates}}
-					require(execution.Step(b.Context(), first))
-					require(execution.Step(b.Context(), drain))
+					must(execution.Step(b.Context(), first))
+					must(execution.Step(b.Context(), drain))
 				}
 			})
 			b.Run("validate", func(b *testing.B) {
@@ -44,13 +44,13 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 
 // race proposes size candidates and the exits that finish them, in order.
 func race(b *testing.B, size int) ([]run.ChildSpec, []run.Message) {
-	ref := require(CompileDeadline(conformancetest.Build, DeadlineConfig{Name: "test.candidate", Description: "Wait."})).Ref()
-	argument := require(run.EncodePayload(time.Unix(0, 0).UTC()))
+	ref := must(CompileDeadline(conformancetest.Build, DeadlineConfig{Name: "test.candidate", Description: "Wait."})).Ref()
+	argument := must(run.EncodePayload(time.Unix(0, 0).UTC()))
 	candidates, exits := make([]run.ChildSpec, size), make([]run.Message, size)
 	for index := range candidates {
-		key := require(run.ParseChildKey(fmt.Sprintf("candidate-%d", index)))
+		key := must(run.ParseChildKey(fmt.Sprintf("candidate-%d", index)))
 		candidates[index] = run.ChildSpec{Key: key, Program: ref, Input: argument}
-		exits[index] = run.Exit{Child: require(turn(1).Process.Child(key)), Termination: ended(index)}
+		exits[index] = run.Exit{Child: must(turn(1).Process.Child(key)), Termination: ended(index)}
 	}
 	return candidates, exits
 }
@@ -59,18 +59,18 @@ func race(b *testing.B, size int) ([]run.ChildSpec, []run.Message) {
 func BenchmarkFirstSuccessRecovery(b *testing.B) {
 	for _, size := range []int{2, 64, 512} {
 		b.Run(fmt.Sprintf("candidates_%d", size), func(b *testing.B) {
-			def := firstSuccessDefinition{maxCandidates: uint32(size), accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}
+			definition := firstSuccessDefinition{maxCandidates: uint32(size), accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}
 			candidates, exits := race(b, size)
-			execution := firstSuccessExecution{definition: &def, state: firstSuccessState{candidates: candidates}}
-			require(execution.Step(b.Context(), turn(1)))
-			require(execution.Step(b.Context(), turn(2, exits[0])))
-			won := require(execution.Snapshot())
-			point := runtest.RestorePoint(require(run.EncodePayload(candidates)), won, turn(1).Process)
+			execution := firstSuccessExecution{definition: &definition, state: firstSuccessState{candidates: candidates}}
+			must(execution.Step(b.Context(), turn(1)))
+			must(execution.Step(b.Context(), turn(2, exits[0])))
+			won := must(execution.Snapshot())
+			point := runtest.RestorePoint(must(run.EncodePayload(candidates)), won, turn(1).Process)
 			drain := turn(3, exits[1:]...)
 			b.ReportAllocs()
 			for b.Loop() {
-				restored := require(def.Restore(b.Context(), point))
-				if result := require(restored.Step(b.Context(), drain)); result.Kind() != run.TransitionKindComplete {
+				restored := must(definition.Restore(b.Context(), point))
+				if result := must(restored.Step(b.Context(), drain)); result.Kind() != run.TransitionKindComplete {
 					b.Fatal("competition did not complete")
 				}
 			}

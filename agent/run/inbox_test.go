@@ -10,10 +10,10 @@ import (
 )
 
 func TestInboxSnapshotsTheSourceAndStopsAtTheRequestedMessage(t *testing.T) {
-	first := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("first")), Payload: controlValue(EncodePayload(1))}))
-	second := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("second")), Payload: controlValue(EncodePayload(2))}))
+	first := must(NewSignal(SignalConfig{ID: must(ParseSignalID("first")), Payload: must(EncodePayload(1))}))
+	second := must(NewSignal(SignalConfig{ID: must(ParseSignalID("second")), Payload: must(EncodePayload(2))}))
 	source := []Message{first, second}
-	inbox := controlValue(NewInbox(source...))
+	inbox := must(NewInbox(source...))
 	source[0], source[1] = source[1], source[0]
 	if inbox.Len() != 2 || !inbox.At(1).(Signal).equal(second) {
 		t.Fatal("source mutation changed the inbox")
@@ -54,8 +54,8 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 		}
 		return Continue(1)
 	}}
-	program := controlValue(rt.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
-	handle := controlValue(rt.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	program := must(rt.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+	handle := must(rt.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	receive := func() Inbox {
 		t.Helper()
 		select {
@@ -71,7 +71,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 		window := receive()
 		var batch []Signal
 		for i := start; i < end; i++ {
-			batch = append(batch, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("signal-%d", i))), Payload: controlValue(EncodePayload(i))})))
+			batch = append(batch, must(NewSignal(SignalConfig{ID: must(ParseSignalID(fmt.Sprintf("signal-%d", i))), Payload: must(EncodePayload(i))})))
 		}
 		if accepted, err := handle.DeliverSignals(ctx, batch...); err != nil || !accepted {
 			t.Fatalf("signal delivery: %t, %v", accepted, err)
@@ -86,10 +86,10 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 	}
 	second := deliver(6, 9)
 	close(resume)
-	if output := controlValue(controlValue(handle.Await(ctx)).Output()); output != 8 {
+	if output := must(must(handle.Await(ctx)).Output()); output != 8 {
 		t.Fatalf("last signal = %d", output)
 	}
-	history := controlValue(rt.History(ctx, handle.ID()))
+	history := must(rt.History(ctx, handle.ID()))
 	var consumed []Inbox
 	if _, err := history.Walk(func(entry Entry, inbox Inbox) error {
 		if inbox.Len() != 0 {
@@ -110,7 +110,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 			t.Fatalf("second step received %d signals", window.Len())
 		}
 		for index, message := range window.All {
-			if controlValue(message.(Signal).Payload().Decode[int]()) != index+1 {
+			if must(message.(Signal).Payload().Decode[int]()) != index+1 {
 				t.Fatal("retained delivery changed")
 			}
 		}
@@ -119,7 +119,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 		t.Fatalf("walk consumed %d signals", len(consumed))
 	}
 	for index, window := range consumed {
-		if window.Len() != 1 || controlValue(window.At(0).(Signal).Payload().Decode[int]()) != index+1 {
+		if window.Len() != 1 || must(window.At(0).(Signal).Payload().Decode[int]()) != index+1 {
 			t.Fatal("retained visitor window changed")
 		}
 	}
@@ -128,18 +128,18 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 func TestCheckpointForksAppendIndependently(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	tree := controlValue(log.fold(nil))
+	tree := must(log.fold(nil))
 	for _, id := range []string{"a", "b", "c"} {
-		message := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(id)), Payload: started.Input})), At: started.At}
+		message := SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID(id)), Payload: started.Input})), At: started.At}
 		if _, err := tree.fold(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: message}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	capture := tree.rootProcess.materialize(ExecutionState{})
 	cut := Log{Root: log.Root, Entries: []Entry{{LSN: tree.head + 1, Epoch: tree.epoch, Record: Checkpoint{Processes: []ProcessCheckpoint{capture}}}}}
-	left, right := controlValue(cut.fold(nil)), controlValue(cut.fold(nil))
+	left, right := must(cut.fold(nil)), must(cut.fold(nil))
 	for index, branch := range []*treeState{left, right} {
-		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("fork-%d", index))), Payload: controlValue(EncodePayload(index))}))
+		signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID(fmt.Sprintf("fork-%d", index))), Payload: must(EncodePayload(index))}))
 		message := SignalAdmitted{Process: log.Root, Signal: signal, At: started.At}
 		if _, err := branch.fold(Entry{LSN: branch.head + 1, Epoch: branch.epoch, Record: message}); err != nil {
 			t.Fatal(err)
@@ -166,21 +166,21 @@ func TestIdleProcessReleasesConsumedPayload(t *testing.T) {
 
 func partiallyConsumedProcess(t *testing.T, boundary string) (*processState, weak.Pointer[byte]) {
 	t.Helper()
-	tree := controlValue(integrityInitialLog(t).fold(nil))
+	tree := must(integrityInitialLog(t).fold(nil))
 	process := tree.rootProcess
 	started := process.started
 	process.execution = &boundaryExecution{}
-	large := controlValue(EncodePayload(strings.Repeat("x", 64<<10)))
+	large := must(EncodePayload(strings.Repeat("x", 64<<10)))
 	for index, payload := range []Payload{large, started.Input, started.Input} {
-		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("signal-%d", index))), Payload: payload}))
+		signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID(fmt.Sprintf("signal-%d", index))), Payload: payload}))
 		message := SignalAdmitted{Process: started.Process, Signal: signal, At: started.At}
 		if _, err := tree.fold(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: message}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	transition := controlValue(Continue(1))
+	transition := must(Continue(1))
 	if boundary == "wait" {
-		transition = controlValue(Yield(1, nil, kernelWait()))
+		transition = must(Yield(1, nil, kernelWait()))
 	}
 	step := Stepped{Process: started.Process, Step: 1, Delivered: 3, Transition: transition, At: started.At}
 	if _, err := tree.fold(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: step}); err != nil {
@@ -213,11 +213,11 @@ func emptyVisitorWindow(t *testing.T) (Inbox, weak.Pointer[byte]) {
 	t.Helper()
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	large := controlValue(EncodePayload(strings.Repeat("x", 64<<10)))
-	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("deferred")), Payload: large}))
+	large := must(EncodePayload(strings.Repeat("x", 64<<10)))
+	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("deferred")), Payload: large}))
 	log = integrityAppend(log,
 		SignalAdmitted{Process: log.Root, Signal: signal, At: started.At},
-		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: started.At})
+		Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: started.At})
 	var window Inbox
 	_, err := log.Walk(func(_ Entry, consumed Inbox) error {
 		window = consumed

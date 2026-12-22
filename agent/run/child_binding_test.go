@@ -13,10 +13,10 @@ func TestStaticChildrenRequireOneBindingPerReference(t *testing.T) {
 		Dispatcher: succeedingDispatcher(&dispatchJournal{}),
 		Revision:   "one",
 	}
-	first := controlValue(build.Bind[int, int](child))
-	independent := controlValue(build.Bind[int, int](child))
+	first := must(build.Bind[int, int](child))
+	independent := must(build.Bind[int, int](child))
 	child.Revision = "two"
-	revised := controlValue(build.Bind[int, int](child))
+	revised := must(build.Bind[int, int](child))
 	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent")}
 	bind := func(children ...Program[Payload, Payload]) (Program[int, int], error) {
 		return build.Bind[int, int](BindingConfig{Definition: parent, Children: children, Revision: "parent"})
@@ -29,8 +29,8 @@ func TestStaticChildrenRequireOneBindingPerReference(t *testing.T) {
 		t.Fatalf("independent bindings for one child reference accepted: valid=%t err=%v", program.Valid(), err)
 	}
 	copied := first
-	original := controlValue(bind(first.Erase(), revised.Erase()))
-	repeated := controlValue(bind(revised.Erase(), copied.Erase(), first.Erase().Erase()))
+	original := must(bind(first.Erase(), revised.Erase()))
+	repeated := must(bind(revised.Erase(), copied.Erase(), first.Erase().Erase()))
 	if original.Ref() != repeated.Ref() {
 		t.Fatal("reordering or repeating a binding changed the parent reference")
 	}
@@ -51,7 +51,7 @@ func TestStaticChildDispatchIsLocalToEachParent(t *testing.T) {
 	defer cancel()
 	check := func(program Program[int, int], wantA, wantB int) {
 		t.Helper()
-		exits := controlValue(runtime.Run(ctx, program, 0))
+		exits := must(runtime.Run(ctx, program, 0))
 		left, right := len(a.snapshot()), len(b.snapshot())
 		if exits != 2 || left != wantA || right != wantB {
 			t.Fatalf("exits=%d calls=(%d, %d), want 2 exits and (%d, %d) calls", exits, left, right, wantA, wantB)
@@ -65,8 +65,8 @@ func TestStaticChildrenResolveDistinctRevisions(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	first := newTypedFixtureDefinition[int](t, "test.leaf")
 	second := newTypedFixtureDefinition[int](t, "test.leaf")
-	one := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: first, Revision: "one"}))
-	two := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: second, Revision: "two"}))
+	one := must(runtime.Build().Bind[int, int](BindingConfig{Definition: first, Revision: "one"}))
+	two := must(runtime.Build().Bind[int, int](BindingConfig{Definition: second, Revision: "two"}))
 	parent := treeFixtureParent(t, runtime, false, Budget{}, two.Erase(), one.Erase(), two.Erase())
 
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
@@ -85,9 +85,9 @@ func TestChildResolutionRejectsWrongResolverRevision(t *testing.T) {
 		return child.Erase(), nil
 	})})
 	leaf := newTypedFixtureDefinition[int](t, "test.leaf")
-	child = controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "one"}))
-	requested := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "two"})).Ref()
-	spec := ChildSpec{Key: controlValue(ParseChildKey("leaf")), Program: requested, Input: controlValue(EncodePayload(1))}
+	child = must(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "one"}))
+	requested := must(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "two"})).Ref()
+	spec := ChildSpec{Key: must(ParseChildKey("leaf")), Program: requested, Input: must(EncodePayload(1))}
 	runRejectedChild(t, runtime, child.Erase(), spec)
 	if leaf.starts != 0 || resolutions != 1 {
 		t.Fatalf("mismatched child: starts=%d resolutions=%d", leaf.starts, resolutions)
@@ -95,22 +95,22 @@ func TestChildResolutionRejectsWrongResolverRevision(t *testing.T) {
 }
 
 func TestChildAdmissionFollowsThePayloadAndTheResolvedContract(t *testing.T) {
-	rt := kernelRuntime(t, Config{})
+	runtime := kernelRuntime(t, Config{})
 	ints := newTypedFixtureDefinition[int](t, "test.ints")
-	numbers := controlValue(rt.Build().Bind[int, int](BindingConfig{Definition: ints, Revision: "r1"}))
+	numbers := must(runtime.Build().Bind[int, int](BindingConfig{Definition: ints, Revision: "r1"}))
 	text := newTypedFixtureDefinition[string](t, "test.string")
-	words := controlValue(rt.Build().Bind[string, string](BindingConfig{Definition: text, Revision: "r1"}))
-	key := controlValue(ParseChildKey("leaf"))
-	valid := controlValue((ChildBinding{Program: numbers.Erase()}).Spec(key, controlValue(EncodePayload(1))))
+	words := must(runtime.Build().Bind[string, string](BindingConfig{Definition: text, Revision: "r1"}))
+	key := must(ParseChildKey("leaf"))
+	valid := must((ChildBinding{Program: numbers.Erase()}).Spec(key, must(EncodePayload(1))))
 	t.Run("different target", func(t *testing.T) {
 		spec := valid
 		spec.Program = words.Ref()
-		runRejectedChild(t, rt, words.Erase(), spec)
+		runRejectedChild(t, runtime, words.Erase(), spec)
 	})
 	t.Run("different value", func(t *testing.T) {
 		spec := valid
-		spec.Input = controlValue(words.Descriptor().EncodeInput("not an integer"))
-		runRejectedChild(t, rt, numbers.Erase(), spec)
+		spec.Input = must(words.Descriptor().EncodeInput("not an integer"))
+		runRejectedChild(t, runtime, numbers.Erase(), spec)
 	})
 	if ints.starts != 0 || text.starts != 0 {
 		t.Fatalf("mismatched contract reached Start: %d integer and %d string starts", ints.starts, text.starts)
@@ -119,7 +119,7 @@ func TestChildAdmissionFollowsThePayloadAndTheResolvedContract(t *testing.T) {
 
 func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Payload], spec ChildSpec) {
 	t.Helper()
-	start := controlValue(NewChildStartEffect(spec))
+	start := must(NewChildStartEffect(spec))
 	parent := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.parent"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{start})
@@ -129,9 +129,9 @@ func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Pay
 		if !ok || err != nil || rejection.Child != child || rejection.Failure.Code() != failureChildRequestInvalid.Code() {
 			return Transition{}, errors.New("expected a rejected child start")
 		}
-		return Complete(1, controlValue(EncodePayload(0)))
+		return Complete(1, must(EncodePayload(0)))
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+	program := must(runtime.Build().Bind[int, int](BindingConfig{
 		Definition: parent, Children: []Program[Payload, Payload]{child}, Revision: "parent", Configuration: spec,
 	}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
@@ -144,11 +144,11 @@ func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Pay
 func TestChildBindingFreezesAuthorityIntoAnAdmittedChildSpec(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
-	capabilities := controlValue(NewCapabilitySet(controlValue(ParseCapability("test.read"))))
+	capabilities := must(NewCapabilitySet(must(ParseCapability("test.read"))))
 	binding := ChildBinding{Program: program.Erase(), Budget: Budget{Steps: NewQuota(3)}, Capabilities: capabilities}
-	key := controlValue(ParseChildKey("child"))
-	input := controlValue(EncodePayload(1))
-	spec := controlValue(binding.Spec(key, input))
+	key := must(ParseChildKey("child"))
+	input := must(EncodePayload(1))
+	spec := must(binding.Spec(key, input))
 	binding.Budget.Steps = NewQuota(9)
 	binding.Capabilities = CapabilitySet{}
 	if !spec.Valid() || spec.Key != key || spec.Program != program.Ref() || spec.Budget.Steps != NewQuota(3) || !spec.Capabilities.Allows(capabilities) || !spec.Input.Equal(input) {
@@ -170,7 +170,7 @@ func TestChildBindingFreezesAuthorityIntoAnAdmittedChildSpec(t *testing.T) {
 			}
 		})
 	}
-	if _, err := binding.Spec(key, controlValue(EncodePayload("wrong contract"))); !errors.Is(err, ErrInvalidPayload) {
+	if _, err := binding.Spec(key, must(EncodePayload("wrong contract"))); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("child binding bypassed its declared input contract: %v", err)
 	}
 }
@@ -179,9 +179,9 @@ func TestDeclaredChildBindingIdentifiesTheProgramAndItsGrant(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	child := treeFixtureProgram(t, runtime, 0, false, false, Budget{}).Erase()
 	other := treeFixtureProgram(t, runtime, 1, false, false, Budget{}).Erase()
-	read := controlValue(NewCapabilitySet(controlValue(ParseCapability("test.read"))))
+	read := must(NewCapabilitySet(must(ParseCapability("test.read"))))
 	parent := func(binding ChildBinding) ProgramRef {
-		return controlValue(runtime.Build().Bind[int, int](BindingConfig{
+		return must(runtime.Build().Bind[int, int](BindingConfig{
 			Definition:    &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent")},
 			Children:      []Program[Payload, Payload]{child, other},
 			Configuration: binding,

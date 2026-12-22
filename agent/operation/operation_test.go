@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-func require[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -22,21 +22,21 @@ func require[T any](value T, err error) T {
 }
 
 func compile[I, O any](runtime *run.Runtime, safety operation.Safety, perform operation.Func[I, O]) run.Program[I, O] {
-	return require(operation.Compile(runtime.Build(), operation.Config[I, O]{
+	return must(operation.Compile(runtime.Build(), operation.Config[I, O]{
 		Name: "test.call", Description: "Make one external call.", Perform: perform, Safety: safety,
 	}))
 }
 
 func start[I, O any](t *testing.T, runtime *run.Runtime, program run.Program[I, O], input I) *run.Handle[O] {
 	t.Helper()
-	return require(runtime.Start(t.Context(), program, run.StartRequest[I]{ID: run.StartID{Scope: "operation", Key: "call"}, Input: input}))
+	return must(runtime.Start(t.Context(), program, run.StartRequest[I]{ID: run.StartID{Scope: "operation", Key: "call"}, Input: input}))
 }
 
 // pendingUnknown waits for the tree to go idle and reports its only Unknown.
 func pendingUnknown(t *testing.T, runtime *run.Runtime, root run.ProcessID) (run.EffectID, bool) {
 	t.Helper()
 	synctest.Wait()
-	process, _ := require(runtime.Inspect(t.Context(), root)).Process(root)
+	process, _ := must(runtime.Inspect(t.Context(), root)).Process(root)
 	for _, pending := range process.PendingEffects {
 		if pending.Outcome.Status() == run.SettlementStatusUnknown {
 			return pending.Request.ID(), true
@@ -53,7 +53,7 @@ func TestCallReceivesItsInputAndCompletesTheProcess(t *testing.T) {
 		return len(request.Input), nil
 	})
 	handle := start(t, runtime, program, []int{7, 8})
-	if output := require(require(handle.Await(t.Context())).Output()); output != 2 {
+	if output := must(must(handle.Await(t.Context())).Output()); output != 2 {
 		t.Fatalf("output = %d", output)
 	}
 	if identity != (run.EffectID{Process: handle.ID(), Step: 1}) {
@@ -77,7 +77,7 @@ func TestBudgetIsExactlyWhatOneCallConsumes(t *testing.T) {
 			program := compile(runtime, operation.AtMostOnce, func(_ context.Context, request operation.Request[string]) (string, error) {
 				return request.Input, nil
 			})
-			if status := require(start(t, runtime, program, "work").Await(t.Context())).Termination().Status(); status != sample.status {
+			if status := must(start(t, runtime, program, "work").Await(t.Context())).Termination().Status(); status != sample.status {
 				t.Fatalf("status = %s, want %s", status, sample.status)
 			}
 		})
@@ -111,7 +111,7 @@ func TestSafetyDecidesWhatAnErrorProves(t *testing.T) {
 				if test.code == "" {
 					return
 				}
-				failure, present := require(handle.Await(t.Context())).Termination().Failure()
+				failure, present := must(handle.Await(t.Context())).Termination().Failure()
 				if !present || failure.Kind() != run.FailureKindExternal || failure.Code() != test.code {
 					t.Fatalf("failure = %v", failure)
 				}
@@ -143,7 +143,7 @@ func TestOnlyARepeatableCallReplaysUnderItsIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if output := require(require(handle.Await(t.Context())).Output()); output != "accepted" {
+			if output := must(must(handle.Await(t.Context())).Output()); output != "accepted" {
 				t.Fatalf("output = %q", output)
 			}
 			if len(attempts) != 2 || attempts[0] != attempts[1] {
@@ -168,7 +168,7 @@ func TestOutputContractHoldsForCallsAndHostResolutions(t *testing.T) {
 			t.Fatal("an executed call with an invalid output became a definite outcome")
 		}
 		resolve := func(value string) error {
-			return handle.ResolveUnknownEffect(t.Context(), effect, require(run.NewSettlement(run.SettlementStatusSucceeded, require(run.EncodePayload(value)))))
+			return handle.ResolveUnknownEffect(t.Context(), effect, must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.EncodePayload(value)))))
 		}
 		if err := resolve("undeclared"); !errors.Is(err, run.ErrInvalidPayload) {
 			t.Fatalf("resolution outside the output schema: %v", err)
@@ -176,7 +176,7 @@ func TestOutputContractHoldsForCallsAndHostResolutions(t *testing.T) {
 		if err := resolve("high"); err != nil {
 			t.Fatal(err)
 		}
-		if output := require(require(handle.Await(t.Context())).Output()); output != "high" {
+		if output := must(must(handle.Await(t.Context())).Output()); output != "high" {
 			t.Fatalf("output = %q", output)
 		}
 	})
@@ -217,7 +217,7 @@ func TestStoppedWriterSettlesOnlyWhatTheCallEstablished(t *testing.T) {
 					t.Fatal(err)
 				}
 				replacement := conformancetest.Runtime(t, run.Config{Store: store})
-				recovered := require(replacement.Recover(t.Context(), compile(replacement, operation.ReadOnly, read), handle.ID()))
+				recovered := must(replacement.Recover(t.Context(), compile(replacement, operation.ReadOnly, read), handle.ID()))
 				effect, unknown := pendingUnknown(t, replacement, recovered.ID())
 				if unknown != test.repeated {
 					t.Fatalf("unknown = %t", unknown)
@@ -230,7 +230,7 @@ func TestStoppedWriterSettlesOnlyWhatTheCallEstablished(t *testing.T) {
 						t.Fatalf("attempts = %v", attempts)
 					}
 				}
-				result := require(recovered.Await(t.Context()))
+				result := must(recovered.Await(t.Context()))
 				if failure, failed := result.Termination().Failure(); failed != test.failed || failed && failure.Message() != denied.Error() {
 					t.Fatalf("failure = %v", failure)
 				}
@@ -250,7 +250,7 @@ func TestCancelingAReadLeavesNothingUnknown(t *testing.T) {
 		if err := handle.Cancel(t.Context(), run.Cancellation{Target: handle.ID(), Reason: "no longer needed"}); err != nil {
 			t.Fatal(err)
 		}
-		if status := require(handle.Await(t.Context())).Termination().Status(); status != run.StatusCanceled {
+		if status := must(handle.Await(t.Context())).Termination().Status(); status != run.StatusCanceled {
 			t.Fatalf("status = %s", status)
 		}
 		if _, unknown := pendingUnknown(t, runtime, handle.ID()); unknown {
@@ -260,18 +260,18 @@ func TestCancelingAReadLeavesNothingUnknown(t *testing.T) {
 }
 
 func TestCallRequiresItsDeclaredCapabilities(t *testing.T) {
-	capabilities := require(run.NewCapabilitySet(require(run.ParseCapability("test.write"))))
+	capabilities := must(run.NewCapabilitySet(must(run.ParseCapability("test.write"))))
 	for _, granted := range []run.CapabilitySet{{}, capabilities} {
 		runtime := conformancetest.Runtime(t, run.Config{Capabilities: granted})
 		calls := 0
-		program := require(operation.Compile(runtime.Build(), operation.Config[int, int]{
+		program := must(operation.Compile(runtime.Build(), operation.Config[int, int]{
 			Name: "test.write", Description: "Write once.", RequiredCapabilities: capabilities,
 			Perform: func(_ context.Context, request operation.Request[int]) (int, error) {
 				calls++
 				return request.Input, nil
 			},
 		}))
-		status := require(start(t, runtime, program, 1).Await(t.Context())).Termination().Status()
+		status := must(start(t, runtime, program, 1).Await(t.Context())).Termination().Status()
 		if want := granted.Allows(capabilities); (status == run.StatusCompleted) != want || (calls == 1) != want {
 			t.Fatalf("granted %v: status %s after %d calls", granted.Values(), status, calls)
 		}
@@ -300,30 +300,30 @@ func TestDeclarationIdentifiesThePolicyAndRejectsIncompleteConfigs(t *testing.T)
 func TestStepAcceptsOnlyTheCompletionOfItsCall(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	definition := compile(runtime, operation.AtMostOnce, func(context.Context, operation.Request[string]) (int, error) { return 0, nil }).Definition()
-	root := require(run.ParseProcessID("root"))
+	root := must(run.ParseProcessID("root"))
 	first := run.Turn{Process: root, Step: 1}
-	output := require(run.EncodePayload(7))
-	succeeded := require(run.NewSettlement(run.SettlementStatusSucceeded, output))
+	output := must(run.EncodePayload(7))
+	succeeded := must(run.NewSettlement(run.SettlementStatusSucceeded, output))
 	refusal := run.NewFailureClassification(run.FailureKindExternal, "test.refused").Failure("refused")
 	answer := func(index uint32, outcome run.Settlement) run.Message {
 		return run.Completion{Effect: first.EffectID(index), Outcome: outcome}
 	}
 	step := func(messages ...run.Message) (run.Transition, error) {
-		execution := require(definition.Start(require(run.EncodePayload("input"))))
-		require(execution.Step(t.Context(), first))
-		return execution.Step(t.Context(), run.Turn{Process: root, Step: 2, Messages: require(run.NewInbox(messages...))})
+		execution := must(definition.Start(must(run.EncodePayload("input"))))
+		must(execution.Step(t.Context(), first))
+		return execution.Step(t.Context(), run.Turn{Process: root, Step: 2, Messages: must(run.NewInbox(messages...))})
 	}
-	if value, completed := require(step(answer(0, succeeded))).Output(); !completed || !value.Equal(output) {
+	if value, completed := must(step(answer(0, succeeded))).Output(); !completed || !value.Equal(output) {
 		t.Fatalf("completed=%t output=%s", completed, value.JSON())
 	}
-	if failure, failed := require(step(answer(0, require(run.NewFailedSettlement(refusal, run.Payload{}))))).Failure(); !failed || failure != refusal {
+	if failure, failed := must(step(answer(0, must(run.NewFailedSettlement(refusal, run.Payload{}))))).Failure(); !failed || failure != refusal {
 		t.Fatalf("failed=%t failure=%v", failed, failure)
 	}
 	for name, messages := range map[string][]run.Message{
 		"no answer":    nil,
 		"two answers":  {answer(0, succeeded), answer(1, succeeded)},
 		"other effect": {answer(1, succeeded)},
-		"signal":       {require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("unexpected")), Payload: output}))},
+		"signal":       {must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("unexpected")), Payload: output}))},
 	} {
 		if _, err := step(messages...); !errors.Is(err, operation.ErrInvalidProtocol) {
 			t.Errorf("%s: %v", name, err)
@@ -334,21 +334,21 @@ func TestStepAcceptsOnlyTheCompletionOfItsCall(t *testing.T) {
 func TestDefinitionReplaysItsOnlyCall(t *testing.T) {
 	program := compile(conformancetest.Runtime(t, run.Config{}), operation.ReadOnly, func(context.Context, operation.Request[int]) (int, error) { return 0, nil })
 	definition := program.Definition()
-	process := require(run.ParseProcessID("operation-test"))
+	process := must(run.ParseProcessID("operation-test"))
 	first := run.Turn{Process: process, Step: 1}
 	completion := func(effect run.EffectID) run.Completion {
-		return run.Completion{Effect: effect, Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, require(run.EncodePayload(9))))}
+		return run.Completion{Effect: effect, Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.EncodePayload(9))))}
 	}
 	second := func(messages ...run.Message) run.Turn {
-		return run.Turn{Process: process, Step: 2, Messages: require(run.NewInbox(messages...))}
+		return run.Turn{Process: process, Step: 2, Messages: must(run.NewInbox(messages...))}
 	}
-	input := require(run.EncodePayload(1))
-	execution := require(definition.Start(input))
-	require(execution.Step(t.Context(), first))
-	state := require(execution.Snapshot())
+	input := must(run.EncodePayload(1))
+	execution := must(definition.Start(input))
+	must(execution.Step(t.Context(), first))
+	state := must(execution.Snapshot())
 	waiting := runtest.RestorePoint(input, state, process, first.EffectID(0).Position())
 	conformancetest.CheckRestoreCancellation(t, definition, waiting)
-	external := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("external")), Payload: input}))
+	external := must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("external")), Payload: input}))
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{
 		Definition: definition, Input: input, InitialTurn: first, FollowingTurns: []run.Turn{second(completion(first.EffectID(0)))},
 		RestoredCases: []runtest.ExecutionConformanceCase{{Name: "awaiting the call", Point: waiting, Turn: second(completion(first.EffectID(0)))}},
@@ -365,7 +365,7 @@ func TestDefinitionReplaysItsOnlyCall(t *testing.T) {
 	}
 	for _, raw := range []string{`null`, `{"call":"operation-test/1/0"}`} {
 		point := waiting
-		point.State = require(run.NewExecutionState(state.Kind(), require(run.ParsePayload([]byte(raw)))))
+		point.State = must(run.NewExecutionState(state.Kind(), must(run.ParsePayload([]byte(raw)))))
 		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, operation.ErrInvalidExecutionState) {
 			t.Errorf("restored state %s: %v", raw, err)
 		}

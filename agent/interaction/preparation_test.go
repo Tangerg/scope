@@ -14,7 +14,7 @@ import (
 )
 
 func TestSentInputCannotRewriteReplay(t *testing.T) {
-	d := mustValue(newDefinition(Config{Name: "test.sent", Description: "Preserve the retained replay."}))
+	d := must(newDefinition(Config{Name: "test.sent", Description: "Preserve the retained replay."}))
 	action := chat.NewAssistantMessage()
 	if err := action.Metadata.Set("provider/server_tools", []string{"search"}); err != nil {
 		t.Fatal(err)
@@ -38,8 +38,8 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 				if _, err := (ContextInvocation{offered: &m, definition: d}).RequestFor(candidate); !errors.Is(err, chat.ErrContextReplay) {
 					t.Errorf("projected an incompatible request: %v", err)
 				}
-				effect := mustValue((effectEnvelope{Preparation: &preparationDispatch{Sequence: 1, Context: wholeContext(m.context.Input)}}).effect(unrepeatable))
-				forged := mustValue(d.settlePreparedContext(messages, candidate, nil))
+				effect := must((effectEnvelope{Preparation: &preparationDispatch{Sequence: 1, Context: wholeContext(m.context.Input)}}).effect(unrepeatable))
+				forged := must(d.settlePreparedContext(messages, candidate, nil))
 				if err := d.ValidateResolution(effect, m, run.Settlement{}, forged); !errors.Is(err, chat.ErrContextReplay) {
 					t.Errorf("admitted an incompatible settlement: %v", err)
 				}
@@ -51,12 +51,12 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 				}
 				return 2, nil
 			})
-			budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{Counter: counter, ContextTokens: 2, OutputReserve: 1}))
+			budget := must(chat.NewRequestBudget(chat.RequestBudgetConfig{Counter: counter, ContextTokens: 2, OutputReserve: 1}))
 			reducer := ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 				reduced = true
 				return prepared, nil
 			})
-			preparer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
+			preparer := must(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
 			if _, err := preparer.PrepareContext(t.Context(), ContextInvocation{offered: &m, definition: d}); !errors.Is(err, chat.ErrContextReplay) {
 				t.Errorf("budget missed replay violation: %v", err)
 			}
@@ -66,9 +66,9 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 
 func TestPreparationAndModelDispatchOnlyCarryTheirOwnInputs(t *testing.T) {
 	request := testInput()
-	messages := mustValue(run.EncodePayload(request)).JSON()
+	messages := must(run.EncodePayload(request)).JSON()
 	decode := func(op operation, field string) error {
-		_, err := decodeEffect(mustValue(run.ParsePayload([]byte(fmt.Sprintf(`{"%s":{"model_call_sequence":1,%s}}`, op, field)))))
+		_, err := decodeEffect(must(run.ParsePayload([]byte(fmt.Sprintf(`{"%s":{"model_call_sequence":1,%s}}`, op, field)))))
 		return err
 	}
 	for _, op := range []operation{operationPrepare, operationModelCall} {
@@ -95,22 +95,22 @@ func TestPreparationAndModelDispatchOnlyCarryTheirOwnInputs(t *testing.T) {
 	sent := request.view()
 	sent.Tools = []tool.Definition{scriptTool{name: "unbound"}.Definition()}
 	value := invalidResult{Prepared: replacement{Messages: request.Messages, Request: sent}}
-	if _, err := operationPrepare.readResult(mustValue(run.EncodePayload(value))); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := operationPrepare.readResult(must(run.EncodePayload(value))); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("a sent request supplied its own tools: %v", err)
 	}
 }
 
 func TestPreparationResolvesOnlyBoundTools(t *testing.T) {
-	tools := mustValue(NewToolSet(ToolSetConfig{
+	tools := must(NewToolSet(ToolSetConfig{
 		Entries: []ToolEntry{
 			{Tool: scriptTool{name: "eager"}},
 			{Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred},
 		},
 		Discovery: DiscoveryConfig{Mode: chat.ToolDiscoveryHosted},
 	}))
-	d := mustValue(newDefinition(Config{Name: "test.preparation", Description: "Inspect the bound directory.", Tools: tools}))
+	d := must(newDefinition(Config{Name: "test.preparation", Description: "Inspect the bound directory.", Tools: tools}))
 	var calls int
-	backend := dispatcher{definition: d, contextPreparer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+	bound := dispatcher{definition: d, contextPreparer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 		calls++
 		original := invocation.Request()
 		if len(original.Tools) != 1 || original.Discovery == nil || len(original.Discovery.Deferred) != 1 {
@@ -131,15 +131,15 @@ func TestPreparationResolvesOnlyBoundTools(t *testing.T) {
 			Provider: "fixture", Kind: chat.ToolDiscoveryOutput, Wire: []byte(`{}`),
 			ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{name}},
 		})))
-		current, err := d.Start(mustValue(run.EncodePayload(input)))
+		current, err := d.Start(must(run.EncodePayload(input)))
 		if name == "unbound" {
 			if !errors.Is(err, ErrInvalidProtocol) {
 				t.Fatalf("a conversation disclosed an unbound tool: %v", err)
 			}
 			continue
 		}
-		request := mustValue(current.(*execution).state.nextModelRequest())
-		outcome := mustValue(backend.prepareContext(t.Context(), run.EffectRequest{}, request))
+		request := must(current.(*execution).state.nextModelRequest())
+		outcome := must(bound.prepareContext(t.Context(), run.EffectRequest{}, request))
 		if outcome.Status() != run.SettlementStatusSucceeded || calls != 1 {
 			t.Fatalf("bound tool lost during preparation: %d calls, %v", calls, outcome)
 		}
@@ -152,7 +152,7 @@ func BenchmarkContextPreparation(b *testing.B) {
 		for i := range tools {
 			tools[i] = scriptTool{name: fmt.Sprintf("read%d", i)}
 		}
-		d := mustValue(newDefinition(Config{Name: "test.preparation", Description: "Settle the prepared context.", Tools: toolSetTest(b, tools...)}))
+		d := must(newDefinition(Config{Name: "test.preparation", Description: "Settle the prepared context.", Tools: toolSetTest(b, tools...)}))
 		input := testInput()
 		m := modelRequest{sequence: 1, context: workingContext{Input: input}}
 		for _, replacement := range []bool{false, true} {
@@ -198,14 +198,14 @@ func TestModelEffectFitsWhenRetainedAndTemporaryRequestsEachFit(t *testing.T) {
 			return finalResponse("done"), nil
 		})),
 	})
-	handle := mustValue(runtime.Start(t.Context(), program, run.StartRequest[Input]{
+	handle := must(runtime.Start(t.Context(), program, run.StartRequest[Input]{
 		ID:    run.StartID{Scope: "test", Key: "one-shot"},
 		Input: Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(retained))}},
 	}))
 	if awaitOutput(t, handle).ModelResponse.Text() != "done" {
 		t.Fatal("missing final answer")
 	}
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	if err := runtime.VerifyRecovery(t.Context(), program, log); err != nil {
 		t.Fatal(err)
 	}
@@ -213,15 +213,15 @@ func TestModelEffectFitsWhenRetainedAndTemporaryRequestsEachFit(t *testing.T) {
 	if len(intents) != 2 {
 		t.Fatalf("got %d effects", len(intents))
 	}
-	call := mustValue(DecodeDispatchIntent(intents[1].Effect)).(ModelCallIntent)
-	sent, _ := mustValue(ProjectHistory(log, program.Ref())).ModelRequest(intents[1].ID)
+	call := must(DecodeDispatchIntent(intents[1].Effect)).(ModelCallIntent)
+	sent, _ := must(ProjectHistory(log, program.Ref())).ModelRequest(intents[1].ID)
 	if call.PreparedBy != intents[0].ID.Position() || len(sent.Messages) != 1 || sent.Messages[0].Text() != temporary {
 		t.Fatal("the log did not identify the applied request")
 	}
 }
 
 func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
-	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
+	tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
 		{Tool: scriptTool{name: "lookup", discover: discoveryFromSearch}},
 		{Tool: scriptTool{name: "hidden", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 			return tool.Result{Output: tool.NewTextOutput("found")}, nil
@@ -249,13 +249,13 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 			return finalResponse("done"), nil
 		})),
 	})
-	handle := mustValue(runtime.Start(t.Context(), program, run.StartRequest[Input]{
+	handle := must(runtime.Start(t.Context(), program, run.StartRequest[Input]{
 		ID: run.StartID{Scope: "test", Key: "retained"}, Input: searchHistory(1),
 	}))
 	if awaitOutput(t, handle).ModelResponse.Text() != "done" {
 		t.Fatal("missing final answer")
 	}
-	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	log := must(runtime.History(t.Context(), handle.ID()))
 	if err := runtime.VerifyRecovery(t.Context(), program, log); err != nil {
 		t.Fatal(err)
 	}
@@ -267,12 +267,12 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == intents[0].ID {
 			prefix := log
 			prefix.Entries = prefix.Entries[:index+1]
-			if results := mustValue(ProjectHistory(prefix, program.Ref())).SettledResults(); len(results) != 0 {
+			if results := must(ProjectHistory(prefix, program.Ref())).SettledResults(); len(results) != 0 {
 				t.Fatal("preparation alone produced a tool round")
 			}
 		}
 	}
-	rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
+	rounds := must(ProjectHistory(log, program.Ref())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Reference != intents[2].ID {
 		t.Fatal("missing tool attribution after applying the one-time request")
 	}
@@ -283,14 +283,14 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 		{"future preparation", func(m *modelDispatch) { m.PreparedBy = intents[3].ID.Position() }},
 		{"different sequence", func(m *modelDispatch) { m.Sequence++ }},
 		{"tool omitted from offer", func(m *modelDispatch) {
-			offered := mustValue(decodeEffect(intents[0].Effect.Payload())).Preparation.Context.Offering
+			offered := must(decodeEffect(intents[0].Effect.Payload())).Preparation.Context.Offering
 			m.Context.Offering = &offering{Tools: offered.Tools[:1]}
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			call := mustValue(decodeEffect(intents[1].Effect.Payload())).ModelCall
+			call := must(decodeEffect(intents[1].Effect.Payload())).ModelCall
 			test.change(call)
-			replacement := mustValue((effectEnvelope{ModelCall: call}).effect(unrepeatable))
+			replacement := must((effectEnvelope{ModelCall: call}).effect(unrepeatable))
 			assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intents[1].ID, replacement))
 		})
 	}

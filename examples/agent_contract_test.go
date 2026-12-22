@@ -22,7 +22,7 @@ import (
 
 const contractBuild = "cross-strategy-contract"
 
-func contractValue[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -44,7 +44,7 @@ func (c *contractResolver) Resolve(reference run.ProgramRef) (run.Program[run.Pa
 
 func contractInteraction(build run.Build, config interaction.Config, model chat.Model) run.Program[interaction.Input, interaction.Output] {
 	config.Model = interaction.CallModel(model)
-	return contractValue(interaction.Compile(build, config))
+	return must(interaction.Compile(build, config))
 }
 
 func contractText(text string) *chat.Response {
@@ -76,42 +76,42 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			defer cancel()
 			store := run.NewMemoryStore()
 			resolver := new(contractResolver)
-			runtime := contractValue(run.New(ctx, run.Config{Store: store, Build: contractBuild, ProgramResolver: resolver}))
+			runtime := must(run.New(ctx, run.Config{Store: store, Build: contractBuild, ProgramResolver: resolver}))
 			defer runtime.Close(context.WithoutCancel(ctx))
 			build := runtime.Build()
-			schema := contractValue(jsonschema.For[string]())
-			gate := contractValue(coordination.CompileInputGate[string, run.Payload](build, coordination.InputGateConfig{Name: "contract.winner", Description: "Wait for explicit completion.", AnswerSchema: schema}))
+			schema := must(jsonschema.For[string]())
+			gate := must(coordination.CompileInputGate[string, run.Payload](build, coordination.InputGateConfig{Name: "contract.winner", Description: "Wait for explicit completion.", AnswerSchema: schema}))
 			var loserCalls atomic.Int32
 			loser := contractInteraction(build, interaction.Config{Name: "contract.loser", Description: "Retain an unknown remote outcome.", MaxModelCalls: run.NewQuota(1)}, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 				loserCalls.Add(1)
 				return nil, errors.New("remote result lost")
 			}))
-			race := contractValue(coordination.CompileFirstSuccess(build, coordination.FirstSuccessConfig{Name: "contract.competition", Description: "Drain every candidate before publishing a winner.", MaxCandidates: 2, Revision: "accept-completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
+			race := must(coordination.CompileFirstSuccess(build, coordination.FirstSuccessConfig{Name: "contract.competition", Description: "Drain every candidate before publishing a winner.", MaxCandidates: 2, Revision: "accept-completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 			childBudget := run.Budget{Steps: run.NewQuota(16), Effects: run.NewQuota(8), Messages: run.NewQuota(16)}
 			candidates := []run.ChildSpec{
-				{Key: contractValue(run.ParseChildKey("winner")), Program: gate.Ref(), Input: contractValue(run.EncodePayload("finish")), Budget: childBudget},
-				{Key: contractValue(run.ParseChildKey("loser")), Program: loser.Ref(), Input: contractValue(run.EncodePayload(interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run"))}})), Budget: childBudget},
+				{Key: must(run.ParseChildKey("winner")), Program: gate.Ref(), Input: must(run.EncodePayload("finish")), Budget: childBudget},
+				{Key: must(run.ParseChildKey("loser")), Program: loser.Ref(), Input: must(run.EncodePayload(interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run"))}})), Budget: childBudget},
 			}
-			prepare := contractValue(workflow.Transform("candidates", func(struct{}) ([]run.ChildSpec, error) { return candidates, nil }))
-			call := contractValue(workflow.Call("race", run.ChildBinding{Program: race.Erase(), Budget: run.Budget{Steps: run.NewQuota(64), Effects: run.NewQuota(48), Messages: run.NewQuota(64)}}))
-			delegate := contractValue(workflow.Compile[struct{}, coordination.FirstSuccessResult](build, workflow.Config{Name: "contract.composite", Description: "Publish a drained competition result.", Stages: []workflow.Stage{prepare, call}, Revision: "fixed-candidates"}))
+			prepare := must(workflow.Transform("candidates", func(struct{}) ([]run.ChildSpec, error) { return candidates, nil }))
+			call := must(workflow.Call("race", run.ChildBinding{Program: race.Erase(), Budget: run.Budget{Steps: run.NewQuota(64), Effects: run.NewQuota(48), Messages: run.NewQuota(64)}}))
+			delegate := must(workflow.Compile[struct{}, coordination.FirstSuccessResult](build, workflow.Config{Name: "contract.composite", Description: "Publish a drained competition result.", Stages: []workflow.Stage{prepare, call}, Revision: "fixed-candidates"}))
 			delegateBudget := run.Budget{Steps: run.NewQuota(96), Effects: run.NewQuota(80), Messages: run.NewQuota(96)}
 			var rootCalls atomic.Int32
 			var program run.Program[run.Payload, run.Payload]
 			var input run.Payload
 			if strategy == "interaction" {
-				binding := contractValue(interaction.NewDelegate(interaction.DelegateConfig{Name: "delegate", Description: "Run the composite delegate.", Child: run.ChildBinding{Program: delegate.Erase(), Budget: delegateBudget}}))
+				binding := must(interaction.NewDelegate(interaction.DelegateConfig{Name: "delegate", Description: "Run the composite delegate.", Child: run.ChildBinding{Program: delegate.Erase(), Budget: delegateBudget}}))
 				program = contractInteraction(build, interaction.Config{Name: "contract.parent", Description: "Continue only after delegate quiescence.", MaxModelCalls: run.NewQuota(2), Delegates: []interaction.Delegate{binding}}, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 					if rootCalls.Add(1) == 1 {
 						return contractToolCall("delegate", `{}`), nil
 					}
 					return contractText("drained"), nil
 				})).Erase()
-				input = contractValue(run.EncodePayload(interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run delegate"))}}))
+				input = must(run.EncodePayload(interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run delegate"))}}))
 			} else {
-				done := contractValue(planning.NewCondition("world.done", planning.TruthTrue))
-				action := contractValue(planning.NewAction(planning.ActionConfig{Name: "action.delegate", Description: "Run the composite delegate.", Effects: []planning.Condition{done}}))
-				sensor := contractValue(operation.Compile(build, operation.Config[struct{}, planning.WorldState]{
+				done := must(planning.NewCondition("world.done", planning.TruthTrue))
+				action := must(planning.NewAction(planning.ActionConfig{Name: "action.delegate", Description: "Run the composite delegate.", Effects: []planning.Condition{done}}))
+				sensor := must(operation.Compile(build, operation.Config[struct{}, planning.WorldState]{
 					Name: "contract.sensor", Description: "Report completion after the first observation.", Safety: operation.ReadOnly,
 					Perform: func(context.Context, operation.Request[struct{}]) (planning.WorldState, error) {
 						if rootCalls.Add(1) > 1 {
@@ -121,11 +121,11 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 					},
 				}))
 				binding := planning.ActionBinding{Action: action, Child: run.ChildBinding{Program: delegate.Erase(), Budget: delegateBudget}}
-				program = contractValue(planning.Compile[struct{}](build, planning.Config{Name: "contract.parent", Description: "Sense only after child quiescence.", Goal: contractValue(planning.NewGoal(planning.GoalConfig{Name: "goal.done", Description: "Complete the task.", Conditions: []planning.Condition{done}})), Actions: []planning.ActionBinding{binding}, Planner: goap.New(goap.Config{}), MaxActionAttempts: run.NewQuota(2), Revision: "sense-after-child", Sensor: run.ChildBinding{Program: sensor.Erase()}})).Erase()
-				input = contractValue(run.EncodePayload(struct{}{}))
+				program = must(planning.Compile[struct{}](build, planning.Config{Name: "contract.parent", Description: "Sense only after child quiescence.", Goal: must(planning.NewGoal(planning.GoalConfig{Name: "goal.done", Description: "Complete the task.", Conditions: []planning.Condition{done}})), Actions: []planning.ActionBinding{binding}, Planner: goap.New(goap.Config{}), MaxActionAttempts: run.NewQuota(2), Revision: "sense-after-child", Sensor: run.ChildBinding{Program: sensor.Erase()}})).Erase()
+				input = must(run.EncodePayload(struct{}{}))
 			}
 			resolver.programs = []run.Program[run.Payload, run.Payload]{gate.Erase(), loser.Erase()}
-			handle := contractValue(runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input}))
+			handle := must(runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input}))
 			unknown := awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
 				settled, ok := record.(run.EffectSettled)
 				return ok && settled.Outcome.Status() == run.SettlementStatusUnknown
@@ -134,7 +134,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 				step, ok := record.(run.Stepped)
 				return ok && len(step.Transition.Waits()) > 0
 			})
-			view := contractValue(runtime.Inspect(ctx, handle.ID()))
+			view := must(runtime.Inspect(ctx, handle.ID()))
 			for _, process := range view.Processes {
 				if process.Program == gate.Ref() {
 					owner, ok := runtime.Process(process.ID)
@@ -150,7 +150,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 				control, ok := record.(run.ChildCanceled)
 				return ok && control.Process == unknown.ID.Process
 			})
-			result := contractValue(handle.Await(ctx))
+			result := must(handle.Await(ctx))
 			if result.Termination().Status() != run.StatusCompleted || rootCalls.Load() != 2 || loserCalls.Load() != 1 {
 				t.Fatalf("drained result=%v root=%d loser=%d", result.Termination(), rootCalls.Load(), loserCalls.Load())
 			}

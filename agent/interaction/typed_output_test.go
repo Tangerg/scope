@@ -17,7 +17,7 @@ func ExampleTypedOutput() {
 	type value struct {
 		Answer int `json:"answer"`
 	}
-	format := exampleValue(chatclient.JSONSchema[value](chatclient.JSONSchemaConfig{Name: "number"}))
+	format := must(chatclient.JSONSchema[value](chatclient.JSONSchemaConfig{Name: "number"}))
 	var calls int
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		calls++
@@ -40,11 +40,11 @@ func ExampleTypedOutput() {
 		Model: interaction.CallModel(model), MaxModelCalls: run.NewQuota(2),
 	}
 	input := interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("Return the answer."))}}
-	runtime := exampleValue(run.New(ctx, run.Config{Build: "typed-example", Store: run.NewMemoryStore()}))
+	runtime := must(run.New(ctx, run.Config{Build: "typed-example", Store: run.NewMemoryStore()}))
 	defer runtime.Close(ctx)
-	program := exampleValue(interaction.Compile(runtime.Build(), config))
-	output := exampleValue(runtime.Run(ctx, program, input))
-	answer := exampleValue(format.Decode(output.ModelResponse))
+	program := must(interaction.Compile(runtime.Build(), config))
+	output := must(runtime.Run(ctx, program, input))
+	answer := must(format.Decode(output.ModelResponse))
 	fmt.Println(answer.Answer, calls)
 	// Output: 42 2
 }

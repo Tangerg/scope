@@ -11,25 +11,25 @@ import (
 
 func ExampleBuild_Bind() {
 	ctx := context.Background()
-	runtime := exampleValue(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
+	runtime := must(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
 	defer func() {
 		if err := runtime.Close(ctx); err != nil {
 			panic(err)
 		}
 	}()
-	schema := exampleValue(jsonschema.For[string]())
-	descriptor := exampleValue(run.NewDescriptor(run.DescriptorConfig{
+	schema := must(jsonschema.For[string]())
+	descriptor := must(run.NewDescriptor(run.DescriptorConfig{
 		Name: "example.echo", Description: "Return the admitted input.", InputSchema: schema, OutputSchema: schema,
 	}))
-	program := exampleValue(runtime.Build().Bind[string, string](run.BindingConfig{
+	program := must(runtime.Build().Bind[string, string](run.BindingConfig{
 		Definition: echoDefinition{descriptor: descriptor},
 	}))
-	output := exampleValue(runtime.Run(ctx, program, "hello"))
+	output := must(runtime.Run(ctx, program, "hello"))
 	fmt.Println(output)
 	// Output: hello
 }
 
-func exampleValue[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}

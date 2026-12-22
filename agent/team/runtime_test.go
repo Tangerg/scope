@@ -15,23 +15,23 @@ import (
 	"github.com/Tangerg/scope/agent/workflow"
 )
 
-func require[T any](value T, err error) T {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
 	return value
 }
 
-func input(value any) run.Payload { return require(run.EncodePayload(value)) }
+func input(value any) run.Payload { return must(run.EncodePayload(value)) }
 
 func request(key, worker string, value any) TaskRequest {
-	return TaskRequest{Key: require(run.ParseChildKey(key)), Worker: worker, Input: input(value)}
+	return TaskRequest{Key: must(run.ParseChildKey(key)), Worker: worker, Input: input(value)}
 }
 
 func transformed[I, O any](t testing.TB, runtime *run.Runtime, name string, transform workflow.TransformFunc[I, O]) run.Program[run.Payload, run.Payload] {
 	t.Helper()
-	stage := require(workflow.Transform("transform", transform))
-	return require(workflow.Compile[I, O](runtime.Build(), workflow.Config{Name: name, Description: "Execute the configured transformation.", Revision: "test", Stages: []workflow.Stage{stage}})).Erase()
+	stage := must(workflow.Transform("transform", transform))
+	return must(workflow.Compile[I, O](runtime.Build(), workflow.Config{Name: name, Description: "Execute the configured transformation.", Revision: "test", Stages: []workflow.Stage{stage}})).Erase()
 }
 
 func compileTeam(t *testing.T, runtime *run.Runtime, coordinator run.Program[run.Payload, run.Payload], workers ...run.Program[run.Payload, run.Payload]) run.Program[string, string] {
@@ -68,7 +68,7 @@ func awaitTeam(t *testing.T, handle *run.Handle[string]) run.Result[string] {
 }
 
 func completed(value any) run.Termination {
-	data := require(jsonv2.Marshal(struct {
+	data := must(jsonv2.Marshal(struct {
 		Output run.Payload `json:"output"`
 	}{input(value)}))
 	var termination run.Termination
@@ -79,7 +79,7 @@ func completed(value any) run.Termination {
 }
 
 func testTurn(step uint64, messages ...run.Message) run.Turn {
-	return run.Turn{Process: require(run.ParseProcessID("team-test")), Step: step, Messages: require(run.NewInbox(messages...))}
+	return run.Turn{Process: must(run.ParseProcessID("team-test")), Step: step, Messages: must(run.NewInbox(messages...))}
 }
 
 func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {
@@ -90,7 +90,7 @@ func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {
 		if turn.Number == 1 {
 			return Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{request("a", "test.echo", "one"), request("b", "test.echo", "two")}}, nil
 		}
-		if require(turn.State.Decode[string]()) != "working" || len(turn.Workers) != 1 {
+		if must(turn.State.Decode[string]()) != "working" || len(turn.Workers) != 1 {
 			return Decision{}, errors.New("working memory or worker manifest changed")
 		}
 		for _, task := range turn.Tasks {
@@ -106,19 +106,19 @@ func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {
 		}
 		outputA, _ := turn.Tasks[0].Outcome.Output()
 		outputB, _ := turn.Tasks[1].Outcome.Output()
-		return Decision{State: turn.State, Output: input(require(outputA.Decode[string]()) + "," + require(outputB.Decode[string]()))}, nil
+		return Decision{State: turn.State, Output: input(must(outputA.Decode[string]()) + "," + must(outputB.Decode[string]()))}, nil
 	})
 	program := compileTeam(t, runtime, coordinator, worker)
 	handle := startTeam(t, runtime, program)
 	result := awaitTeam(t, handle)
-	if output := require(result.Output()); output != "echo:one,echo:two" {
+	if output := must(result.Output()); output != "echo:one,echo:two" {
 		t.Fatal(output)
 	}
 	log, _, err := store.Load(t.Context(), handle.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	inspection := require(log.Inspect())
+	inspection := must(log.Inspect())
 	if len(inspection.Processes) != 1 {
 		t.Fatal("drained team children remain active")
 	}
@@ -127,7 +127,7 @@ func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {
 func TestTeamControlsWaitForCancellationReceiptAndExit(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	deadline := time.Now().Add(time.Hour)
-	worker := require(coordination.CompileDeadline(runtime.Build(), coordination.DeadlineConfig{Name: "test.slow", Description: "Wait for later."})).Erase()
+	worker := must(coordination.CompileDeadline(runtime.Build(), coordination.DeadlineConfig{Name: "test.slow", Description: "Wait for later."})).Erase()
 	coordinator := transformed(t, runtime, "test.coordinator", func(turn Turn) (Decision, error) {
 		switch turn.Number {
 		case 1:
@@ -149,7 +149,7 @@ func TestTeamControlsWaitForCancellationReceiptAndExit(t *testing.T) {
 	})
 	program := compileTeam(t, runtime, coordinator, worker)
 	result := awaitTeam(t, startTeam(t, runtime, program))
-	if value := require(result.Output()); value != "drained" {
+	if value := must(result.Output()); value != "drained" {
 		t.Fatal(value)
 	}
 }
@@ -174,13 +174,13 @@ func TestTeamValidatesWholeDecisionBeforeStartingAnyTask(t *testing.T) {
 				return Decision{Mode: ModeWait, State: turn.State, Tasks: test.tasks, Controls: test.controls}, nil
 			})
 			program := compileTeam(t, runtime, coordinator, worker)
-			handle := require(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: test.key}, Input: "initial"}))
+			handle := must(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: test.key}, Input: "initial"}))
 			result := awaitTeam(t, handle)
 			failure, failed := result.Termination().Failure()
 			if !failed || failure.Kind() != run.FailureKindContract {
 				t.Fatalf("termination=%+v", result.Termination())
 			}
-			for _, entry := range require(runtime.History(t.Context(), handle.ID())).Entries {
+			for _, entry := range must(runtime.History(t.Context(), handle.ID())).Entries {
 				switch record := entry.Record.(type) {
 				case run.Stepped:
 					for intent := range record.Intents() {
@@ -206,18 +206,18 @@ func TestTaskExitDuringCoordinatorTurnRemainsVisibleToNextTurn(t *testing.T) {
 	})
 	program := compileTeam(t, runtime, coordinator, worker)
 	definition := program.Definition()
-	execution := require(definition.Start(input("initial"))).(*execution)
-	first := require(execution.Step(t.Context(), testTurn(1)))
+	execution := must(definition.Start(input("initial"))).(*execution)
+	first := must(execution.Step(t.Context(), testTurn(1)))
 	spec := childStart(t, first.Effects()[0])
-	coordinatorID := require(testTurn(1).Process.Child(spec.Key))
-	require(execution.Step(t.Context(), testTurn(2, run.Exit{Child: coordinatorID, Termination: completed(Decision{Mode: ModeContinue, State: input("working"), Tasks: []TaskRequest{request("task", "test.worker", "value")}})})))
+	coordinatorID := must(testTurn(1).Process.Child(spec.Key))
+	must(execution.Step(t.Context(), testTurn(2, run.Exit{Child: coordinatorID, Termination: completed(Decision{Mode: ModeContinue, State: input("working"), Tasks: []TaskRequest{request("task", "test.worker", "value")}})})))
 	taskID := execution.state.Tasks[0].Invocation.Process()
 	third := testTurn(3,
 		run.Exit{Child: taskID, Termination: completed("finished")},
 		run.Exit{Child: execution.state.Coordinator.Process(), Termination: completed(Decision{Mode: ModeWait, State: input("working")})},
 	)
-	state := require(execution.Snapshot())
-	transition := require(execution.Step(t.Context(), third))
+	state := must(execution.Snapshot())
+	transition := must(execution.Step(t.Context(), third))
 	if transition.EffectCount() != 1 {
 		t.Fatal("already arrived outcome left team waiting without wake source")
 	}
@@ -232,7 +232,7 @@ func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
 	worker := transformed(t, runtime, "test.worker", func(value string) (string, error) { return value, nil })
 	compiled := compileTeam(t, runtime, coordinator, worker).Definition()
 	for _, raw := range []string{`{"working_state":"initial","turn_number":0}`, `{"turn_number":1,"coordinator":{}}`, `{"working_state":"initial","turn_number":1,"unknown":true}`} {
-		state := require(run.NewExecutionState(executionStateKind, require(run.ParsePayload([]byte(raw)))))
+		state := must(run.NewExecutionState(executionStateKind, must(run.ParsePayload([]byte(raw)))))
 		if _, err := compiled.Restore(t.Context(), runtest.RestorePoint(input("initial"), state, testTurn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("accepted or unclassified %s: %v", raw, err)
 		}

@@ -420,7 +420,7 @@ func TestWorldStateEqualityMatchesKnownTruths(t *testing.T) {
 	a := mustCondition(t, "a", TruthFalse)
 	b := mustCondition(t, "b", TruthTrue)
 	state := mustWorldState(t, a, b)
-	same := planningValue(state.Apply(a))
+	same := must(state.Apply(a))
 	states := []WorldState{
 		{}, mustWorldState(t), state, same,
 		mustWorldState(t, b, a), mustWorldState(t, a), mustWorldState(t, b),
@@ -442,7 +442,7 @@ func TestPlanningIteratorsPreserveOrderAndStopAtTheConsumer(t *testing.T) {
 	first := mustAction(t, ActionConfig{Name: "start", Description: "Prepare.", Effects: []Condition{b, a}})
 	second := mustAction(t, ActionConfig{Name: "finish", Description: "Finish.", Preconditions: []Condition{b, a}, Effects: []Condition{mustCondition(t, "c", TruthTrue)}})
 	input := []Action{first, second}
-	problem := planningValue(NewProblem(WorldState{}, mustGoal(t, b, a), input...))
+	problem := must(NewProblem(WorldState{}, mustGoal(t, b, a), input...))
 	input[0] = Action{}
 	actions := problem.Actions()
 	for candidate := range actions {

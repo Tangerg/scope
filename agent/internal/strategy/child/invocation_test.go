@@ -10,14 +10,14 @@ import (
 )
 
 var (
-	parent    = value(run.ParseProcessID("root"))
-	workerKey = value(run.ParseChildKey("worker"))
-	worker    = value(parent.Child(workerKey))
+	parent    = must(run.ParseProcessID("root"))
+	workerKey = must(run.ParseChildKey("worker"))
+	worker    = must(parent.Child(workerKey))
 	refusal   = run.NewFailureClassification(run.FailureKindExternal, "test.refused").Failure("refused")
 	finished  = decoded(`{"output":"done"}`)
 )
 
-func value[T any](result T, err error) T {
+func must[T any](result T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -46,8 +46,8 @@ func TestInvocationAwaitsExactlyOneAnswerFromItsChild(t *testing.T) {
 			for _, unrelated := range []run.Message{
 				run.Signal{},
 				run.Completion{Effect: run.EffectID{Process: parent, Step: 1}},
-				run.Exit{Child: value(run.ParseProcessID("root/sibling")), Termination: finished},
-				run.StartRejection{Child: value(run.ParseProcessID("other/worker")), Failure: refusal},
+				run.Exit{Child: must(run.ParseProcessID("root/sibling")), Termination: finished},
+				run.StartRejection{Child: must(run.ParseProcessID("other/worker")), Failure: refusal},
 			} {
 				if invocation.Accept(unrelated) || invocation != checkpoint {
 					t.Fatalf("%T answered another child", unrelated)
@@ -68,7 +68,7 @@ func TestInvocationAwaitsExactlyOneAnswerFromItsChild(t *testing.T) {
 }
 
 func TestSnapshotNeedsOnlyTheStrategyKeyToNameAnOpenChild(t *testing.T) {
-	wire := value(jsonv2.Marshal(Open(worker)))
+	wire := must(jsonv2.Marshal(Open(worker)))
 	var restored Invocation
 	if err := jsonv2.Unmarshal(wire, &restored); err != nil || string(wire) != `"open"` {
 		t.Fatalf("snapshot repeats what the kernel owns: %s, %v", wire, err)
@@ -92,7 +92,7 @@ func TestSnapshotNeedsOnlyTheStrategyKeyToNameAnOpenChild(t *testing.T) {
 func TestInvocationDecodingIsStrictAndAtomic(t *testing.T) {
 	for _, answered := range []Invocation{Exited(finished), Rejected(refusal)} {
 		var restored Invocation
-		if err := jsonv2.Unmarshal(value(jsonv2.Marshal(answered)), &restored); err != nil || !restored.Done() {
+		if err := jsonv2.Unmarshal(must(jsonv2.Marshal(answered)), &restored); err != nil || !restored.Done() {
 			t.Fatalf("answer did not round trip: %v", err)
 		}
 	}

@@ -46,7 +46,7 @@ func TestToolDirectoryRejectsAmbiguousOrUnrepresentableCandidates(t *testing.T) 
 		{{Name: "weather"}, {Name: "weather", Description: "second"}},
 		{{Name: "weather.lookup"}}, {{Name: ""}}, {{Name: "name", Description: "\xff"}},
 	} {
-		if dir, err := interaction.NewToolDirectory(candidates); err == nil || dir.Len() != 0 {
+		if directory, err := interaction.NewToolDirectory(candidates); err == nil || directory.Len() != 0 {
 			t.Fatalf("admitted invalid directory: %#v", candidates)
 		}
 	}

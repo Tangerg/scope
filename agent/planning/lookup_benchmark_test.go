@@ -46,10 +46,10 @@ func BenchmarkActionHistory(b *testing.B) {
 			captured := executionState{
 				Attempts: attempts, Sensing: true, Child: child.Open(run.ProcessID{}),
 			}
-			point := runtest.RestorePoint(planningValue(run.EncodePayload("work")), planningValue(captured.snapshot()), validationTurn(1).Process)
+			point := runtest.RestorePoint(must(run.EncodePayload("work")), must(captured.snapshot()), validationTurn(1).Process)
 			b.ReportAllocs()
 			for b.Loop() {
-				recovered := planningValue(definition.Restore(b.Context(), point)).(*execution)
+				recovered := must(definition.Restore(b.Context(), point)).(*execution)
 				problem := recovered.problem()
 				for range problem.Actions() {
 					b.Fatalf("problem = %+v", problem)

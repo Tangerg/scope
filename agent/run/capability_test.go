@@ -114,8 +114,8 @@ type capabilityTestExecution struct {
 
 func (c *capabilityTestExecution) Step(context.Context, Turn) (Transition, error) {
 	if c.phase == 0 {
-		policy := EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: controlValue(NewCapabilitySet(c.required))}
-		effect, err := NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`{}`))), policy)
+		policy := EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: must(NewCapabilitySet(c.required))}
+		effect, err := NewDispatcherEffect(must(ParsePayload(json.RawMessage(`{}`))), policy)
 		if err != nil {
 			return Transition{}, err
 		}
@@ -141,5 +141,5 @@ func (c *capabilityTestDispatcher) Dispatch(
 	_ DeltaEmitter,
 ) (Settlement, error) {
 	c.calls.Add(1)
-	return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`{}`))))
+	return NewSettlement(SettlementStatusSucceeded, must(ParsePayload(json.RawMessage(`{}`))))
 }

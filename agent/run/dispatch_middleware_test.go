@@ -39,7 +39,7 @@ func (d *dispatchJournal) middleware(name string) DispatchMiddleware {
 func succeedingDispatcher(journal *dispatchJournal) Dispatcher {
 	return DispatcherFunc(func(_ context.Context, request EffectRequest, _ DeltaEmitter) (Settlement, error) {
 		journal.record("dispatcher " + request.ID().String())
-		return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`7`))))
+		return NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))
 	})
 }
 
@@ -48,14 +48,14 @@ func TestDispatchMiddlewareDecoratesChildDispatchesOutermostFirst(t *testing.T) 
 	runtime := kernelRuntime(t, Config{DispatchMiddlewares: []DispatchMiddleware{journal.middleware("outer"), nil, journal.middleware("inner")}})
 	child := lifecycleCallProgram(t, runtime, replayNever, succeedingDispatcher(journal))
 	children := []Program[Payload, Payload]{child.Erase()}
-	parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{
+	parent := must(runtime.Build().Bind[int, int](BindingConfig{
 		Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.dispatch_parent"), children: children},
 		Children:   children,
 		Revision:   "parent",
 	}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	if output := controlValue(runtime.Run(ctx, parent, 0)); output != 1 {
+	if output := must(runtime.Run(ctx, parent, 0)); output != 1 {
 		t.Fatalf("output = %d, want one child exit", output)
 	}
 	// The parent's child start is a framework Effect, so only the child's call
@@ -68,7 +68,7 @@ func TestDispatchMiddlewareDecoratesChildDispatchesOutermostFirst(t *testing.T) 
 	if entries[0] != "outer "+effect || entries[1] != "inner "+effect {
 		t.Fatalf("dispatches = %v, want outer, inner, then the dispatcher", entries)
 	}
-	if id := controlValue(ParseEffectID(effect)); id.Process.Depth() != 1 {
+	if id := must(ParseEffectID(effect)); id.Process.Depth() != 1 {
 		t.Fatalf("decorated Effect %v does not belong to the child", id)
 	}
 }
@@ -84,7 +84,7 @@ func TestDispatchMiddlewareDecoratesRecoveryAndReplay(t *testing.T) {
 		})
 		dispatcher := succeedingDispatcher(&dispatchJournal{})
 		program := lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher)
-		handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+		handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 		ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 		defer cancel()
 		if _, err := handle.Await(ctx); !errors.Is(err, cause) {
@@ -92,7 +92,7 @@ func TestDispatchMiddlewareDecoratesRecoveryAndReplay(t *testing.T) {
 		}
 		recovered := &dispatchJournal{}
 		replacement := kernelRuntime(t, Config{Store: store, DispatchMiddlewares: []DispatchMiddleware{recovered.middleware("recovered")}})
-		if output := controlValue(controlValue(controlValue(replacement.Recover(ctx, program, handle.ID())).Await(ctx)).Output()); output != 7 {
+		if output := must(must(must(replacement.Recover(ctx, program, handle.ID())).Await(ctx)).Output()); output != 7 {
 			t.Fatalf("output = %d", output)
 		}
 		if len(original.snapshot()) != 1 || len(recovered.snapshot()) != 1 {
@@ -107,16 +107,16 @@ func TestDispatchMiddlewareDecoratesRecoveryAndReplay(t *testing.T) {
 			if calls.Add(1) == 1 {
 				return NewSettlement(SettlementStatusUnknown, nullPayload)
 			}
-			return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`7`))))
+			return NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))
 		})
-		handle := controlValue(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher), StartRequest[int]{ID: hostStartID()}))
+		handle := must(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher), StartRequest[int]{ID: hostStartID()}))
 		ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 		defer cancel()
 		id := lifecycleUnknown(t, ctx, handle)
 		if err := handle.ReplayUnknownEffect(ctx, id); err != nil {
 			t.Fatal(err)
 		}
-		if output := controlValue(controlValue(handle.Await(ctx)).Output()); output != 7 {
+		if output := must(must(handle.Await(ctx)).Output()); output != 7 {
 			t.Fatalf("output = %d", output)
 		}
 		if entries := journal.snapshot(); len(entries) != 2 || entries[0] != entries[1] {
@@ -147,13 +147,13 @@ func TestDispatchMiddlewareOutcomesAreAdmittedLikeADispatchers(t *testing.T) {
 			var calls atomic.Int32
 			dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 				calls.Add(1)
-				return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`7`))))
+				return NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))
 			})
-			handle := controlValue(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replayNever, dispatcher), StartRequest[int]{ID: hostStartID()}))
+			handle := must(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replayNever, dispatcher), StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			lifecycleUnknown(t, ctx, handle)
-			process, found := controlValue(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
+			process, found := must(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 			if !found || len(process.PendingEffects) != 1 || calls.Load() != 0 {
 				t.Fatalf("middleware outcome was not left Unknown: %+v calls=%d", process, calls.Load())
 			}
@@ -165,7 +165,7 @@ func TestDispatchMiddlewareOutcomesAreAdmittedLikeADispatchers(t *testing.T) {
 	t.Run("short circuit", func(t *testing.T) {
 		cached := func(Dispatcher) Dispatcher {
 			return DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
-				return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`7`))))
+				return NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))
 			})
 		}
 		runtime := kernelRuntime(t, Config{DispatchMiddlewares: []DispatchMiddleware{cached}})
@@ -176,7 +176,7 @@ func TestDispatchMiddlewareOutcomesAreAdmittedLikeADispatchers(t *testing.T) {
 		})
 		ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 		defer cancel()
-		if output := controlValue(runtime.Run(ctx, lifecycleCallProgram(t, runtime, replayNever, dispatcher), 0)); output != 7 || calls.Load() != 0 {
+		if output := must(runtime.Run(ctx, lifecycleCallProgram(t, runtime, replayNever, dispatcher), 0)); output != 7 || calls.Load() != 0 {
 			t.Fatalf("output=%d dispatcher calls=%d, want the middleware's settlement", output, calls.Load())
 		}
 	})
@@ -187,7 +187,7 @@ func TestReplayRejectsAStepThatChangesItsEffectPolicy(t *testing.T) {
 	cause := errors.New("settlement write interrupted")
 	runtime := kernelRuntime(t, Config{Store: &lifecycleFaultStore{store: store, kind: RecordKindEffectSettled, cause: cause}})
 	dispatcher := succeedingDispatcher(&dispatchJournal{})
-	handle := controlValue(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replayNever, dispatcher), StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replayNever, dispatcher), StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	if _, err := handle.Await(ctx); !errors.Is(err, cause) {
@@ -205,14 +205,14 @@ func TestVerifyRecoveryAcceptsALogWithoutActivatingAWriter(t *testing.T) {
 	cause := errors.New("settlement write interrupted")
 	runtime := kernelRuntime(t, Config{Store: &lifecycleFaultStore{store: store, kind: RecordKindEffectSettled, cause: cause}})
 	dispatcher := succeedingDispatcher(&dispatchJournal{})
-	handle := controlValue(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replayNever, dispatcher), StartRequest[int]{ID: hostStartID()}))
+	handle := must(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replayNever, dispatcher), StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	if _, err := handle.Await(ctx); !errors.Is(err, cause) {
 		t.Fatal(err)
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
-	history := controlValue(replacement.History(ctx, handle.ID()))
+	history := must(replacement.History(ctx, handle.ID()))
 	if err := replacement.VerifyRecovery(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), history); err != nil {
 		t.Fatalf("VerifyRecovery refused a log Recover accepts: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestVerifyRecoveryAcceptsALogWithoutActivatingAWriter(t *testing.T) {
 	if err := replacement.VerifyRecovery(canceled, lifecycleCallProgram(t, replacement, replayNever, dispatcher), history); !errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidLog) {
 		t.Fatalf("canceled check = %v, want cancellation", err)
 	}
-	if after := controlValue(replacement.History(ctx, handle.ID())); after.Head() != history.Head() || after.Epoch() != history.Epoch() {
+	if after := must(replacement.History(ctx, handle.ID())); after.Head() != history.Head() || after.Epoch() != history.Epoch() {
 		t.Fatalf("VerifyRecovery wrote the log: head %d->%d epoch %d->%d", history.Head(), after.Head(), history.Epoch(), after.Epoch())
 	}
 }
@@ -233,18 +233,18 @@ func TestStepEncodesEachEffectOnce(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})
 	marker := []byte("payload-written-exactly-once")
-	effect := controlValue(NewDispatcherEffect(controlValue(EncodePayload(string(marker))), replayNever))
+	effect := must(NewDispatcherEffect(must(EncodePayload(string(marker))), replayNever))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.single_encoding"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect})
 		}
-		return Complete(turn.Messages.Len(), controlValue(EncodePayload(7)))
+		return Complete(turn.Messages.Len(), must(EncodePayload(7)))
 	}}
-	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: succeedingDispatcher(&dispatchJournal{}), Revision: "one"}))
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: succeedingDispatcher(&dispatchJournal{}), Revision: "one"}))
+	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	controlValue(handle.Await(ctx))
+	must(handle.Await(ctx))
 	log, _, err := store.Load(ctx, handle.ID())
 	if err != nil {
 		t.Fatal(err)

@@ -24,13 +24,13 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 				started := log.Entries[0].Record.(Started)
 				terminal := Termination{output: started.Input}
 				log = integrityAppend(log,
-					Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, terminal.output)), At: recordedNow()},
+					Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, terminal.output)), At: recordedNow()},
 					Exited{Process: log.Root, Termination: terminal, At: started.At})
-				state := controlValue(log.fold(nil))
-				tree := newTreeWriter(t.Context(), nil, state)
-				defer tree.cancel()
+				state := must(log.fold(nil))
+				writer := newTreeWriter(t.Context(), nil, state)
+				defer writer.cancel()
 				runtime := new(Runtime)
-				if err := runtime.writers.add(tree); err != nil {
+				if err := runtime.writers.add(writer); err != nil {
 					t.Fatal(err)
 				}
 				ctx, cancel := context.WithCancel(t.Context())
@@ -56,7 +56,7 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 				if test.cancel {
 					cancel()
 				} else {
-					close(tree.done)
+					close(writer.done)
 				}
 				if err := <-returned; !errors.Is(err, test.want) {
 					t.Fatalf("release error=%v, want %v", err, test.want)
