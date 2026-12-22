@@ -2,9 +2,6 @@ package run
 
 import "context"
 
-// command is one Handle request applied by the tree's writer. A recordingCommand
-// answers with the records it commits; a replayCommand answers when the
-// redispatched Effect settles.
 type command interface{ command() }
 
 type recordingCommand interface {
@@ -12,8 +9,6 @@ type recordingCommand interface {
 	records(t *treeWriter, p *processState) ([]Record, error)
 }
 
-// The same receipt decision applies at the writer and after its last commit.
-// Only the writer can turn new signals into records.
 type signalCommand func(signalReceipts) ([]Signal, error)
 
 func (signalCommand) command() {}

@@ -17,7 +17,6 @@ const (
 	conformanceTimeout           = 10 * time.Second
 )
 
-// newRuntime returns a Runtime that ends with the test.
 func newRuntime(t *testing.T, config run.Config) *run.Runtime {
 	t.Helper()
 	config.Build = conformanceBuild
@@ -88,25 +87,20 @@ func fixtureWaitKey(t *testing.T) run.WaitKey {
 	return key
 }
 
-// fixtureMode is how a fixture reaches its completion.
 type fixtureMode string
 
 const (
 	fixtureCompletes  fixtureMode = "complete"
 	fixtureDispatches fixtureMode = "dispatch"
 	fixtureWaits      fixtureMode = "wait"
-	// fixtureDiverges completes with another output each time a Step runs, so
-	// replaying it cannot reproduce the log.
-	fixtureDiverges fixtureMode = "diverge"
+	fixtureDiverges   fixtureMode = "diverge"
 )
 
 type fixtureDefinition struct {
 	descriptor run.Descriptor
 	mode       fixtureMode
-	// replay is the policy a dispatching fixture declares for its Effect.
-	replay run.ReplayPolicy
-	// steps numbers every Step a diverging fixture runs.
-	steps atomic.Uint64
+	replay     run.ReplayPolicy
+	steps      atomic.Uint64
 }
 
 func newFixtureDefinition(t *testing.T, mode fixtureMode) *fixtureDefinition {
@@ -122,7 +116,6 @@ func newFixtureDefinition(t *testing.T, mode fixtureMode) *fixtureDefinition {
 	return &fixtureDefinition{descriptor: descriptor, mode: mode, replay: run.ReplayPolicyNever}
 }
 
-// bind returns the same Program every time, whichever Runtime it runs on.
 func (f *fixtureDefinition) bind(t *testing.T, dispatcher run.Dispatcher) run.Program[run.Payload, run.Payload] {
 	t.Helper()
 	program, err := conformanceBuild.Bind[run.Payload, run.Payload](run.BindingConfig{Definition: f, Dispatcher: dispatcher, Revision: "one", Configuration: f.mode})

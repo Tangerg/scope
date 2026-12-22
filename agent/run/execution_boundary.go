@@ -9,12 +9,9 @@ import (
 	"github.com/samber/lo"
 )
 
-// pureContext keeps Host values from becoming inputs no record holds, while
-// cancellation and deadlines still belong to the calling operation. A Step and a
-// restore must be reproducible, so neither sees more of its caller than this.
-type pureContext struct{ context.Context }
+type withoutValuesContext struct{ context.Context }
 
-func (pureContext) Value(any) any { return nil }
+func (withoutValuesContext) Value(any) any { return nil }
 
 func startExecution(definition Definition, input Payload) (Execution, error) {
 	execution, err := invokeCallback("Definition.Start", func() (Execution, error) {
@@ -28,7 +25,7 @@ func startExecution(definition Definition, input Payload) (Execution, error) {
 
 func restoreExecution(ctx context.Context, definition Definition, point RestorePoint) (Execution, error) {
 	execution, err := invokeCallback("Definition.Restore", func() (Execution, error) {
-		return definition.Restore(pureContext{ctx}, point)
+		return definition.Restore(withoutValuesContext{ctx}, point)
 	})
 	if err == nil && lo.IsNil(execution) {
 		return nil, errors.New("definition.Restore returned nil execution")
@@ -40,7 +37,7 @@ func restoreExecution(ctx context.Context, definition Definition, point RestoreP
 // that fails rejects the Step before anything commits.
 func stepExecution(ctx context.Context, execution Execution, turn Turn) (Transition, effectOperands, error) {
 	transition, err := invokeCallback("Execution.Step", func() (Transition, error) {
-		return execution.Step(pureContext{ctx}, turn)
+		return execution.Step(withoutValuesContext{ctx}, turn)
 	})
 	if err != nil {
 		return Transition{}, nil, err

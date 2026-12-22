@@ -33,8 +33,7 @@ func (t TransitionKind) Valid() bool {
 func (t TransitionKind) String() string { return enum.String(t) }
 
 type Transition struct {
-	kind TransitionKind
-	// consumed is how many messages the Step used up, from the front of its Turn.
+	kind     TransitionKind
 	consumed int
 	effects  []Effect
 	waits    []Wait
@@ -113,7 +112,6 @@ func (t Transition) admit() (Transition, error) {
 	return t, nil
 }
 
-// validShape requires each kind to carry exactly the members it owns.
 func (t Transition) validShape() bool {
 	switch t.kind {
 	case TransitionKindContinue:

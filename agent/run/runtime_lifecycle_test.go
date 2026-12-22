@@ -459,12 +459,12 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for {
-		committed := handle.writer.commits.wait()
+		nextCommit := handle.writer.commits.next()
 		if _, retained := runtime.Process(childID); !retained {
 			break
 		}
 		select {
-		case <-committed:
+		case <-nextCommit:
 		case <-ctx.Done():
 			t.Fatal("drained child still owns active process state", ctx.Err())
 		}

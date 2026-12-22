@@ -23,11 +23,9 @@ const executionStateKind = "interaction"
 // The definition retains immutable declarations and pure validators. Executable
 // models and tools belong exclusively to the dispatcher.
 type definition struct {
-	descriptor       run.Descriptor
-	maxResponseBytes int
-	contextPolicy    ContextPolicy
-	// preparesContext records that the dispatcher holds a ContextPreparer, whose
-	// calls preparationTrigger narrows.
+	descriptor             run.Descriptor
+	maxResponseBytes       int
+	contextPolicy          ContextPolicy
 	preparesContext        bool
 	preparationTrigger     PreparationTrigger
 	maxModelCalls          run.Quota
@@ -236,8 +234,6 @@ func (d *definition) modelDefinitions(visible toolNames) []tool.Definition {
 	return definitions
 }
 
-// prepares reports whether the ContextPreparer prepares the call that would
-// send request.
 func (d *definition) prepares(sequence uint64, request *chat.Request) bool {
 	return d.preparesContext && (d.preparationTrigger == nil || d.preparationTrigger(sequence, request.Clone()))
 }

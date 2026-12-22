@@ -155,7 +155,7 @@ func (f *Fold) Advance(ctx context.Context, visit func(Entry, Inbox) error) erro
 	if f.state == nil {
 		return ErrInvalidLog
 	}
-	entries, err := f.store.entries(ctx, f.state.root, f.state.head, 0)
+	entries, err := f.store.entries(ctx, f.state.root, f.state.head, openEnded)
 	if err == nil {
 		err = f.state.advance(entries, visit)
 	}

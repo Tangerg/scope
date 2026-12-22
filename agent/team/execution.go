@@ -138,8 +138,6 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 	return e.advance(turn, effects)
 }
 
-// validateActions holds the tasks and controls of a decision to the configured
-// limits.
 func (e *execution) validateActions(decision Decision) error {
 	progress := e.state.progress()
 	switch requested := uint64(len(decision.Tasks)); {

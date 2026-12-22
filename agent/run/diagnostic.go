@@ -5,8 +5,6 @@ import (
 	"unicode/utf8"
 )
 
-// defaultDiagnostic stands in for a cause with no printable text, because a
-// recorded Failure always carries a diagnostic.
 const defaultDiagnostic = "operation failed"
 
 const MaxDiagnosticBytes = 4096

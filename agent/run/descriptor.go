@@ -9,9 +9,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// falseSchema is the JSON Schema no value satisfies; a Definition that
-// declares no Signal schema accepts no unaddressed input.
-var falseSchema = jsonschema.MustParse([]byte("false"))
+var unsatisfiableSchema = jsonschema.MustParse([]byte("false"))
 
 const MaxDescriptionBytes = 4096
 
@@ -70,7 +68,7 @@ type Descriptor struct {
 // descriptor must carry the exact signal policy its digest was computed from.
 func NewDescriptor(config DescriptorConfig) (Descriptor, error) {
 	if !config.SignalSchema.Valid() {
-		config.SignalSchema = falseSchema
+		config.SignalSchema = unsatisfiableSchema
 	}
 	return config.freeze()
 }

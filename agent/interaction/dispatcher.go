@@ -42,8 +42,6 @@ func newDispatcher(definition *definition, config Config) (*dispatcher, error) {
 	}, nil
 }
 
-// configuration is everything declared about the Interaction that is not a
-// callback: the Revision identifies those, and here only their presence counts.
 func (d *dispatcher) configuration() any {
 	type configuredDelegate struct {
 		Contract tool.Definition
@@ -64,7 +62,7 @@ func (d *dispatcher) configuration() any {
 		Delegates        []configuredDelegate
 	}{
 		ContextPolicy:       d.definition.contextPolicy != nil,
-		ContextPreparer:     d.definition.preparesContext,
+		ContextPreparer:     d.contextPreparer != nil,
 		PreparationTrigger:  d.definition.preparationTrigger != nil,
 		CompletionValidator: d.definition.completionValidator != nil,
 		OutputFormat:        d.definition.output.format,

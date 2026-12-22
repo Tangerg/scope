@@ -8,8 +8,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// declaredEffect returns what program binds and what request asks for, once it
-// proves that program declared request as an Effect of op.
 func declaredEffect[I, O any](program run.Program[I, O], request run.EffectRequest, op operation) (*definition, effectEnvelope, error) {
 	definition, err := definitionOf(program)
 	if err != nil {

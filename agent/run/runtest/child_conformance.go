@@ -192,7 +192,6 @@ type childScenario struct {
 	Wait      bool
 }
 
-// bind returns the root of the chain.
 func (c childScenario) bind(t *testing.T) run.Program[run.Payload, run.Payload] {
 	t.Helper()
 	mode := fixtureCompletes

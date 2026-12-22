@@ -1,6 +1,3 @@
-// Package conformancetest holds the fixtures and checks that every Strategy's
-// tests share: captured Turns, scripted dispatchers, restoration and cancellation
-// probes, and the guard that keeps Process authority out of a Strategy.
 package conformancetest
 
 import (

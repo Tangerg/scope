@@ -3,6 +3,7 @@ package runtest
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 
@@ -88,14 +89,10 @@ func RunProgramResolverConformance(t *testing.T, config ProgramResolverConforman
 	}
 }
 
-// verifyExactResolution looks each Program up again after all the others, so a
-// resolver that answers from its previous lookup is caught.
 func verifyExactResolution(config ProgramResolverConformanceConfig) error {
-	for range 2 {
-		for _, program := range config.Resolvable {
-			if err := requireResolution(config.Resolver, program); err != nil {
-				return err
-			}
+	for _, program := range slices.Repeat(config.Resolvable, 2) {
+		if err := requireResolution(config.Resolver, program); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -162,7 +159,6 @@ func nameCollisionReference(program run.Program[run.Payload, run.Payload]) (run.
 	return collision, nil
 }
 
-// requireResolution looks program up by its own reference.
 func requireResolution(resolver run.ProgramResolver, program run.Program[run.Payload, run.Payload]) error {
 	reference := program.Ref()
 	resolved, err := callResolve(resolver, reference)

@@ -50,9 +50,11 @@ func (c continuation) resolve(ctx context.Context, runtime *run.Runtime, head ru
 			return target{Owner: process.ID, Wait: c.Wait}, nil
 		}
 	}
-	// Reaping removes completed children from the recovery segment, but retries
-	// still address their committed answers for the lifetime of the full log.
-	history, err := runtime.History(ctx, head.Root)
+	return c.resolveReaped(ctx, runtime, head.Root)
+}
+
+func (c continuation) resolveReaped(ctx context.Context, runtime *run.Runtime, root run.ProcessID) (target, error) {
+	history, err := runtime.History(ctx, root)
 	if err != nil {
 		return target{}, errUnavailable
 	}

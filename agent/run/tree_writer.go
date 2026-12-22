@@ -65,7 +65,6 @@ func (t *treeWriter) newHandle(p *processState) *Handle[Payload] {
 	return &Handle[Payload]{runtime: t.runtime, writer: t, process: p, id: p.started.Process, program: p.started.Program, epoch: t.state.epoch}
 }
 
-// stopped reports whether the writer has returned. Its state no longer changes.
 func (t *treeWriter) stopped() bool {
 	select {
 	case <-t.done:
@@ -83,10 +82,6 @@ func (t *treeWriter) rootExited() bool {
 
 func (t *treeWriter) stop() { t.stopOnce.Do(func() { close(t.stopRequested); t.cancel() }) }
 
-// stoppedError answers a request the stopped writer can no longer serve. A
-// tree that stopped because its root exited reports the same
-// ErrProcessFinished its live writer gave, so the answer never depends on
-// whether the writer had already returned.
 func (t *treeWriter) stoppedError() error {
 	t.mu.RLock()
 	cause := t.failure
@@ -115,7 +110,6 @@ func (t *treeWriter) interrupted(cause error) error {
 	return &WriterError{root: t.state.root, epoch: t.state.epoch, head: t.state.head, pending: ids, cause: cause}
 }
 
-// record appends what the writer itself decided.
 func (t *treeWriter) record(ctx context.Context, records ...Record) error {
 	frozen, err := t.state.limits.freezeAll(records)
 	if err != nil {
@@ -217,17 +211,16 @@ func (t *treeWriter) applyCommitted(batch Batch) {
 	t.commits.notify()
 }
 
-// enqueue makes p a candidate for the next turn if it can take a Step or exit
-// and no Step of it is in flight.
-func (t *treeWriter) enqueue(p *processState) {
-	if p.exited() || t.steps[p] != nil || !p.ready() && !p.terminal.Valid() {
-		return
-	}
-	t.ready.push(p)
+func (t *treeWriter) canAdvance(p *processState) bool {
+	return !p.exited() && t.steps[p] == nil && (p.ready() || p.terminal.Valid())
 }
 
-// next takes the process to advance. A due checkpoint blocks new Steps while
-// terminated processes still drain.
+func (t *treeWriter) enqueue(p *processState) {
+	if t.canAdvance(p) {
+		t.ready.push(p)
+	}
+}
+
 func (t *treeWriter) next() *processState {
 	if t.checkpointDue() {
 		return t.ready.popTerminal()
@@ -235,11 +228,6 @@ func (t *treeWriter) next() *processState {
 	return t.ready.pop()
 }
 
-// run is the only goroutine that advances the tree. It first resumes the Effects
-// the log left pending, which a newly started tree has none of. Pending events
-// are served before new Steps so commands, results and stop requests are never
-// starved by ready work; it returns once no owned work remains and the tree is
-// halted or done.
 func (t *treeWriter) run() {
 	defer close(t.done)
 	defer t.commits.close()
@@ -253,7 +241,6 @@ func (t *treeWriter) run() {
 	}
 }
 
-// treeEvents are the writer's one-shot inputs; each is cleared once handled.
 type treeEvents struct {
 	host <-chan struct{}
 	stop <-chan struct{}
@@ -314,9 +301,6 @@ func (t *treeWriter) awaitEvent() {
 	}
 }
 
-// recordHostCancellation records the Host's cancellation, once, as a control of
-// the root. Closing a local writer cancels its workers, not the durable
-// computation.
 func (t *treeWriter) recordHostCancellation() error {
 	canceled := t.host.Err()
 	if t.events.host == nil || canceled == nil {
@@ -388,8 +372,6 @@ func (t *treeWriter) advance(p *processState) error {
 	return nil
 }
 
-// proposeStep runs one Step and settles everything about its record that needs
-// no tree state, which leaves the writer only the state to admit it against.
 func proposeStep(ctx context.Context, program Program[Payload, Payload], execution Execution, turn Turn, limits TreeLimits) (frozenRecord, effectOperands, Failure) {
 	transition, operands, err := stepExecution(ctx, execution, turn)
 	if err != nil {
@@ -406,26 +388,25 @@ func proposeStep(ctx context.Context, program Program[Payload, Payload], executi
 	return frozen, operands, Failure{}
 }
 
-// handleResults settles result together with the results already waiting behind
-// it, so Processes that finish work at the same time share one append. Later
-// arrivals form the next group, which keeps commands and stop requests served.
-func (t *treeWriter) handleResults(result jobResult) {
-	for waiting := len(t.results); ; waiting-- {
-		switch value := result.(type) {
-		case dispatchResult:
-			t.handleDispatch(value)
-		case stepResult:
-			t.handleStep(value)
-		case childResult:
-			t.failOn(t.flush())
-			t.handleChild(value)
-		}
-		if waiting == 0 {
-			break
-		}
-		result = <-t.results
+func (t *treeWriter) handleResults(first jobResult) {
+	alreadyWaiting := len(t.results)
+	t.handleResult(first)
+	for range alreadyWaiting {
+		t.handleResult(<-t.results)
 	}
 	t.failOn(t.flush())
+}
+
+func (t *treeWriter) handleResult(result jobResult) {
+	switch value := result.(type) {
+	case dispatchResult:
+		t.handleDispatch(value)
+	case stepResult:
+		t.handleStep(value)
+	case childResult:
+		t.failOn(t.flush())
+		t.handleChild(value)
+	}
 }
 
 // commitGroup holds what results that arrived together settle. A member never
@@ -649,7 +630,6 @@ func (t *treeWriter) handleDispatch(result dispatchResult) {
 	}
 }
 
-// commitReplay commits the settlement a Host asked for and waits on.
 func (t *treeWriter) commitReplay(result dispatchResult) error {
 	if result.err != nil {
 		t.fail(result.err)
@@ -733,8 +713,6 @@ func (t *treeWriter) unsettledStart(child ProcessID) *childStart {
 	return nil
 }
 
-// performControls performs the controls that waited for start, now that its child
-// either exists or never will.
 func (t *treeWriter) performControls(start *childStart) error {
 	for _, control := range start.controls {
 		if err := t.resumeEffect(start.parent, control); err != nil {
@@ -744,8 +722,6 @@ func (t *treeWriter) performControls(start *childStart) error {
 	return nil
 }
 
-// Preparing one child at a time avoids a second authority for grants and paths.
-// The writer still serves controls and signals while callbacks run.
 func (t *treeWriter) startNextChild() error {
 	if t.preparing != nil {
 		return nil
@@ -986,8 +962,6 @@ func (t *treeWriter) emitter(p *processState, id EffectID) DeltaEmitter {
 	return emitter.emit
 }
 
-// childStart is a start that has not settled, with the controls its parent
-// has since declared for the same child.
 type childStart struct {
 	parent   *processState
 	id       EffectID

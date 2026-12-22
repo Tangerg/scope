@@ -145,8 +145,6 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 	}
 }
 
-// recoverySegmentStore serves Load but refuses history, proving that recovery is
-// bounded by the newest checkpoint rather than by the age of the tree.
 type recoverySegmentStore struct{ *MemoryStore }
 
 func (recoverySegmentStore) Read(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {

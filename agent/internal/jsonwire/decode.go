@@ -1,5 +1,3 @@
-// Package jsonwire decodes wire values strictly, holding each to the members its
-// type declares required.
 package jsonwire
 
 import (

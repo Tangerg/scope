@@ -57,8 +57,6 @@ func TestAgentKernelDependencyDirection(t *testing.T) {
 	})
 }
 
-// A rename that leaves a receiver behind compiles, and so does a parameter that
-// hides an import, so only this guard keeps both naming rules.
 func TestAgentReceiversAndParametersAreNamedByRule(t *testing.T) {
 	t.Parallel()
 	walkGoFiles(t, filepath.Join(repositoryRoot(t), "agent"), false, func(path string, fset *token.FileSet, file *ast.File) {

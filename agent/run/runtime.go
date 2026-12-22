@@ -56,7 +56,6 @@ func (c Config) validate() error {
 	}
 }
 
-// resolve validates c and fills in every default its zero fields select.
 func (c Config) resolve() (Config, error) {
 	if err := c.validate(); err != nil {
 		return Config{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
@@ -185,8 +184,6 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 	return r.launch(ctx, work, program, execution, started, intent)
 }
 
-// launch commits a new tree and starts its writer. Losing the commit race to
-// another writer is not an error when that writer accepted the same intent.
 func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Payload], execution Execution, started Started, intent Digest) (*Handle[Payload], error) {
 	root := started.Process
 	state := newTreeState(started)
@@ -204,8 +201,6 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 	return r.attach(writer)
 }
 
-// attach registers a writer whose tree has just committed its activation, and
-// runs it.
 func (r *Runtime) attach(writer *treeWriter) (*Handle[Payload], error) {
 	if err := r.writers.add(writer); err != nil {
 		writer.cancel()
@@ -216,8 +211,6 @@ func (r *Runtime) attach(writer *treeWriter) (*Handle[Payload], error) {
 	return handle, nil
 }
 
-// reconnect returns a Handle to the tree log holds if it accepted this intent.
-// The Handle can only read unless this Runtime still writes the tree.
 func (r *Runtime) reconnect(log Log, intent Digest) (*Handle[Payload], error) {
 	state, err := log.fold(nil)
 	if err != nil {
@@ -340,7 +333,7 @@ func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeSta
 	if !visit(state) || state.rootProcess.exited() {
 		return nil
 	}
-	for entries, readErr := range r.segments(ctx, root, state.head, 0) {
+	for entries, readErr := range r.segments(ctx, root, state.head, openEnded) {
 		if readErr != nil {
 			return readErr
 		}
@@ -399,7 +392,7 @@ func (r *Runtime) terminalHead(ctx context.Context, root ProcessID, position LSN
 	if state.rootProcess.exited() {
 		return state.head, nil
 	}
-	return 0, nil
+	return openEnded, nil
 }
 
 // Close stops every local writer and joins its work, leaving the logs to be
@@ -442,17 +435,13 @@ func (r *Runtime) validateProgram(program Program[Payload, Payload]) error {
 
 const remotePollInterval = 250 * time.Millisecond
 
-// segments yields each newly committed segment whole, after the Store has
-// released it, so a slow reader never holds a Store read open. The local wakeup
-// is captured before reading: a different writer can commit without waking this
-// Runtime, even while the old writer is still attached.
 func (r *Runtime) segments(ctx context.Context, root ProcessID, after, through LSN) iter.Seq2[[]Entry, error] {
 	return func(yield func([]Entry, error) bool) {
 		var poll *time.Timer
-		for through == 0 || after < through {
-			var committed <-chan struct{}
+		for through == openEnded || after < through {
+			var nextCommit <-chan struct{}
 			if writer := r.writers.lookup(root); writer != nil {
-				committed = writer.commits.wait()
+				nextCommit = writer.commits.next()
 			}
 			entries, err := r.store.entries(ctx, root, after, through)
 			if err != nil {
@@ -461,7 +450,7 @@ func (r *Runtime) segments(ctx context.Context, root ProcessID, after, through L
 			}
 			if len(entries) != 0 {
 				after = entries[len(entries)-1].LSN
-				terminal := through != 0 || slices.ContainsFunc(entries, func(entry Entry) bool {
+				terminal := through != openEnded || slices.ContainsFunc(entries, func(entry Entry) bool {
 					exit, ok := entry.Record.(Exited)
 					return ok && exit.Process == root
 				})
@@ -479,7 +468,7 @@ func (r *Runtime) segments(ctx context.Context, root ProcessID, after, through L
 			case <-ctx.Done():
 				yield(nil, ctx.Err())
 				return
-			case <-committed:
+			case <-nextCommit:
 			case <-poll.C:
 			}
 		}
@@ -512,7 +501,7 @@ func (r *Runtime) Answered(ctx context.Context, process ProcessID, wait WaitKey,
 // History reads the complete log of root's tree, for projections that need
 // facts a checkpoint no longer carries, such as settled tool rounds.
 func (r *Runtime) History(ctx context.Context, root ProcessID) (Log, error) {
-	log, _, err := r.store.history(ctx, root, 0, nil)
+	log, _, err := r.store.history(ctx, root, openEnded, nil)
 	return log, err
 }
 
@@ -520,7 +509,7 @@ func (r *Runtime) History(ctx context.Context, root ProcessID) (Log, error) {
 // the same Store and root. Advance reads only new entries, including across
 // writer takeovers. A failed visit invalidates the whole projection.
 func (r *Runtime) Fold(ctx context.Context, root ProcessID, visit func(Entry, Inbox) error) (*Fold, error) {
-	_, state, err := r.store.history(ctx, root, 0, visit)
+	_, state, err := r.store.history(ctx, root, openEnded, visit)
 	if err != nil {
 		return nil, err
 	}

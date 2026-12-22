@@ -195,7 +195,6 @@ func checkLoadRootIsolation(t *testing.T, store run.Store) {
 	assertStoreEntries(t, loadStoreLog(t, store, first.ID()).Entries, before.Entries)
 }
 
-// redirectedStore reads the target's log whatever root it is asked for.
 type redirectedStore struct {
 	run.Store
 	target run.ProcessID

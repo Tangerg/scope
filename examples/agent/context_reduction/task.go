@@ -192,8 +192,6 @@ func compileContext(build agentrun.Build, config contextProgramConfig) (agentrun
 	return interaction.Compile(build, interaction.Config{
 		Name: "example.context_reduction", Description: "Read reports and preserve every latest fact and constraint.",
 		Model: interaction.CallModel(config.Model), MaxModelCalls: agentrun.NewQuota(uint64(len(task.Documents) + 1)), Tools: tools,
-		// Reducing before every call is cheap, and a recorded preparation per
-		// call is what the evaluation compares.
 		ContextPreparer: policy.Reducer,
 	})
 }

@@ -111,8 +111,6 @@ func (m modelRequest) accept(d *definition, record preparedRecord) (modelRequest
 	return retained, prepared.Request, err
 }
 
-// toolDispatch carries the model's call; the model owns its ID and name,
-// and the EffectID owns execution correlation.
 type toolDispatch struct {
 	Call   chat.ToolCall `json:"call"`
 	Resume *toolResume   `json:"resume,omitzero"`

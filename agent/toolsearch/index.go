@@ -9,10 +9,6 @@ import (
 
 const defaultSearchLimit = 8
 
-// directoryIndex keeps the index of the latest directory; a nil one builds every
-// index afresh. Clearing it detaches both the published value and its builders:
-// an old builder may finish for its caller but cannot publish into the next
-// generation.
 type directoryIndex[T any] struct {
 	current atomic.Pointer[indexGeneration[T]]
 }

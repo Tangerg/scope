@@ -5,9 +5,6 @@ import (
 	"sync"
 )
 
-// writerRegistry owns which trees one Runtime writes. At most one start or
-// recovery claims a root at a time, and closing ends claims and writers alike.
-// The zero value is an open, empty registry.
 type writerRegistry struct {
 	mu      sync.RWMutex
 	writers map[ProcessID]*treeWriter
@@ -15,8 +12,6 @@ type writerRegistry struct {
 	closed  chan struct{}
 }
 
-// rootClaim is held while a start or a recovery decides whether root gets a
-// writer here.
 type rootClaim struct {
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -28,8 +23,6 @@ func (w *writerRegistry) lookup(root ProcessID) *treeWriter {
 	return w.writers[root]
 }
 
-// claim waits for any earlier claim of root to end. The returned context also
-// ends when the registry closes; the caller must release the claim.
 func (w *writerRegistry) claim(ctx context.Context, root ProcessID) (context.Context, func(), error) {
 	if !root.IsRoot() {
 		return nil, nil, ErrInvalidIdentity
@@ -84,7 +77,6 @@ func (w *writerRegistry) add(writer *treeWriter) error {
 	return nil
 }
 
-// remove drops writer unless a recovering writer has replaced it.
 func (w *writerRegistry) remove(writer *treeWriter) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -95,8 +87,6 @@ func (w *writerRegistry) remove(writer *treeWriter) bool {
 	return true
 }
 
-// close stops every writer and claim once and waits for them to end. A stopped
-// writer stays registered until it is removed.
 func (w *writerRegistry) close(ctx context.Context) error {
 	w.mu.Lock()
 	closed := w.closed

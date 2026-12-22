@@ -89,8 +89,6 @@ func (p ProcessID) Parent() (ProcessID, bool) {
 	return ProcessID{path: parent}, true
 }
 
-// parentEffect identifies the Effect p's parent declared at pos, invalid for a
-// root.
 func (p ProcessID) parentEffect(pos EffectPosition) EffectID {
 	parent, _ := p.Parent()
 	return pos.ID(parent)

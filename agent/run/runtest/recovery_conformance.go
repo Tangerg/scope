@@ -27,8 +27,6 @@ func (a appendCut) String() string {
 	return "before append"
 }
 
-// crashPoint loses the first batch that holds kind, either before it reaches the
-// store or after, when only its acknowledgment is lost.
 type crashPoint struct {
 	kind run.RecordKind
 	cut  appendCut
@@ -39,9 +37,6 @@ func (c crashPoint) startLost() bool {
 	return c.kind == run.RecordKindStarted && c.cut == cutBeforeAppend
 }
 
-// leavesUnknown reports a dispatch whose result never reached the log, which
-// therefore cannot be known to have failed. The first Step of a
-// dispatching fixture is the one that declares its Effect.
 func (c crashPoint) leavesUnknown() bool {
 	return c.kind == run.RecordKindStepped && c.cut == cutAfterAppend ||
 		c.kind == run.RecordKindEffectSettled && c.cut == cutBeforeAppend
@@ -56,8 +51,6 @@ func (c crashPoint) dispatches() int {
 	return 1
 }
 
-// appendBarrier holds the first append that matches until it is aborted, so a
-// check can act while a writer still awaits its acknowledgment.
 type appendBarrier struct {
 	run.Store
 	match    func(run.Batch) bool
@@ -123,7 +116,6 @@ func runRecoveryConformance(t *testing.T, factory func(*testing.T) run.Store) {
 	t.Run("nondeterministic replay is rejected", func(t *testing.T) { checkNondeterministicReplay(t, factory(t)) })
 }
 
-// assertCommittedPrefix checks that a crash left exactly the acknowledged prefix.
 func assertCommittedPrefix(t *testing.T, log run.Log, batch run.Batch, cut appendCut) {
 	t.Helper()
 	if cut == cutBeforeAppend && log.Head() != batch.After() {

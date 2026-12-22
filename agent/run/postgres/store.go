@@ -31,12 +31,7 @@ type Execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-// execer hides that transaction's Commit and Rollback, which the append owns.
-type execer struct{ tx pgx.Tx }
-
-func (e execer) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	return e.tx.Exec(ctx, sql, args...)
-}
+type execOnly struct{ Execer }
 
 type Config struct {
 	Pool    *pgxpool.Pool
@@ -195,7 +190,7 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 		return err
 	}
 	if s.project != nil {
-		if err := s.project(op, execer{tx}, batch); err != nil {
+		if err := s.project(op, execOnly{tx}, batch); err != nil {
 			return err
 		}
 	}
@@ -216,7 +211,6 @@ func scanHead(row pgx.Row) (run.LSN, run.Epoch, error) {
 	return parseCoordinates(lsn, epoch)
 }
 
-// storedEntries reads what the log already holds in the range batch would occupy.
 func (s *Store) storedEntries(ctx context.Context, tx pgx.Tx, batch run.Batch) ([]run.EncodedEntry, error) {
 	rows, err := tx.Query(ctx, "SELECT "+entryColumns+" FROM "+s.log+" l WHERE l.root=$1 AND l.lsn>$2::text::numeric AND l.lsn<=$3::text::numeric ORDER BY l.lsn", batch.Root().String(), strconv.FormatUint(uint64(batch.After()), 10), strconv.FormatUint(uint64(batch.Head()), 10))
 	if err != nil {

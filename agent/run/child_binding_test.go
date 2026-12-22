@@ -117,8 +117,6 @@ func TestChildAdmissionFollowsThePayloadAndTheResolvedContract(t *testing.T) {
 	}
 }
 
-// A grant the parent cannot make is not a malformed request, so the rejection
-// keeps the classification of the bound that refused it.
 func TestARejectedStartNamesTheGrantItsParentLacks(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Budget: Budget{Steps: NewQuota(8)}})
 	child := newTypedFixtureDefinition[int](t, "test.child")

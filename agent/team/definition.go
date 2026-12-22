@@ -70,8 +70,6 @@ func validateCoordinator(coordinator run.ChildBinding) error {
 	return nil
 }
 
-// validateWorkers requires distinct names, because a TaskRequest selects its
-// worker by name.
 func validateWorkers(workers []run.ChildBinding) error {
 	if len(workers) == 0 {
 		return fmt.Errorf("%w: at least one worker is required", ErrInvalidConfig)

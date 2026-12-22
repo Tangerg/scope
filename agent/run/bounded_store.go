@@ -6,16 +6,13 @@ import (
 	"time"
 )
 
-// boundedStore is the only path from this package to the Host's Store. It bounds
-// each call in time, contains its panics and admits what a read returns, so every
-// projection above it folds entries it can trust.
+const openEnded LSN = 0
+
 type boundedStore struct {
 	store   Store
 	timeout time.Duration
 }
 
-// append outlives the caller's cancellation, because an append abandoned halfway
-// leaves the writer not knowing what the log holds.
 func (b boundedStore) append(ctx context.Context, batch Batch) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), b.timeout)
 	defer cancel()
@@ -39,10 +36,7 @@ func (b boundedStore) load(ctx context.Context, root ProcessID) (Log, bool, erro
 	return value.log, value.found, err
 }
 
-// scan visits root's entries after a position until visit reports that it
-// reached what it looked for, and reports whether it did. Exhausting the Store's
-// snapshot alone does not prove a bounded read complete.
-func (b boundedStore) scan(ctx context.Context, root ProcessID, after LSN, visit func(Entry) (bool, error)) (bool, error) {
+func (b boundedStore) scan(ctx context.Context, root ProcessID, after LSN, visit func(Entry) (reached bool, err error)) (reached bool, err error) {
 	if !root.IsRoot() {
 		return false, ErrInvalidIdentity
 	}
@@ -66,8 +60,6 @@ func (b boundedStore) scan(ctx context.Context, root ProcessID, after LSN, visit
 	})
 }
 
-// entries reads root's entries in (after, through]. A zero through reads to the
-// head of the Store's snapshot.
 func (b boundedStore) entries(ctx context.Context, root ProcessID, after, through LSN) ([]Entry, error) {
 	var entries []Entry
 	reached, err := b.scan(ctx, root, after, func(entry Entry) (bool, error) {
@@ -77,14 +69,12 @@ func (b boundedStore) entries(ctx context.Context, root ProcessID, after, throug
 	if err != nil {
 		return nil, err
 	}
-	if through != 0 && !reached {
+	if through != openEnded && !reached {
 		return nil, fmt.Errorf("%w: the Store ended before record %d", ErrInvalidLog, through)
 	}
 	return entries, nil
 }
 
-// committedState folds the recovery segment, the newest state any writer
-// acknowledged.
 func (b boundedStore) committedState(ctx context.Context, root ProcessID) (*treeState, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -99,7 +89,6 @@ func (b boundedStore) committedState(ctx context.Context, root ProcessID) (*tree
 	return log.fold(nil)
 }
 
-// history folds root's complete log through a position, zero for its head.
 func (b boundedStore) history(ctx context.Context, root ProcessID, through LSN, visit func(Entry, Inbox) error) (Log, *treeState, error) {
 	entries, err := b.entries(ctx, root, 0, through)
 	if err != nil {
@@ -113,7 +102,6 @@ func (b boundedStore) history(ctx context.Context, root ProcessID, through LSN, 
 	if err != nil {
 		return Log{}, nil, err
 	}
-	// The scan already admitted each entry and its position.
 	state := newTreeState(started)
 	if err := state.advance(entries, visit); err != nil {
 		return Log{}, nil, err
@@ -121,11 +109,7 @@ func (b boundedStore) history(ctx context.Context, root ProcessID, through LSN, 
 	return history, state, nil
 }
 
-// receipts reads a process's admitted Signals from the recovery segment, or from
-// history once reaping has removed the process from that segment, so an
-// acknowledged delivery stays acknowledged for the life of the log. It also
-// reports whether the process has exited.
-func (b boundedStore) receipts(ctx context.Context, process ProcessID) (signalReceipts, bool, error) {
+func (b boundedStore) receipts(ctx context.Context, process ProcessID) (receipts signalReceipts, exited bool, err error) {
 	state, err := b.committedState(ctx, process.Root())
 	if err != nil {
 		return signalReceipts{}, false, err
@@ -137,15 +121,13 @@ func (b boundedStore) receipts(ctx context.Context, process ProcessID) (signalRe
 	if !found {
 		return signalReceipts{}, false, ErrProcessNotFound
 	}
-	receipts, err := b.reapedReceipts(ctx, process, subtree, started)
+	receipts, err = b.reapedReceipts(ctx, process, subtree, started)
 	return receipts, err == nil, err
 }
 
-// reapedReceipts reads history only across the lifetime of the reaped subtree
-// that contains process: from its Spawned record to its Exited record.
 func (b boundedStore) reapedReceipts(ctx context.Context, process, subtree ProcessID, started LSN) (signalReceipts, error) {
 	var receipts signalReceipts
-	found := false
+	spawned := false
 	exited, err := b.scan(ctx, process.Root(), started-1, func(entry Entry) (bool, error) {
 		if entry.LSN == started {
 			start, ok := entry.Record.(Spawned)
@@ -156,14 +138,14 @@ func (b boundedStore) reapedReceipts(ctx context.Context, process, subtree Proce
 		switch record := entry.Record.(type) {
 		case Spawned:
 			if record.Process == process {
-				if found {
+				if spawned {
 					return false, ErrInvalidLog
 				}
-				found = true
+				spawned = true
 			}
 		case SignalAdmitted:
 			if record.Process == process {
-				if !found {
+				if !spawned {
 					return false, ErrInvalidLog
 				}
 				if err := receipts.admit(record.Signal); err != nil {
@@ -176,8 +158,7 @@ func (b boundedStore) reapedReceipts(ctx context.Context, process, subtree Proce
 				return true, nil
 			}
 			if record.Process == subtree {
-				// Only a complete subtree can establish a descendant never started.
-				if !found {
+				if !spawned {
 					return false, ErrProcessNotFound
 				}
 				return false, ErrInvalidLog
@@ -188,7 +169,7 @@ func (b boundedStore) reapedReceipts(ctx context.Context, process, subtree Proce
 	if err != nil {
 		return signalReceipts{}, err
 	}
-	if !found || !exited {
+	if !spawned || !exited {
 		return signalReceipts{}, ErrInvalidLog
 	}
 	return receipts, nil

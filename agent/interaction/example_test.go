@@ -10,8 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// summarizer compacts the retained context through a model and keeps each
-// summary in a host-owned memory.
 type summarizer struct {
 	model  chat.Model
 	memory map[run.EffectID]string
@@ -50,7 +48,6 @@ func ExampleContextPreparer() {
 	memory := make(map[run.EffectID]string)
 	program := must(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.compacting", Description: "Answer from a compacted history.",
-		// Revision identifies PreparationTrigger, a callback the Step replays.
 		Revision:           "compacting/above-2",
 		Model:              interaction.CallModel(assistant),
 		ContextPreparer:    summarizer{model: summaries, memory: memory},
