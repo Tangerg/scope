@@ -49,6 +49,19 @@ func TestToUnicodeTakesPrecedenceOverSimpleFontEncoding(t *testing.T) {
 	}
 }
 
+func TestInlineFontsKeepTheirOwnEncodings(t *testing.T) {
+	const font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /%s >>"
+	text := extractPDFText(t, []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+		fmt.Sprintf("<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 "+font+" /F2 "+font+" >> >> /Contents 4 0 R >>", "WinAnsiEncoding", "MacRomanEncoding"),
+		pdfStream(`BT /F1 12 Tf (\200) Tj /F2 12 Tf (\200) Tj ET`, ""),
+	})
+	if text != "€Ä" {
+		t.Fatalf("text=%q; want each font's own mapping", text)
+	}
+}
+
 func TestStandardLatinFontsUseTheirBuiltInEncoding(t *testing.T) {
 	for _, font := range []string{"Helvetica", "Times-Roman", "Courier-BoldOblique"} {
 		got := extractPDFText(t, []string{

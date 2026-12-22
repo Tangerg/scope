@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"context"
 	"encoding/ascii85"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -240,6 +241,95 @@ func TestDecodedStreamBudgetCountsEachStageOnce(t *testing.T) {
 				}
 			}
 			assertParseBudget(t, payload, pdf.ParseBudget{MaxDecodedBytes: limit - 1})
+		})
+	}
+}
+
+// encodePDFObjectStream packs every object that is not itself a stream into one
+// container, as PDF 1.5 writers do.
+func encodePDFObjectStream(objects []string) []byte {
+	const entryBytes = 7
+	container, table := len(objects)+1, len(objects)+2
+	entries := make([]byte, (table+1)*entryBytes)
+	setEntry := func(id int, kind byte, location int) {
+		entry := entries[id*entryBytes:]
+		entry[0] = kind
+		binary.BigEndian.PutUint32(entry[1:], uint32(location))
+	}
+	var output, header, members bytes.Buffer
+	count := 0
+	output.WriteString("%PDF-1.5\n")
+	writeObject := func(id int, body string) {
+		setEntry(id, 1, output.Len())
+		fmt.Fprintf(&output, "%d 0 obj\n%s\nendobj\n", id, body)
+	}
+	for index, object := range objects {
+		if strings.Contains(object, "endstream") {
+			writeObject(index+1, object)
+			continue
+		}
+		setEntry(index+1, 2, container)
+		fmt.Fprintf(&header, "%d %d ", index+1, members.Len())
+		members.WriteString(object + "\n")
+		count++
+	}
+	writeObject(container, pdfStream(header.String()+members.String(), fmt.Sprintf("/Type /ObjStm /N %d /First %d", count, header.Len())))
+	start := output.Len()
+	setEntry(table, 1, start)
+	writeObject(table, pdfStream(string(entries), fmt.Sprintf("/Type /XRef /Size %d /W [1 4 2] /Root 1 0 R", table+1)))
+	fmt.Fprintf(&output, "startxref\n%d\n%%%%EOF\n", start)
+	return output.Bytes()
+}
+
+func TestSharedObjectsSpendTheBudgetOncePerDocument(t *testing.T) {
+	const pages, glyphs, pageGlyphs, fontID = 200, 500, 50, 3
+	var mapping, kids strings.Builder
+	for glyph := range glyphs {
+		operator := "bfchar"
+		source := fmt.Sprintf("<%04x>", glyph)
+		if glyph%2 == 1 {
+			operator, source = "bfrange", source+" "+source
+		}
+		fmt.Fprintf(&mapping, "1 begin%s %s <%04x> end%s\n", operator, source, 0x4e00+glyph, operator)
+	}
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"",
+		"<< /Type /Font /Subtype /Type0 /Encoding /Identity-H /ToUnicode 4 0 R >>",
+		pdfStream("begincmap 1 begincodespacerange <0000> <ffff> endcodespacerange\n"+mapping.String()+"endcmap", ""),
+	}
+	var want []string
+	for page := range pages {
+		var codes, text strings.Builder
+		for index := range pageGlyphs {
+			glyph := (page + index*17) % glyphs
+			fmt.Fprintf(&codes, "%04x", glyph)
+			text.WriteRune(rune(0x4e00 + glyph))
+		}
+		id := len(objects) + 1
+		fmt.Fprintf(&kids, "%d 0 R ", id)
+		objects = append(objects,
+			fmt.Sprintf("<< /Type /Page /Parent 2 0 R /Contents %d 0 R >>", id+1),
+			pdfStream("BT /F1 12 Tf <"+codes.String()+"> Tj ET", ""),
+		)
+		want = append(want, text.String())
+	}
+	objects[1] = fmt.Sprintf("<< /Type /Pages /Count %d /Resources << /Font << /F1 %d 0 R >> >> /Kids [%s] >>", pages, fontID, kids.String())
+
+	for name, encode := range map[string]func([]string) []byte{"objects": encodePDFObjects, "object stream": encodePDFObjectStream} {
+		t.Run(name, func(t *testing.T) {
+			payload := encode(objects)
+			size := int64(len(payload))
+			reader, err := pdf.NewReader(bytes.NewReader(payload), size, pdf.ReaderConfig{
+				ParseBudget: pdf.ParseBudget{MaxWork: 20 * size, MaxDecodedBytes: 4 * size},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			docs, err := reader.Read(t.Context())
+			if err != nil || len(docs) != 1 || docs[0].Text != strings.Join(want, "\n\n") {
+				t.Fatalf("Read = %v, %v; want the text of all %d pages", docs, err, pages)
+			}
 		})
 	}
 }

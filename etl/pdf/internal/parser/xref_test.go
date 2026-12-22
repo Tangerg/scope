@@ -68,10 +68,7 @@ func TestXrefStreamsAndCompressedObjectsSurviveIncrementalUpdates(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if pages, pagesErr := reader.NumPage(); pagesErr != nil || pages != 1 {
-			t.Fatalf("pages=%d error=%v", pages, pagesErr)
-		}
-		text, err := mustPage(t, reader, 1).PlainText()
+		text, err := onlyPage(t, reader).PlainText()
 		if err != nil || strings.TrimSpace(text) != "stream page" {
 			t.Fatalf("text=%q error=%v", text, err)
 		}
@@ -114,7 +111,7 @@ func TestXrefStreamNullEntriesMaskHistoricalObjects(t *testing.T) {
 					t.Fatalf("historical object %d survived a newer null entry", id)
 				}
 			}
-			if text, err := mustPage(t, reader, 1).PlainText(); err != nil || text != "" {
+			if text, err := onlyPage(t, reader).PlainText(); err != nil || text != "" {
 				t.Fatalf("deleted content=%q, error=%v", text, err)
 			}
 		})
@@ -179,7 +176,7 @@ func TestXrefTableRejectsInvalidObjectCoordinates(t *testing.T) {
 
 func TestObjectStreamsRejectInvalidOffsetsAndMissingObject(t *testing.T) {
 	value := testStream(t, []byte("7 0 (value)"), dict{"Type": name("ObjStm"), "N": int64(1), "First": int64(4)})
-	if _, found := value.r.streamObject(value, objptr{8, 0}); found {
+	if _, found := readObjectStream(value).object(8); found {
 		t.Fatal("unknown compressed object was fabricated")
 	}
 	for _, sample := range []struct {
@@ -199,7 +196,7 @@ func TestObjectStreamsRejectInvalidOffsetsAndMissingObject(t *testing.T) {
 	} {
 		invalid := testStream(t, []byte(sample.source), dict{"N": int64(1), "First": sample.first})
 		var panicked bool
-		func() { defer func() { panicked = recover() != nil }(); invalid.r.streamObject(invalid, objptr{7, 0}) }()
+		func() { defer func() { panicked = recover() != nil }(); readObjectStream(invalid) }()
 		if !panicked {
 			t.Fatalf("invalid compressed object coordinates accepted: %s", sample.source)
 		}
@@ -248,7 +245,7 @@ func TestHybridReferencesApplyCurrentTableThenStreamThenPreviousRevision(t *test
 			} else if value.RawString() != owner {
 				t.Fatalf("resolved=%q; want %q", value.RawString(), owner)
 			}
-			if text, err := mustPage(t, reader, 1).PlainText(); err != nil || strings.TrimSpace(text) != "stream page" {
+			if text, err := onlyPage(t, reader).PlainText(); err != nil || strings.TrimSpace(text) != "stream page" {
 				t.Fatalf("mixed table/stream Prev lost page: %q, %v", text, err)
 			}
 		})
@@ -267,11 +264,18 @@ func TestHybridReferencesRejectInvalidOffsetsAndCycles(t *testing.T) {
 	}
 }
 
-func mustPage(t *testing.T, reader *Reader, num int) Page {
+func onlyPage(t *testing.T, reader *Reader) Page {
 	t.Helper()
-	page, err := reader.Page(num)
+	pages, err := reader.Pages()
+	if err != nil || pages.Count() != 1 {
+		t.Fatalf("pages=%v error=%v", pages, err)
+	}
+	page, err := pages.Next()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if next, err := pages.Next(); err != nil || !next.V.IsNull() {
+		t.Fatalf("page after the last=%v error=%v", next, err)
 	}
 	return page
 }

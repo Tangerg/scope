@@ -141,10 +141,11 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 		return nil, err
 	}
 
-	total, err := pdfReader.NumPage()
+	pages, err := pdfReader.Pages()
 	if err != nil {
 		return nil, fmt.Errorf("pdf: parse: %w", err)
 	}
+	total := pages.Count()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -155,9 +156,9 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 		return nil, fmt.Errorf("%w: declared %d pages; maximum is %d", ErrPageLimit, total, r.maxPages)
 	}
 	if r.perPage {
-		return r.readPages(ctx, pdfReader, total, p)
+		return r.readPages(ctx, pages, p)
 	}
-	return r.readWhole(ctx, pdfReader, total, p)
+	return r.readWhole(ctx, pages, p)
 }
 
 func (r *Reader) openReader(ctx context.Context, source io.ReaderAt) (*parser.Reader, error) {
@@ -168,9 +169,9 @@ func (r *Reader) openReader(ctx context.Context, source io.ReaderAt) (*parser.Re
 	return pdfReader, nil
 }
 
-func (r *Reader) readWhole(ctx context.Context, pdfReader *parser.Reader, total int, p *document.Provenance) ([]*document.Document, error) {
+func (r *Reader) readWhole(ctx context.Context, pages *parser.Pages, p *document.Provenance) ([]*document.Document, error) {
 	var body strings.Builder
-	failures, err := r.pageTexts(ctx, pdfReader, total, func(_ int, text string) error {
+	failures, err := r.pageTexts(ctx, pages, func(_ int, text string) error {
 		if body.Len() > 0 {
 			body.WriteString("\n\n")
 		}
@@ -187,7 +188,7 @@ func (r *Reader) readWhole(ctx context.Context, pdfReader *parser.Reader, total 
 	if err != nil {
 		return nil, fmt.Errorf("pdf: build document: %w", err)
 	}
-	doc.Metadata, err = r.baseMetadata(total)
+	doc.Metadata, err = r.baseMetadata(pages.Count())
 	if err != nil {
 		return nil, fmt.Errorf("pdf: encode metadata: %w", err)
 	}
@@ -195,14 +196,14 @@ func (r *Reader) readWhole(ctx context.Context, pdfReader *parser.Reader, total 
 	return []*document.Document{doc}, failures.err()
 }
 
-func (r *Reader) readPages(ctx context.Context, pdfReader *parser.Reader, total int, p *document.Provenance) ([]*document.Document, error) {
-	docs := make([]*document.Document, 0, total)
-	failures, err := r.pageTexts(ctx, pdfReader, total, func(page int, text string) error {
+func (r *Reader) readPages(ctx context.Context, pages *parser.Pages, p *document.Provenance) ([]*document.Document, error) {
+	docs := make([]*document.Document, 0, pages.Count())
+	failures, err := r.pageTexts(ctx, pages, func(page int, text string) error {
 		doc, err := document.NewDocument(text, nil)
 		if err != nil {
 			return fmt.Errorf("pdf: page %d build: %w", page, err)
 		}
-		md, err := r.baseMetadata(total)
+		md, err := r.baseMetadata(pages.Count())
 		if err != nil {
 			return fmt.Errorf("pdf: page %d metadata: %w", page, err)
 		}
@@ -225,13 +226,13 @@ func (r *Reader) readPages(ctx context.Context, pdfReader *parser.Reader, total 
 // Pages are read one at a time so a malformed page is skipped and reported in
 // failures instead of aborting the document. Cancellation, an exhausted parse
 // budget and visit errors end the read; the caller then discards its output.
-func (r *Reader) pageTexts(ctx context.Context, pdfReader *parser.Reader, total int, visit func(page int, text string) error) (failures pageErrors, err error) {
-	for index := range total {
+func (r *Reader) pageTexts(ctx context.Context, pages *parser.Pages, visit func(page int, text string) error) (failures pageErrors, err error) {
+	for index := range pages.Count() {
 		page := index + 1
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		text, err := r.pageText(pdfReader, page)
+		text, err := pageText(pages, page)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
@@ -270,18 +271,18 @@ func (p pageErrors) err() error {
 	return fmt.Errorf("%w: %w", ErrPartialRead, errors.Join(p...))
 }
 
-// pageText reads one page; a malformed page becomes a skippable error.
-func (*Reader) pageText(pdfReader *parser.Reader, pageIndex int) (string, error) {
-	page, err := pdfReader.Page(pageIndex)
+// pageText reads the next page; a malformed page becomes a skippable error.
+func pageText(pages *parser.Pages, number int) (string, error) {
+	page, err := pages.Next()
 	if err != nil {
-		return "", fmt.Errorf("page %d: %w", pageIndex, err)
+		return "", fmt.Errorf("page %d: %w", number, err)
 	}
 	if page.V.IsNull() {
-		return "", fmt.Errorf("page %d: declared page is missing", pageIndex)
+		return "", fmt.Errorf("page %d: declared page is missing", number)
 	}
 	text, err := page.PlainText()
 	if err != nil {
-		return "", fmt.Errorf("page %d: %w", pageIndex, err)
+		return "", fmt.Errorf("page %d: %w", number, err)
 	}
 	return text, nil
 }

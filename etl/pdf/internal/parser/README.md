@@ -15,6 +15,11 @@ exhaustion and cancellation survive parser recovery and discard the entire
 extraction. Cross-reference and recursive object cycles are rejected directly.
 No timer or abandoned parsing goroutine is used.
 
+Upstream looks every page up from the root of the page tree and resolves an
+object again at each reference. The fork walks the tree once in document order
+and reads each object, object stream and font decoder once per document, so the
+grant measures the document instead of how often its pages share it.
+
 Only the value decoding and plain text extraction surface is retained. Layout,
 outline and styled-text APIs are omitted. Scope also validates stream errors,
 AES padding and PDF text operand syntax instead of accepting partial decoding.

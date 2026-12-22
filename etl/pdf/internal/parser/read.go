@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"sort"
 )
 
@@ -28,6 +27,13 @@ type Reader struct {
 	trailerptr objptr
 	key        []byte
 	useAES     bool
+
+	// Pages share their tree, resources, fonts and object streams. Reading any
+	// of them again for each page would multiply the work charged to the budget
+	// by the number of pages.
+	objects       map[objptr]object
+	objectStreams map[objptr]*objectStream
+	fonts         map[objptr]*Font
 }
 
 func NewReader(ctx context.Context, f io.ReaderAt, size int64, limits Limits, userPassword []byte) (r *Reader, err error) {
@@ -73,6 +79,9 @@ func NewReader(ctx context.Context, f io.ReaderAt, size int64, limits Limits, us
 
 	r = &Reader{
 		f: f, end: end, budget: grant, resolving: make(map[objptr]bool),
+		objects:       make(map[objptr]object),
+		objectStreams: make(map[objptr]*objectStream),
+		fonts:         make(map[objptr]*Font),
 	}
 	pos := end - tailSize + int64(i)
 	b := newBuffer(io.NewSectionReader(f, pos, end-pos), pos, grant)
@@ -242,97 +251,103 @@ func (r *Reader) resolve(parent objptr, x interface{}) Value {
 	if r != nil {
 		r.budget.step(1)
 	}
-
 	if ptr, ok := x.(objptr); ok {
-		r.budget.enter()
-		defer r.budget.leave()
-		if r.resolving[ptr] {
-			panic(fmt.Errorf("malformed PDF: cyclic object reference"))
-		}
-		r.resolving[ptr] = true
-		defer delete(r.resolving, ptr)
-
-		if ptr.id >= uint32(len(r.xref)) {
-			return Value{}
-		}
-		entry := r.xref[ptr.id]
-		if !entry.resolves(ptr) {
-			return Value{}
-		}
-		var obj object
-		if entry.kind == xrefCompressed {
-			strm := r.resolve(parent, entry.stream)
-		Search:
-			for {
-				if strm.Kind() != Stream {
-					panic("not a stream")
-				}
-				if strm.Key("Type").Name() != "ObjStm" {
-					panic("not an object stream")
-				}
-				if value, found := r.streamObject(strm, ptr); found {
-					x = value
-					break Search
-				}
-				ext := strm.Key("Extends")
-				if ext.Kind() != Stream {
-					panic("cannot find object in stream")
-				}
-				strm = ext
-			}
-		} else {
-			b := newBuffer(io.NewSectionReader(r.f, entry.offset, r.end-entry.offset), entry.offset, r.budget)
-			b.key = r.key
-			b.useAES = r.useAES
-			obj = b.readObject()
-			def, ok := obj.(objdef)
-			if !ok {
-				panic(fmt.Errorf("loading %v: found %T instead of objdef", ptr, obj))
-			}
-			if def.ptr != ptr {
-				panic(fmt.Errorf("loading %v: found %v", ptr, def.ptr))
-			}
-			x = def.obj
-		}
+		x = r.load(ptr)
 		parent = ptr
 	}
-
 	switch x := x.(type) {
-	case nil, bool, int64, float64, name, dict, array, stream:
-		return Value{r, parent, x}
-	case string:
+	case nil, bool, int64, float64, string, name, dict, array, stream:
 		return Value{r, parent, x}
 	default:
 		panic(fmt.Errorf("unexpected value type %T in resolve", x))
 	}
 }
 
-func (r *Reader) streamObject(strm Value, ptr objptr) (object, bool) {
-	n := strm.Key("N").Int64()
-	r.budget.step(n)
-	first := strm.Key("First").Int64()
-	if first <= 0 {
-		panic("missing First")
+func (r *Reader) load(ptr objptr) object {
+	r.budget.enter()
+	defer r.budget.leave()
+	if value, loaded := r.objects[ptr]; loaded {
+		return value
 	}
-	data := strm.Reader()
-	defer data.Close()
-	b := newBuffer(data, 0, r.budget)
-	b.allowEOF = true
-	for range n {
-		id, validID := b.readToken().(int64)
-		offset, validOffset := b.readToken().(int64)
-		if !validID || id <= 0 || id > math.MaxUint32 {
-			panic("invalid object stream identity")
+	if r.resolving[ptr] {
+		panic(fmt.Errorf("malformed PDF: cyclic object reference"))
+	}
+	r.resolving[ptr] = true
+	defer delete(r.resolving, ptr)
+
+	if ptr.id >= uint32(len(r.xref)) {
+		return nil
+	}
+	entry := r.xref[ptr.id]
+	if !entry.resolves(ptr) {
+		return nil
+	}
+	var value object
+	if entry.kind == xrefCompressed {
+		value = r.compressedObject(entry.stream, ptr)
+	} else {
+		value = r.uncompressedObject(entry.offset, ptr)
+	}
+	r.objects[ptr] = value
+	return value
+}
+
+func (r *Reader) uncompressedObject(offset int64, ptr objptr) object {
+	b := newBuffer(io.NewSectionReader(r.f, offset, r.end-offset), offset, r.budget)
+	b.key = r.key
+	b.useAES = r.useAES
+	obj := b.readObject()
+	def, ok := obj.(objdef)
+	if !ok {
+		panic(fmt.Errorf("loading %v: found %T instead of objdef", ptr, obj))
+	}
+	if def.ptr != ptr {
+		panic(fmt.Errorf("loading %v: found %v", ptr, def.ptr))
+	}
+	return def.obj
+}
+
+func (r *Reader) compressedObject(container, ptr objptr) object {
+	strm := r.resolve(objptr{}, container)
+	for {
+		if strm.Kind() != Stream {
+			panic("not a stream")
 		}
-		if !validOffset || offset < 0 || offset > math.MaxInt64-first {
-			panic("invalid object stream offset")
+		if strm.Key("Type").Name() != "ObjStm" {
+			panic("not an object stream")
 		}
-		if uint32(id) == ptr.id {
-			b.seekForward(first + offset)
-			return b.readObject(), true
+		members, opened := r.objectStreams[strm.ptr]
+		if !opened {
+			members = readObjectStream(strm)
+			r.objectStreams[strm.ptr] = members
+		}
+		if value, found := members.object(ptr.id); found {
+			return value
+		}
+		strm = strm.Key("Extends")
+		if strm.Kind() != Stream {
+			panic("cannot find object in stream")
 		}
 	}
-	return nil, false
+}
+
+// font shares one decoder among the pages that select the same font object. A
+// font written inline has no identity beyond the resources that contain it.
+func (r *Reader) font(resources Value, name string) *Font {
+	fonts := resources.Key("Font")
+	value := fonts.Key(name)
+	if value.Kind() != Dict {
+		panic(fmt.Errorf("missing font resource %q", name))
+	}
+	if value.ptr == fonts.ptr {
+		return &Font{V: value}
+	}
+	font := r.fonts[value.ptr]
+	if font == nil {
+		font = &Font{V: value}
+		r.fonts[value.ptr] = font
+	}
+	return font
 }
 
 type errorReadCloser struct {
@@ -557,48 +572,15 @@ func okayV4(encrypt dict) bool {
 	return true
 }
 
-// Page resolves page num, counting from 1. The parser reports malformed
-// objects by panicking; Page, like every exported entry point, returns that
-// as an error so callers never recover.
-func (r *Reader) Page(num int) (page Page, err error) {
-	defer recoverTo(&err, func() { page = Page{} })
-	return r.page(num), nil
-}
-
-func (r *Reader) page(num int) Page {
-	num--
-	page := r.Trailer().Key("Root").Key("Pages")
-Search:
-	for page.Key("Type").Name() == "Pages" {
-		count := int(page.Key("Count").Int64())
-		if count < num {
-			return Page{}
-		}
-		kids := page.Key("Kids")
-		for i := 0; i < kids.Len(); i++ {
-			kid := kids.Index(i)
-			if kid.Key("Type").Name() == "Pages" {
-				c := int(kid.Key("Count").Int64())
-				if num < c {
-					page = kid
-					continue Search
-				}
-				num -= c
-				continue
-			}
-			if kid.Key("Type").Name() == "Page" {
-				if num == 0 {
-					return Page{kid}
-				}
-				num--
-			}
-		}
-		break
+// Pages opens the document's page tree. The parser reports malformed objects by
+// panicking; every exported entry point returns that as an error so callers
+// never recover.
+func (r *Reader) Pages() (pages *Pages, err error) {
+	defer recoverTo(&err, func() { pages = nil })
+	root := r.Trailer().Key("Root").Key("Pages")
+	pages = &Pages{budget: r.budget, count: int(root.Key("Count").Int64())}
+	if root.Key("Type").Name() == pageTreeType {
+		pages.path = []pageBranch{{kids: root.Key("Kids")}}
 	}
-	return Page{}
-}
-
-func (r *Reader) NumPage() (count int, err error) {
-	defer recoverTo(&err, func() { count = 0 })
-	return int(r.Trailer().Key("Root").Key("Pages").Key("Count").Int64()), nil
+	return pages, nil
 }

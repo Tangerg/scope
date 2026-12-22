@@ -85,6 +85,11 @@ func TestUnicodeCMapsSupportScalarAndArrayRangesAcrossByteBoundaries(t *testing.
 		{"1 beginbfrange <00fe> <0101> [<0041> <0042> <0043> <0044>] endbfrange", "\x00\xfe\x01\x00\x01\x01", "ACD"},
 		{"1 beginbfrange <0001> <0001> [false] endbfrange", "\x00\x01", "�"},
 		{"1 beginbfrange <0001> <0001> false endbfrange", "\x00\x01", "�"},
+		{"2 beginbfrange <0000> <00ff> <0000> <0041> <0042> <0061> endbfrange", "\x00@\x00A\x00B\x00C", "@abC"},
+		{"1 beginbfrange <0041> <0041> <0061> endbfrange 1 beginbfrange <0041> <0041> <0062> endbfrange", "\x00A", "a"},
+		{"1 beginbfrange <0041> <0041> <0061> endbfrange 1 beginbfchar <0041> <0062> endbfchar", "\x00A", "b"},
+		{"1 beginbfrange <004100> <00ff00> <0061> endbfrange", "\x00A", "�"},
+		{"1 beginbfchar <0041> <0061> endbfchar 1 beginbfchar <0041> <0062> endbfchar", "\x00A", "a"},
 		{"", "\x00A", "�"},
 		{"", "A", "�"},
 	} {
@@ -187,5 +192,15 @@ func TestGraphicsStateNestingUsesTheParseDepthLimit(t *testing.T) {
 	page := Page{V: Value{r: content.r, data: dict{"Contents": content.data}}}
 	if text, err := page.PlainText(); text != "" || !errors.Is(err, ErrBudget) {
 		t.Fatalf("unbounded graphics state: text=%q error=%v", text, err)
+	}
+}
+
+func TestPageTreeNestingUsesTheParseDepthLimit(t *testing.T) {
+	root := literalValue(t, dict{"Type": name("Pages")})
+	cycle := root.data.(dict)
+	cycle["Kids"] = array{cycle}
+	pages := Pages{budget: root.r.budget, path: []pageBranch{{kids: root.Key("Kids")}}}
+	if page, err := pages.Next(); !page.V.IsNull() || !errors.Is(err, ErrBudget) || len(pages.path) > maxNestingDepth {
+		t.Fatalf("unbounded page tree: page=%v error=%v depth=%d", page, err, len(pages.path))
 	}
 }

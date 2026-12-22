@@ -5,7 +5,10 @@
 package parser
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -16,22 +19,25 @@ type byteRange struct {
 	high string
 }
 
-type bfchar struct {
-	orig string
-	repl string
-}
-
 type bfrange struct {
 	lo  string
 	hi  string
 	dst Value
+	// reach is the highest code covered by this range or any that follows it.
+	reach string
+}
+
+func (b bfrange) compare(other bfrange) int {
+	return cmp.Or(cmp.Compare(len(b.lo), len(other.lo)), strings.Compare(other.lo, b.lo))
 }
 
 type cmap struct {
-	budget  *budget
-	space   [maximumCharacterCodeBytes][]byteRange
+	budget *budget
+	space  [maximumCharacterCodeBytes][]byteRange
+	bfchar map[string]string
+	// Ordered by code length, then by descending low code, so that the ranges
+	// able to hold a code start at the first one that does not begin after it.
 	bfrange []bfrange
-	bfchar  []bfchar
 }
 
 func (c *cmap) Decode(raw string) string {
@@ -70,15 +76,17 @@ func (c *cmap) nextCode(raw string) (string, int) {
 }
 
 func (c *cmap) lookup(code string) (string, bool) {
-	for _, mapping := range c.bfchar {
-		c.budget.step(1)
-		if mapping.orig == code {
-			return mapping.repl, true
-		}
+	c.budget.step(1)
+	if mapped, found := c.bfchar[code]; found {
+		return mapped, true
 	}
-	for _, mapping := range c.bfrange {
+	start, _ := slices.BinarySearchFunc(c.bfrange, bfrange{lo: code}, bfrange.compare)
+	for _, mapping := range c.bfrange[start:] {
 		c.budget.step(1)
-		if len(mapping.lo) != len(code) || code < mapping.lo || code > mapping.hi {
+		if len(mapping.lo) != len(code) || mapping.reach < code {
+			break
+		}
+		if mapping.hi < code {
 			continue
 		}
 		offset := beUint(code) - beUint(mapping.lo)
@@ -99,12 +107,23 @@ func (c *cmap) lookup(code string) (string, bool) {
 	return "", false
 }
 
+func (c *cmap) orderRanges() {
+	slices.SortStableFunc(c.bfrange, bfrange.compare)
+	for index := len(c.bfrange) - 1; index >= 0; index-- {
+		mapping := &c.bfrange[index]
+		mapping.reach = mapping.hi
+		if index+1 < len(c.bfrange) && len(c.bfrange[index+1].lo) == len(mapping.lo) {
+			mapping.reach = max(mapping.hi, c.bfrange[index+1].reach)
+		}
+	}
+}
+
 func readCmap(toUnicode Value) *cmap {
 	if !toUnicode.Key("UseCMap").IsNull() {
 		panic(fmt.Errorf("%w: inherited ToUnicode CMap", ErrUnsupportedFontEncoding))
 	}
 	n := -1
-	m := cmap{budget: toUnicode.r.budget}
+	m := cmap{budget: toUnicode.r.budget, bfchar: make(map[string]string)}
 	ok := true
 	Interpret(toUnicode, Value{}, func(stk *Stack, op string) {
 		if !ok {
@@ -147,7 +166,9 @@ func readCmap(toUnicode Value) *cmap {
 			for i := 0; i < n; i++ {
 				m.budget.objects(1)
 				repl, orig := stk.Pop().RawString(), stk.Pop().RawString()
-				m.bfchar = append(m.bfchar, bfchar{orig, repl})
+				if _, defined := m.bfchar[orig]; !defined {
+					m.bfchar[orig] = repl
+				}
 			}
 		case "beginbfrange":
 			n = int(stk.Pop().Int64())
@@ -159,7 +180,7 @@ func readCmap(toUnicode Value) *cmap {
 			for i := 0; i < n; i++ {
 				m.budget.objects(1)
 				dst, srcHi, srcLo := stk.Pop(), stk.Pop().RawString(), stk.Pop().RawString()
-				m.bfrange = append(m.bfrange, bfrange{srcLo, srcHi, dst})
+				m.bfrange = append(m.bfrange, bfrange{lo: srcLo, hi: srcHi, dst: dst})
 			}
 		case "defineresource":
 			stk.Pop().Name()
@@ -173,6 +194,7 @@ func readCmap(toUnicode Value) *cmap {
 	if !ok {
 		return nil
 	}
+	m.orderRanges()
 	return &m
 }
 

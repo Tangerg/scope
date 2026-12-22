@@ -111,3 +111,26 @@ func TestPartialReadPreservesReadablePages(t *testing.T) {
 		}
 	}
 }
+
+func TestDamagedPageObjectDoesNotHideLaterPages(t *testing.T) {
+	content := pdfStream("BT /F1 12 Tf (Omega) Tj ET", "")
+	payload := encodePDFObjects([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+		"<< /Type /Page /Parent",
+		"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 6 0 R >> >> /Contents 5 0 R >>",
+		content,
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	})
+	reader, err := pdf.NewReader(bytes.NewReader(payload), int64(len(payload)), pdf.ReaderConfig{PerPage: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := reader.Read(t.Context())
+	if !errors.Is(err, pdf.ErrPartialRead) || !strings.Contains(err.Error(), "page 1:") {
+		t.Fatalf("Read error = %v; want page 1 reported", err)
+	}
+	if len(docs) != 1 || docs[0].Text != "Omega" || docs[0].Provenance.Page != 2 {
+		t.Fatalf("Read = %v; want page 2", docs)
+	}
+}

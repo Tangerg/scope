@@ -34,11 +34,7 @@ func (t *textState) selectFont(name string) {
 		t.font = font
 		return
 	}
-	value := t.resources.Key("Font").Key(name)
-	if value.Kind() != Dict {
-		panic(fmt.Errorf("missing font resource %q", name))
-	}
-	font := &Font{V: value}
+	font := t.resources.r.font(t.resources, name)
 	if t.fonts == nil {
 		t.fonts = make(map[string]*Font)
 	}
