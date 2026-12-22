@@ -60,14 +60,13 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			tree.jobs[EffectID{Process: root, Step: 1}] = &dispatchJob{cancel: stopDispatch}
 			tree.commands <- treeCommand{ctx: t.Context(), process: root, operation: controlCommand{kind: ControlPause, reason: "queued pause"}, reply: make(chan commandResponse, 1)}
 			tree.results <- dispatchResult{settled: EffectSettled{ID: EffectID{Process: root, Step: 1}, Outcome: settlement, At: started.At}}
-			events := treeEvents{host: host.Done(), stop: tree.stopRequested}
 			if test.cancelHost {
 				cancel()
 			}
 			if test.stop {
 				tree.stop()
 			}
-			if !tree.servePending(&events) || tree.failure != nil {
+			if !tree.servePending() || tree.failure != nil {
 				t.Fatalf("priority action failed: %v", tree.failure)
 			}
 			if len(tree.commands) != 1 || len(tree.results) != 1 || tree.stopping != test.stop {
@@ -88,6 +87,38 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 				t.Fatalf("priority records=%v, want %s", records, test.wantRecord)
 			}
 		})
+	}
+}
+
+func TestHostCancellationIsRecordedOnce(t *testing.T) {
+	store := NewMemoryStore()
+	runtime := kernelRuntime(t, Config{Store: store})
+	program := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
+	started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: runtime.limits, At: recordedNow()}
+	host, cancel := context.WithCancel(t.Context())
+	tree := newTreeRuntime(host, runtime, newTreeState(started))
+	defer tree.cancel()
+	if err := tree.append(t.Context(), []Record{started, Activated{}}); err != nil {
+		t.Fatal(err)
+	}
+	root := tree.state.rootProcess
+	tree.steps[root] = func() {}
+	cancel()
+	// The canceled Step reports before the owner has looked at its Host.
+	tree.completed(stepResult{process: root, step: 1, err: host.Err()})
+	tree.servePending()
+	if tree.failure != nil {
+		t.Fatal(tree.failure)
+	}
+	log := controlValue(runtime.History(t.Context(), started.Process))
+	requests := 0
+	for _, entry := range log.Entries {
+		if _, control := entry.Record.(ControlRequested); control {
+			requests++
+		}
+	}
+	if requests != 1 {
+		t.Fatalf("one host cancellation was recorded %d times", requests)
 	}
 }
 

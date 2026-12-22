@@ -202,7 +202,7 @@ func TestLocalWorkerCancellationCannotInventHostControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	tree.stop()
-	if err := tree.contextCanceled(); err != nil {
+	if err := tree.hostCanceled(); err != nil {
 		t.Fatal(err)
 	}
 	log, _, err := store.Load(t.Context(), started.Process)

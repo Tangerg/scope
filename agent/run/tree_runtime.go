@@ -26,6 +26,7 @@ type treeRuntime struct {
 	mu              sync.RWMutex
 	commands        chan treeCommand
 	results         chan jobResult
+	events          treeEvents
 	done            chan struct{}
 	stopRequested   chan struct{}
 	stopOnce        sync.Once
@@ -47,6 +48,7 @@ type treeRuntime struct {
 
 func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *treeRuntime {
 	work, cancel := context.WithCancelCause(ctx)
+	stopRequested := make(chan struct{})
 	return &treeRuntime{
 		runtime:       runtime,
 		state:         state,
@@ -55,8 +57,9 @@ func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *tr
 		cancel:        func() { cancel(ErrWriterStopped) },
 		commands:      make(chan treeCommand, treeCommandCapacity),
 		results:       make(chan jobResult, dispatchResultCapacity),
+		events:        treeEvents{host: ctx.Done(), stop: stopRequested},
 		done:          make(chan struct{}),
-		stopRequested: make(chan struct{}),
+		stopRequested: stopRequested,
 		jobs:          make(map[EffectID]*dispatchJob),
 		steps:         make(map[*processState]context.CancelFunc),
 	}
@@ -283,12 +286,11 @@ func (t *treeRuntime) run() {
 	defer t.release()
 	defer t.cancel()
 	t.failOn(t.activate())
-	events := treeEvents{host: t.host.Done(), stop: t.stopRequested}
 	for !t.finished() {
-		if t.accepting() && (t.servePending(&events) || t.advanceNext()) {
+		if t.accepting() && (t.servePending() || t.advanceNext()) {
 			continue
 		}
-		t.awaitEvent(&events)
+		t.awaitEvent()
 	}
 }
 
@@ -308,19 +310,21 @@ func (t *treeRuntime) finished() bool {
 	if !t.idle() {
 		return false
 	}
-	root := t.state.rootProcess
-	return !t.accepting() || root != nil && root.exited()
+	return !t.accepting() || t.state.rootProcess.exited()
 }
 
-func (t *treeRuntime) servePending(events *treeEvents) bool {
+func (t *treeRuntime) servePending() bool {
 	select {
-	case <-events.stop:
-		t.stopRequestedWork(events)
+	case <-t.events.stop:
+		t.stopWork()
 		return true
 	default:
 	}
-	if t.observeHostCancellation(events) {
+	select {
+	case <-t.events.host:
+		t.failOn(t.hostCanceled())
 		return true
+	default:
 	}
 	// An always-busy mailbox must not postpone a quiescent snapshot forever.
 	if t.checkpointDue() && len(t.steps) == 0 {
@@ -338,38 +342,35 @@ func (t *treeRuntime) servePending(events *treeEvents) bool {
 	return true
 }
 
-func (t *treeRuntime) awaitEvent(events *treeEvents) {
+func (t *treeRuntime) awaitEvent() {
 	select {
 	case command := <-t.commands:
 		t.command(command)
 	case result := <-t.results:
 		t.completed(result)
-	case <-events.stop:
-		t.stopRequestedWork(events)
-	case <-events.host:
-		events.host = nil
-		if !t.stopping {
-			t.failOn(t.contextCanceled())
-		}
+	case <-t.events.stop:
+		t.stopWork()
+	case <-t.events.host:
+		t.failOn(t.hostCanceled())
 	}
 }
 
-func (t *treeRuntime) stopRequestedWork(events *treeEvents) {
-	if events.host != nil && t.host.Err() != nil {
-		events.host = nil
-		t.failOn(t.contextCanceled())
+// hostCanceled records the Host's cancellation, once, as a control of the root.
+// Closing a local writer cancels its workers, not the durable computation.
+func (t *treeRuntime) hostCanceled() error {
+	canceled := t.host.Err()
+	if t.events.host == nil || canceled == nil {
+		return nil
 	}
-	t.stopWork()
-	events.stop = nil
-}
-
-func (t *treeRuntime) observeHostCancellation(events *treeEvents) bool {
-	if events.host == nil || t.host.Err() == nil {
-		return false
+	t.events.host = nil
+	if !t.accepting() || t.state.rootProcess.exited() {
+		return nil
 	}
-	events.host = nil
-	t.failOn(t.contextCanceled())
-	return true
+	control := ControlRequested{Process: t.state.root, Kind: ControlCancel, Reason: reasonContextCanceled, At: recordedNow()}
+	if errors.Is(canceled, context.DeadlineExceeded) {
+		control.Kind, control.Reason = ControlDeadline, reasonContextDeadlineExceeded
+	}
+	return t.append(t.ctx, []Record{control})
 }
 
 func (t *treeRuntime) advanceNext() bool {
@@ -381,10 +382,11 @@ func (t *treeRuntime) advanceNext() bool {
 	return true
 }
 
+// A Host cancellation that came first ends the computation, so stopping this
+// writer must not leave it unrecorded.
 func (t *treeRuntime) stopWork() {
-	if t.stopping {
-		return
-	}
+	t.events.stop = nil
+	t.failOn(t.hostCanceled())
 	t.stopping = true
 	t.cancel()
 }
@@ -482,7 +484,7 @@ func (t *treeRuntime) stepped(result stepResult) {
 	}
 	if result.err != nil {
 		if t.ctx.Err() != nil {
-			t.failOn(t.contextCanceled())
+			t.failOn(t.hostCanceled())
 			return
 		}
 		failure, classified := StepFailure(result.err)
@@ -1015,21 +1017,6 @@ type dispatchResult struct{ settled EffectSettled }
 type preparedChild struct {
 	program   Program[Payload, Payload]
 	execution Execution
-}
-
-func (t *treeRuntime) contextCanceled() error {
-	// Closing a local writer cancels its workers, not the durable computation.
-	if t.host.Err() == nil {
-		return nil
-	}
-	kind, reason := ControlCancel, reasonContextCanceled
-	if errors.Is(t.host.Err(), context.DeadlineExceeded) {
-		kind, reason = ControlDeadline, reasonContextDeadlineExceeded
-	}
-	if root := t.state.rootProcess; root == nil || root.exited() {
-		return nil
-	}
-	return t.append(t.ctx, []Record{ControlRequested{Process: t.state.root, Kind: kind, Reason: reason, At: recordedNow()}})
 }
 
 type jobResult interface{ jobResult() }
