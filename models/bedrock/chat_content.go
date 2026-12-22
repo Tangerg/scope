@@ -39,6 +39,10 @@ func mediaToBlock(value *media.Media) (types.ContentBlock, error) {
 	if err := value.RequireMIME(); err != nil {
 		return nil, err
 	}
+	data, object, err := bedrockSource(value)
+	if err != nil {
+		return nil, err
+	}
 	mediaType := value.Type()
 	switch mediaType.TopLevel() {
 	case media.TopLevelImage:
@@ -46,118 +50,59 @@ func mediaToBlock(value *media.Media) (types.ContentBlock, error) {
 		if !ok {
 			return nil, fmt.Errorf("unsupported Bedrock image MIME %q", value.MIME)
 		}
-		source, err := bedrockImageSource(value)
-		if err != nil {
-			return nil, err
+		block := types.ImageBlock{Format: format, Source: &types.ImageSourceMemberBytes{Value: data}}
+		if object != nil {
+			block.Source = &types.ImageSourceMemberS3Location{Value: *object}
 		}
-		return &types.ContentBlockMemberImage{Value: types.ImageBlock{Format: format, Source: source}}, nil
+		return &types.ContentBlockMemberImage{Value: block}, nil
 	case media.TopLevelAudio:
 		format, ok := bedrockAudioFormat(mediaType.Subtype())
 		if !ok {
 			return nil, fmt.Errorf("unsupported Bedrock audio MIME %q", value.MIME)
 		}
-		source, err := bedrockAudioSource(value)
-		if err != nil {
-			return nil, err
+		block := types.AudioBlock{Format: format, Source: &types.AudioSourceMemberBytes{Value: data}}
+		if object != nil {
+			block.Source = &types.AudioSourceMemberS3Location{Value: *object}
 		}
-		return &types.ContentBlockMemberAudio{Value: types.AudioBlock{Format: format, Source: source}}, nil
+		return &types.ContentBlockMemberAudio{Value: block}, nil
 	case media.TopLevelVideo:
 		format, ok := bedrockVideoFormat(mediaType.Subtype())
 		if !ok {
 			return nil, fmt.Errorf("unsupported Bedrock video MIME %q", value.MIME)
 		}
-		source, err := bedrockVideoSource(value)
-		if err != nil {
-			return nil, err
+		block := types.VideoBlock{Format: format, Source: &types.VideoSourceMemberBytes{Value: data}}
+		if object != nil {
+			block.Source = &types.VideoSourceMemberS3Location{Value: *object}
 		}
-		return &types.ContentBlockMemberVideo{Value: types.VideoBlock{Format: format, Source: source}}, nil
+		return &types.ContentBlockMemberVideo{Value: block}, nil
 	default:
 		format, ok := bedrockDocumentFormat(mediaType)
 		if !ok {
 			return nil, fmt.Errorf("unsupported Bedrock document MIME %q", value.MIME)
 		}
-		source, err := bedrockDocumentSource(value)
-		if err != nil {
-			return nil, err
-		}
 		name, err := bedrockDocumentName(value.Name)
 		if err != nil {
 			return nil, err
 		}
-		return &types.ContentBlockMemberDocument{Value: types.DocumentBlock{
-			Format: format,
-			Name:   aws.String(name),
-			Source: source,
-		}}, nil
+		block := types.DocumentBlock{Format: format, Name: aws.String(name), Source: &types.DocumentSourceMemberBytes{Value: data}}
+		if object != nil {
+			block.Source = &types.DocumentSourceMemberS3Location{Value: *object}
+		}
+		return &types.ContentBlockMemberDocument{Value: block}, nil
 	}
 }
 
-func bedrockImageSource(value *media.Media) (types.ImageSource, error) {
-	switch value.Source.Kind {
-	case media.SourceBytes:
+// bedrockSource returns either the inline bytes or the S3 object Converse reads.
+func bedrockSource(value *media.Media) ([]byte, *types.S3Location, error) {
+	if value.Source.Kind == media.SourceBytes {
 		data, err := value.Bytes()
-		if err != nil {
-			return nil, err
-		}
-		return &types.ImageSourceMemberBytes{Value: data}, nil
-	default:
-		location, err := bedrockS3Location(value)
-		if err != nil {
-			return nil, err
-		}
-		return &types.ImageSourceMemberS3Location{Value: location}, nil
+		return data, nil, err
 	}
-}
-
-func bedrockAudioSource(value *media.Media) (types.AudioSource, error) {
-	switch value.Source.Kind {
-	case media.SourceBytes:
-		data, err := value.Bytes()
-		if err != nil {
-			return nil, err
-		}
-		return &types.AudioSourceMemberBytes{Value: data}, nil
-	default:
-		location, err := bedrockS3Location(value)
-		if err != nil {
-			return nil, err
-		}
-		return &types.AudioSourceMemberS3Location{Value: location}, nil
+	object, err := bedrockS3Location(value)
+	if err != nil {
+		return nil, nil, err
 	}
-}
-
-func bedrockVideoSource(value *media.Media) (types.VideoSource, error) {
-	switch value.Source.Kind {
-	case media.SourceBytes:
-		data, err := value.Bytes()
-		if err != nil {
-			return nil, err
-		}
-		return &types.VideoSourceMemberBytes{Value: data}, nil
-	default:
-		location, err := bedrockS3Location(value)
-		if err != nil {
-			return nil, err
-		}
-		return &types.VideoSourceMemberS3Location{Value: location}, nil
-	}
-}
-
-func bedrockDocumentSource(value *media.Media) (types.DocumentSource, error) {
-	switch value.Source.Kind {
-	case media.SourceBytes:
-		data, err := value.Bytes()
-		if err != nil {
-			return nil, err
-		}
-		return &types.DocumentSourceMemberBytes{Value: data}, nil
-	default:
-		location, err := bedrockS3Location(value)
-		if err != nil {
-			return nil, err
-		}
-		return &types.DocumentSourceMemberS3Location{Value: location}, nil
-	}
+	return nil, &object, nil
 }
 
 func bedrockS3Location(value *media.Media) (types.S3Location, error) {
