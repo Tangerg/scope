@@ -138,9 +138,6 @@ func (e *EmbeddingModel) buildResponse(modelName string, apiResp *nativeEmbeddin
 	meta := &embedding.ResponseMetadata{
 		Model: modelName,
 	}
-	if err := meta.Extra.Set(protocolKey(e.provider, EmbeddingResponseExtensionSuffix), apiResp.Raw); err != nil {
-		return nil, err
-	}
 	if presentJSON(apiResp.BillableCharacterCount) {
 		if err := meta.Extra.Set(protocolKey(e.provider, embeddingBillableCharacterCountMetadataSuffix), apiResp.BillableCharacterCount); err != nil {
 			return nil, err

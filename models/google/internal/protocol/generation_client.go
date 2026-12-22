@@ -211,7 +211,11 @@ func (g *GenerationClient) decode(raw []byte, headers http.Header) (*genai.Gener
 	if err := validateGenerationObjects(reflect.ValueOf(wire.generationResponse)); err != nil {
 		return nil, fmt.Errorf("%w: google: decode response: %w", g.invalid, err)
 	}
-	wire.SDKHTTPResponse = &genai.HTTPResponse{Headers: headers.Clone(), Body: string(raw)}
+	native, err := WithoutInlineData(raw, inlineDataHolder)
+	if err != nil {
+		return nil, fmt.Errorf("%w: google: native response: %w", g.invalid, err)
+	}
+	wire.SDKHTTPResponse = &genai.HTTPResponse{Body: string(native)}
 	response := genai.GenerateContentResponse(wire.generationResponse)
 	return &response, nil
 }

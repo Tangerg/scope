@@ -284,14 +284,14 @@ func TestProtocolToolCompletionPreservesProviderOutcome(t *testing.T) {
 				t.Fatalf("Call finish = %s, want %s", response.FinishReason, tc.want)
 			}
 			mapper := newProtocolResponseMapper("google")
-			first, err := mapper.mapDelta("gemini", &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{Content: content}}})
+			first, err := mapper.mapDelta("gemini", withNativeDocument(t, &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{Content: content}}}))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if first.FinishReason != "" {
 				t.Fatal("unfinished tool chunk received a finish reason")
 			}
-			terminal, err := mapper.mapDelta("gemini", &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{FinishReason: tc.reason}}})
+			terminal, err := mapper.mapDelta("gemini", withNativeDocument(t, &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{FinishReason: tc.reason}}}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -327,7 +327,7 @@ func TestRepeatedStreamTextReplaysCurrentCoreContent(t *testing.T) {
 			var accumulator corechat.ResponseAccumulator
 			mapper := newProtocolResponseMapper(provider)
 			for range 3 {
-				delta, err := mapper.mapDelta("gemini", &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{Content: &genai.Content{Parts: []*genai.Part{{Text: "ha", Thought: reasoning}}}}}})
+				delta, err := mapper.mapDelta("gemini", withNativeDocument(t, &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{Content: &genai.Content{Parts: []*genai.Part{{Text: "ha", Thought: reasoning}}}}}}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -335,7 +335,7 @@ func TestRepeatedStreamTextReplaysCurrentCoreContent(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			terminal, err := mapper.mapDelta("gemini", &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{FinishReason: genai.FinishReasonStop}}})
+			terminal, err := mapper.mapDelta("gemini", withNativeDocument(t, &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{FinishReason: genai.FinishReasonStop}}}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -405,10 +405,22 @@ func TestReplayUsesCurrentCoreContentAfterHistoryRoundTrip(t *testing.T) {
 	}
 }
 
+// withNativeDocument gives an SDK value the document its client would have
+// decoded it from.
+func withNativeDocument(t *testing.T, response *genai.GenerateContentResponse) *genai.GenerateContentResponse {
+	t.Helper()
+	document, err := jsonv2.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.SDKHTTPResponse = &genai.HTTPResponse{Body: string(document)}
+	return response
+}
+
 func aggregateProtocolResponse(t *testing.T, provider string, response *genai.GenerateContentResponse) (*corechat.Response, error) {
 	t.Helper()
 	mapper := newProtocolResponseMapper(provider)
-	delta, err := mapper.mapDelta("gemini", response)
+	delta, err := mapper.mapDelta("gemini", withNativeDocument(t, response))
 	if err != nil {
 		return nil, err
 	}

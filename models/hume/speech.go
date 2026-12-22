@@ -10,21 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/speech"
 )
 
-const (
-	metadataChunkIndex       = "hume/chunk_index"
-	metadataDurationSeconds  = "hume/duration_seconds"
-	metadataGenerationID     = "hume/generation_id"
-	metadataIsLastChunk      = "hume/is_last_chunk"
-	metadataRequestID        = "hume/request_id"
-	metadataResponse         = "hume/response"
-	metadataSampleRate       = "hume/sample_rate"
-	metadataSnippetID        = "hume/snippet_id"
-	metadataStreamAudioEvent = "hume/stream_audio_event"
-	metadataText             = "hume/text"
-	metadataTranscribedText  = "hume/transcribed_text"
-	metadataUtteranceIndex   = "hume/utterance_index"
-)
-
 type SpeechModelConfig struct {
 	APIKey         string
 	DefaultOptions speech.Options
@@ -85,40 +70,20 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 }
 
 func (s *SpeechModel) buildResponse(apiResp *ttsResponse, model string) (*speech.Response, error) {
-	audio, err := apiResp.decodeAudio()
+	audio, err := apiResp.takeAudio()
 	if err != nil {
 		return nil, err
 	}
-	g := apiResp.Generations[0]
-	mimeType, err := audioFormatMIME(g.Encoding.Format)
+	mimeType, err := audioFormatMIME(apiResp.Generations[0].Encoding.Format)
 	if err != nil {
 		return nil, err
 	}
-	var outputMetadata metadata.Map
-	if g.Encoding.SampleRate != nil {
-		if setErr := outputMetadata.Set(metadataSampleRate, *g.Encoding.SampleRate); setErr != nil {
-			return nil, setErr
-		}
-	}
-	if g.Duration != nil {
-		if setErr := outputMetadata.Set(metadataDurationSeconds, *g.Duration); setErr != nil {
-			return nil, setErr
-		}
-	}
-	if setErr := outputMetadata.Set(metadataGenerationID, g.ID); setErr != nil {
-		return nil, setErr
-	}
-	output, err := speech.NewOutput(mimeType, audio, outputMetadata)
+	output, err := speech.NewOutput(mimeType, audio, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
 	meta := &speech.ResponseMetadata{Model: model}
-	if apiResp.RequestID != "" {
-		if err := meta.Extra.Set(metadataRequestID, apiResp.RequestID); err != nil {
-			return nil, err
-		}
-	}
-	if err := meta.Extra.Set(metadataResponse, apiResp); err != nil {
+	if err := meta.Extra.Set(SpeechResponseExtensionKey, apiResp); err != nil {
 		return nil, err
 	}
 	return speech.NewResponse(output, meta)

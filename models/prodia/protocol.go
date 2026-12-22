@@ -13,7 +13,6 @@ const (
 	mediaTypeWebP             = "image/webp"
 	pathJob                   = "/job"
 	textToImageJobSegment     = ".txt2img."
-	metadataJobType           = "prodia/job_type"
 	fieldType                 = "type"
 	fieldPrompt               = "prompt"
 	fieldNegativePrompt       = "negative_prompt"

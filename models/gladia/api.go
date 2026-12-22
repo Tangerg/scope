@@ -137,12 +137,8 @@ type transcriptionResult struct {
 	Status transcriptionStatus `json:"status"`
 	Result struct {
 		Transcription struct {
-			FullTranscript *string           `json:"full_transcript"`
-			Languages      []string          `json:"languages,omitzero"`
-			Utterances     []json.RawMessage `json:"utterances,omitzero"`
+			FullTranscript *string `json:"full_transcript"`
 		} `json:"transcription"`
-		Translation   json.RawMessage `json:"translation,omitzero"`
-		Summarization json.RawMessage `json:"summarization,omitzero"`
 	} `json:"result"`
 	ErrorCode *int            `json:"error_code,omitzero"`
 	Raw       json.RawMessage `json:"-"`

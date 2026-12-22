@@ -18,8 +18,6 @@ const (
 	// the current official stream chunk), including log probabilities and image
 	// output that Core does not normalize.
 	ResponseExtensionKey = Provider + "/response"
-	protocolDurationsKey = "ollama/durations_ns"
-	protocolMetricsKey   = "ollama/metrics"
 )
 
 type protocolResponseMapper struct {
@@ -175,9 +173,4 @@ func normalizeProtocolDoneReason(reason string, hasToolCalls bool) corechat.Fini
 	default:
 		return corechat.FinishReasonOther
 	}
-}
-
-type protocolMetrics struct {
-	PromptEvalCount int `json:"prompt_eval_count,omitzero"`
-	EvalCount       int `json:"eval_count,omitzero"`
 }

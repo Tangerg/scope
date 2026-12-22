@@ -149,7 +149,7 @@ func mapTranscriptionOptions(options transcription.Options) (url.Values, error) 
 }
 
 // newTranscriptionResponse projects the first alternative of the first
-// channel; its confidence, words and the utterances become output metadata.
+// channel; everything else Deepgram reported stays in the native response.
 func newTranscriptionResponse(apiResp *listenResponse, model string) (*transcription.Response, error) {
 	if len(apiResp.Results.Channels) == 0 || len(apiResp.Results.Channels[0].Alternatives) == 0 {
 		return nil, fmt.Errorf("%w: deepgram: response has no transcript alternatives", transcription.ErrInvalidResponse)
@@ -158,40 +158,11 @@ func newTranscriptionResponse(apiResp *listenResponse, model string) (*transcrip
 	if alt.Transcript == nil {
 		return nil, fmt.Errorf("%w: deepgram: transcription requires transcript", transcription.ErrInvalidResponse)
 	}
-	var outputMetadata metadata.Map
-	if alt.Confidence != nil {
-		if err := outputMetadata.Set(metadataConfidence, *alt.Confidence); err != nil {
-			return nil, err
-		}
-	}
-	if alt.Words != nil {
-		if err := outputMetadata.Set(metadataWords, alt.Words); err != nil {
-			return nil, err
-		}
-	}
-	if len(apiResp.Results.Utterances) > 0 {
-		if err := outputMetadata.Set(metadataUtterances, apiResp.Results.Utterances); err != nil {
-			return nil, err
-		}
-	}
-	output, err := transcription.NewOutput(*alt.Transcript, outputMetadata)
+	output, err := transcription.NewOutput(*alt.Transcript, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
 	meta := &transcription.ResponseMetadata{Model: model}
-	if err := meta.Extra.Set(metadataRequestID, apiResp.Metadata.RequestID); err != nil {
-		return nil, err
-	}
-	if apiResp.Metadata.Duration != nil {
-		if err := meta.Extra.Set(metadataDurationSeconds, *apiResp.Metadata.Duration); err != nil {
-			return nil, err
-		}
-	}
-	if apiResp.Metadata.Channels != nil {
-		if err := meta.Extra.Set(metadataChannels, *apiResp.Metadata.Channels); err != nil {
-			return nil, err
-		}
-	}
 	if err := meta.Extra.Set(TranscriptionResponseExtensionKey, apiResp.Raw); err != nil {
 		return nil, err
 	}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
@@ -300,39 +299,8 @@ func (t *transcriptionRequest) validate() error {
 }
 
 type transcriptionResponse struct {
-	LanguageCode        string            `json:"language_code"`
-	LanguageProbability *float64          `json:"language_probability"`
-	Text                *string           `json:"text"`
-	Words               []json.RawMessage `json:"words"`
-	Entities            []json.RawMessage `json:"entities"`
-	Raw                 json.RawMessage   `json:"-"`
-}
-
-// outputMetadata carries the detected language, its probability, and the word
-// and entity detail the service reported, omitting what it left empty.
-func (t transcriptionResponse) outputMetadata() (metadata.Map, error) {
-	var output metadata.Map
-	if t.LanguageCode != "" {
-		if err := output.Set(metadataLanguageCode, t.LanguageCode); err != nil {
-			return metadata.Map{}, err
-		}
-	}
-	if t.LanguageProbability != nil {
-		if err := output.Set(metadataLanguageProbability, *t.LanguageProbability); err != nil {
-			return metadata.Map{}, err
-		}
-	}
-	if len(t.Words) > 0 {
-		if err := output.Set(metadataWords, t.Words); err != nil {
-			return metadata.Map{}, err
-		}
-	}
-	if len(t.Entities) > 0 {
-		if err := output.Set(metadataEntities, t.Entities); err != nil {
-			return metadata.Map{}, err
-		}
-	}
-	return output, nil
+	Text *string         `json:"text"`
+	Raw  json.RawMessage `json:"-"`
 }
 
 func (a *api) transcription(ctx context.Context, audio []byte, mimeType string, req *transcriptionRequest) (*transcriptionResponse, error) {

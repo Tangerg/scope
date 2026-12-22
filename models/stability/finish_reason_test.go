@@ -1,8 +1,6 @@
 package stability
 
 import (
-	"encoding/base64"
-	jsonv2 "encoding/json/v2"
 	"strings"
 	"testing"
 )
@@ -32,16 +30,9 @@ func TestBuildResponseRejectsFilteredGeneration(t *testing.T) {
 		},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			body, err := jsonv2.Marshal(jsonResponse{
-				Image:        base64.StdEncoding.EncodeToString([]byte("png-bytes")),
-				FinishReason: sample.reason,
-				Seed:         new(int64(7)),
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			response, err := new(ImageModel).buildResponse(body, nil, "png")
+			response, err := new(ImageModel).buildResponse(&generation{
+				Image: []byte("png-bytes"), FinishReason: sample.reason, Seed: new(int64(7)),
+			}, "png")
 			if sample.want == "" {
 				if err != nil {
 					t.Fatalf("buildResponse() = %v, want nil", err)

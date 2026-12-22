@@ -127,25 +127,11 @@ func mapJobOptions(options transcription.Options) (*jobRequest, error) {
 }
 
 func newResponse(final *job, text, transcriber string) (*transcription.Response, error) {
-	var outputMetadata metadata.Map
-	if final.Language != "" {
-		if err := outputMetadata.Set(metadataLanguage, final.Language); err != nil {
-			return nil, err
-		}
-	}
-	if final.DurationSeconds > 0 {
-		if err := outputMetadata.Set(metadataDurationSeconds, final.DurationSeconds); err != nil {
-			return nil, err
-		}
-	}
-	output, err := transcription.NewOutput(text, outputMetadata)
+	output, err := transcription.NewOutput(text, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
 	meta := &transcription.ResponseMetadata{Model: transcriber}
-	if err := meta.Extra.Set(metadataJobID, final.ID); err != nil {
-		return nil, err
-	}
 	if err := meta.Extra.Set(ResponseExtensionKey, final); err != nil {
 		return nil, err
 	}

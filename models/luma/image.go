@@ -234,11 +234,7 @@ func (i *ImageModel) mapResponse(ctx context.Context, generation *lumaagents.Gen
 		if err != nil {
 			return nil, err
 		}
-		var outputMetadata metadata.Map
-		if setErr := outputMetadata.Set(metadataOutput, generationOutput); setErr != nil {
-			return nil, setErr
-		}
-		output, err := image.NewOutput(value, outputMetadata)
+		output, err := image.NewOutput(value, metadata.Map{})
 		if err != nil {
 			return nil, err
 		}
@@ -248,11 +244,11 @@ func (i *ImageModel) mapResponse(ctx context.Context, generation *lumaagents.Gen
 	if err != nil {
 		return nil, fmt.Errorf("%w: luma: generation created_at %q: %w", image.ErrInvalidResponse, generation.CreatedAt, err)
 	}
-	metadata := &image.ResponseMetadata{CreatedAt: createdAt.UTC()}
-	if err := metadata.Extra.Set(ResponseExtensionKey, generation); err != nil {
+	meta := &image.ResponseMetadata{CreatedAt: createdAt.UTC()}
+	if err := meta.Extra.Set(ResponseExtensionKey, generation); err != nil {
 		return nil, err
 	}
-	return image.NewResponse(outputs, metadata)
+	return image.NewResponse(outputs, meta)
 }
 
 func (i *ImageModel) downloadOutput(ctx context.Context, rawURL string) ([]byte, string, error) {

@@ -99,15 +99,15 @@ func (s *speechStream) accept(chunk *genai.GenerateContentResponse) (*speech.Res
 		return nil, fmt.Errorf("google: speech: %w: %w", speech.ErrInvalidResponse, err)
 	}
 	var released *speech.Response
-	audio, err := s.binding.buildTTSResponse(chunk, &s.format, maxGenerationEventBytes)
+	audio, err := s.binding.audioOutput(chunk, &s.format, maxGenerationEventBytes)
 	switch {
 	case err == nil:
-		released, s.pending = s.pending, audio
+		released, s.pending = s.pending, &speech.Response{Output: audio}
 	case !errors.Is(err, errNoAudio):
 		return nil, err
 	}
 	if len(chunk.Candidates) > 0 && chunk.Candidates[0].FinishReason != "" {
-		if err := validateProtocolCompletion(chunk); err != nil {
+		if err = validateProtocolCompletion(chunk); err != nil {
 			return released, fmt.Errorf("google: speech: %w: %w", speech.ErrInvalidResponse, err)
 		}
 	}
@@ -115,8 +115,8 @@ func (s *speechStream) accept(chunk *genai.GenerateContentResponse) (*speech.Res
 	if s.pending == nil {
 		return released, nil
 	}
-	s.pending.Metadata.Model = s.generation.modelVersion
-	return released, s.pending.Metadata.Extra.Set(protocolKey(s.binding.provider, SpeechResponseExtensionSuffix), chunk)
+	s.pending.Metadata, err = s.binding.responseMetadata(chunk, s.generation.modelVersion)
+	return released, err
 }
 
 func (s *speechStream) finish() (*speech.Response, error) {

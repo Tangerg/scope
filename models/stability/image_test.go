@@ -62,10 +62,13 @@ func TestImageSeedPresenceAndRange(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			value, present, err := response.First().Metadata.Decode[int64]("stability/seed")
-			wantPresent := seed == `,"seed":0` || seed == `,"seed":42`
-			if err != nil || present != wantPresent || seed == `,"seed":42` && value != 42 || seed == `,"seed":0` && value != 0 {
-				t.Fatalf("seed=%d present=%t error=%v", value, present, err)
+			native := string(response.Metadata.Extra.Raw(stability.ResponseExtensionKey))
+			want := "{}"
+			if seed == `,"seed":0` || seed == `,"seed":42` {
+				want = "{" + seed[1:] + "}"
+			}
+			if native != want {
+				t.Fatalf("native response=%s want=%s", native, want)
 			}
 		})
 	}
@@ -118,9 +121,13 @@ func TestImageRequiresNativeVerdictAndProjectsOfficialRequestID(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id, present, err := response.Metadata.Extra.Decode[string]("stability/request_id")
-			if err != nil || present != (header == "x-request-id") || present && id != "provider-id" {
-				t.Fatalf("request ID=%q, %t, %v", id, present, err)
+			native := string(response.Metadata.Extra.Raw(stability.ResponseExtensionKey))
+			want := "{}"
+			if header == "x-request-id" {
+				want = `{"request_id":"provider-id"}`
+			}
+			if native != want {
+				t.Fatalf("native response=%s want=%s", native, want)
 			}
 		})
 	}

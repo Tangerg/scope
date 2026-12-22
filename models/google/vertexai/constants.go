@@ -12,7 +12,6 @@ const (
 	TranscriptionRequestExtensionKey  = Provider + protocol.TranscriptionRequestExtensionSuffix
 	TranscriptionResponseExtensionKey = Provider + protocol.TranscriptionResponseExtensionSuffix
 	EmbeddingRequestExtensionKey      = Provider + protocol.EmbeddingRequestExtensionSuffix
-	EmbeddingResponseExtensionKey     = Provider + protocol.EmbeddingResponseExtensionSuffix
 	ImageRequestExtensionKey          = Provider + protocol.ImageRequestExtensionSuffix
 	ImageResponseExtensionKey         = Provider + protocol.ImageResponseExtensionSuffix
 

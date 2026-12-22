@@ -2,7 +2,6 @@ package google_test
 
 import (
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,8 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"google.golang.org/genai"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
@@ -193,15 +190,9 @@ func TestContinuationIsIncompleteOutput(t *testing.T) {
 			if response.Text() != "partial" || response.FinishReason != chat.FinishReasonLength {
 				t.Fatalf("response=%v", response)
 			}
-			native, found, err := response.Metadata.Extra.Decode[genai.GenerateContentResponse](provider + "/response")
-			if err != nil || !found || native.SDKHTTPResponse == nil {
-				t.Fatalf("continuation metadata=%v found=%v error=%v", native, found, err)
-			}
-			var original struct {
-				ContinuationToken string `json:"continuationToken"`
-			}
-			if err := jsonv2.Unmarshal([]byte(native.SDKHTTPResponse.Body), &original); err != nil || original.ContinuationToken != "resume-token" {
-				t.Fatalf("preserved continuation token=%q error=%v", original.ContinuationToken, err)
+			native, _, err := response.Metadata.Extra.Decode[map[string]any](provider + "/response")
+			if err != nil || native["continuationToken"] != "resume-token" {
+				t.Fatalf("native response=%v error=%v", native, err)
 			}
 		})
 	}

@@ -13,15 +13,6 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-const (
-	outputURLMetadataKey      = Provider + "/output_url"
-	seedMetadataKey           = Provider + "/seed"
-	durationMetadataKey       = Provider + "/duration"
-	taskIDMetadataKey         = Provider + "/task_id"
-	submitResponseMetadataKey = Provider + "/submit_response"
-	resultResponseMetadataKey = Provider + "/result_response"
-)
-
 type ImageModelConfig struct {
 	APIKey         string
 	DefaultOptions image.Options
@@ -169,34 +160,15 @@ func (i *ImageModel) downloadGeneratedImage(ctx context.Context, outputURL, outp
 }
 
 func mapImageResponse(value *media.Media, async *asyncResponse, final *pollResult) (*image.Response, error) {
-	var outputMetadata metadata.Map
-	if setErr := outputMetadata.Set(outputURLMetadataKey, final.Result.Sample); setErr != nil {
-		return nil, setErr
-	}
-	if final.Result.Seed != nil {
-		if setErr := outputMetadata.Set(seedMetadataKey, *final.Result.Seed); setErr != nil {
-			return nil, setErr
-		}
-	}
-	if final.Result.Duration != nil {
-		if setErr := outputMetadata.Set(durationMetadataKey, *final.Result.Duration); setErr != nil {
-			return nil, setErr
-		}
-	}
-
-	output, err := image.NewOutput(value, outputMetadata)
+	output, err := image.NewOutput(value, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
-
 	meta := &image.ResponseMetadata{}
-	if err := meta.Extra.Set(taskIDMetadataKey, async.ID); err != nil {
-		return nil, err
-	}
-	if err := meta.Extra.Set(submitResponseMetadataKey, async); err != nil {
-		return nil, err
-	}
-	if err := meta.Extra.Set(resultResponseMetadataKey, final); err != nil {
+	if err := meta.Extra.Set(ImageResponseExtensionKey, struct {
+		*pollResult
+		generationBilling
+	}{final, async.generationBilling}); err != nil {
 		return nil, err
 	}
 	return image.NewResponse([]*image.Output{output}, meta)

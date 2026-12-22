@@ -7,7 +7,10 @@ const (
 
 const (
 	SpeechRequestExtensionKey = Provider + "/speech_request"
-	DefaultBaseURL            = "https://api.hume.ai/v0"
+	// SpeechResponseExtensionKey preserves the native response, or the current
+	// stream event, without the audio its output carries.
+	SpeechResponseExtensionKey = Provider + "/speech_response"
+	DefaultBaseURL             = "https://api.hume.ai/v0"
 )
 
 const (

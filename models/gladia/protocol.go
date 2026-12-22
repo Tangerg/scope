@@ -9,9 +9,4 @@ const (
 	pathUpload              = "/upload"
 	pathTranscription       = "/pre-recorded"
 	pathTranscriptionPrefix = "/pre-recorded/"
-	metadataLanguages       = "gladia/languages"
-	metadataUtterances      = "gladia/utterances"
-	metadataTranslation     = "gladia/translation"
-	metadataSummarization   = "gladia/summarization"
-	metadataTranscriptID    = "gladia/transcript_id"
 )

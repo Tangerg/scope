@@ -2,7 +2,6 @@ package stability
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -134,58 +133,36 @@ func checkFinishReason(reason string) error {
 	}
 }
 
-func (i *ImageModel) buildResponse(body []byte, hdr http.Header, outputFormat string) (*image.Response, error) {
-	envelope, err := decodeJSON(body)
-	if err != nil {
+// responseMetadata holds the reported facts Core does not model. The finish
+// reason is not one of them: only a successful generation has a response.
+type responseMetadata struct {
+	Seed      *int64 `json:"seed,omitzero"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+func (i *ImageModel) buildResponse(generated *generation, outputFormat string) (*image.Response, error) {
+	if err := checkFinishReason(generated.FinishReason); err != nil {
 		return nil, err
 	}
-	if reasonErr := checkFinishReason(envelope.FinishReason); reasonErr != nil {
-		return nil, reasonErr
-	}
-
-	data, err := base64.StdEncoding.DecodeString(envelope.Image)
-	if err != nil {
-		return nil, fmt.Errorf("%w: stability: decode image: %w", image.ErrInvalidResponse, err)
+	if generated.Seed != nil && (*generated.Seed < 0 || *generated.Seed > maximumSeed) {
+		return nil, fmt.Errorf("%w: stability: invalid response seed %d", image.ErrInvalidResponse, *generated.Seed)
 	}
 	mimeType := mediaTypePNG
 	if outputFormat != "" {
 		mimeType = string(media.TopLevelImage.Type(outputFormat))
 	}
-	value, err := media.NewBytes(mimeType, data)
+	value, err := media.NewBytes(mimeType, generated.Image)
 	if err != nil {
 		return nil, fmt.Errorf("%w: stability: image: %w", image.ErrInvalidResponse, err)
 	}
-
-	var outputMetadata metadata.Map
-	if envelope.FinishReason != "" {
-		if setErr := outputMetadata.Set(metadataFinishReason, envelope.FinishReason); setErr != nil {
-			return nil, setErr
-		}
-	}
-	if envelope.Seed != nil {
-		if *envelope.Seed < 0 || *envelope.Seed > maximumSeed {
-			return nil, fmt.Errorf("%w: stability: invalid response seed %d", image.ErrInvalidResponse, *envelope.Seed)
-		}
-		if setErr := outputMetadata.Set(metadataSeed, *envelope.Seed); setErr != nil {
-			return nil, setErr
-		}
-	}
-
-	output, err := image.NewOutput(value, outputMetadata)
+	output, err := image.NewOutput(value, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
-
 	meta := &image.ResponseMetadata{}
-	if rid := hdr.Get(headerRequestID); rid != "" {
-		if err := meta.Extra.Set(metadataRequestID, rid); err != nil {
-			return nil, err
-		}
-	}
-	if err := meta.Extra.Set(ResponseExtensionKey, envelope); err != nil {
+	if err := meta.Extra.Set(ResponseExtensionKey, responseMetadata{Seed: generated.Seed, RequestID: generated.requestID}); err != nil {
 		return nil, err
 	}
-
 	return image.NewResponse([]*image.Output{output}, meta)
 }
 
@@ -195,12 +172,12 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 
-	body, hdr, err := i.api.generate(ctx, endpoint, *apiReq)
+	generated, err := i.api.generate(ctx, endpoint, *apiReq)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
 
-	return i.buildResponse(body, hdr, apiReq.OutputFormat)
+	return i.buildResponse(generated, apiReq.OutputFormat)
 }
 
 func resolveModel(model string) (endpoint, wireModel string, err error) {

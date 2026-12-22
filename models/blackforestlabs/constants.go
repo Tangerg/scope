@@ -9,6 +9,9 @@ const (
 
 const (
 	ImageRequestExtensionKey = Provider + "/image_request"
+	// ImageResponseExtensionKey preserves the finished generation beside the
+	// billing facts its submission reported.
+	ImageResponseExtensionKey = Provider + "/image_response"
 
 	DefaultBaseURL      = "https://api.bfl.ai/v1"
 	DefaultPollInterval = time.Second

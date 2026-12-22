@@ -1,6 +1,7 @@
 package blackforestlabs_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -235,13 +236,15 @@ func TestNativeDurationPreservesFractionalValueAndPresence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw := response.First().Metadata.Raw("blackforestlabs/duration")
-			present := raw != nil
+			native, _, err := response.Metadata.Extra.Decode[struct {
+				Result map[string]json.RawMessage `json:"result"`
+			}](blackforestlabs.ImageResponseExtensionKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, present := native.Result["duration"]
 			if present != (test.expected != "") || string(raw) != test.expected {
 				t.Fatalf("duration=%s present=%t", raw, present)
-			}
-			if response.First().Metadata.Has("blackforestlabs/duration_ms") {
-				t.Fatal("native duration assigned an undocumented unit")
 			}
 		})
 	}

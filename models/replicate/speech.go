@@ -206,14 +206,7 @@ func (s *SpeechModel) response(ctx context.Context, effectiveOptions speech.Opti
 		return nil, err
 	}
 
-	var outputMetadata metadata.Map
-	if milliseconds, present := final.predictTimeMilliseconds(); present {
-		if setErr := outputMetadata.Set(metadataPredictTimeMilliseconds, milliseconds); setErr != nil {
-			return nil, setErr
-		}
-	}
-
-	output, err := speech.NewOutput(contentType, audio, outputMetadata)
+	output, err := speech.NewOutput(contentType, audio, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
@@ -225,17 +218,6 @@ func (s *SpeechModel) response(ctx context.Context, effectiveOptions speech.Opti
 			return nil, fmt.Errorf("replicate: invalid prediction created_at %q: %w", final.CreatedAt, err)
 		}
 		meta.CreatedAt = createdAt.UTC()
-	}
-	if err := meta.Extra.Set(metadataPredictionID, final.ID); err != nil {
-		return nil, err
-	}
-	if final.Version != "" {
-		if err := meta.Extra.Set(metadataVersion, final.Version); err != nil {
-			return nil, err
-		}
-	}
-	if err := meta.Extra.Set(metadataAudioURL, url); err != nil {
-		return nil, err
 	}
 	if err := meta.Extra.Set(SpeechResponseExtensionKey, final); err != nil {
 		return nil, err

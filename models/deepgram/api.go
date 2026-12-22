@@ -62,20 +62,12 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 type listenResponse struct {
-	Metadata struct {
-		RequestID string   `json:"request_id"`
-		Channels  *int     `json:"channels"`
-		Duration  *float64 `json:"duration"`
-	} `json:"metadata"`
 	Results struct {
 		Channels []struct {
 			Alternatives []struct {
-				Transcript *string           `json:"transcript"`
-				Confidence *float64          `json:"confidence"`
-				Words      []json.RawMessage `json:"words"`
+				Transcript *string `json:"transcript"`
 			} `json:"alternatives"`
 		} `json:"channels"`
-		Utterances []json.RawMessage `json:"utterances"`
 	} `json:"results"`
 	Raw json.RawMessage `json:"-"`
 }

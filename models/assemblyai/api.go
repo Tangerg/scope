@@ -123,17 +123,12 @@ const (
 )
 
 type transcriptResponse struct {
-	ID              string            `json:"id"`
-	Status          transcriptStatus  `json:"status"`
-	Text            *string           `json:"text"`
-	Confidence      *float64          `json:"confidence"`
-	AudioDuration   *float64          `json:"audio_duration"`
-	LanguageCode    string            `json:"language_code"`
-	SpeechModelUsed string            `json:"speech_model_used"`
-	Error           string            `json:"error"`
-	Utterances      []json.RawMessage `json:"utterances"`
-	Words           []json.RawMessage `json:"words"`
-	Raw             json.RawMessage   `json:"-"`
+	ID              string           `json:"id"`
+	Status          transcriptStatus `json:"status"`
+	Text            *string          `json:"text"`
+	SpeechModelUsed string           `json:"speech_model_used"`
+	Error           string           `json:"error"`
+	Raw             json.RawMessage  `json:"-"`
 }
 
 func (a *api) upload(ctx context.Context, audio []byte) (*uploadResponse, error) {

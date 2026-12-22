@@ -29,7 +29,6 @@ const (
 	TranscriptionRequestExtensionKey  = protocol.TranscriptionRequestExtensionKey
 	TranscriptionResponseExtensionKey = protocol.TranscriptionResponseExtensionKey
 	EmbeddingRequestExtensionKey      = protocol.EmbeddingRequestExtensionKey
-	EmbeddingResponseExtensionKey     = protocol.EmbeddingResponseExtensionKey
 
 	OpenAIRequestExtensionKey     = Provider + openaiprotocol.CompatibleRequestExtensionSuffix
 	OpenAIStreamChunkExtensionKey = Provider + openaiprotocol.CompatibleStreamExtensionSuffix

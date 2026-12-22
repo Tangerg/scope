@@ -108,9 +108,6 @@ func (t *TranscriptionModel) buildTranscriptionResponse(apiResp *genai.GenerateC
 		}
 	}
 
-	if apiResp.SDKHTTPResponse == nil {
-		return nil, fmt.Errorf("%w: google: transcription has no native response", transcription.ErrInvalidResponse)
-	}
 	var native struct {
 		Candidates []struct {
 			Content struct {
@@ -152,7 +149,7 @@ func (t *TranscriptionModel) buildTranscriptionResponse(apiResp *genai.GenerateC
 	}
 
 	meta := &transcription.ResponseMetadata{Model: apiResp.ModelVersion}
-	if err := meta.Extra.Set(protocolKey(t.provider, TranscriptionResponseExtensionSuffix), apiResp); err != nil {
+	if err := PreserveNativeResponse(&meta.Extra, protocolKey(t.provider, TranscriptionResponseExtensionSuffix), apiResp); err != nil {
 		return nil, err
 	}
 

@@ -34,12 +34,11 @@ func newImageTransport(ctx context.Context, config ImageModelConfig) (*imageTran
 	return &imageTransport{client: client}, nil
 }
 
-func (i *imageTransport) create(ctx context.Context, req *imageInteractionRequest) (*imageInteractionResponse, error) {
+func (i *imageTransport) create(ctx context.Context, req *imageInteractionRequest) (*imageInteractionResponse, []byte, error) {
 	request := i.client.R().SetContext(ctx).SetBody(req)
-	out, raw, err := restapi.Exchange[imageInteractionResponse](request, http.MethodPost, imageInteractionsPath, image.ErrInvalidResponse)
+	interaction, document, err := restapi.Exchange[imageInteractionResponse](request, http.MethodPost, imageInteractionsPath, image.ErrInvalidResponse)
 	if err != nil {
-		return nil, fmt.Errorf("google: image: create interaction: %w", err)
+		return nil, nil, fmt.Errorf("google: image: create interaction: %w", err)
 	}
-	out.Raw = raw
-	return out, nil
+	return interaction, document, nil
 }

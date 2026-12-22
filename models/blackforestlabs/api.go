@@ -128,11 +128,15 @@ type generateOptions struct {
 // AsyncResponse is the body of any POST /v1/<model> call — it returns a
 // task id which the caller polls via GetResult.
 type asyncResponse struct {
-	ID         string   `json:"id"`
-	PollingURL string   `json:"polling_url"`
-	Cost       *float64 `json:"cost,omitzero"`
-	InputMP    *float64 `json:"input_mp,omitzero"`
-	OutputMP   *float64 `json:"output_mp,omitzero"`
+	ID         string `json:"id"`
+	PollingURL string `json:"polling_url"`
+	generationBilling
+}
+
+type generationBilling struct {
+	Cost     *float64 `json:"cost,omitzero"`
+	InputMP  *float64 `json:"input_mp,omitzero"`
+	OutputMP *float64 `json:"output_mp,omitzero"`
 }
 
 // pollStatus enumerates the statuses BFL's get_result reference declares.

@@ -40,7 +40,7 @@ func TestEmbeddingRejectsUnrecognizedSDKProjectionBeforeDispatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			client := &http.Client{Transport: &nativeResponseTransport{next: server.Client().Transport, embeddingRequest: projection}}
+			client := &http.Client{Transport: &nativeResponseTransport{next: server.Client().Transport, admit: new(nativeEmbeddingResponse).admit, request: projection}}
 			response, err := client.Do(request)
 			failure, ok := errors.AsType[*invocation.Failure](err)
 			if response != nil || !ok || failure.Kind != invocation.FailureNotExecuted || calls.Load() != 0 || source.closed != 1 {

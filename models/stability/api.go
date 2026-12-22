@@ -114,13 +114,14 @@ func (g *generateRequest) validate(endpoint string) error {
 	return nil
 }
 
-type jsonResponse struct {
-	Image        string `json:"image"`
+type generation struct {
+	Image        []byte `json:"image"`
 	FinishReason string `json:"finish_reason"`
-	Seed         *int64 `json:"seed,omitzero"`
+	Seed         *int64 `json:"seed"`
+	requestID    string
 }
 
-func (a *api) generate(ctx context.Context, path string, req generateRequest) ([]byte, http.Header, error) {
+func (a *api) generate(ctx context.Context, path string, req generateRequest) (*generation, error) {
 	// Binary responses omit the verdict needed to reject filtered generations.
 	resp, err := a.http.R().
 		SetContext(ctx).
@@ -128,18 +129,14 @@ func (a *api) generate(ctx context.Context, path string, req generateRequest) ([
 		SetHeader(headerAccept, mediaTypeJSON).
 		Post(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("stability: request failed: %w", err)
+		return nil, fmt.Errorf("stability: request failed: %w", err)
 	}
 	if !resp.IsSuccess() {
-		return nil, nil, fmt.Errorf("stability: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, fmt.Errorf("stability: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
-	return resp.Body(), resp.Header(), nil
-}
-
-func decodeJSON(body []byte) (*jsonResponse, error) {
-	var resp jsonResponse
-	if err := jsonv2.Unmarshal(body, &resp); err != nil {
+	out := &generation{requestID: resp.Header().Get(headerRequestID)}
+	if err := jsonv2.Unmarshal(resp.Body(), out); err != nil {
 		return nil, fmt.Errorf("%w: stability: decode json: %w", image.ErrInvalidResponse, err)
 	}
-	return &resp, nil
+	return out, nil
 }

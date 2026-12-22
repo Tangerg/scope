@@ -3,7 +3,6 @@ package hume
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,34 +94,40 @@ type voiceOptions struct {
 	Provider string `json:"provider,omitempty"`
 }
 
-// ttsResponse is the JSON envelope. Generations[0].Audio is the
-// base64-encoded audio bytes.
+// ttsResponse is the JSON envelope of one unary synthesis.
 type ttsResponse struct {
-	Generations []struct {
-		ID       string `json:"generation_id"`
-		Audio    string `json:"audio"`
-		Encoding struct {
-			Format     string `json:"format"`
-			SampleRate *int   `json:"sample_rate,omitzero"`
-		} `json:"encoding"`
-		Duration *float64        `json:"duration,omitzero"`
-		FileSize *int64          `json:"file_size,omitzero"`
-		Snippets json.RawMessage `json:"snippets,omitzero"`
-	} `json:"generations"`
-	RequestID string `json:"request_id"`
+	Generations []ttsGeneration `json:"generations"`
+	RequestID   string          `json:"request_id"`
 }
+
+type ttsGeneration struct {
+	ID       string `json:"generation_id"`
+	Audio    []byte `json:"audio,omitempty"`
+	Encoding struct {
+		Format     string `json:"format"`
+		SampleRate *int   `json:"sample_rate,omitzero"`
+	} `json:"encoding"`
+	Duration *float64       `json:"duration,omitzero"`
+	FileSize *int64         `json:"file_size,omitzero"`
+	Snippets [][]ttsSnippet `json:"snippets,omitzero"`
+}
+
+// ttsSnippet repeats its share of the audio beside the text it speaks.
+type ttsSnippet map[string]json.RawMessage
+
+func (t ttsSnippet) dropAudio() { delete(t, "audio") }
 
 // ttsStreamEvent is one JSON-line union member returned by
 // /tts/stream/json. Type is either "audio" or "timestamp".
 type ttsStreamEvent struct {
 	Type            string          `json:"type"`
-	Audio           string          `json:"audio,omitempty"`
+	Audio           []byte          `json:"audio,omitempty"`
 	AudioFormat     string          `json:"audio_format,omitempty"`
 	ChunkIndex      *int64          `json:"chunk_index,omitzero"`
 	GenerationID    string          `json:"generation_id,omitempty"`
 	IsLastChunk     *bool           `json:"is_last_chunk,omitzero"`
 	RequestID       string          `json:"request_id,omitempty"`
-	Snippet         json.RawMessage `json:"snippet,omitzero"`
+	Snippet         ttsSnippet      `json:"snippet,omitzero"`
 	SnippetID       string          `json:"snippet_id,omitempty"`
 	Text            string          `json:"text,omitempty"`
 	TranscribedText *string         `json:"transcribed_text,omitzero"`
@@ -130,19 +135,20 @@ type ttsStreamEvent struct {
 	Timestamp       json.RawMessage `json:"timestamp,omitzero"`
 }
 
-func (t *ttsStreamEvent) decodeAudio() ([]byte, error) {
-	if t.Audio == "" {
+// takeAudio moves the event's audio out, so what remains is the native facts
+// Core does not model.
+func (t *ttsStreamEvent) takeAudio() ([]byte, error) {
+	if len(t.Audio) == 0 {
 		return nil, fmt.Errorf("%w: hume: audio stream event has no audio", speech.ErrInvalidResponse)
 	}
-	audio, err := base64.StdEncoding.DecodeString(t.Audio)
-	if err != nil {
-		return nil, fmt.Errorf("%w: hume: decode streamed audio: %w", speech.ErrInvalidResponse, err)
-	}
+	audio := t.Audio
+	t.Audio = nil
+	t.Snippet.dropAudio()
 	return audio, nil
 }
 
 func (t *ttsStreamEvent) response(model string) (*speech.Response, error) {
-	audio, err := t.decodeAudio()
+	audio, err := t.takeAudio()
 	if err != nil {
 		return nil, err
 	}
@@ -150,54 +156,33 @@ func (t *ttsStreamEvent) response(model string) (*speech.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	var outputMetadata metadata.Map
-	if setErr := outputMetadata.Set(metadataChunkIndex, t.ChunkIndex); setErr != nil {
-		return nil, setErr
-	}
-	if setErr := outputMetadata.Set(metadataGenerationID, t.GenerationID); setErr != nil {
-		return nil, setErr
-	}
-	if setErr := outputMetadata.Set(metadataIsLastChunk, t.IsLastChunk); setErr != nil {
-		return nil, setErr
-	}
-	if setErr := outputMetadata.Set(metadataSnippetID, t.SnippetID); setErr != nil {
-		return nil, setErr
-	}
-	if setErr := outputMetadata.Set(metadataText, t.Text); setErr != nil {
-		return nil, setErr
-	}
-	if setErr := outputMetadata.Set(metadataTranscribedText, t.TranscribedText); setErr != nil {
-		return nil, setErr
-	}
-	if setErr := outputMetadata.Set(metadataUtteranceIndex, t.UtteranceIndex); setErr != nil {
-		return nil, setErr
-	}
-	if setErr := outputMetadata.Set(metadataStreamAudioEvent, t); setErr != nil {
-		return nil, setErr
-	}
-	output, err := speech.NewOutput(mimeType, audio, outputMetadata)
+	output, err := speech.NewOutput(mimeType, audio, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
 	responseMetadata := &speech.ResponseMetadata{Model: model}
-	if t.RequestID != "" {
-		if err := responseMetadata.Extra.Set(metadataRequestID, t.RequestID); err != nil {
-			return nil, err
-		}
+	if err := responseMetadata.Extra.Set(SpeechResponseExtensionKey, t); err != nil {
+		return nil, err
 	}
 	return speech.NewResponse(output, responseMetadata)
 }
 
-func (t *ttsResponse) decodeAudio() ([]byte, error) {
+// takeAudio moves the one generation's audio out, so what remains is the
+// native facts Core does not model.
+func (t *ttsResponse) takeAudio() ([]byte, error) {
 	if len(t.Generations) != 1 {
 		return nil, fmt.Errorf("%w: hume: TTS response requires exactly one generation, got %d", speech.ErrInvalidResponse, len(t.Generations))
 	}
-	if t.Generations[0].Audio == "" {
+	generation := &t.Generations[0]
+	if len(generation.Audio) == 0 {
 		return nil, fmt.Errorf("%w: hume: TTS response generation has no audio", speech.ErrInvalidResponse)
 	}
-	audio, err := base64.StdEncoding.DecodeString(t.Generations[0].Audio)
-	if err != nil {
-		return nil, fmt.Errorf("%w: hume: decode TTS response audio: %w", speech.ErrInvalidResponse, err)
+	audio := generation.Audio
+	generation.Audio = nil
+	for _, group := range generation.Snippets {
+		for _, snippet := range group {
+			snippet.dropAudio()
+		}
 	}
 	return audio, nil
 }

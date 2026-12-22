@@ -76,7 +76,7 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
-	return newJobResponse(apiReq.Type, body, hdr.Get(headerContentType), accept)
+	return newJobResponse(body, hdr.Get(headerContentType), accept)
 }
 
 func newJobRequest(options image.Options, prompt string) (*jobRequest, error) {
@@ -104,7 +104,7 @@ func newJobRequest(options image.Options, prompt string) (*jobRequest, error) {
 	return &jobRequest{Type: options.Model, jobOptions: native}, nil
 }
 
-func newJobResponse(jobType string, body []byte, contentType, accept string) (*image.Response, error) {
+func newJobResponse(body []byte, contentType, accept string) (*image.Response, error) {
 	value, err := media.NewBytes(cmp.Or(contentType, accept, mediaTypeBinary), body)
 	if err != nil {
 		return nil, fmt.Errorf("%w: prodia: job output: %w", image.ErrInvalidResponse, err)
@@ -113,9 +113,5 @@ func newJobResponse(jobType string, body []byte, contentType, accept string) (*i
 	if err != nil {
 		return nil, err
 	}
-	metadata := &image.ResponseMetadata{}
-	if err := metadata.Extra.Set(metadataJobType, jobType); err != nil {
-		return nil, err
-	}
-	return image.NewResponse([]*image.Output{output}, metadata)
+	return image.NewResponse([]*image.Output{output}, &image.ResponseMetadata{})
 }

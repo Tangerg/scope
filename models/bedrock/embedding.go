@@ -2,7 +2,6 @@ package bedrock
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -30,24 +29,21 @@ const (
 const (
 	// EmbeddingRequestExtensionKey stores [EmbeddingRequestOptions] in Core
 	// embedding options.
-	EmbeddingRequestExtensionKey = Provider + "/embedding_request"
-	// EmbeddingResponseExtensionKey preserves the provider's JSON response body.
-	// Titan batching stores one body per input; Cohere stores its single batch body.
-	EmbeddingResponseExtensionKey       = Provider + "/embedding_response"
-	maximumCohereBatchTexts             = 96
-	embeddingDimension256         int64 = 256
-	embeddingDimension512         int64 = 512
-	embeddingDimension1024        int64 = 1024
-	embeddingDimension1536        int64 = 1536
-	cohereTruncateNone                  = "NONE"
-	cohereTruncateStart                 = "START"
-	cohereTruncateEnd                   = "END"
-	cohereTruncateLeft                  = "LEFT"
-	cohereTruncateRight                 = "RIGHT"
-	cohereInputSearchDocument           = "search_document"
-	cohereInputSearchQuery              = "search_query"
-	cohereInputClassification           = "classification"
-	cohereInputClustering               = "clustering"
+	EmbeddingRequestExtensionKey       = Provider + "/embedding_request"
+	maximumCohereBatchTexts            = 96
+	embeddingDimension256        int64 = 256
+	embeddingDimension512        int64 = 512
+	embeddingDimension1024       int64 = 1024
+	embeddingDimension1536       int64 = 1536
+	cohereTruncateNone                 = "NONE"
+	cohereTruncateStart                = "START"
+	cohereTruncateEnd                  = "END"
+	cohereTruncateLeft                 = "LEFT"
+	cohereTruncateRight                = "RIGHT"
+	cohereInputSearchDocument          = "search_document"
+	cohereInputSearchQuery             = "search_query"
+	cohereInputClassification          = "classification"
+	cohereInputClustering              = "clustering"
 )
 
 // EmbeddingRequestOptions carries official family-specific InvokeModel fields
@@ -168,15 +164,6 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 	if batch.hasUsage {
 		responseMeta.Usage = &embedding.Usage{InputTokens: batch.inputTokens}
 	}
-	if len(batch.responseBodies) == 1 {
-		if err := responseMeta.Extra.Set(EmbeddingResponseExtensionKey, batch.responseBodies[0]); err != nil {
-			return nil, err
-		}
-	} else if len(batch.responseBodies) > 1 {
-		if err := responseMeta.Extra.Set(EmbeddingResponseExtensionKey, batch.responseBodies); err != nil {
-			return nil, err
-		}
-	}
 	out := &embedding.Response{Outputs: outputs, Metadata: responseMeta}
 	if err := out.ValidateFor(req); err != nil {
 		return nil, err
@@ -228,10 +215,9 @@ func (e embeddingFamily) validateTruncate(truncate string) error {
 }
 
 type embeddingBatch struct {
-	vectors        []corevector.Coordinates[float64]
-	inputTokens    int64
-	hasUsage       bool
-	responseBodies []json.RawMessage
+	vectors     []corevector.Coordinates[float64]
+	inputTokens int64
+	hasUsage    bool
 }
 
 func (e *embeddingBatch) addInputTokens(count *int64) error {
@@ -322,14 +308,12 @@ func encodeTitanRequests(texts []string, dimensions *int64, native *EmbeddingReq
 
 func (e *EmbeddingModel) embedTitan(ctx context.Context, modelID string, bodies [][]byte) (*embeddingBatch, error) {
 	batch := &embeddingBatch{
-		vectors:        make([]corevector.Coordinates[float64], 0, len(bodies)),
-		hasUsage:       true,
-		responseBodies: make([]json.RawMessage, 0, len(bodies)),
+		vectors:  make([]corevector.Coordinates[float64], 0, len(bodies)),
+		hasUsage: true,
 	}
 	for index, body := range bodies {
 		var response titanEmbeddingResponse
-		responseBody, err := e.api.invokeEmbedding(ctx, modelID, body, &response)
-		if err != nil {
+		if err := e.api.invokeEmbedding(ctx, modelID, body, &response); err != nil {
 			return nil, fmt.Errorf("bedrock: invoke Titan embedding request %d: %w", index, err)
 		}
 		if len(response.Embedding) == 0 {
@@ -339,7 +323,6 @@ func (e *EmbeddingModel) embedTitan(ctx context.Context, modelID string, bodies 
 			return nil, fmt.Errorf("bedrock: Titan embedding response %d: %w", index, err)
 		}
 		batch.vectors = append(batch.vectors, response.Embedding)
-		batch.responseBodies = append(batch.responseBodies, responseBody)
 	}
 	return batch, nil
 }
@@ -406,18 +389,14 @@ func (e embeddingFamily) encodeCohereRequest(texts []string, dimensions *int64, 
 
 func (e *EmbeddingModel) embedCohere(ctx context.Context, modelID string, inputCount int, body []byte) (*embeddingBatch, error) {
 	var response cohereEmbeddingResponse
-	responseBody, err := e.api.invokeEmbedding(ctx, modelID, body, &response)
-	if err != nil {
+	if err := e.api.invokeEmbedding(ctx, modelID, body, &response); err != nil {
 		return nil, fmt.Errorf("bedrock: invoke Cohere embedding request: %w", err)
 	}
 
 	if len(response.Embeddings) != inputCount {
 		return nil, fmt.Errorf("%w: bedrock: Cohere embedding response returned %d outputs for %d inputs", embedding.ErrInvalidResponse, len(response.Embeddings), inputCount)
 	}
-	return &embeddingBatch{
-		vectors:        response.Embeddings,
-		responseBodies: []json.RawMessage{responseBody},
-	}, nil
+	return &embeddingBatch{vectors: response.Embeddings}, nil
 }
 
 func validateCohereInputType(inputType string) error {

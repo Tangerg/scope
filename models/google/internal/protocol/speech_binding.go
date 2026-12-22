@@ -107,11 +107,11 @@ func mapSpeechOptions(provider string, effectiveOptions speech.Options) (*genai.
 }
 
 // errNoAudio signals "this chunk contained no audio Parts". Returned by
-// buildTTSResponse so the streaming loop can skip such chunks without
+// audioOutput so the streaming loop can skip such chunks without
 // terminating the whole stream.
 var errNoAudio = errors.New("google: tts chunk has no audio inline-data parts")
 
-func (s *speechBinding) buildTTSResponse(apiResp *genai.GenerateContentResponse, format *speechAudioFormat, maxAudioBytes int64) (*speech.Response, error) {
+func (s *speechBinding) audioOutput(apiResp *genai.GenerateContentResponse, format *speechAudioFormat, maxAudioBytes int64) (*speech.Output, error) {
 	if apiResp == nil || len(apiResp.Candidates) == 0 {
 		return nil, errNoAudio
 	}
@@ -150,12 +150,15 @@ func (s *speechBinding) buildTTSResponse(apiResp *genai.GenerateContentResponse,
 		return nil, err
 	}
 
-	meta := &speech.ResponseMetadata{Model: apiResp.ModelVersion}
-	if err := meta.Extra.Set(protocolKey(s.provider, SpeechResponseExtensionSuffix), apiResp); err != nil {
+	return response.Output, nil
+}
+
+func (s *speechBinding) responseMetadata(apiResp *genai.GenerateContentResponse, model string) (*speech.ResponseMetadata, error) {
+	meta := &speech.ResponseMetadata{Model: model}
+	if err := PreserveNativeResponse(&meta.Extra, protocolKey(s.provider, SpeechResponseExtensionSuffix), apiResp); err != nil {
 		return nil, err
 	}
-
-	return speech.NewResponse(response.Output, meta)
+	return meta, nil
 }
 
 // Concatenated audio must retain one encoding and sample rate across all parts

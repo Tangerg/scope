@@ -98,12 +98,6 @@ func (e *EmbeddingModel) buildResponse(apiResp *nativeEmbedResponse, req *embedd
 		}
 	}
 	if apiResp.PromptEvalCount != nil {
-		if err := meta.Extra.Set("ollama/prompt_eval_count", *apiResp.PromptEvalCount); err != nil {
-			return nil, err
-		}
-	}
-
-	if apiResp.PromptEvalCount != nil {
 		meta.Usage = &embedding.Usage{InputTokens: *apiResp.PromptEvalCount}
 	}
 

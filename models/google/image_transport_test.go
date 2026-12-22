@@ -35,7 +35,7 @@ func TestInteractionsRejectsAmbiguousJSON(t *testing.T) {
 			if direction == "request" {
 				request.Input = json.RawMessage(`{"text":"first","text":"second"}`)
 			}
-			response, err := client.create(t.Context(), request)
+			response, _, err := client.create(t.Context(), request)
 			if response != nil || !errors.Is(err, jsontext.ErrDuplicateName) {
 				t.Fatalf("ambiguous %s accepted: %#v, %v", direction, response, err)
 			}

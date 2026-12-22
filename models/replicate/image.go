@@ -307,7 +307,7 @@ func (i *ImageModel) response(ctx context.Context, effectiveOptions image.Option
 		return nil, err
 	}
 
-	outputs, err := i.downloadOutputs(ctx, urls, string(effectiveOptions.OutputFormat), final)
+	outputs, err := i.downloadOutputs(ctx, urls, string(effectiveOptions.OutputFormat))
 	if err != nil {
 		return nil, err
 	}
@@ -320,27 +320,16 @@ func (i *ImageModel) response(ctx context.Context, effectiveOptions image.Option
 		}
 		meta.CreatedAt = createdAt.UTC()
 	}
-	if err := meta.Extra.Set(metadataModel, effectiveOptions.Model); err != nil {
-		return nil, err
-	}
-	if err := meta.Extra.Set(metadataPredictionID, final.ID); err != nil {
-		return nil, err
-	}
-	if final.Version != "" {
-		if err := meta.Extra.Set(metadataVersion, final.Version); err != nil {
-			return nil, err
-		}
-	}
 	if err := meta.Extra.Set(ImageResponseExtensionKey, final); err != nil {
 		return nil, err
 	}
 	return image.NewResponse(outputs, meta)
 }
 
-func (i *ImageModel) downloadOutputs(ctx context.Context, urls []string, fallbackMIMEType string, final *predictionResponse) ([]*image.Output, error) {
+func (i *ImageModel) downloadOutputs(ctx context.Context, urls []string, fallbackMIMEType string) ([]*image.Output, error) {
 	outputs := make([]*image.Output, 0, len(urls))
 	for outputIndex, outputURL := range urls {
-		output, err := i.downloadOutput(ctx, outputURL, fallbackMIMEType, final)
+		output, err := i.downloadOutput(ctx, outputURL, fallbackMIMEType)
 		if err != nil {
 			return nil, fmt.Errorf("replicate: image output[%d]: %w", outputIndex, err)
 		}
@@ -349,7 +338,7 @@ func (i *ImageModel) downloadOutputs(ctx context.Context, urls []string, fallbac
 	return outputs, nil
 }
 
-func (i *ImageModel) downloadOutput(ctx context.Context, outputURL, fallbackMIMEType string, final *predictionResponse) (*image.Output, error) {
+func (i *ImageModel) downloadOutput(ctx context.Context, outputURL, fallbackMIMEType string) (*image.Output, error) {
 	data, contentType, err := i.predictions.api.downloadOutput(ctx, outputURL)
 	if err != nil {
 		return nil, err
@@ -362,16 +351,7 @@ func (i *ImageModel) downloadOutput(ctx context.Context, outputURL, fallbackMIME
 	if err != nil {
 		return nil, err
 	}
-	var outputMetadata metadata.Map
-	if err := outputMetadata.Set(metadataOutputURL, outputURL); err != nil {
-		return nil, err
-	}
-	if milliseconds, present := final.predictTimeMilliseconds(); present {
-		if err := outputMetadata.Set(metadataPredictTimeMilliseconds, milliseconds); err != nil {
-			return nil, err
-		}
-	}
-	return image.NewOutput(value, outputMetadata)
+	return image.NewOutput(value, metadata.Map{})
 }
 
 func outputMIMEType(contentType, fallback string) (string, error) {

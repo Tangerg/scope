@@ -61,11 +61,19 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 	if err != nil {
 		return nil, err
 	}
-	if err := validateProtocolCompletion(apiResp); err != nil {
+	if err = validateProtocolCompletion(apiResp); err != nil {
 		return nil, fmt.Errorf("google: speech: %w: %w", speech.ErrInvalidResponse, err)
 	}
 	var format speechAudioFormat
-	return s.binding.buildTTSResponse(apiResp, &format, s.binding.maxResponseBytes)
+	output, err := s.binding.audioOutput(apiResp, &format, s.binding.maxResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	meta, err := s.binding.responseMetadata(apiResp, apiResp.ModelVersion)
+	if err != nil {
+		return nil, err
+	}
+	return speech.NewResponse(output, meta)
 }
 
 func validateUnarySpeechModel(model string) error {

@@ -386,20 +386,12 @@ func assertProtocolResponse(t *testing.T, response *corechat.Response) {
 	if want := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC); !response.Metadata.CreatedAt.Equal(want) {
 		t.Errorf("CreatedAt = %s, want %s", response.Metadata.CreatedAt, want)
 	}
-	durations := decodeExtension[map[string]int64](t, response.Metadata.Extra, "ollama/durations_ns")
-	if durations["total"] != 1_250_000_000 || durations["load"] != 100_000_000 || durations["prompt_eval"] != 300_000_000 || durations["eval"] != 700_000_000 {
-		t.Errorf("durations = %#v", durations)
-	}
-	metrics := decodeExtension[map[string]int](t, response.Metadata.Extra, "ollama/metrics")
-	if metrics["prompt_eval_count"] != 11 || metrics["eval_count"] != 5 {
-		t.Errorf("metrics = %#v", metrics)
-	}
 	if native := response.Metadata.NativeFinishReason; native != "stop" {
 		t.Errorf("native done reason = %q", native)
 	}
 	nativeResponse := decodeExtension[map[string]any](t, response.Metadata.Extra, ollama.ResponseExtensionKey)
 	future, ok := nativeResponse["future_field"].(map[string]any)
-	if !ok || future["kept"] != true {
+	if !ok || future["kept"] != true || nativeResponse["total_duration"] != json.Number("1250000000") {
 		t.Errorf("native response extension lost unknown provider fields: %#v", nativeResponse)
 	}
 }

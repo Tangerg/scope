@@ -29,10 +29,9 @@ func (i ImageModelConfig) Validate() error {
 }
 
 const (
-	vertexAPIVersion           = "v1"
-	mediaTypePNG               = "image/png"
-	mediaTypeJPEG              = "image/jpeg"
-	imageNativePartMetadataKey = Provider + "/native_part"
+	vertexAPIVersion = "v1"
+	mediaTypePNG     = "image/png"
+	mediaTypeJPEG    = "image/jpeg"
 )
 
 // ImagePersonGeneration uses GenerateContent's vocabulary. Imagen's similarly
@@ -223,11 +222,7 @@ func (i *ImageModel) buildResponse(apiResp *genai.GenerateContentResponse) (*ima
 			if err != nil {
 				return nil, fmt.Errorf("%w: vertexai: image: candidates[%d].parts[%d]: %w", image.ErrInvalidResponse, candidateIndex, partIndex, err)
 			}
-			var outputMetadata metadata.Map
-			if setErr := outputMetadata.Set(imageNativePartMetadataKey, part); setErr != nil {
-				return nil, setErr
-			}
-			output, err := image.NewOutput(value, outputMetadata)
+			output, err := image.NewOutput(value, metadata.Map{})
 			if err != nil {
 				return nil, err
 			}
@@ -238,14 +233,14 @@ func (i *ImageModel) buildResponse(apiResp *genai.GenerateContentResponse) (*ima
 		return nil, fmt.Errorf("%w: vertexai: image: response has no final image parts", image.ErrInvalidResponse)
 	}
 
-	metadata := &image.ResponseMetadata{}
+	meta := &image.ResponseMetadata{}
 	if !apiResp.CreateTime.IsZero() {
-		metadata.CreatedAt = apiResp.CreateTime.UTC()
+		meta.CreatedAt = apiResp.CreateTime.UTC()
 	}
-	if err := metadata.Extra.Set(ImageResponseExtensionKey, apiResp); err != nil {
+	if err := protocol.PreserveNativeResponse(&meta.Extra, ImageResponseExtensionKey, apiResp); err != nil {
 		return nil, err
 	}
-	return image.NewResponse(outputs, metadata)
+	return image.NewResponse(outputs, meta)
 }
 
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {

@@ -21,13 +21,13 @@ func TestEmbeddingBodyOwnsNoTransportOrClosePolicy(t *testing.T) {
 	for _, raw := range []string{`{"embeddings":[{"values":[null,1]}]}`, `{"embeddings":[{"values":[0,1]}]}`} {
 		t.Run(raw, func(t *testing.T) {
 			source := &embeddingBodyProbe{Reader: bytes.NewReader([]byte(raw))}
-			body := &nativeResponseBody{source: source}
+			body := &nativeResponseBody{source: source, admit: new(nativeEmbeddingResponse).admit}
 			data, err := io.ReadAll(body)
 			if bytes.Contains([]byte(raw), []byte("null")) {
 				if !errors.Is(err, embedding.ErrInvalidResponse) {
 					t.Fatal(err)
 				}
-			} else if err != nil || string(data) != raw {
+			} else if err != nil || string(data) != "{}" {
 				t.Fatalf("body=%s error=%v", data, err)
 			}
 			if source.closed != 0 {
@@ -54,7 +54,7 @@ func (n nilNativeBodyTransport) RoundTrip(request *http.Request) (*http.Response
 
 func TestNativeBodyPreservesHTTPClientNilBodyContract(t *testing.T) {
 	for _, contentLength := range []int64{0, 1} {
-		client := &http.Client{Transport: &nativeResponseTransport{next: nilNativeBodyTransport{contentLength: contentLength}}}
+		client := &http.Client{Transport: &nativeResponseTransport{next: nilNativeBodyTransport{contentLength: contentLength}, admit: admitTokenCount}}
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://example.test/model:countTokens", nil)
 		if err != nil {
 			t.Fatal(err)

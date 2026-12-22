@@ -152,10 +152,9 @@ func mapSpeechOptions(options speech.Options) (url.Values, error) {
 	}, native.Extra)
 }
 
+// speechResponseMetadata holds the reported facts Core does not model.
 type speechResponseMetadata struct {
-	ContentType string `json:"content_type"`
-	ModelName   string `json:"model_name"`
-	RequestID   string `json:"request_id"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Response, error) {
@@ -167,16 +166,7 @@ func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Resp
 		return nil, err
 	}
 	meta := &speech.ResponseMetadata{Model: hdr.Get(headerModelName)}
-	if requestID := hdr.Get(headerRequestID); requestID != "" {
-		if err := meta.Extra.Set(metadataRequestID, requestID); err != nil {
-			return nil, err
-		}
-	}
-	if err := meta.Extra.Set(SpeechResponseExtensionKey, speechResponseMetadata{
-		ContentType: hdr.Get(headerContentType),
-		ModelName:   hdr.Get(headerModelName),
-		RequestID:   hdr.Get(headerRequestID),
-	}); err != nil {
+	if err := meta.Extra.Set(SpeechResponseExtensionKey, speechResponseMetadata{RequestID: hdr.Get(headerRequestID)}); err != nil {
 		return nil, err
 	}
 	return speech.NewResponse(output, meta)

@@ -6,14 +6,8 @@ import (
 	"net/http"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
-)
-
-const (
-	metadataLanguageCode        = "elevenlabs/language_code"
-	metadataLanguageProbability = "elevenlabs/language_probability"
-	metadataWords               = "elevenlabs/words"
-	metadataEntities            = "elevenlabs/entities"
 )
 
 type TranscriptionModelConfig struct {
@@ -101,15 +95,10 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
 
-	outputMetadata, err := apiResp.outputMetadata()
-	if err != nil {
-		return nil, err
-	}
-
 	if apiResp.Text == nil {
 		return nil, fmt.Errorf("%w: elevenlabs: transcription requires text", transcription.ErrInvalidResponse)
 	}
-	output, err := transcription.NewOutput(*apiResp.Text, outputMetadata)
+	output, err := transcription.NewOutput(*apiResp.Text, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}

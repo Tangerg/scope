@@ -120,40 +120,16 @@ func mapTranscriptionOptions(options transcription.Options) (*transcriptionReque
 }
 
 // newResponse projects a finished job: the full transcript is the output, and
-// languages, utterances, translation and summarization become its metadata.
+// everything else Gladia reported stays in the native response.
 func newResponse(final *transcriptionResult, model string) (*transcription.Response, error) {
 	if final.Result.Transcription.FullTranscript == nil {
 		return nil, fmt.Errorf("%w: gladia: transcription requires full_transcript", transcription.ErrInvalidResponse)
 	}
-	var outputMetadata metadata.Map
-	if languages := final.Result.Transcription.Languages; len(languages) > 0 {
-		if err := outputMetadata.Set(metadataLanguages, languages); err != nil {
-			return nil, err
-		}
-	}
-	if utterances := final.Result.Transcription.Utterances; len(utterances) > 0 {
-		if err := outputMetadata.Set(metadataUtterances, utterances); err != nil {
-			return nil, err
-		}
-	}
-	if final.Result.Translation != nil {
-		if err := outputMetadata.Set(metadataTranslation, final.Result.Translation); err != nil {
-			return nil, err
-		}
-	}
-	if final.Result.Summarization != nil {
-		if err := outputMetadata.Set(metadataSummarization, final.Result.Summarization); err != nil {
-			return nil, err
-		}
-	}
-	output, err := transcription.NewOutput(*final.Result.Transcription.FullTranscript, outputMetadata)
+	output, err := transcription.NewOutput(*final.Result.Transcription.FullTranscript, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
 	meta := &transcription.ResponseMetadata{Model: model}
-	if err := meta.Extra.Set(metadataTranscriptID, final.ID); err != nil {
-		return nil, err
-	}
 	if err := meta.Extra.Set(ResponseExtensionKey, final.Raw); err != nil {
 		return nil, err
 	}

@@ -10,10 +10,4 @@ const (
 	pathUpload                     = "/upload"
 	pathTranscript                 = "/transcript"
 	pathTranscriptPrefix           = "/transcript/"
-	metadataConfidence             = "assemblyai/confidence"
-	metadataLanguageCode           = "assemblyai/language_code"
-	metadataUtterances             = "assemblyai/utterances"
-	metadataWords                  = "assemblyai/words"
-	metadataTranscriptID           = "assemblyai/transcript_id"
-	metadataDurationSeconds        = "assemblyai/audio_duration_seconds"
 )

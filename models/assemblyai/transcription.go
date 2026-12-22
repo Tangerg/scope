@@ -158,45 +158,15 @@ func (t *TranscriptionModel) pollUntilDone(ctx context.Context, id string) (*tra
 }
 
 func (t *TranscriptionModel) buildResponse(apiResp *transcriptResponse) (*transcription.Response, error) {
-	var outputMetadata metadata.Map
-	if apiResp.Confidence != nil {
-		if err := outputMetadata.Set(metadataConfidence, *apiResp.Confidence); err != nil {
-			return nil, err
-		}
-	}
-	if apiResp.LanguageCode != "" {
-		if err := outputMetadata.Set(metadataLanguageCode, apiResp.LanguageCode); err != nil {
-			return nil, err
-		}
-	}
-	if len(apiResp.Utterances) > 0 {
-		if err := outputMetadata.Set(metadataUtterances, apiResp.Utterances); err != nil {
-			return nil, err
-		}
-	}
-	if len(apiResp.Words) > 0 {
-		if err := outputMetadata.Set(metadataWords, apiResp.Words); err != nil {
-			return nil, err
-		}
-	}
-
 	if apiResp.Text == nil {
 		return nil, fmt.Errorf("%w: assemblyai: transcription requires text", transcription.ErrInvalidResponse)
 	}
-	output, err := transcription.NewOutput(*apiResp.Text, outputMetadata)
+	output, err := transcription.NewOutput(*apiResp.Text, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
 
 	meta := &transcription.ResponseMetadata{Model: apiResp.SpeechModelUsed}
-	if err := meta.Extra.Set(metadataTranscriptID, apiResp.ID); err != nil {
-		return nil, err
-	}
-	if apiResp.AudioDuration != nil {
-		if err := meta.Extra.Set(metadataDurationSeconds, *apiResp.AudioDuration); err != nil {
-			return nil, err
-		}
-	}
 	if err := meta.Extra.Set(ResponseExtensionKey, apiResp.Raw); err != nil {
 		return nil, err
 	}

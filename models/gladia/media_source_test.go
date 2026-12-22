@@ -39,12 +39,9 @@ func TestTranscriptionPreservesResponseUtteranceIntegerPrecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	utterances, found, err := result.Output.Metadata.Decode[json.RawMessage]("gladia/utterances")
-	if err != nil || !found {
-		t.Fatalf("surfaced utterances found=%v error=%v", found, err)
-	}
-	if !strings.Contains(string(utterances), "9007199254740993") || strings.Contains(string(utterances), "9007199254740992") {
-		t.Fatalf("surfaced utterances lost integer precision: %s", utterances)
+	native := string(result.Metadata.Extra.Raw(gladia.ResponseExtensionKey))
+	if !strings.Contains(native, "9007199254740993") {
+		t.Fatalf("native response lost integer precision: %s", native)
 	}
 }
 

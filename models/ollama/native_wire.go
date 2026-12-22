@@ -154,24 +154,8 @@ type chatOptions struct {
 }
 
 type nativeMetrics struct {
-	TotalDuration      int64 `json:"total_duration,omitzero"`
-	LoadDuration       int64 `json:"load_duration,omitzero"`
-	PromptEvalCount    *int  `json:"prompt_eval_count,omitzero"`
-	PromptEvalDuration int64 `json:"prompt_eval_duration,omitzero"`
-	EvalCount          *int  `json:"eval_count,omitzero"`
-	EvalDuration       int64 `json:"eval_duration,omitzero"`
-}
-
-type protocolDurations struct {
-	Total      int64 `json:"total"`
-	Load       int64 `json:"load"`
-	PromptEval int64 `json:"prompt_eval"`
-	Eval       int64 `json:"eval"`
-}
-
-func (n nativeMetrics) hasDurations() bool {
-	return n.TotalDuration != 0 || n.LoadDuration != 0 ||
-		n.PromptEvalDuration != 0 || n.EvalDuration != 0
+	PromptEvalCount *int `json:"prompt_eval_count,omitzero"`
+	EvalCount       *int `json:"eval_count,omitzero"`
 }
 
 type nativeChatResponse struct {
@@ -212,26 +196,6 @@ func (n nativeChatResponse) metadata(resolvedModel string) (*corechat.ResponseMe
 	}
 	if !n.CreatedAt.IsZero() {
 		metadata.CreatedAt = n.CreatedAt.UTC()
-	}
-	if n.hasDurations() {
-		durations := protocolDurations{
-			Total:      n.TotalDuration,
-			Load:       n.LoadDuration,
-			PromptEval: n.PromptEvalDuration,
-			Eval:       n.EvalDuration,
-		}
-		if err := metadata.Extra.Set(protocolDurationsKey, durations); err != nil {
-			return nil, err
-		}
-	}
-	if n.PromptEvalCount != nil && n.EvalCount != nil {
-		metrics := protocolMetrics{
-			PromptEvalCount: *n.PromptEvalCount,
-			EvalCount:       *n.EvalCount,
-		}
-		if err := metadata.Extra.Set(protocolMetricsKey, metrics); err != nil {
-			return nil, err
-		}
 	}
 	return metadata, nil
 }

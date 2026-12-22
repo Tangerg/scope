@@ -10,24 +10,20 @@ import (
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/models/google/internal/protocol"
 )
 
 const (
 	imageInteractionCompleted   = "completed"
 	imageInteractionModelOutput = "model_output"
-	imageContentMetadataKey     = Provider + "/image_content"
+	imageContentHolder          = "content"
+	imageSummaryHolder          = "summary"
 )
 
 type imageInteractionResponse struct {
-	ID      string            `json:"id"`
-	Model   string            `json:"model"`
 	Status  string            `json:"status"`
-	Object  string            `json:"object"`
 	Created string            `json:"created"`
-	Updated string            `json:"updated"`
 	Steps   []json.RawMessage `json:"steps"`
-	Usage   json.RawMessage   `json:"usage"`
-	Raw     json.RawMessage   `json:"-"`
 }
 
 type imageInteractionStep struct {
@@ -66,7 +62,9 @@ func (i imageInteractionOutput) media() (*media.Media, error) {
 	}
 }
 
-func (i *imageInteractionResponse) response() (*image.Response, error) {
+// response maps the interaction and preserves its native document without the
+// inline images its outputs carry.
+func (i *imageInteractionResponse) response(document []byte) (*image.Response, error) {
 	if i.Status != imageInteractionCompleted {
 		return nil, fmt.Errorf("%w: google: Interactions status %q is not completed", image.ErrInvalidResponse, i.Status)
 	}
@@ -94,11 +92,7 @@ func (i *imageInteractionResponse) response() (*image.Response, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%w: google: steps[%d].content[%d]: %w", image.ErrInvalidResponse, stepIndex, contentIndex, err)
 			}
-			var outputMetadata metadata.Map
-			if setErr := outputMetadata.Set(imageContentMetadataKey, rawContent); setErr != nil {
-				return nil, setErr
-			}
-			output, err := image.NewOutput(value, outputMetadata)
+			output, err := image.NewOutput(value, metadata.Map{})
 			if err != nil {
 				return nil, err
 			}
@@ -117,7 +111,11 @@ func (i *imageInteractionResponse) response() (*image.Response, error) {
 		}
 		meta.CreatedAt = created.UTC()
 	}
-	if err := meta.Extra.Set(ImageResponseExtensionKey, i.Raw); err != nil {
+	native, err := protocol.WithoutInlineData(document, imageContentHolder, imageSummaryHolder)
+	if err != nil {
+		return nil, fmt.Errorf("%w: google: native response: %w", image.ErrInvalidResponse, err)
+	}
+	if err := meta.Extra.Set(ImageResponseExtensionKey, native); err != nil {
 		return nil, err
 	}
 	return image.NewResponse(outputs, meta)

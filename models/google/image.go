@@ -59,9 +59,9 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	response, err := i.transport.create(ctx, request)
+	interaction, document, err := i.transport.create(ctx, request)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
-	return response.response()
+	return interaction.response(document)
 }

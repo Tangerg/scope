@@ -12,7 +12,6 @@ const (
 	TranscriptionRequestExtensionSuffix  = "/transcription_request"
 	TranscriptionResponseExtensionSuffix = "/transcription_response"
 	EmbeddingRequestExtensionSuffix      = "/embedding_request"
-	EmbeddingResponseExtensionSuffix     = "/embedding_response"
 	ImageRequestExtensionSuffix          = "/image_request"
 	ImageResponseExtensionSuffix         = "/image_response"
 )
@@ -23,17 +22,10 @@ const (
 	TranscriptionRequestExtensionKey  = GoogleProvider + TranscriptionRequestExtensionSuffix
 	TranscriptionResponseExtensionKey = GoogleProvider + TranscriptionResponseExtensionSuffix
 	EmbeddingRequestExtensionKey      = GoogleProvider + EmbeddingRequestExtensionSuffix
-	EmbeddingResponseExtensionKey     = GoogleProvider + EmbeddingResponseExtensionSuffix
 )
 
 const (
 	partReplayStateMetadataSuffix                 = "/part_state"
-	usageMetadataSuffix                           = "/usage"
-	toolUsePromptTokensMetadataSuffix             = "/tool_use_prompt_tokens"
-	modelVersionMetadataSuffix                    = "/model_version"
-	promptFeedbackMetadataSuffix                  = "/prompt_feedback"
-	safetyRatingsMetadataSuffix                   = "/safety_ratings"
-	finishMessageMetadataSuffix                   = "/finish_message"
 	embeddingTokenCountMetadataSuffix             = "/token_count"
 	embeddingTruncatedMetadataSuffix              = "/truncated"
 	embeddingBillableCharacterCountMetadataSuffix = "/billable_character_count"

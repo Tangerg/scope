@@ -18,20 +18,17 @@ const (
 	headerContentType                   = "Content-Type"
 	requestIDHeader                     = "request-id"
 	traceIDHeader                       = "x-trace-id"
-	metadataCharacterCost               = "elevenlabs/character_cost"
-	metadataRequestID                   = "elevenlabs/request_id"
-	metadataTraceID                     = "elevenlabs/trace_id"
 	minimumSpeechSpeed                  = 0.7
 	maximumSpeechSpeed                  = 1.2
 	minimumStreamingLatencyOptimization = 0
 	maximumStreamingLatencyOptimization = 4
 )
 
+// speechResponseMetadata holds the reported facts Core does not model.
 type speechResponseMetadata struct {
-	ContentType   string `json:"content_type"`
-	CharacterCost string `json:"character_cost"`
-	RequestID     string `json:"request_id"`
-	TraceID       string `json:"trace_id"`
+	CharacterCost string `json:"character_cost,omitempty"`
+	RequestID     string `json:"request_id,omitempty"`
+	TraceID       string `json:"trace_id,omitempty"`
 }
 
 type SpeechModelConfig struct {
@@ -147,34 +144,17 @@ func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Resp
 	if len(audio) == 0 {
 		return nil, fmt.Errorf("%w: elevenlabs: speech response contained no audio", speech.ErrInvalidResponse)
 	}
-	details := speechResponseMetadata{
-		ContentType:   hdr.Get(headerContentType),
-		CharacterCost: hdr.Get(characterCostHeader),
-		RequestID:     hdr.Get(requestIDHeader),
-		TraceID:       hdr.Get(traceIDHeader),
-	}
-	output, err := speech.NewOutput(details.ContentType, audio, metadata.Map{})
+	output, err := speech.NewOutput(hdr.Get(headerContentType), audio, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
 
 	responseMetadata := &speech.ResponseMetadata{}
-	if details.CharacterCost != "" {
-		if err := responseMetadata.Extra.Set(metadataCharacterCost, details.CharacterCost); err != nil {
-			return nil, err
-		}
-	}
-	if details.RequestID != "" {
-		if err := responseMetadata.Extra.Set(metadataRequestID, details.RequestID); err != nil {
-			return nil, err
-		}
-	}
-	if details.TraceID != "" {
-		if err := responseMetadata.Extra.Set(metadataTraceID, details.TraceID); err != nil {
-			return nil, err
-		}
-	}
-	if err := responseMetadata.Extra.Set(SpeechResponseExtensionKey, details); err != nil {
+	if err := responseMetadata.Extra.Set(SpeechResponseExtensionKey, speechResponseMetadata{
+		CharacterCost: hdr.Get(characterCostHeader),
+		RequestID:     hdr.Get(requestIDHeader),
+		TraceID:       hdr.Get(traceIDHeader),
+	}); err != nil {
 		return nil, err
 	}
 	return speech.NewResponse(output, responseMetadata)

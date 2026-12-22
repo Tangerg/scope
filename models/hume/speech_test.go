@@ -43,7 +43,7 @@ func TestSpeechPreservesNativeContextIntegerPrecision(t *testing.T) {
 
 func TestSpeechModel_Call_Mock(t *testing.T) {
 	audioB64 := base64.StdEncoding.EncodeToString([]byte("FAKE-MP3"))
-	body := `{"generations":[{"generation_id":"g1","audio":"` + audioB64 + `","duration":1.0,"file_size":8,"snippets":[],"encoding":{"format":"mp3","sample_rate":44100}}]}`
+	body := `{"generations":[{"generation_id":"g1","audio":"` + audioB64 + `","duration":1.0,"file_size":8,"snippets":[[{"id":"s1","text":"hello","audio":"` + audioB64 + `"}]],"encoding":{"format":"mp3","sample_rate":44100}}]}`
 	srv := modeltest.JSONServer(http.StatusOK, body, func(r *http.Request) {
 		if r.URL.Path != "/tts" {
 			t.Errorf("path = %q", r.URL.Path)
@@ -71,8 +71,12 @@ func TestSpeechModel_Call_Mock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
-	if out.Output == nil {
-		t.Fatal("nil output")
+	if string(out.Output.Audio) != "FAKE-MP3" {
+		t.Fatalf("audio = %q", out.Output.Audio)
+	}
+	native := string(out.Metadata.Extra.Raw(hume.SpeechResponseExtensionKey))
+	if strings.Contains(native, audioB64) || !strings.Contains(native, `"duration":1`) || !strings.Contains(native, `"text":"hello"`) {
+		t.Fatalf("native response = %s", native)
 	}
 }
 
@@ -107,6 +111,10 @@ func TestSpeechModel_Stream_Mock(t *testing.T) {
 			t.Fatal(streamErr)
 		}
 		audio.Write(response.Output.Audio)
+		native := string(response.Metadata.Extra.Raw(hume.SpeechResponseExtensionKey))
+		if strings.Contains(native, `"audio":`) || !strings.Contains(native, `"snippet_id":"s1"`) {
+			t.Fatalf("native event = %s", native)
+		}
 	}
 	if got := audio.String(); got != "firstsecond" {
 		t.Fatalf("streamed audio = %q", got)

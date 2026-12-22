@@ -100,9 +100,9 @@ func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// Response is one transcription call's output plus shared metadata.
-// Providers may store per-segment timing in Output.Metadata while Output.Text
-// holds the merged transcript.
+// Response is one transcription call's output plus shared metadata. Output.Text
+// holds the merged transcript; detail Core does not model, such as word timing,
+// stays in Metadata.Extra.
 type Response struct {
 	Output *Output `json:"output,omitzero"`
 

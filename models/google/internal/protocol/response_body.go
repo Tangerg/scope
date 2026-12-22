@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
@@ -16,37 +15,29 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-// The SDK converts response JSON through scalar DTOs, losing field presence.
-// Keep its authentication and request projection while validating the native
-// response before that conversion. Read errors occur outside its retry loop.
+// nativeResponseTransport owns the one native document its operation receives.
+// The SDK converts response JSON through scalar DTOs and loses field presence,
+// so admit reads the document first and returns what the SDK is left to decode.
+// Read errors occur outside the SDK's retry loop.
 type nativeResponseTransport struct {
-	failure          *httpguard.ResponseError
-	next             http.RoundTripper
-	embedding        *nativeEmbeddingResponse
-	embeddingRequest *embeddingRequest
+	next    http.RoundTripper
+	admit   func(document []byte) ([]byte, error)
+	request *embeddingRequest
+	failure *httpguard.ResponseError
 }
 
 func (n *nativeResponseTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if n.embeddingRequest != nil && n.embeddingRequest.projectionErr != nil {
-		err := n.embeddingRequest.projectionErr
-		if request.Body != nil {
-			err = errors.Join(err, request.Body.Close())
+	if n.request != nil {
+		if err := n.request.projectionErr; err != nil {
+			if request.Body != nil {
+				err = errors.Join(err, request.Body.Close())
+			}
+			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 		}
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	if n.embeddingRequest != nil {
-		n.embeddingRequest.dispatched = true
-	}
-	path := request.URL.Path
-	boundedJSON := strings.HasSuffix(path, ":batchEmbedContents") || strings.HasSuffix(path, ":embedContent") || strings.HasSuffix(path, ":predict") || strings.HasSuffix(path, ":countTokens")
-	next := n.next.RoundTrip
-	if boundedJSON {
-		next = func(request *http.Request) (*http.Response, error) {
-			return httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, n.next.RoundTrip)
-		}
+		n.request.dispatched = true
 	}
 	n.failure = nil
-	response, err := next(request)
+	response, err := httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, n.next.RoundTrip)
 	if err != nil {
 		return response, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
@@ -57,15 +48,13 @@ func (n *nativeResponseTransport) RoundTrip(request *http.Request) (*http.Respon
 		n.failure = httpguard.NewResponseError(response.StatusCode, response.Header)
 		return response, nil
 	}
-	if boundedJSON {
-		if response.Body == nil {
-			if response.ContentLength > 0 && request.Method != http.MethodHead {
-				return response, nil
-			}
-			response.Body = http.NoBody
+	if response.Body == nil {
+		if response.ContentLength > 0 && request.Method != http.MethodHead {
+			return response, nil
 		}
-		response.Body = &nativeResponseBody{source: response.Body, tokenCount: strings.HasSuffix(path, ":countTokens"), embedding: n.embedding}
+		response.Body = http.NoBody
 	}
+	response.Body = &nativeResponseBody{source: response.Body, admit: n.admit}
 	return response, nil
 }
 
@@ -77,23 +66,20 @@ func (n *nativeResponseTransport) responseError(cause error) error {
 }
 
 type nativeResponseBody struct {
-	tokenCount bool
-	source     io.ReadCloser
-	read       bool
-	reader     *bytes.Reader
-	err        error
-	embedding  *nativeEmbeddingResponse
+	source io.ReadCloser
+	admit  func(document []byte) ([]byte, error)
+	reader *bytes.Reader
+	err    error
 }
 
 func (n *nativeResponseBody) Read(buffer []byte) (int, error) {
-	if !n.read {
-		n.read = true
-		var raw []byte
-		raw, n.err = io.ReadAll(n.source)
+	if n.reader == nil {
+		var document []byte
+		document, n.err = io.ReadAll(n.source)
 		if n.err == nil {
-			n.err = n.validate(raw)
+			document, n.err = n.admit(document)
 		}
-		n.reader = bytes.NewReader(raw)
+		n.reader = bytes.NewReader(document)
 	}
 	if n.err != nil {
 		return 0, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: n.err}
@@ -103,29 +89,20 @@ func (n *nativeResponseBody) Read(buffer []byte) (int, error) {
 
 func (n *nativeResponseBody) Close() error { return n.source.Close() }
 
-func (n *nativeResponseBody) validate(raw []byte) error {
-	if n.tokenCount {
-		var response struct {
-			TotalTokens *int32 `json:"totalTokens"`
-		}
-		if err := jsonv2.Unmarshal(raw, &response); err != nil {
-			return fmt.Errorf("google: decode countTokens response: %w", err)
-		}
-		if response.TotalTokens == nil || *response.TotalTokens < 0 {
-			return errors.New("google: countTokens response requires nonnegative totalTokens")
-		}
-		return nil
+func admitTokenCount(document []byte) ([]byte, error) {
+	var response struct {
+		TotalTokens *int32 `json:"totalTokens"`
 	}
-
-	response := n.embedding
-	if response == nil {
-		response = &nativeEmbeddingResponse{}
+	if err := jsonv2.Unmarshal(document, &response); err != nil {
+		return nil, fmt.Errorf("google: decode countTokens response: %w", err)
 	}
-	return response.decode(raw)
+	if response.TotalTokens == nil || *response.TotalTokens < 0 {
+		return nil, errors.New("google: countTokens response requires nonnegative totalTokens")
+	}
+	return document, nil
 }
 
 type nativeEmbeddingResponse struct {
-	Raw                    json.RawMessage
 	Embeddings             []*nativeEmbeddingResult
 	BillableCharacterCount json.RawMessage
 }
@@ -136,7 +113,9 @@ type nativeEmbeddingResult struct {
 	Truncated  json.RawMessage
 }
 
-func (n *nativeEmbeddingResponse) decode(raw []byte) error {
+// admit decodes the embeddings itself, so the SDK, whose projection is
+// discarded, receives an empty document instead of decoding every vector again.
+func (n *nativeEmbeddingResponse) admit(document []byte) ([]byte, error) {
 	type vector struct {
 		Values     corevector.Coordinates[float64] `json:"values"`
 		Statistics map[string]json.RawMessage      `json:"statistics"`
@@ -155,19 +134,19 @@ func (n *nativeEmbeddingResponse) decode(raw []byte) error {
 		} `json:"usageMetadata"`
 		Truncated json.RawMessage `json:"truncated"`
 	}
-	if err := jsonv2.Unmarshal(raw, &wire); err != nil {
-		return fmt.Errorf("%w: google: decode embeddings: %w", embedding.ErrInvalidResponse, err)
+	if err := jsonv2.Unmarshal(document, &wire); err != nil {
+		return nil, fmt.Errorf("%w: google: decode embeddings: %w", embedding.ErrInvalidResponse, err)
 	}
 	results := make([]*nativeEmbeddingResult, 0, len(wire.Embeddings)+len(wire.Predictions)+1)
 	for _, item := range wire.Embeddings {
 		if item == nil {
-			return fmt.Errorf("%w: google: null embedding", embedding.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: google: null embedding", embedding.ErrInvalidResponse)
 		}
 		results = append(results, &nativeEmbeddingResult{Values: item.Values, TokenCount: item.Statistics["tokenCount"], Truncated: item.Statistics["truncated"]})
 	}
 	for _, prediction := range wire.Predictions {
 		if prediction == nil || prediction.Embeddings == nil {
-			return fmt.Errorf("%w: google: null embedding prediction", embedding.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: google: null embedding prediction", embedding.ErrInvalidResponse)
 		}
 		item := prediction.Embeddings
 		results = append(results, &nativeEmbeddingResult{Values: item.Values, TokenCount: item.Statistics["token_count"], Truncated: item.Statistics["truncated"]})
@@ -175,6 +154,6 @@ func (n *nativeEmbeddingResponse) decode(raw []byte) error {
 	if wire.Embedding != nil {
 		results = append(results, &nativeEmbeddingResult{Values: wire.Embedding.Values, TokenCount: wire.UsageMetadata.PromptTokenCount, Truncated: wire.Truncated})
 	}
-	n.Raw, n.Embeddings, n.BillableCharacterCount = raw, results, wire.Metadata.BillableCharacterCount
-	return nil
+	n.Embeddings, n.BillableCharacterCount = results, wire.Metadata.BillableCharacterCount
+	return []byte("{}"), nil
 }

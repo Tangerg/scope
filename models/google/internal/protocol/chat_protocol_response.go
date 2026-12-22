@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	// ResponseExtensionKey preserves the complete official GenerateContent
-	// response (or the current official stream chunk).
+	// ResponseExtensionKey preserves the native GenerateContent response (or
+	// the current stream chunk) without the inline media its message carries.
 	ResponseExtensionKey = GoogleProvider + ResponseExtensionSuffix
 
 	generatedToolIDNamespaceSuffix = "/generated/"
@@ -86,50 +86,20 @@ func (p *protocolResponseMapper) mapMetadata(requestModel string, response *gena
 		modelName = requestModel
 	}
 	metadata := &corechat.ResponseMetadata{ID: generation.responseID, Model: modelName}
-	if err := metadata.Extra.Set(protocolKey(p.provider, ResponseExtensionSuffix), response); err != nil {
-		return nil, fmt.Errorf("google: preserve native response: %w", err)
+	if err := PreserveNativeResponse(&metadata.Extra, protocolKey(p.provider, ResponseExtensionSuffix), response); err != nil {
+		return nil, err
 	}
-	if response.UsageMetadata != nil {
-		usage, err := mapProtocolUsage(response)
-		if err != nil {
-			return nil, err
-		}
-		metadata.Usage = usage
-		if err := metadata.Extra.Set(protocolKey(p.provider, usageMetadataSuffix), protocolUsageExtensionFrom(response.UsageMetadata)); err != nil {
-			return nil, err
-		}
-		if response.UsageMetadata.ToolUsePromptTokenCount != 0 {
-			if err := metadata.Extra.Set(protocolKey(p.provider, toolUsePromptTokensMetadataSuffix), int64(response.UsageMetadata.ToolUsePromptTokenCount)); err != nil {
-				return nil, err
-			}
-		}
+	usage, err := mapProtocolUsage(response)
+	if err != nil {
+		return nil, err
 	}
-	if response.ModelVersion != "" {
-		if err := metadata.Extra.Set(protocolKey(p.provider, modelVersionMetadataSuffix), response.ModelVersion); err != nil {
-			return nil, err
-		}
-	}
-	if response.PromptFeedback != nil {
-		if err := metadata.Extra.Set(protocolKey(p.provider, promptFeedbackMetadataSuffix), response.PromptFeedback); err != nil {
-			return nil, err
-		}
-	}
+	metadata.Usage = usage
 	return metadata, nil
 }
 
 func (p *protocolResponseMapper) mapCandidateDelta(candidate *genai.Candidate, response *corechat.ResponseDelta) error {
 	if isProtocolStopReason(candidate.FinishReason) {
 		response.Metadata.NativeFinishReason = string(candidate.FinishReason)
-	}
-	if len(candidate.SafetyRatings) > 0 {
-		if err := response.Metadata.Extra.Set(protocolKey(p.provider, safetyRatingsMetadataSuffix), candidate.SafetyRatings); err != nil {
-			return err
-		}
-	}
-	if candidate.FinishMessage != "" {
-		if err := response.Metadata.Extra.Set(protocolKey(p.provider, finishMessageMetadataSuffix), candidate.FinishMessage); err != nil {
-			return err
-		}
 	}
 	var parts []*genai.Part
 	if candidate.Content != nil {
@@ -353,9 +323,6 @@ func mapProtocolUsage(response *genai.GenerateContentResponse) (*corechat.Usage,
 	if usage == nil {
 		return nil, nil
 	}
-	if response.SDKHTTPResponse == nil {
-		return nil, fmt.Errorf("%w: google: usage has no native response", corechat.ErrInvalidResponse)
-	}
 	// The SDK's scalar counters erase absence. Presence comes from the same
 	// native envelope, so a reported zero remains distinct from an unknown count.
 	var native struct {
@@ -377,24 +344,4 @@ func mapProtocolUsage(response *genai.GenerateContentResponse) (*corechat.Usage,
 		CacheReadInputTokens: native.UsageMetadata.CachedContentTokenCount,
 	}
 	return &mapped, nil
-}
-
-type protocolUsageExtension struct {
-	PromptTokenCount        int32 `json:"prompt_token_count,omitzero"`
-	CandidatesTokenCount    int32 `json:"candidates_token_count,omitzero"`
-	ThoughtsTokenCount      int32 `json:"thoughts_token_count,omitzero"`
-	ToolUsePromptTokenCount int32 `json:"tool_use_prompt_token_count,omitzero"`
-	CachedContentTokenCount int32 `json:"cached_content_token_count,omitzero"`
-	TotalTokenCount         int32 `json:"total_token_count,omitzero"`
-}
-
-func protocolUsageExtensionFrom(usage *genai.GenerateContentResponseUsageMetadata) protocolUsageExtension {
-	return protocolUsageExtension{
-		PromptTokenCount:        usage.PromptTokenCount,
-		CandidatesTokenCount:    usage.CandidatesTokenCount,
-		ThoughtsTokenCount:      usage.ThoughtsTokenCount,
-		ToolUsePromptTokenCount: usage.ToolUsePromptTokenCount,
-		CachedContentTokenCount: usage.CachedContentTokenCount,
-		TotalTokenCount:         usage.TotalTokenCount,
-	}
 }

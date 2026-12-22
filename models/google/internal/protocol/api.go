@@ -149,7 +149,8 @@ func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*native
 	if err := request.configure(a.config.Backend); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	capture := &nativeResponseTransport{embedding: &nativeEmbeddingResponse{}, embeddingRequest: request}
+	response := &nativeEmbeddingResponse{}
+	capture := &nativeResponseTransport{admit: response.admit, request: request}
 	client, err := a.nativeClient(ctx, capture)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
@@ -161,11 +162,11 @@ func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*native
 		}
 		return nil, &invocation.Failure{Kind: kind, Cause: capture.responseError(err)}
 	}
-	return capture.embedding, nil
+	return response, nil
 }
 
 func (a *api) countTokens(ctx context.Context, modelName string, contents []*genai.Content, config *genai.CountTokensConfig) (*genai.CountTokensResponse, error) {
-	capture := &nativeResponseTransport{}
+	capture := &nativeResponseTransport{admit: admitTokenCount}
 	client, err := a.nativeClient(ctx, capture)
 	if err != nil {
 		return nil, err
