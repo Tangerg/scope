@@ -135,7 +135,7 @@ func TestDispatchMiddlewareOutcomesAreAdmittedLikeADispatchers(t *testing.T) {
 	}{
 		{"invalid settlement", func(Dispatcher) Dispatcher {
 			return DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, nil })
-		}, FailureKindContract, failureDispatchSettlementInvalid.Code()},
+		}, FailureKindContract, ErrInvalidSettlement.Classification().Code()},
 		{"error", func(Dispatcher) Dispatcher {
 			return DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, cause })
 		}, FailureKindExternal, failureDispatchFailed.Code()},

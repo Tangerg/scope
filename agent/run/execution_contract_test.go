@@ -90,7 +90,7 @@ func TestDispatchDefectsRemainUncertainUntilExplicitResolution(t *testing.T) {
 		kind     FailureKind
 		code     string
 	}{
-		{"invalid settlement", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, nil }, FailureKindContract, failureDispatchSettlementInvalid.Code()},
+		{"invalid settlement", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, nil }, FailureKindContract, ErrInvalidSettlement.Classification().Code()},
 		{"transport error", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, cause }, FailureKindExternal, failureDispatchFailed.Code()},
 		{"dispatch panic", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { panic(cause) }, FailureKindPanic, failureDispatchFailed.Code()},
 	} {

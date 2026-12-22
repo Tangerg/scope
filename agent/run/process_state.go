@@ -124,7 +124,7 @@ func (p *processState) admitControl(kind ControlKind) error {
 		accepted = kind.Valid()
 	}
 	if !accepted {
-		return ErrInvalidProcessControl
+		return fmt.Errorf("%w: a %s process does not admit %s", ErrInvalidProcessControl, p.status(), kind)
 	}
 	return nil
 }
@@ -200,7 +200,7 @@ func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
 		}
 		binding, found := p.waits[key]
 		if !found || !p.waitPending(binding) {
-			return ErrSignalRejected
+			return fmt.Errorf("%w: the process offers no wait %q", ErrSignalRejected, key)
 		}
 		if _, err := binding.wait.AdmitAnswer(signal.payload); err != nil {
 			return err

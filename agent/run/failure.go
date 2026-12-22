@@ -164,13 +164,11 @@ func (f Failure) termination() Termination {
 // The kernel's classifications: each code is reported with the kind of the
 // boundary that owns it. A sentinel in this package owns its own.
 var (
-	failureChildAdmissionRejected    = NewFailureClassification(FailureKindExternal, "runtime.child.admission.rejected")
-	failureChildRequestCanceled      = NewFailureClassification(FailureKindExecution, "runtime.child.request.canceled")
-	failureChildRequestInvalid       = NewFailureClassification(FailureKindContract, "runtime.child.request.invalid")
-	failureDispatchFailed            = NewFailureClassification(FailureKindExternal, "runtime.dispatch.failed")
-	failureDispatchSettlementInvalid = NewFailureClassification(FailureKindContract, "runtime.dispatch.settlement.invalid")
-	failureEffectRecoveryInvalid     = NewFailureClassification(FailureKindExternal, "runtime.effect.recovery.invalid")
-	failureProcessSnapshotFailed     = NewFailureClassification(FailureKindExecution, "runtime.process.snapshot.failed")
-	failureProcessStartFailed        = NewFailureClassification(FailureKindExecution, "runtime.process.start.failed")
-	failureExecutionStepFailed       = NewFailureClassification(FailureKindExecution, "execution.step.failed")
+	failureChildAdmissionRejected = NewFailureClassification(FailureKindExternal, "runtime.child.admission.rejected")
+	failureChildRequestCanceled   = NewFailureClassification(FailureKindExecution, "runtime.child.request.canceled")
+	failureChildRequestInvalid    = NewFailureClassification(FailureKindContract, "runtime.child.request.invalid")
+	failureDispatchFailed         = NewFailureClassification(FailureKindExternal, "runtime.dispatch.failed")
+	failureProcessSnapshotFailed  = NewFailureClassification(FailureKindExecution, "runtime.process.snapshot.failed")
+	failureProcessStartFailed     = NewFailureClassification(FailureKindExecution, "runtime.process.start.failed")
+	failureExecutionStepFailed    = NewFailureClassification(FailureKindExecution, "execution.step.failed")
 )

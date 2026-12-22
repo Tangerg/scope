@@ -19,9 +19,12 @@ var (
 	ErrTreeNotFound          = errors.New("run: tree not found")
 	ErrEffectNotPending      = errors.New("run: effect is not pending")
 	ErrEffectReplayForbidden = errors.New("run: effect cannot be replayed under the same identity")
-	ErrEffectOutcomeUnknown  = errors.New("run: effect outcome remains unknown")
 	ErrInvalidProcessControl = errors.New("run: invalid process control")
 )
+
+// ErrEffectOutcomeUnknown reports an Effect whose result nobody established: a
+// recovery that may not repeat it, or a replay that ended Unknown again.
+var ErrEffectOutcomeUnknown = NewClassifiedError(FailureKindExternal, "runtime.effect.outcome_unknown", "run: effect outcome remains unknown")
 
 type WriterError struct {
 	root    ProcessID

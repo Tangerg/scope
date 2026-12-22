@@ -356,6 +356,10 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 	t.Run("settlement", func(t *testing.T) {
 		handle := must(runtime.Start(ctx, call("test.oversized_settlement", nullPayload, succeeded(oversized)), StartRequest[int]{ID: hostStartID()}))
 		effect := lifecycleUnknown(t, ctx, handle)
+		process, _ := must(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
+		if failure, _ := process.PendingEffects[0].Outcome.Interruption(); failure.Classification() != ErrResourceLimitExceeded.Classification() {
+			t.Fatalf("an oversized outcome was interrupted by %+v", failure)
+		}
 		if err := handle.ReplayUnknownEffect(ctx, effect); !errors.Is(err, ErrEffectOutcomeUnknown) {
 			t.Fatalf("replayed the same oversized outcome: %v", err)
 		}

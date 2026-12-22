@@ -2,7 +2,6 @@ package run
 
 import (
 	"encoding/json/jsontext"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -10,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-var ErrInvalidSettlement = errors.New("run: invalid effect settlement")
+var ErrInvalidSettlement = NewClassifiedError(FailureKindContract, "runtime.settlement.invalid", "run: invalid effect settlement")
 
 // SettlementStatus records whether an Effect definitely succeeded, definitely
 // failed, or has an unknown external result. Unknown never implies safe retry.

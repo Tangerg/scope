@@ -636,6 +636,10 @@ func TestWriterErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T) 
 			recovered := must(replacement.Recover(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), handle.ID()))
 			if !commitFirst {
 				id := lifecycleUnknown(t, ctx, recovered)
+				process, _ := must(replacement.Inspect(ctx, handle.ID())).Process(handle.ID())
+				if failure, _ := process.PendingEffects[0].Outcome.Interruption(); failure.Classification() != ErrEffectOutcomeUnknown.Classification() {
+					t.Fatalf("an unrepeatable effect was interrupted by %+v", failure)
+				}
 				if err := recovered.ResolveUnknownEffect(ctx, id, must(NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`)))))); err != nil {
 					t.Fatal(err)
 				}

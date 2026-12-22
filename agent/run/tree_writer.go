@@ -375,8 +375,7 @@ func (t *treeWriter) advance(p *processState) error {
 		return nil
 	}
 	if p.progress.CommittedSteps == math.MaxUint64 {
-		failure, _ := StepFailure(ErrCounterExhausted)
-		return t.reject(p, failure)
+		return t.reject(p, ErrCounterExhausted.failure)
 	}
 	turn := Turn{Process: p.started.Process, Step: p.progress.CommittedSteps + 1, Messages: p.inbox()}
 	ctx, cancel := context.WithCancel(t.ctx)
@@ -602,8 +601,7 @@ func (t *treeWriter) resumeEffect(p *processState, intent EffectIntent) error {
 	case intent.Effect.Target() == EffectTargetFramework && p.terminal.Valid():
 		return t.rejectChild(intent.ID, failureChildRequestCanceled.causedBy(ErrProcessFinished))
 	case !intent.Effect.permitsReplay() || p.terminal.Valid():
-		failure := failureEffectRecoveryInvalid.causedBy(ErrEffectOutcomeUnknown)
-		return t.record(t.ctx, EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(failure), At: recordedNow()})
+		return t.record(t.ctx, EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(ErrEffectOutcomeUnknown.failure), At: recordedNow()})
 	default:
 		return t.perform(p, intent)
 	}
@@ -624,13 +622,13 @@ func (t *treeWriter) dispatch(p *processState, intent EffectIntent, reply chan c
 		if err != nil {
 			outcome = interruptedSettlement(failureDispatchFailed.causedBy(err))
 		} else if !outcome.Valid() {
-			outcome = interruptedSettlement(failureDispatchSettlementInvalid.causedBy(ErrInvalidSettlement))
+			outcome = interruptedSettlement(ErrInvalidSettlement.failure)
 		}
 		settled := EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}
 		frozen, err := limits.freeze(settled)
 		if err != nil {
 			// The work happened even though the log cannot hold its outcome.
-			settled.Outcome = interruptedSettlement(failureDispatchSettlementInvalid.causedBy(err))
+			settled.Outcome = interruptedSettlement(failureOf(err, ErrInvalidSettlement.Classification()))
 			frozen, err = limits.freeze(settled)
 		}
 		t.results <- dispatchResult{effect: id, settled: frozen, err: err}
