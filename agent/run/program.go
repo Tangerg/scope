@@ -3,6 +3,7 @@ package run
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -97,37 +98,23 @@ func (b Build) bind(config BindingConfig) (*binding, error) {
 }
 
 func (b Build) bindChildren(declared []Program[Payload, Payload]) (childPrograms, error) {
-	children := make(childPrograms, len(declared))
-	for i, child := range declared {
+	children := make(childPrograms)
+	for _, child := range declared {
 		if !child.Valid() {
 			return nil, errors.New("child program is unbound")
 		}
 		if child.reference.Build() != b {
 			return nil, fmt.Errorf("child program %q was bound by build %q", child.reference.Name(), child.reference.Build())
 		}
-		children[i] = child.binding
-	}
-	compare := func(left, right *binding) int {
-		return left.compareDigest(right.reference.Digest())
-	}
-	slices.SortFunc(children, compare)
-	// Compact only repeated uses of the same binding. Equal declarations
-	// can carry different dispatchers, which are absent from ProgramRef.
-	children = slices.Compact(children)
-	for i := 1; i < len(children); i++ {
-		if compare(children[i-1], children[i]) == 0 {
-			return nil, fmt.Errorf("child program %q has more than one binding", children[i].reference.Name())
+		digest := child.reference.Digest()
+		if bound, found := children[digest]; found && bound != child.binding {
+			return nil, fmt.Errorf("child program %q has more than one binding", child.reference.Name())
 		}
-	}
-	// Compact clears duplicates but retains a slot per call site for the
-	// lifetime of the parent. Keep storage proportional to the binding set.
-	if len(children) < len(declared) {
-		children = slices.Clone(children)
+		children[digest] = child.binding
 	}
 	return children, nil
 }
 
-// checkPort reports how T's schema differs from the one its port declares.
 func checkPort[T any](declared jsonschema.Schema) error {
 	if reflect.TypeFor[T]() == reflect.TypeFor[Payload]() {
 		return nil
@@ -146,7 +133,6 @@ func checkPort[T any](declared jsonschema.Schema) error {
 // a distinct binding, even when the declarations yield the same ProgramRef.
 // The zero value is unbound.
 type Program[I, O any] struct {
-	// Preserve the port types and leave equality to ProgramRef.
 	_ [0]func(I) O
 	*binding
 }
@@ -190,18 +176,14 @@ func (p Program[I, O]) Valid() bool {
 	return p.binding != nil
 }
 
-// childPrograms is immutable and strictly ordered by the digest derived by
-// newProgramRef. Each search key names one binding within this parent.
-type childPrograms []*binding
+type childPrograms map[Digest]*binding
 
-// resolveChild finds the program a child of b runs: b itself, one of its static
-// children, or what the Host's resolver supplies for reference.
 func (b *binding) resolveChild(reference ProgramRef, resolver ProgramResolver) (Program[Payload, Payload], error) {
 	if reference == b.reference {
 		return Program[Payload, Payload]{binding: b}, nil
 	}
-	if child, found := b.children.lookup(reference.Digest()); found {
-		return child, nil
+	if child, found := b.children[reference.Digest()]; found {
+		return Program[Payload, Payload]{binding: child}, nil
 	}
 	if resolver == nil {
 		return Program[Payload, Payload]{}, fmt.Errorf("%w: child %q is undeclared and the Runtime has no ProgramResolver", ErrInvalidProgram, reference.Name())
@@ -216,22 +198,11 @@ func (b *binding) resolveChild(reference ProgramRef, resolver ProgramResolver) (
 	return program, nil
 }
 
-func (b *binding) compareDigest(digest Digest) int {
-	return strings.Compare(b.reference.Digest().String(), digest.String())
-}
-
-func (c childPrograms) lookup(digest Digest) (Program[Payload, Payload], bool) {
-	i, found := slices.BinarySearchFunc(c, digest, (*binding).compareDigest)
-	if !found {
-		return Program[Payload, Payload]{}, false
-	}
-	return Program[Payload, Payload]{binding: c[i]}, true
-}
-
 func (c childPrograms) digest() (Digest, error) {
-	references := make([]*programDeclaration, len(c))
-	for i, child := range c {
-		references[i] = &child.reference.declaration
+	digests := slices.SortedFunc(maps.Keys(c), func(a, b Digest) int { return strings.Compare(a.String(), b.String()) })
+	declarations := make([]*programDeclaration, len(digests))
+	for i, digest := range digests {
+		declarations[i] = &c[digest].reference.declaration
 	}
-	return digestJSON(references)
+	return digestJSON(declarations)
 }
