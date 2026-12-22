@@ -18,10 +18,13 @@ const mergeLookahead = 128
 // etl exports this value as its own sentinel, so callers match one error.
 var ErrSearchBudgetExceeded = errors.New("etl: token window search budget exceeded")
 
-// Window uses the last successful source length to size the first probe of
-// the next chunk. The hint belongs to one split and never proves a token count.
+// Window carries what one chunk measured into the search for the next: the last
+// successful source length sizes the first probe, and the tokens rendering
+// added size the first candidate. Both are hints that belong to one split and
+// never prove a token count.
 type Window struct {
-	next int
+	next     int
+	rendered int
 }
 
 // Prefix returns a lossless source prefix whose rendered text fits limit tokens.
@@ -32,7 +35,7 @@ type Window struct {
 // maxWork bounds input bytes passed to render and Encode plus tokens passed to
 // Decode; each operation costs at least one unit.
 func (w *Window) Prefix(ctx context.Context, codec tokenizer.Tokenizer, source string, limit, maxWork int, render func(string) string) (string, error) {
-	search := &prefixSearch{codec: codec, source: source, limit: limit, render: render, remaining: maxWork}
+	search := &prefixSearch{window: w, codec: codec, source: source, limit: limit, render: render, remaining: maxWork}
 	// Leave room for decoding, rendering and measuring a changed candidate.
 	lookahead := min(mergeLookahead, maxWork/4)
 	initial := max(1, lookahead, min(max(limit, w.next), maxWork/2))
@@ -45,7 +48,7 @@ func (w *Window) Prefix(ctx context.Context, codec tokenizer.Tokenizer, source s
 		}
 		// A larger probe must still leave enough work to render it.
 		next := end + min(end, len(source)-end)
-		if len(tokens) < limit && next > end && next <= search.remaining/2 {
+		if len(tokens) < search.budget() && next > end && next <= search.remaining/2 {
 			end = next
 			continue
 		}
@@ -68,6 +71,7 @@ func (w *Window) Prefix(ctx context.Context, codec tokenizer.Tokenizer, source s
 }
 
 type prefixSearch struct {
+	window    *Window
 	codec     tokenizer.Tokenizer
 	source    string
 	limit     int
@@ -108,58 +112,72 @@ func (p *prefixSearch) runeBoundary(end int) int {
 	return end
 }
 
-// fits reports whether candidate renders to nonempty text within the limit.
-func (p *prefixSearch) fits(ctx context.Context, candidate, knownFit string) (bool, error) {
+// budget is the source tokens expected to fit once rendering adds its own.
+func (p *prefixSearch) budget() int { return max(1, p.limit-p.window.rendered) }
+
+// measure returns the token count of the rendered candidate. Zero means the
+// renderer refused it, and a candidate known to fit is not encoded again.
+func (p *prefixSearch) measure(ctx context.Context, candidate, knownFit string) (int, error) {
 	if err := ctx.Err(); err != nil {
-		return false, err
+		return 0, err
 	}
 	if err := p.spend(len(candidate)); err != nil {
-		return false, err
+		return 0, err
 	}
 	rendered := p.render(candidate)
 	if err := ctx.Err(); err != nil || rendered == "" {
-		return false, err
+		return 0, err
 	}
 	if rendered == knownFit {
-		return true, nil
+		return p.limit, nil
 	}
 	measured, err := p.encode(ctx, rendered)
-	if err != nil {
-		return false, err
-	}
-	return len(measured) <= p.limit, nil
+	return len(measured), err
 }
 
 func (p *prefixSearch) renderedPrefix(ctx context.Context, probe string, tokens []int) (string, error) {
-	prefix := probe
-	var knownFit string
-	if len(tokens) <= p.limit {
-		knownFit = probe
-	} else {
-		decoded, err := p.decodedPrefix(ctx, probe, tokens)
+	prefix, knownFit, count := probe, probe, len(tokens)
+	if count > p.limit {
+		knownFit, count = "", p.budget()
+		decoded, err := p.decodedPrefix(ctx, probe, tokens[:count])
 		if err != nil {
 			return "", err
 		}
 		prefix = decoded
 	}
-	end := len(prefix)
+	// Every boundary from walked down to searched is measured in turn.
+	walked := len(prefix)
 	for len(prefix) > p.searched {
-		fits, err := p.fits(ctx, prefix, knownFit)
+		measured, err := p.measure(ctx, prefix, knownFit)
 		if err != nil {
 			return "", err
 		}
-		if fits {
+		if 0 < measured && measured <= p.limit {
 			return prefix, nil
+		}
+		// Rendering adds about as much to a shorter candidate, so the excess
+		// names the next one. Walking there would measure every rune between.
+		if excess := measured - p.limit; 0 < excess && excess < count {
+			p.window.rendered = measured - count
+			count -= excess
+			shorter, err := p.decodedPrefix(ctx, probe, tokens[:count])
+			if err != nil {
+				return "", err
+			}
+			if p.searched < len(shorter) && len(shorter) < len(prefix) {
+				prefix, walked = shorter, len(shorter)
+				continue
+			}
 		}
 		_, size := utf8.DecodeLastRuneInString(prefix)
 		prefix = prefix[:len(prefix)-size]
 	}
-	p.searched = max(p.searched, end)
+	p.searched = max(p.searched, walked)
 	return p.scanBoundaries(ctx, len(probe))
 }
 
 func (p *prefixSearch) decodedPrefix(ctx context.Context, probe string, tokens []int) (string, error) {
-	for count := p.limit; count > 0; count-- {
+	for count := len(tokens); count > 0; count-- {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
@@ -182,11 +200,11 @@ func (p *prefixSearch) scanBoundaries(ctx context.Context, end int) (string, err
 		_, size := utf8.DecodeRuneInString(p.source[p.searched:])
 		p.searched += size
 		candidate := p.source[:p.searched]
-		fits, err := p.fits(ctx, candidate, "")
+		measured, err := p.measure(ctx, candidate, "")
 		if err != nil {
 			return "", err
 		}
-		if fits {
+		if 0 < measured && measured <= p.limit {
 			return candidate, nil
 		}
 	}

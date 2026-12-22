@@ -36,6 +36,47 @@ func (runeTokenizer) Decode(ctx context.Context, tokens []int) (string, error) {
 	return string(values), nil
 }
 
+type countingTokenizer struct {
+	runeTokenizer
+	encoded *int
+}
+
+func (c countingTokenizer) Encode(ctx context.Context, text string) ([]int, error) {
+	*c.encoded += len(text)
+	return c.runeTokenizer.Encode(ctx, text)
+}
+
+// Splitting measures each chunk a few times. Neither a larger limit nor a
+// longer heading may turn that into once per unit or once per character.
+func TestSplitterTokenizesTheSourceAFewTimes(t *testing.T) {
+	const line = "one setting and its documented default"
+	heading := "# Reference\n\n## " + strings.Repeat("Order routing ", 6) + "\n\n"
+	for name, body := range map[string]string{
+		"list":       strings.Repeat("- "+line+"\n", 2000),
+		"table":      "| setting |\n|---|\n" + strings.Repeat("| "+line+" |\n", 2000),
+		"code":       "```go\n" + strings.Repeat(line+"\n", 2000) + "```\n",
+		"paragraphs": strings.Repeat(line+".\n\n", 2000),
+		"prose":      strings.Repeat(line+". ", 2000),
+	} {
+		for _, limit := range []int{500, 5000, 20000} {
+			var encoded int
+			splitter, err := markdownsplitter.NewTextSplitter(markdownsplitter.TextSplitterConfig{
+				Tokenizer: countingTokenizer{encoded: &encoded}, MaxTokensPerChunk: limit,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chunks, err := splitter.SplitText(t.Context(), heading+body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(chunks) < len(body)/limit || encoded > 12*len(body) {
+				t.Errorf("%s in %d-token chunks: tokenized %.1f times the source for %d chunks", name, limit, float64(encoded)/float64(len(body)), len(chunks))
+			}
+		}
+	}
+}
+
 func TestSplitterRepeatsHeadingPathAndTableHeader(t *testing.T) {
 	const (
 		heading = "# Catalog"

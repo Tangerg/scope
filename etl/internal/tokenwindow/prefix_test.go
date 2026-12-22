@@ -303,6 +303,24 @@ func TestPrefixChecksEveryBoundaryAtMostOnce(t *testing.T) {
 	}
 }
 
+func TestPrefixChecksBoundariesItsEstimateSkipped(t *testing.T) {
+	// "abcdef" exceeds the limit by four tokens, which points at "ab". Nothing
+	// that short fits, so only the full search finds the one prefix that does.
+	prefix, err := new(tokenwindow.Window).Prefix(t.Context(), byteTokenizer{}, "abcdefgh", 6, etl.DefaultMaxSearchWork, func(s string) string {
+		switch {
+		case s == "abcde":
+			return s
+		case len(s) <= 2:
+			return s + strings.Repeat("-", 20)
+		default:
+			return s + "----"
+		}
+	})
+	if err != nil || prefix != "abcde" {
+		t.Fatalf("Prefix() = %q, %v; want the only prefix that fits", prefix, err)
+	}
+}
+
 func TestUnchangedRenderingStillObservesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

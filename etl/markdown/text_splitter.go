@@ -290,36 +290,22 @@ func (t *TextSplitter) splitSection(ctx context.Context, section markdownSection
 		return []string{prefix}, nil
 	}
 
-	var chunks []string
-	var current []string
+	var parts []string
 	for _, block := range section.blocks {
-		parts, err := t.splitBlock(ctx, prefix, block)
+		blockParts, err := t.splitBlock(ctx, prefix, block)
 		if err != nil {
 			return nil, err
 		}
-		for _, part := range parts {
-			// Each part already fits with these headings. Only a new
-			// combination can change its token count.
-			if len(current) > 0 {
-				candidate := append(current, part)
-				count, err := t.tokenCount(ctx, renderChunk(prefix, strings.Join(candidate, "\n\n")))
-				if err != nil {
-					return nil, err
-				}
-				if count <= t.maxTokensPerChunk {
-					current = candidate
-					continue
-				}
-				chunks = append(chunks, renderChunk(prefix, strings.Join(current, "\n\n")))
-				if len(chunks) == t.maxChunks {
-					return nil, fmt.Errorf("%w: maximum is %d", etl.ErrChunkLimitExceeded, t.maxChunks)
-				}
-			}
-			current = append(current[:0], part)
-		}
+		parts = append(parts, blockParts...)
 	}
-	if len(current) > 0 {
-		chunks = append(chunks, renderChunk(prefix, strings.Join(current, "\n\n")))
+	chunks, err := t.groupSemanticUnits(ctx, prefix, blockAtomic, parts, func(parts []string) string {
+		return strings.Join(parts, "\n\n")
+	})
+	if err != nil {
+		return nil, err
+	}
+	for index, chunk := range chunks {
+		chunks[index] = renderChunk(prefix, chunk)
 	}
 	return chunks, nil
 }
@@ -407,6 +393,10 @@ func (t *TextSplitter) splitParagraph(ctx context.Context, prefix, paragraph str
 	return chunks, nil
 }
 
+// groupSemanticUnits packs consecutive units into groups that fit the token
+// limit with prefix. Each group is measured whole, because joining units can
+// change their token counts. The search starts at the size of the previous
+// group: growing one unit at a time would tokenize a group once per unit.
 func (t *TextSplitter) groupSemanticUnits(
 	ctx context.Context,
 	prefix string,
@@ -415,29 +405,40 @@ func (t *TextSplitter) groupSemanticUnits(
 	render func([]string) string,
 ) ([]string, error) {
 	var groups []string
+	size := 1
 	for len(units) > 0 {
 		if len(groups) == t.maxChunks {
 			return nil, fmt.Errorf("%w: maximum is %d", etl.ErrChunkLimitExceeded, t.maxChunks)
 		}
 		var group string
-		end := 0
-		for end < len(units) {
-			candidate := render(units[:end+1])
-			count, err := t.tokenCount(ctx, renderChunk(prefix, candidate))
-			if err != nil {
+		var count int
+		// fits units are known to fit and exceeds are known not to.
+		fits, exceeds := 0, len(units)+1
+		for probe, step := min(size, len(units)), 1; exceeds-fits > 1; step *= 2 {
+			candidate := render(units[:probe])
+			var err error
+			if count, err = t.tokenCount(ctx, renderChunk(prefix, candidate)); err != nil {
 				return nil, err
 			}
-			if count > t.maxTokensPerChunk {
-				if end == 0 {
-					return nil, t.semanticUnitError(kind, count)
-				}
-				break
+			if count <= t.maxTokensPerChunk {
+				fits, group = probe, candidate
+			} else {
+				exceeds = probe
 			}
-			group = candidate
-			end++
+			switch {
+			case exceeds > len(units):
+				probe = min(fits+step, len(units))
+			case fits == 0:
+				probe = max(exceeds-step, 1)
+			default:
+				probe = fits + (exceeds-fits)/2
+			}
+		}
+		if fits == 0 {
+			return nil, t.semanticUnitError(kind, count)
 		}
 		groups = append(groups, group)
-		units = units[end:]
+		units, size = units[fits:], fits
 	}
 	return groups, nil
 }
