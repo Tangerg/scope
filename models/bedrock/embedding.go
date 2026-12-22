@@ -243,7 +243,6 @@ type titanEmbeddingResponse struct {
 	InputTextTokenCount *int64                          `json:"inputTextTokenCount"`
 }
 
-// The complete batch must pass local admission before any input can execute.
 // validateOptions admits the dimensions and native controls the family's
 // wire contract accepts.
 func (e embeddingFamily) validateOptions(dimensions *int64, native *EmbeddingRequestOptions) error {
@@ -291,8 +290,9 @@ func (e embeddingFamily) validateTitanOptions(dimensions *int64, native *Embeddi
 	return nil
 }
 
-// encodeTitanRequests encodes admitted options; Titan V1 admits neither
-// dimensions nor normalize, so both stay absent from its requests.
+// encodeTitanRequests encodes the complete batch before its first text is sent,
+// because Titan takes one text per request. Titan V1 admits neither dimensions
+// nor normalize, so both stay absent from its requests.
 func encodeTitanRequests(texts []string, dimensions *int64, native *EmbeddingRequestOptions) ([][]byte, error) {
 	bodies := make([][]byte, len(texts))
 	for index, text := range texts {

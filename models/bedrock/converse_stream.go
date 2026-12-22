@@ -281,7 +281,7 @@ func mapReasoningDelta(delta types.ReasoningContentBlockDelta) (protocolBlockKin
 	if lo.IsNil(delta) {
 		return 0, corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: missing reasoning delta payload", corechat.ErrInvalidResponse)
 	}
-	kind, reasoningKind := protocolReasoningTextBlock, chatReasoningText
+	kind, reasoningKind := protocolReasoningTextBlock, ReasoningBlockText
 	var part corechat.PartDelta
 	switch reasoning := delta.(type) {
 	case *types.ReasoningContentBlockDeltaMemberText:
@@ -289,12 +289,12 @@ func mapReasoningDelta(delta types.ReasoningContentBlockDelta) (protocolBlockKin
 	case *types.ReasoningContentBlockDeltaMemberSignature:
 		part = corechat.NewReasoningDelta("", []byte(reasoning.Value))
 	case *types.ReasoningContentBlockDeltaMemberRedactedContent:
-		kind, reasoningKind = protocolReasoningRedactedBlock, chatReasoningRedacted
+		kind, reasoningKind = protocolReasoningRedactedBlock, ReasoningBlockRedacted
 		part = corechat.NewReasoningDelta("", reasoning.Value)
 	default:
 		return 0, corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: reasoning delta %T", errors.ErrUnsupported, delta)
 	}
-	if err := setReasoningDeltaState(&part, reasoningKind); err != nil {
+	if err := setReasoningKind(&part.Metadata, reasoningKind); err != nil {
 		return 0, corechat.PartDelta{}, err
 	}
 	return kind, part, nil

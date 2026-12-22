@@ -54,12 +54,12 @@ func TestChatBuildConverseStreamInput(t *testing.T) {
 	}
 
 	model := &Chat{api: &api{}, defaults: corechat.Options{Model: "anthropic.claude-test"}}
-	input, modelName, err := model.buildConverseStreamInput(request)
+	input, err := model.buildConverseStreamInput(request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if modelName != "anthropic.claude-test" || aws.ToString(input.ModelId) != modelName {
-		t.Fatalf("model = %q / %q", modelName, aws.ToString(input.ModelId))
+	if aws.ToString(input.ModelId) != "anthropic.claude-test" {
+		t.Fatalf("model = %q", aws.ToString(input.ModelId))
 	}
 	if len(input.System) != 1 || len(input.Messages) != 3 {
 		t.Fatalf("system/messages = %d/%d", len(input.System), len(input.Messages))
@@ -218,8 +218,8 @@ func TestProtocolChunkAccumulatorPreservesReasoningKind(t *testing.T) {
 		t.Fatalf("reasoning delta = %#v, %v, %v", delta, include, err)
 	}
 	part := delta.Parts[0]
-	kind, found, err := part.Metadata.Decode[string](chatReasoningKindKey)
-	if err != nil || !found || kind != chatReasoningText || part.Text != "thinking" {
+	kind, found, err := part.Metadata.Decode[ReasoningBlockKind](reasoningKindKey)
+	if err != nil || !found || kind != ReasoningBlockText || part.Text != "thinking" {
 		t.Fatalf("reasoning part = %#v, %q, %v, %v", part, kind, found, err)
 	}
 }
@@ -367,7 +367,7 @@ func TestRedactedReasoningPartReplaysAsRedactedContent(t *testing.T) {
 		corechat.NewUserMessage(corechat.NewTextPart("follow up")),
 	}}
 	model := &Chat{api: &api{}, defaults: corechat.Options{Model: "anthropic.claude-test"}}
-	input, _, err := model.buildConverseStreamInput(request)
+	input, err := model.buildConverseStreamInput(request)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -47,7 +47,7 @@ func TestEmptyToolObjectsReachBedrockWire(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	model := &Chat{api: &api{}, defaults: corechat.Options{Model: "anthropic.claude-test"}}
-	input, _, err := model.buildConverseStreamInput(&corechat.Request{
+	input, err := model.buildConverseStreamInput(&corechat.Request{
 		Messages: []corechat.Message{
 			corechat.NewUserMessage(corechat.NewTextPart("read the clock")),
 			corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "clock", Arguments: `{}`})),
@@ -138,7 +138,7 @@ func TestConversePreservesExactOpenJSONNumbers(t *testing.T) {
 	if err := request.Options.Extensions.Set(RequestExtensionKey, ChatRequestOptions{AdditionalModelRequestFields: modeltest.Metadata(t, map[string]json.Number{"native": json.Number("9007199254740993")})}); err != nil {
 		t.Fatal(err)
 	}
-	input, _, err := model.buildConverseStreamInput(request)
+	input, err := model.buildConverseStreamInput(request)
 	if err != nil {
 		t.Fatal(err)
 	}

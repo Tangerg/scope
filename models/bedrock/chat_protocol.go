@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"maps"
 	"math"
 	"net/http"
-	"slices"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -27,9 +25,6 @@ const (
 	ChatMessageStopExtensionKey = Provider + "/message_stop"
 	// ChatMetadataExtensionKey preserves provider usage, metrics, and trace data.
 	ChatMetadataExtensionKey = Provider + "/metadata"
-	chatReasoningKindKey     = "bedrock/reasoning_kind"
-	chatReasoningText        = "reasoning_text"
-	chatReasoningRedacted    = "redacted_content"
 )
 
 // ChatRequestOptions carries serializable Bedrock Converse fields that have no
@@ -146,7 +141,7 @@ func (c *Chat) Call(ctx context.Context, req *corechat.Request) (*corechat.Respo
 // Server tool use returns [errors.ErrUnsupported] before publishing a tool call.
 func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
 	return func(yield func(*corechat.ResponseDelta, error) bool) {
-		input, model, err := c.buildConverseStreamInput(req)
+		input, err := c.buildConverseStreamInput(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
@@ -163,7 +158,7 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 		// it. ConverseStream sends its usage-carrying metadata event after
 		// messageStop, so reporting the end at messageStop put a delta after a
 		// finished stream — which a [corechat.ResponseAccumulator] rejects.
-		state := newConverseStream(model)
+		state := newConverseStream(aws.ToString(input.ModelId))
 		var terminal *corechat.ResponseDelta
 		for event := range stream.Events() {
 			response, include, mapErr := state.add(event)
@@ -194,39 +189,7 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 	}
 }
 
-func (c *Chat) buildConverseStreamInput(req *corechat.Request) (*bedrockruntime.ConverseStreamInput, string, error) {
-	prepared, err := c.prepareRequest(req)
-	if err != nil {
-		return nil, "", err
-	}
-	input := &bedrockruntime.ConverseStreamInput{
-		ModelId:                           aws.String(prepared.model),
-		AdditionalModelResponseFieldPaths: slices.Clone(prepared.native.AdditionalModelResponseFieldPaths),
-		GuardrailConfig:                   mapGuardrailOptions(prepared.native.Guardrail),
-		InferenceConfig:                   prepared.inference,
-		Messages:                          prepared.messages,
-		OutputConfig:                      prepared.outputConfig,
-		PerformanceConfig:                 mapPerformanceOptions(prepared.native.PerformanceLatency),
-		RequestMetadata:                   maps.Clone(prepared.native.RequestMetadata),
-		ServiceTier:                       mapServiceTier(prepared.native.ServiceTier),
-		System:                            prepared.system,
-		ToolConfig:                        prepared.tools,
-	}
-	if !prepared.native.AdditionalModelRequestFields.IsZero() {
-		encoded, err := jsonv2.Marshal(prepared.native.AdditionalModelRequestFields)
-		if err != nil {
-			return nil, "", err
-		}
-		native, err := documentFromJSON(encoded)
-		if err != nil {
-			return nil, "", err
-		}
-		input.AdditionalModelRequestFields = native
-	}
-	return input, prepared.model, nil
-}
-
-func (c *Chat) prepareRequest(req *corechat.Request) (*preparedChatRequest, error) {
+func (c *Chat) buildConverseStreamInput(req *corechat.Request) (*bedrockruntime.ConverseStreamInput, error) {
 	if c == nil || c.api == nil {
 		return nil, errors.New("bedrock: nil Chat")
 	}
@@ -249,21 +212,37 @@ func (c *Chat) prepareRequest(req *corechat.Request) (*preparedChatRequest, erro
 	if err != nil {
 		return nil, err
 	}
+	if tools == nil {
+		if err = refuseToolHistory(messages); err != nil {
+			return nil, err
+		}
+	}
 	output, err := mapOutputFormat(req.Options.OutputFormat)
 	if err != nil {
 		return nil, err
 	}
-	prepared := &preparedChatRequest{
-		model:        req.Options.Model,
-		system:       system,
-		messages:     messages,
-		inference:    mapInferenceOptions(req.Options),
-		tools:        tools,
-		outputConfig: output,
-		native:       native,
+	input := &bedrockruntime.ConverseStreamInput{
+		ModelId:                           aws.String(req.Options.Model),
+		AdditionalModelResponseFieldPaths: native.AdditionalModelResponseFieldPaths,
+		GuardrailConfig:                   mapGuardrailOptions(native.Guardrail),
+		InferenceConfig:                   mapInferenceOptions(req.Options),
+		Messages:                          messages,
+		OutputConfig:                      output,
+		PerformanceConfig:                 mapPerformanceOptions(native.PerformanceLatency),
+		RequestMetadata:                   native.RequestMetadata,
+		ServiceTier:                       mapServiceTier(native.ServiceTier),
+		System:                            system,
+		ToolConfig:                        tools,
 	}
-	if err := prepared.validate(); err != nil {
-		return nil, err
+	if !native.AdditionalModelRequestFields.IsZero() {
+		encoded, err := jsonv2.Marshal(native.AdditionalModelRequestFields)
+		if err != nil {
+			return nil, err
+		}
+		input.AdditionalModelRequestFields, err = documentFromJSON(encoded)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return prepared, nil
+	return input, nil
 }

@@ -4,32 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
-
-	corecontent "github.com/Tangerg/scope/core/content"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
 	corechat "github.com/Tangerg/scope/core/chat"
+	corecontent "github.com/Tangerg/scope/core/content"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-type preparedChatRequest struct {
-	model        string
-	system       []types.SystemContentBlock
-	messages     []types.Message
-	inference    *types.InferenceConfiguration
-	tools        *types.ToolConfiguration
-	outputConfig *types.OutputConfig
-	native       ChatRequestOptions
-}
-
-func (p preparedChatRequest) validate() error {
-	if p.tools != nil {
-		return nil
-	}
-	for messageIndex, message := range p.messages {
+// refuseToolHistory applies when a request enables no tool: Converse accepts
+// tool use and results only beside the definitions they refer to.
+func refuseToolHistory(messages []types.Message) error {
+	for messageIndex, message := range messages {
 		for partIndex, part := range message.Content {
 			switch part.(type) {
 			case *types.ContentBlockMemberToolUse, *types.ContentBlockMemberToolResult:
@@ -84,10 +71,10 @@ func mapServiceTier(tier string) *types.ServiceTier {
 	return &types.ServiceTier{Type: types.ServiceTierType(tier)}
 }
 
-// mapInferenceOptions narrows options validateOptions admitted onto
-// Converse's fields.
+// mapInferenceOptions narrows options [admitOptions] accepted onto Converse's
+// fields.
 func mapInferenceOptions(options corechat.Options) *types.InferenceConfiguration {
-	configuration := &types.InferenceConfiguration{StopSequences: slices.Clone(options.Stop)}
+	configuration := &types.InferenceConfiguration{StopSequences: options.Stop}
 	if options.MaxOutputTokens != nil {
 		value := int32(*options.MaxOutputTokens)
 		configuration.MaxTokens = &value
@@ -148,7 +135,7 @@ func mapProtocolPart(part corechat.Part) (types.ContentBlock, bool, error) {
 		}
 		return block, true, nil
 	case corechat.PartReasoning:
-		kind, found, err := part.Metadata.Decode[string](chatReasoningKindKey)
+		kind, found, err := ReasoningBlockKindOf(part)
 		if err != nil {
 			return nil, false, err
 		}
@@ -157,26 +144,22 @@ func mapProtocolPart(part corechat.Part) (types.ContentBlock, bool, error) {
 			// valid Bedrock replay state.
 			return nil, false, nil
 		}
-		switch kind {
-		case chatReasoningText:
-			// Converse also returns unsigned display reasoning, such as DeepSeek
-			// output, which is excluded from its documented multi-turn input.
-			if len(part.ReasoningState) == 0 {
-				return nil, false, nil
-			}
-			if part.Text == "" {
-				return nil, false, errors.New("bedrock reasoning text requires text and its unmodified signature")
-			}
-			reasoning := types.ReasoningTextBlock{Text: aws.String(part.Text), Signature: aws.String(string(part.ReasoningState))}
-			return &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberReasoningText{Value: reasoning}}, true, nil
-		case chatReasoningRedacted:
+		if kind == ReasoningBlockRedacted {
 			if len(part.ReasoningState) == 0 {
 				return nil, false, errors.New("bedrock redacted reasoning requires opaque content")
 			}
-			return &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberRedactedContent{Value: slices.Clone(part.ReasoningState)}}, true, nil
-		default:
-			return nil, false, fmt.Errorf("unknown Bedrock reasoning kind %q", kind)
+			return &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberRedactedContent{Value: part.ReasoningState}}, true, nil
 		}
+		// Converse also returns unsigned display reasoning, such as DeepSeek
+		// output, which is excluded from its documented multi-turn input.
+		if len(part.ReasoningState) == 0 {
+			return nil, false, nil
+		}
+		if part.Text == "" {
+			return nil, false, errors.New("bedrock reasoning text requires text and its unmodified signature")
+		}
+		reasoning := types.ReasoningTextBlock{Text: aws.String(part.Text), Signature: aws.String(string(part.ReasoningState))}
+		return &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberReasoningText{Value: reasoning}}, true, nil
 	case corechat.PartToolCall:
 		arguments, err := documentFromJSON([]byte(part.ToolCall.Request().Input()))
 		if err != nil {
