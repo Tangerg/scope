@@ -57,7 +57,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("revai: HTTP client: %w", err)
 	}
@@ -115,7 +115,7 @@ type job struct {
 }
 
 func (a *api) submitURL(ctx context.Context, request jobRequest) (*job, error) {
-	return submitJob(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(request))
+	return submitJob(a.http.R().SetContext(ctx).SetBody(request))
 }
 
 func (a *api) upload(ctx context.Context, audio []byte, mimeType string, options jobRequest) (*job, error) {
@@ -154,15 +154,10 @@ func (a *api) getJob(ctx context.Context, id string) (*job, error) {
 
 // Rev returns 404 until the job reaches "transcribed".
 func (a *api) getTranscriptText(ctx context.Context, id string) (string, error) {
-	resp, err := a.http.R().
-		SetContext(ctx).
-		SetHeader(headerAccept, mediaTypeText).
-		Get(jobsPath + "/" + httpguard.PathSegment(id) + pathTranscriptSuffix)
+	request := a.http.R().SetContext(ctx).SetHeader(headerAccept, mediaTypeText)
+	body, _, err := restapi.Read(request, http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id)+pathTranscriptSuffix, httpguard.DefaultMaxJSONResponseBytes)
 	if err != nil {
 		return "", fmt.Errorf("revai: transcript fetch failed: %w", err)
 	}
-	if !resp.IsSuccess() {
-		return "", fmt.Errorf("revai: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
-	}
-	return resp.String(), nil
+	return string(body), nil
 }

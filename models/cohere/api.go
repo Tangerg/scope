@@ -12,6 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/rerank"
 	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
@@ -44,7 +45,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, defaultBaseURL)})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, defaultBaseURL)})
 	if err != nil {
 		return nil, err
 	}

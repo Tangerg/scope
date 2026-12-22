@@ -1,17 +1,18 @@
-// Package restapi is the one construction and JSON exchange for adapters that
-// address a REST API through resty rather than a provider SDK. The client is
-// bound to its configured origin, decodes with encoding/json/v2, and admits a
-// bounded response body.
+// Package restapi is the one construction and exchange for adapters that
+// address a REST API through resty rather than a provider SDK. Resty builds the
+// URL, headers, and forms of a request; this package encodes the body, sends
+// the request, and reads the response, so no answer is buffered past its limit
+// and none is decoded by a second rule.
 package restapi
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/go-resty/resty/v2"
@@ -19,77 +20,106 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-const mediaTypeJSON = "application/json"
+const (
+	headerAccept      = "Accept"
+	headerContentType = "Content-Type"
+	mediaTypeJSON     = "application/json"
+)
 
 var errEmptyBody = errors.New("restapi: response body is empty")
 
-// Config describes the REST API a client from New addresses.
-type Config struct {
-	// HTTPClient is copied before the origin restriction is applied; the
-	// caller keeps ownership of its transport.
-	HTTPClient *http.Client
-	BaseURL    string
-	// MaxResponseBytes bounds every response body; zero selects
-	// httpguard.DefaultMaxJSONResponseBytes.
-	MaxResponseBytes int
-	// RejectRedirects binds resource-scoped requests to the original URL.
-	RejectRedirects bool
-}
-
 // New returns a resty client whose requests reach only the configured origin.
 // Authentication and media-type headers stay with the adapter, which owns its
-// provider's protocol.
-func New(ctx context.Context, config Config) (*resty.Client, error) {
-	if config.MaxResponseBytes < 0 {
-		return nil, errors.New("restapi: MaxResponseBytes must not be negative")
-	}
-	owned, err := httpguard.New(ctx, httpguard.Config{
-		HTTPClient:      config.HTTPClient,
-		BaseURL:         config.BaseURL,
-		RejectRedirects: config.RejectRedirects,
-	})
+// provider's protocol. Send its requests through [Open], [Read], or [Exchange].
+func New(ctx context.Context, config httpguard.Config) (*resty.Client, error) {
+	owned, err := httpguard.New(ctx, config)
 	if err != nil {
 		return nil, err
 	}
-	limit := cmp.Or(config.MaxResponseBytes, httpguard.DefaultMaxJSONResponseBytes)
-	client := resty.NewWithClient(owned).SetBaseURL(config.BaseURL).SetResponseBodyLimit(limit)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	return client, nil
+	return resty.NewWithClient(owned).SetBaseURL(config.BaseURL), nil
 }
 
-// Exchange returns one complete JSON response and the original body. The
-// caller may discard the body or retain it as provider evidence. Both results
-// are nil on error. Exchange rejects requests with SetResult before sending
-// them. Resty could otherwise mutate another target before decoding fails.
+// Open sends request and returns its successful response with the body unread
+// and unbounded, for a caller that consumes it as a stream and closes it. A body
+// that is neither bytes nor a reader is sent as JSON.
 //
-// Each failure keeps its own class. [TransportError] marks an incomplete
-// request or read, [httpguard.ResponseError] a non-2xx status without its
-// body, and invalid a complete success whose body is absent or is not a T.
-// The caller passes the sentinel its contract publishes for that outcome,
-// because only Exchange sees every body it refuses to decode.
-func Exchange[T any](request *resty.Request, method, path string, invalid error) (*T, json.RawMessage, error) {
-	if request.Result != nil {
-		return nil, nil, errors.New("restapi: Exchange requires a request without SetResult")
+// A [TransportError] marks an incomplete request, and an
+// [httpguard.ResponseError] a non-2xx status without its body.
+func Open(request *resty.Request, method, path string) (*http.Response, error) {
+	if err := encodeBody(request); err != nil {
+		return nil, err
 	}
-	if request.Header.Get("Accept") == "" {
-		request.SetHeader("Accept", mediaTypeJSON)
-	}
-	response, err := request.Execute(method, path)
+	response, err := request.SetDoNotParseResponse(true).Execute(method, path)
 	if err != nil {
-		return nil, nil, &TransportError{Err: err}
+		return nil, &TransportError{Err: err}
 	}
 	if !response.IsSuccess() {
-		return nil, nil, httpguard.NewResponseError(response.StatusCode(), response.Header())
+		_ = response.RawBody().Close()
+		return nil, httpguard.NewResponseError(response.StatusCode(), response.Header())
 	}
-	body := response.Body()
+	return response.RawResponse, nil
+}
+
+// encodeBody hands resty a reader, the one body it sends without copying.
+func encodeBody(request *resty.Request) error {
+	switch body := request.Body.(type) {
+	case nil, io.Reader:
+	case []byte:
+		request.SetBody(bytes.NewReader(body))
+	default:
+		encoded, err := jsonv2.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("restapi: encode request body: %w", err)
+		}
+		request.SetBody(bytes.NewReader(encoded)).SetHeader(headerContentType, mediaTypeJSON)
+	}
+	return nil
+}
+
+// Read sends request and returns the complete body and headers of its success.
+// It fails as [Open] does, and with a [TransportError] holding an
+// [http.MaxBytesError] when the body is larger than maxBytes.
+func Read(request *resty.Request, method, path string, maxBytes int64) ([]byte, http.Header, error) {
+	response, err := Open(request, method, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, maxBytes))
+	if err = errors.Join(err, response.Body.Close()); err != nil {
+		return nil, nil, &TransportError{Err: err}
+	}
+	return body, response.Header, nil
+}
+
+// Decode returns the T a complete body holds. A body that is absent, null, or
+// not a T fails with invalid, the sentinel the caller's contract publishes for
+// an answer it cannot use.
+func Decode[T any](body []byte, invalid error) (*T, error) {
 	value := bytes.Trim(body, " \t\n\r")
 	if len(value) == 0 || bytes.Equal(value, []byte("null")) {
-		return nil, nil, fmt.Errorf("%w: HTTP %d: %w", invalid, response.StatusCode(), errEmptyBody)
+		return nil, fmt.Errorf("%w: %w", invalid, errEmptyBody)
 	}
 	result := new(T)
 	if err := jsonv2.Unmarshal(body, result); err != nil {
-		return nil, nil, fmt.Errorf("%w: decode HTTP %d response: %w", invalid, response.StatusCode(), err)
+		return nil, fmt.Errorf("%w: decode response: %w", invalid, err)
+	}
+	return result, nil
+}
+
+// Exchange is [Read] followed by [Decode] for a JSON answer within
+// [httpguard.DefaultMaxJSONResponseBytes]. It also returns the original body,
+// which the caller may retain as provider evidence.
+func Exchange[T any](request *resty.Request, method, path string, invalid error) (*T, json.RawMessage, error) {
+	if request.Header.Get(headerAccept) == "" {
+		request.SetHeader(headerAccept, mediaTypeJSON)
+	}
+	body, _, err := Read(request, method, path, httpguard.DefaultMaxJSONResponseBytes)
+	if err != nil {
+		return nil, nil, err
+	}
+	result, err := Decode[T](body, invalid)
+	if err != nil {
+		return nil, nil, err
 	}
 	return result, body, nil
 }

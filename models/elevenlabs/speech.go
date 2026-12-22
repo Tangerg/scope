@@ -160,16 +160,16 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 			return
 		}
 
-		body, headers, err := s.api.textToSpeechStream(ctx, apiReq)
+		response, err := s.api.textToSpeechStream(ctx, apiReq)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
 			return
 		}
-		responseMetadata, err := newSpeechResponseMetadata(headers)
+		responseMetadata, err := newSpeechResponseMetadata(response.Header)
 		if err != nil {
-			yield(nil, errors.Join(err, body.Close()))
+			yield(nil, errors.Join(err, response.Body.Close()))
 			return
 		}
-		speech.StreamBody(ctx, body, headers.Get(headerContentType), responseMetadata)(yield)
+		speech.StreamBody(ctx, response.Body, response.Header.Get(headerContentType), responseMetadata)(yield)
 	}
 }

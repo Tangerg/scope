@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,10 +39,9 @@ func TestNativeFailuresAreBoundedAndCannotEchoSecrets(t *testing.T) {
 	}{
 		{"null", 200, strings.NewReader("  null "), errEmptyBody, true},
 		{"status", 403, strings.NewReader(sensitive), nil, false},
-		{"stream", 200, io.LimitReader(blankStream{}, httpguard.DefaultMaxJSONResponseBytes+1), resty.ErrResponseBodyTooLarge, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, buildErr := New(t.Context(), Config{BaseURL: "https://search.example", HTTPClient: &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+			c, buildErr := New(t.Context(), httpguard.Config{BaseURL: "https://search.example", HTTPClient: &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: tc.status, Header: make(http.Header), Body: io.NopCloser(tc.body), Request: r, ContentLength: -1}, nil
 			})}})
 			if buildErr != nil {
@@ -60,7 +60,7 @@ func TestExchangePublishesOnlyCompleteJSON(t *testing.T) {
 		Count int `json:"count"`
 	}
 	var wire string
-	client, err := New(t.Context(), Config{
+	client, err := New(t.Context(), httpguard.Config{
 		BaseURL: "https://search.example",
 		HTTPClient: &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
 			return &http.Response{
@@ -91,20 +91,116 @@ func TestExchangePublishesOnlyCompleteJSON(t *testing.T) {
 	}
 }
 
-func TestExchangeRejectsASecondResultBeforeDispatch(t *testing.T) {
-	client, err := New(t.Context(), Config{
-		BaseURL: "https://search.example",
-		HTTPClient: &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
-			t.Fatal("sent a request with two response decoders")
-			return nil, nil
+func TestReadRefusesABodyPastItsLimit(t *testing.T) {
+	var body io.Reader
+	client, err := New(t.Context(), httpguard.Config{
+		BaseURL: "https://files.example",
+		HTTPClient: &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"X-Part": {"1"}}, Body: io.NopCloser(body), Request: request, ContentLength: -1}, nil
 		})},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := client.R().SetContext(t.Context()).SetResult(new(int))
-	result, body, err := Exchange[int](request, http.MethodPost, "/search", errInvalidReply)
-	if err == nil || body != nil || result != nil {
-		t.Fatalf("conflicting result returned %v, %q, %v", result, body, err)
+	body = strings.NewReader("four")
+	content, header, err := Read(client.R().SetContext(t.Context()), http.MethodGet, "/file", 4)
+	if err != nil || string(content) != "four" || header.Get("X-Part") != "1" {
+		t.Fatalf("a body at its limit returned %q, %v, %v", content, header, err)
+	}
+	body = blankStream{}
+	content, header, err = Read(client.R().SetContext(t.Context()), http.MethodGet, "/file", 4)
+	transport, incomplete := errors.AsType[*TransportError](err)
+	limit, exceeded := errors.AsType[*http.MaxBytesError](err)
+	if content != nil || header != nil || !incomplete || transport.Err == nil || !exceeded || limit.Limit != 4 {
+		t.Fatalf("a body past its limit returned %d bytes, %v, %v", len(content), header, err)
+	}
+	body = blankStream{}
+	if _, _, err = Exchange[struct{}](client.R().SetContext(t.Context()), http.MethodGet, "/file", errInvalidReply); errors.Is(err, errInvalidReply) {
+		t.Fatalf("an oversized answer was judged by its content: %v", err)
+	}
+	if limit, exceeded = errors.AsType[*http.MaxBytesError](err); !exceeded || limit.Limit != httpguard.DefaultMaxJSONResponseBytes {
+		t.Fatalf("Exchange limit error = %v", err)
+	}
+}
+
+type trackedBody struct {
+	io.Reader
+	closed int
+}
+
+func (t *trackedBody) Close() error {
+	t.closed++
+	return nil
+}
+
+func TestOpenLeavesASuccessUnreadAndReleasesAFailure(t *testing.T) {
+	var status int
+	var body *trackedBody
+	client, err := New(t.Context(), httpguard.Config{
+		BaseURL: "https://audio.example",
+		HTTPClient: &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Header: make(http.Header), Body: body, Request: request, ContentLength: -1}, nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, body = http.StatusOK, &trackedBody{Reader: strings.NewReader("audio")}
+	response, err := Open(client.R().SetContext(t.Context()), http.MethodPost, "/speech")
+	if err != nil || body.closed != 0 {
+		t.Fatalf("Open = %v, closed %d", err, body.closed)
+	}
+	if content, readErr := io.ReadAll(response.Body); readErr != nil || string(content) != "audio" {
+		t.Fatalf("stream = %q, %v", content, readErr)
+	}
+	status, body = http.StatusTooManyRequests, &trackedBody{Reader: strings.NewReader("slow down")}
+	response, err = Open(client.R().SetContext(t.Context()), http.MethodPost, "/speech")
+	if refused, ok := errors.AsType[*httpguard.ResponseError](err); response != nil || !ok || refused.HTTPStatus() != status || body.closed != 1 {
+		t.Fatalf("refused stream = %v, %v, closed %d", response, err, body.closed)
+	}
+}
+
+func TestRequestBodiesReachTheWireAsWritten(t *testing.T) {
+	type sent struct {
+		body, contentType string
+		length            int64
+	}
+	var got []sent
+	client, err := New(t.Context(), httpguard.Config{
+		BaseURL: "https://search.example",
+		HTTPClient: &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
+			content, readErr := io.ReadAll(request.Body)
+			if readErr != nil {
+				return nil, readErr
+			}
+			got = append(got, sent{string(content), request.Header.Get("Content-Type"), request.ContentLength})
+			response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}")), Request: request}
+			if request.URL.Path == "/moved" {
+				response.StatusCode = http.StatusTemporaryRedirect
+				response.Header.Set("Location", "/search")
+			}
+			return response, nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := struct {
+		Text string `json:"text"`
+	}{"a<b"}
+	for _, request := range []*resty.Request{
+		client.R().SetBody(query),
+		client.R().SetHeader("Content-Type", "audio/wav").SetBody([]byte("RIFF")),
+	} {
+		if _, _, err := Exchange[struct{}](request.SetContext(t.Context()), http.MethodPost, "/moved", errInvalidReply); err != nil {
+			t.Fatal(err)
+		}
+	}
+	document, audio := sent{`{"text":"a<b"}`, "application/json", 14}, sent{"RIFF", "audio/wav", 4}
+	if want := []sent{document, document, audio, audio}; !slices.Equal(got, want) {
+		t.Fatalf("wire requests = %+v, want %+v", got, want)
+	}
+	if _, err := Open(client.R().SetContext(t.Context()).SetBody(map[string]any{"text": func() {}}), http.MethodPost, "/search"); err == nil || len(got) != 4 {
+		t.Fatalf("an unencodable body: %v, %d requests", err, len(got))
 	}
 }

@@ -103,7 +103,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("replicate: HTTP client: %w", err)
 	}
@@ -111,8 +111,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	if err != nil {
 		return nil, fmt.Errorf("replicate: BaseURL: %w", err)
 	}
-	client.SetAuthToken(config.APIKey).
-		SetHeader(headerContentType, mediaTypeJSON)
+	client.SetAuthToken(config.APIKey)
 	origin, err := httpguard.NewOrigin(parsedBaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("replicate: output origin: %w", err)
@@ -123,7 +122,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	if err != nil {
 		return nil, err
 	}
-	adapter.download = resty.NewWithClient(downloads).SetResponseBodyLimit(defaultMaxOutputBytes)
+	adapter.download = resty.NewWithClient(downloads)
 	return adapter, nil
 }
 
@@ -249,17 +248,14 @@ func (a *api) downloadOutput(ctx context.Context, rawURL string) ([]byte, string
 	if origin == a.policy.apiOrigin {
 		request.SetAuthToken(a.apiKey)
 	}
-	response, err := request.Get(rawURL)
+	body, header, err := restapi.Read(request, http.MethodGet, rawURL, defaultMaxOutputBytes)
 	if err != nil {
 		return nil, "", fmt.Errorf("replicate: download output: %w", err)
 	}
-	if !response.IsSuccess() {
-		return nil, "", fmt.Errorf("replicate: download output %w", httpguard.NewResponseError(response.StatusCode(), response.Header()))
-	}
-	if len(response.Body()) == 0 {
+	if len(body) == 0 {
 		return nil, "", errors.New("replicate: downloaded output is empty")
 	}
-	return response.Body(), response.Header().Get(headerContentType), nil
+	return body, header.Get(headerContentType), nil
 }
 
 func (a *api) getPrediction(ctx context.Context, id string, invalid error) (*predictionResponse, error) {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/tools/web/internal/googletbs"
 
 	"github.com/go-resty/resty/v2"
@@ -44,7 +45,7 @@ func NewClient(ctx context.Context, config Config) (*Client, error) {
 	if config.APIKey == "" {
 		return nil, errors.New("serper: API key is required")
 	}
-	transport, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, baseURL)})
+	transport, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, baseURL)})
 	if err != nil {
 		return nil, fmt.Errorf("serper: %w", err)
 	}

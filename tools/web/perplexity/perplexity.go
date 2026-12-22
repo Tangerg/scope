@@ -11,6 +11,7 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 	"github.com/Tangerg/scope/tools/web"
 	"github.com/Tangerg/scope/tools/web/internal/providerio"
@@ -47,7 +48,7 @@ func NewClient(ctx context.Context, config Config) (*Client, error) {
 	if config.APIKey == "" {
 		return nil, errors.New("perplexity: API key is required")
 	}
-	transport, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, baseURL)})
+	transport, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, baseURL)})
 	if err != nil {
 		return nil, fmt.Errorf("perplexity: %w", err)
 	}

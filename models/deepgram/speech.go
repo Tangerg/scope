@@ -23,10 +23,9 @@ type SpeechModelConfig struct {
 
 func (s SpeechModelConfig) apiConfig() apiConfig {
 	return apiConfig{
-		APIKey:           s.APIKey,
-		BaseURL:          s.BaseURL,
-		HTTPClient:       s.HTTPClient,
-		MaxResponseBytes: s.MaxResponseBytes.Bytes(),
+		APIKey:     s.APIKey,
+		BaseURL:    s.BaseURL,
+		HTTPClient: s.HTTPClient,
 	}
 }
 
@@ -40,6 +39,9 @@ func (s SpeechModelConfig) Validate() error {
 func (s SpeechModelConfig) validateDefaults() error {
 	if err := s.DefaultOptions.Validate(); err != nil {
 		return err
+	}
+	if err := s.MaxResponseBytes.Validate(); err != nil {
+		return fmt.Errorf("deepgram: MaxResponseBytes: %w", err)
 	}
 	_, err := mapSpeechOptions(s.DefaultOptions)
 	return err
@@ -64,8 +66,7 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 		return nil, err
 	}
 
-	settings := config.apiConfig()
-	api, err := newAPI(ctx, settings)
+	api, err := newAPI(ctx, config.apiConfig())
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +74,7 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 	return &SpeechModel{
 		api:            api,
 		defaultOptions: config.DefaultOptions.Clone(),
-		maxAudioBytes:  settings.MaxResponseBytes,
+		maxAudioBytes:  config.MaxResponseBytes.Bytes(),
 	}, nil
 }
 
@@ -177,16 +178,16 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		body, headers, err := s.api.speakStream(ctx, resolved.Text, query)
+		response, err := s.api.speakStream(ctx, resolved.Text, query)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
 			return
 		}
-		responseMetadata, err := newSpeechResponseMetadata(headers)
+		responseMetadata, err := newSpeechResponseMetadata(response.Header)
 		if err != nil {
-			yield(nil, errors.Join(err, body.Close()))
+			yield(nil, errors.Join(err, response.Body.Close()))
 			return
 		}
-		speech.StreamBody(ctx, body, headers.Get(headerContentType), responseMetadata)(yield)
+		speech.StreamBody(ctx, response.Body, response.Header.Get(headerContentType), responseMetadata)(yield)
 	}
 }

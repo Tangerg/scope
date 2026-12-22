@@ -9,6 +9,7 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
@@ -24,19 +25,21 @@ type imageTransport struct{ client *resty.Client }
 
 func newImageTransport(ctx context.Context, config ImageModelConfig) (*imageTransport, error) {
 	endpoint := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: endpoint, MaxResponseBytes: maxImageInteractionResponseBytes})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: endpoint})
 	if err != nil {
 		return nil, err
 	}
-	client.
-		SetHeader(imageAPIKeyHeader, config.APIKey).
-		SetHeader("Content-Type", mediaTypeJSON)
+	client.SetHeader(imageAPIKeyHeader, config.APIKey)
 	return &imageTransport{client: client}, nil
 }
 
 func (i *imageTransport) create(ctx context.Context, req *imageInteractionRequest) (*imageInteractionResponse, []byte, error) {
-	request := i.client.R().SetContext(ctx).SetBody(req)
-	interaction, document, err := restapi.Exchange[imageInteractionResponse](request, http.MethodPost, imageInteractionsPath, image.ErrInvalidResponse)
+	request := i.client.R().SetContext(ctx).SetHeader("Accept", mediaTypeJSON).SetBody(req)
+	document, _, err := restapi.Read(request, http.MethodPost, imageInteractionsPath, maxImageInteractionResponseBytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("google: image: create interaction: %w", err)
+	}
+	interaction, err := restapi.Decode[imageInteractionResponse](document, image.ErrInvalidResponse)
 	if err != nil {
 		return nil, nil, fmt.Errorf("google: image: create interaction: %w", err)
 	}

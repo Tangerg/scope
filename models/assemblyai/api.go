@@ -38,7 +38,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: HTTP client: %w", err)
 	}
@@ -144,7 +144,7 @@ func (a *api) upload(ctx context.Context, audio []byte) (*uploadResponse, error)
 }
 
 func (a *api) createTranscript(ctx context.Context, req transcriptRequest) (*transcriptResponse, error) {
-	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(req)
+	request := a.http.R().SetContext(ctx).SetBody(req)
 	out, _, err := restapi.Exchange[transcriptResponse](request, http.MethodPost, pathTranscript, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: create transcript failed: %w", err)

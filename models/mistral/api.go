@@ -46,12 +46,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
-	client.SetAuthToken(config.APIKey).
-		SetHeader("Content-Type", "application/json")
+	client.SetAuthToken(config.APIKey)
 	return &api{http: client}, nil
 }
 
@@ -78,24 +77,9 @@ func (a *api) moderation(ctx context.Context, req moderationRequest) (*moderatio
 }
 
 func (a *api) chatCompletionStream(ctx context.Context, request *chatCompletionRequest) (io.ReadCloser, error) {
-	response, err := a.http.R().
-		SetContext(ctx).
-		SetBody(request).
-		SetDoNotParseResponse(true).
-		Post("/chat/completions")
+	response, err := restapi.Open(a.http.R().SetContext(ctx).SetBody(request), http.MethodPost, "/chat/completions")
 	if err != nil {
-		return nil, fmt.Errorf("mistral: chat completion stream request: %w", err)
+		return nil, fmt.Errorf("mistral: chat completion stream: %w", err)
 	}
-	body := response.RawBody()
-	if response.IsSuccess() {
-		return body, nil
-	}
-	if body != nil {
-		_ = body.Close()
-	}
-	return nil, responseError("chat completion stream", response)
-}
-
-func responseError(operation string, response *resty.Response) error {
-	return fmt.Errorf("mistral: %s: %w", operation, httpguard.NewResponseError(response.StatusCode(), response.Header()))
+	return response.Body, nil
 }

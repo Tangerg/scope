@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/tools/web"
 	"github.com/Tangerg/scope/tools/web/brave"
 )
@@ -54,6 +55,22 @@ func providerDiagnostic(t *testing.T, err error) error {
 		t.Fatalf("missing explicit provider diagnostic: %v", err)
 	}
 	return diagnostic.Cause()
+}
+
+// A refused status is complete evidence on its own, so its body is never read
+// and cannot fail. Every other phase keeps the failure it met.
+func assertProviderEvidence(t *testing.T, err error, phase string, cause error) {
+	t.Helper()
+	if phase != "error body" {
+		if !errors.Is(providerDiagnostic(t, err), cause) {
+			t.Fatalf("external diagnostic was lost: %v", err)
+		}
+		return
+	}
+	refused, ok := errors.AsType[*httpguard.ResponseError](err)
+	if !ok || refused.HTTPStatus() != http.StatusBadGateway || errors.Is(err, cause) {
+		t.Fatalf("refused status lost its evidence: %v", err)
+	}
 }
 
 func TestProviderIOErrorsCannotOwnToolOutcomes(t *testing.T) {
@@ -124,9 +141,7 @@ func TestProviderIOErrorsCannotOwnToolOutcomes(t *testing.T) {
 							if _, leaked := errors.AsType[*tool.Failure](callErr); leaked || errors.Is(callErr, failure.err) {
 								t.Fatalf("external diagnostic crossed the outcome boundary: %v", callErr)
 							}
-							if !errors.Is(providerDiagnostic(t, callErr), failure.err) {
-								t.Fatalf("external diagnostic was lost: %v", callErr)
-							}
+							assertProviderEvidence(t, callErr, phase, failure.err)
 							_, callErr = binding.Call(t.Context(), invocation)
 							settled, definite := tool.ClassifyFailure(callErr)
 							if !definite || settled == foreign || calls != 2 {
@@ -136,9 +151,7 @@ func TestProviderIOErrorsCannotOwnToolOutcomes(t *testing.T) {
 							if feedback, _ := settled.Output().Text(); feedback != want || settled.Kind() != tool.FailureKindFailed {
 								t.Fatalf("external diagnostic reached model feedback: %q, want %q", feedback, want)
 							}
-							if !errors.Is(providerDiagnostic(t, settled.Cause()), failure.err) {
-								t.Fatalf("settlement lost the provider diagnostic: %v", callErr)
-							}
+							assertProviderEvidence(t, settled.Cause(), phase, failure.err)
 						})
 					}
 				})

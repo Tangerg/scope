@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
@@ -37,13 +38,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
-	client.SetAuthToken(config.APIKey).
-		SetHeader("Content-Type", "application/json").
-		SetHeader("Accept", "application/json")
+	client.SetAuthToken(config.APIKey)
 
 	return &api{http: client}, nil
 }

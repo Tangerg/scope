@@ -5,7 +5,6 @@ const (
 	headerAccept              = "Accept"
 	headerAuthorization       = "Authorization"
 	authorizationBearerPrefix = "Bearer "
-	mediaTypeJSON             = "application/json"
 	mediaTypeBinary           = "application/octet-stream"
 	mediaTypeImage            = "image/*"
 	mediaTypeJPEG             = "image/jpeg"

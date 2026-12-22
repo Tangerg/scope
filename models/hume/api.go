@@ -40,12 +40,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
-	client.SetHeader("X-Hume-API-Key", config.APIKey).
-		SetHeader("Content-Type", "application/json")
+	client.SetHeader("X-Hume-API-Key", config.APIKey)
 	return &api{http: client}, nil
 }
 
@@ -188,24 +187,11 @@ func (t *ttsResponse) takeAudio() ([]byte, error) {
 }
 
 func (a *api) ttsStream(ctx context.Context, req ttsRequest) (io.ReadCloser, error) {
-	resp, err := a.http.R().
-		SetContext(ctx).
-		SetBody(req).
-		SetDoNotParseResponse(true).
-		Post("/tts/stream/json")
+	response, err := restapi.Open(a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/tts/stream/json")
 	if err != nil {
-		return nil, fmt.Errorf("hume: stream request failed: %w", err)
+		return nil, fmt.Errorf("hume: stream: %w", err)
 	}
-	if !resp.IsSuccess() {
-		if body := resp.RawBody(); body != nil {
-			_ = body.Close()
-		}
-		return nil, fmt.Errorf("hume: stream: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
-	}
-	if resp.RawBody() == nil {
-		return nil, errors.New("hume: stream response has no body")
-	}
-	return resp.RawBody(), nil
+	return response.Body, nil
 }
 
 func (a *api) tts(ctx context.Context, req ttsRequest) (*ttsResponse, error) {

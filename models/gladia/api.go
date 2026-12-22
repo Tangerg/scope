@@ -38,7 +38,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string) (*uploa
 }
 
 func (a *api) createTranscription(ctx context.Context, req transcriptionRequest) (*transcriptionCreateResponse, error) {
-	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(req)
+	request := a.http.R().SetContext(ctx).SetBody(req)
 	out, _, err := restapi.Exchange[transcriptionCreateResponse](request, http.MethodPost, pathTranscription, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("gladia: create failed: %w", err)

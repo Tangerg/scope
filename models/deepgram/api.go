@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"math"
 	"net/http"
 	"net/url"
 
@@ -19,21 +17,14 @@ import (
 )
 
 type apiConfig struct {
-	APIKey           string
-	BaseURL          string
-	HTTPClient       *http.Client
-	MaxResponseBytes int64
+	APIKey     string
+	BaseURL    string
+	HTTPClient *http.Client
 }
 
 func (a apiConfig) validate() error {
 	if a.APIKey == "" {
 		return errors.New("deepgram: APIKey is required")
-	}
-	if a.MaxResponseBytes < 0 {
-		return errors.New("deepgram: MaxResponseBytes must not be negative")
-	}
-	if a.MaxResponseBytes > math.MaxInt {
-		return errors.New("deepgram: MaxResponseBytes exceeds the HTTP adapter's integer capacity")
 	}
 	return nil
 }
@@ -48,11 +39,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{
-		HTTPClient:       config.HTTPClient,
-		BaseURL:          baseURL,
-		MaxResponseBytes: int(config.MaxResponseBytes),
-	})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("deepgram: HTTP client: %w", err)
 	}
@@ -72,15 +59,20 @@ type listenResponse struct {
 	Raw json.RawMessage `json:"-"`
 }
 
-func (a *api) listen(ctx context.Context, audio []byte, contentType string, query url.Values) (*listenResponse, error) {
+func (a *api) listen(ctx context.Context, audio []byte, contentType string, query url.Values, maxBytes int64) (*listenResponse, error) {
 	request := a.http.R().
 		SetContext(ctx).
 		SetHeader(headerContentType, cmp.Or(contentType, mediaTypeBinary)).
+		SetHeader(headerAccept, mediaTypeJSON).
 		SetQueryParamsFromValues(query).
 		SetBody(audio)
-	out, raw, err := restapi.Exchange[listenResponse](request, http.MethodPost, pathListen, transcription.ErrInvalidResponse)
+	raw, _, err := restapi.Read(request, http.MethodPost, pathListen, maxBytes)
 	if err != nil {
 		return nil, fmt.Errorf("deepgram: request failed: %w", err)
+	}
+	out, err := restapi.Decode[listenResponse](raw, transcription.ErrInvalidResponse)
+	if err != nil {
+		return nil, fmt.Errorf("deepgram: %w", err)
 	}
 	out.Raw = raw
 	return out, nil
@@ -90,23 +82,15 @@ type speakRequest struct {
 	Text string `json:"text"`
 }
 
-func (a *api) speakStream(ctx context.Context, text string, query url.Values) (io.ReadCloser, http.Header, error) {
-	resp, err := a.http.R().
+func (a *api) speakStream(ctx context.Context, text string, query url.Values) (*http.Response, error) {
+	request := a.http.R().
 		SetContext(ctx).
-		SetHeader(headerContentType, mediaTypeJSON).
 		SetHeader(headerAccept, mediaTypeAudio).
 		SetQueryParamsFromValues(query).
-		SetBody(speakRequest{Text: text}).
-		SetDoNotParseResponse(true).
-		Post(pathSpeak)
+		SetBody(speakRequest{Text: text})
+	response, err := restapi.Open(request, http.MethodPost, pathSpeak)
 	if err != nil {
-		return nil, nil, fmt.Errorf("deepgram: request failed: %w", err)
+		return nil, fmt.Errorf("deepgram: stream: %w", err)
 	}
-	if !resp.IsSuccess() {
-		if body := resp.RawBody(); body != nil {
-			_ = body.Close()
-		}
-		return nil, nil, fmt.Errorf("deepgram: stream: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
-	}
-	return resp.RawBody(), resp.Header(), nil
+	return response, nil
 }

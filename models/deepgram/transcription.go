@@ -1,6 +1,7 @@
 package deepgram
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type TranscriptionModelConfig struct {
@@ -22,10 +24,9 @@ type TranscriptionModelConfig struct {
 
 func (t TranscriptionModelConfig) apiConfig() apiConfig {
 	return apiConfig{
-		APIKey:           t.APIKey,
-		BaseURL:          t.BaseURL,
-		HTTPClient:       t.HTTPClient,
-		MaxResponseBytes: t.MaxResponseBytes,
+		APIKey:     t.APIKey,
+		BaseURL:    t.BaseURL,
+		HTTPClient: t.HTTPClient,
 	}
 }
 
@@ -39,6 +40,9 @@ func (t TranscriptionModelConfig) Validate() error {
 func (t TranscriptionModelConfig) validateDefaults() error {
 	if err := t.DefaultOptions.Validate(); err != nil {
 		return err
+	}
+	if t.MaxResponseBytes < 0 {
+		return errors.New("deepgram: MaxResponseBytes must not be negative")
 	}
 	_, err := mapTranscriptionOptions(t.DefaultOptions)
 	return err
@@ -57,8 +61,9 @@ var _ transcription.Model = (*TranscriptionModel)(nil)
 // stashed on the output metadata so callers needing diarization or
 // timestamps can dig in.
 type TranscriptionModel struct {
-	api            *api
-	defaultOptions transcription.Options
+	api              *api
+	defaultOptions   transcription.Options
+	maxResponseBytes int64
 }
 
 func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig) (*TranscriptionModel, error) {
@@ -72,8 +77,9 @@ func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig)
 	}
 
 	return &TranscriptionModel{
-		api:            api,
-		defaultOptions: config.DefaultOptions.Clone(),
+		api:              api,
+		defaultOptions:   config.DefaultOptions.Clone(),
+		maxResponseBytes: cmp.Or(config.MaxResponseBytes, httpguard.DefaultMaxJSONResponseBytes),
 	}, nil
 }
 
@@ -90,7 +96,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	apiResp, err := t.api.listen(ctx, audio, req.Audio.MIME, query)
+	apiResp, err := t.api.listen(ctx, audio, req.Audio.MIME, query, t.maxResponseBytes)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}

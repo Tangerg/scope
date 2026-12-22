@@ -2,7 +2,6 @@ package deepgram
 
 import (
 	"math"
-	"strconv"
 	"testing"
 
 	"github.com/Tangerg/scope/core/speech"
@@ -19,8 +18,7 @@ func TestAPIResponseLimit(t *testing.T) {
 		{name: "default"},
 		{name: "explicit", limit: 64},
 		{name: "negative", limit: -1, reject: true},
-		{name: "largest 32 bit limit", limit: math.MaxInt32},
-		{name: "above 32 bit limit", limit: math.MaxInt32 + 1, reject: strconv.IntSize == 32},
+		{name: "above 32 bit limit", limit: math.MaxInt32 + 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			tts := SpeechModelConfig{
@@ -56,8 +54,8 @@ func TestAPIResponseLimit(t *testing.T) {
 				audio = speech.DefaultMaxAudioBytes
 				body = httpguard.DefaultMaxJSONResponseBytes
 			}
-			if speaker.maxAudioBytes != audio || int64(listener.api.http.ResponseBodyLimit) != body {
-				t.Fatalf("audio=%d body=%d, want %d and %d", speaker.maxAudioBytes, listener.api.http.ResponseBodyLimit, audio, body)
+			if speaker.maxAudioBytes != audio || listener.maxResponseBytes != body {
+				t.Fatalf("audio=%d body=%d, want %d and %d", speaker.maxAudioBytes, listener.maxResponseBytes, audio, body)
 			}
 		})
 	}

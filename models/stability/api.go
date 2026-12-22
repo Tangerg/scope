@@ -3,7 +3,6 @@ package stability
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,7 +40,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL, MaxResponseBytes: defaultMaxOutputBytes})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("stability: HTTP client: %w", err)
 	}
@@ -123,20 +122,18 @@ type generation struct {
 
 func (a *api) generate(ctx context.Context, path string, req generateRequest) (*generation, error) {
 	// Binary responses omit the verdict needed to reject filtered generations.
-	resp, err := a.http.R().
+	request := a.http.R().
 		SetContext(ctx).
 		SetMultipartFormData(req.formFields()).
-		SetHeader(headerAccept, mediaTypeJSON).
-		Post(path)
+		SetHeader(headerAccept, mediaTypeJSON)
+	body, header, err := restapi.Read(request, http.MethodPost, path, defaultMaxOutputBytes)
 	if err != nil {
 		return nil, fmt.Errorf("stability: request failed: %w", err)
 	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("stability: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
+	out, err := restapi.Decode[generation](body, image.ErrInvalidResponse)
+	if err != nil {
+		return nil, fmt.Errorf("stability: %w", err)
 	}
-	out := &generation{requestID: resp.Header().Get(headerRequestID)}
-	if err := jsonv2.Unmarshal(resp.Body(), out); err != nil {
-		return nil, fmt.Errorf("%w: stability: decode json: %w", image.ErrInvalidResponse, err)
-	}
+	out.requestID = header.Get(headerRequestID)
 	return out, nil
 }

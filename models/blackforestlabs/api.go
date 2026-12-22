@@ -20,7 +20,6 @@ const (
 	defaultMaxOutputBytes = 32 << 20
 	headerAPIKey          = "x-key"
 	headerContentType     = "Content-Type"
-	mediaTypeJSON         = "application/json"
 )
 
 type apiConfig struct {
@@ -75,20 +74,18 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	if err != nil {
 		return nil, err
 	}
-	adapter.download = resty.NewWithClient(downloads).SetResponseBodyLimit(defaultMaxOutputBytes)
+	adapter.download = resty.NewWithClient(downloads)
 	return adapter, nil
 }
 
 // BFL returns a regional polling_url. That URL authorizes its own request
 // origin; redirects must not expand the credential's destination further.
 func (a *api) credentialedClient(ctx context.Context, endpoint string) (*resty.Client, error) {
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: &a.client, BaseURL: endpoint})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: &a.client, BaseURL: endpoint})
 	if err != nil {
 		return nil, err
 	}
-	return client.
-		SetHeader(headerAPIKey, a.apiKey).
-		SetHeader(headerContentType, mediaTypeJSON), nil
+	return client.SetHeader(headerAPIKey, a.apiKey), nil
 }
 
 // GenerateRequest is the union of fields the various Flux endpoints
@@ -212,15 +209,12 @@ func (a *api) downloadOutput(ctx context.Context, outputURL string) ([]byte, str
 	if err != nil {
 		return nil, "", fmt.Errorf("blackforestlabs: invalid output URL: %w", err)
 	}
-	response, err := a.download.R().SetContext(ctx).Get(endpoint.String())
+	body, header, err := restapi.Read(a.download.R().SetContext(ctx), http.MethodGet, endpoint.String(), defaultMaxOutputBytes)
 	if err != nil {
 		return nil, "", fmt.Errorf("blackforestlabs: download output: %w", err)
 	}
-	if !response.IsSuccess() {
-		return nil, "", fmt.Errorf("blackforestlabs: download output: %w", httpguard.NewResponseError(response.StatusCode(), response.Header()))
-	}
-	if len(response.Body()) == 0 {
+	if len(body) == 0 {
 		return nil, "", fmt.Errorf("%w: blackforestlabs: download output returned an empty body", image.ErrInvalidResponse)
 	}
-	return response.Body(), response.Header().Get(headerContentType), nil
+	return body, header.Get(headerContentType), nil
 }

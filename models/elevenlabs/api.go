@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -83,7 +82,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
@@ -153,29 +152,17 @@ type voiceOptions struct {
 	UseSpeakerBoost *bool    `json:"use_speaker_boost,omitzero"`
 }
 
-// textToSpeechStream opts out of resty's response parsing so callers can
-// stream audio chunks directly off the wire. The returned ReadCloser
-// MUST be closed by the caller.
-func (a *api) textToSpeechStream(ctx context.Context, request *ttsRequest) (io.ReadCloser, http.Header, error) {
-	resp, err := a.buildAudioRequest(ctx, request).
-		SetDoNotParseResponse(true).
-		Post("/text-to-speech/" + httpguard.PathSegment(request.Voice) + "/stream")
+func (a *api) textToSpeechStream(ctx context.Context, request *ttsRequest) (*http.Response, error) {
+	response, err := restapi.Open(a.buildAudioRequest(ctx, request), http.MethodPost, "/text-to-speech/"+httpguard.PathSegment(request.Voice)+"/stream")
 	if err != nil {
-		return nil, nil, fmt.Errorf("elevenlabs: request failed: %w", err)
+		return nil, fmt.Errorf("elevenlabs: stream: %w", err)
 	}
-	if !resp.IsSuccess() {
-		if body := resp.RawBody(); body != nil {
-			_ = body.Close()
-		}
-		return nil, nil, fmt.Errorf("elevenlabs: stream: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
-	}
-	return resp.RawBody(), resp.Header(), nil
+	return response, nil
 }
 
 func (a *api) buildAudioRequest(ctx context.Context, request *ttsRequest) *resty.Request {
 	req := a.http.R().
 		SetContext(ctx).
-		SetHeader("Content-Type", "application/json").
 		SetBody(&request.Body)
 	if request.OutputFormat != "" {
 		req.SetQueryParam("output_format", request.OutputFormat)

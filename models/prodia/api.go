@@ -38,7 +38,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL, MaxResponseBytes: defaultMaxOutputBytes})
+	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("prodia: HTTP client: %w", err)
 	}
@@ -59,17 +59,13 @@ type jobOptions struct {
 // Prodia's synchronous endpoint returns binary output when Accept selects an
 // image media type; the model's open config remains a lossless JSON subtree.
 func (a *api) job(ctx context.Context, req jobRequest, accept string) ([]byte, http.Header, error) {
-	resp, err := a.http.R().
+	request := a.http.R().
 		SetContext(ctx).
-		SetHeader(headerContentType, mediaTypeJSON).
 		SetHeader(headerAccept, cmp.Or(accept, mediaTypeImage)).
-		SetBody(req).
-		Post(pathJob)
+		SetBody(req)
+	body, header, err := restapi.Read(request, http.MethodPost, pathJob, defaultMaxOutputBytes)
 	if err != nil {
 		return nil, nil, fmt.Errorf("prodia: request failed: %w", err)
 	}
-	if !resp.IsSuccess() {
-		return nil, nil, fmt.Errorf("prodia: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
-	}
-	return resp.Body(), resp.Header(), nil
+	return body, header, nil
 }

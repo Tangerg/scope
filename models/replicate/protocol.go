@@ -2,7 +2,6 @@ package replicate
 
 const (
 	headerContentType       = "Content-Type"
-	mediaTypeJSON           = "application/json"
 	mediaTypeBinary         = "application/octet-stream"
 	mediaTypeJPEG           = "image/jpeg"
 	mediaTypePNG            = "image/png"

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/tools/web/internal/googletbs"
 
 	"github.com/go-resty/resty/v2"
@@ -51,7 +52,7 @@ func NewClient(ctx context.Context, config Config) (*Client, error) {
 	if config.APIKey == "" {
 		return nil, errors.New("firecrawl: API key is required")
 	}
-	transport, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, baseURL)})
+	transport, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, baseURL)})
 	if err != nil {
 		return nil, fmt.Errorf("firecrawl: %w", err)
 	}

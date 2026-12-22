@@ -62,11 +62,11 @@ func NewClient(ctx context.Context, config Config) (*Client, error) {
 	if config.APIKey == "" {
 		return nil, errors.New("jina: API key is required")
 	}
-	searchHTTP, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.SearchBaseURL, searchBaseURL)})
+	searchHTTP, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.SearchBaseURL, searchBaseURL)})
 	if err != nil {
 		return nil, fmt.Errorf("jina: search endpoint: %w", err)
 	}
-	fetchHTTP, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.FetchBaseURL, fetchBaseURL)})
+	fetchHTTP, err := restapi.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.FetchBaseURL, fetchBaseURL)})
 	if err != nil {
 		return nil, fmt.Errorf("jina: fetch endpoint: %w", err)
 	}
