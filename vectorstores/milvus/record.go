@@ -17,11 +17,6 @@ type nativeRecord struct {
 	metadata string
 }
 
-type rankedDocument struct {
-	result vectorstore.SearchResult
-	raw    float64
-}
-
 func encodeDocumentMetadata(doc *document.Document, policy nativePolicy) (string, error) {
 	if len(doc.ID) > policy.idBytes {
 		return "", ErrDocumentIDTooLong

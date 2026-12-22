@@ -42,11 +42,6 @@ type distanceRow struct {
 	Distance *float64 `json:"distance"`
 }
 
-type rankedResult struct {
-	result   vectorstore.SearchResult
-	distance float64
-}
-
 func encodeStoredDocument(doc *document.Document, vector []float64, policy vectorPolicy) ([]byte, error) {
 	if err := policy.validate(vector); err != nil {
 		return nil, err

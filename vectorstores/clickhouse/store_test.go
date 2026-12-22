@@ -92,7 +92,7 @@ func TestStoredFilterFailuresPrecedeEmbeddingAndReturnNoResponse(t *testing.T) {
 	}
 }
 
-func TestSearchRejectsInvalidOutputBeforeThresholding(t *testing.T) {
+func TestSearchRejectsInvalidRows(t *testing.T) {
 	for _, sample := range []struct {
 		name, id, text string
 		distance       float64
@@ -102,9 +102,9 @@ func TestSearchRejectsInvalidOutputBeforeThresholding(t *testing.T) {
 		t.Run(sample.name, func(t *testing.T) {
 			store, mock := mockStore(t)
 			mock.ExpectQuery("SELECT id, content, metadata, toFloat64").WillReturnRows(sqlmock.NewRows([]string{"id", "content", "metadata", "distance"}).AddRow(sample.id, sample.text, "null", sample.distance)).RowsWillBeClosed()
-			response, err := store.Query(t.Context(), &vectorstore.Query{Space: testSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{MinScore: 0.9}})
+			response, err := store.Query(t.Context(), &vectorstore.Query{Space: testSpace, Values: []float64{1, 0}})
 			if err == nil || response != nil {
-				t.Fatalf("invalid result hidden: %+v, %v", response, err)
+				t.Fatalf("invalid result returned: %+v, %v", response, err)
 			}
 		})
 	}

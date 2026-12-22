@@ -1,7 +1,6 @@
 package s3vectors
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -203,11 +202,6 @@ func (s *Store) admitListed(meter *vectorstore.ScanMeter, row types.ListOutputVe
 	return doc, nil
 }
 
-type rankedResult struct {
-	distance float64
-	result   vectorstore.SearchResult
-}
-
 // CheckOptions holds validated options to what one native QueryVectors call
 // can answer; it carries no metadata predicate.
 func (s *Store) CheckOptions(opts vectorstore.SearchOptions) error {
@@ -237,63 +231,31 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	ranked, err := s.queryPages(ctx, query, request.Options.ResultLimit())
-	if err != nil {
-		return nil, err
-	}
-	slices.SortFunc(ranked, func(left, right rankedResult) int {
-		return cmp.Or(cmp.Compare(left.distance, right.distance), cmp.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	results := make([]vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
-	for _, row := range ranked {
-		if row.result.Score < request.Options.MinScore {
-			continue
-		}
-		results = append(results, row.result)
-		if len(results) == request.Options.ResultLimit() {
-			break
-		}
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-func (s *Store) queryPages(ctx context.Context, query []float32, limit int) ([]rankedResult, error) {
-	pages := awss3.NewQueryVectorsPaginator(s.client, &awss3.QueryVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), QueryVector: &types.VectorDataMemberFloat32{Value: query}, TopK: aws.Int32(int32(limit)), ReturnDistance: true, ReturnMetadata: true})
-	var ranked []rankedResult
+	ranking := vectorstore.NewRanking(request.Options)
+	pages := awss3.NewQueryVectorsPaginator(s.client, &awss3.QueryVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), QueryVector: &types.VectorDataMemberFloat32{Value: query}, TopK: aws.Int32(int32(request.Options.ResultLimit())), ReturnDistance: true, ReturnMetadata: true})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("s3vectors: QueryVectors: %w", err)
 		}
 		for _, row := range page.Vectors {
-			result, err := s.rankRow(row)
-			if err != nil {
+			if err := s.rankRow(ranking, row); err != nil {
 				return nil, err
 			}
-			ranked = append(ranked, result)
 		}
 	}
-	return ranked, nil
+	return ranking.Response()
 }
 
-func (s *Store) rankRow(row types.QueryOutputVector) (rankedResult, error) {
+func (s *Store) rankRow(ranking *vectorstore.Ranking, row types.QueryOutputVector) error {
 	if row.Key == nil || row.Distance == nil {
-		return rankedResult{}, errors.New("s3vectors: query result is missing key or distance")
+		return errors.New("s3vectors: query result is missing key or distance")
 	}
 	doc, err := decodeDocument(*row.Key, row.Metadata)
 	if err != nil {
-		return rankedResult{}, err
+		return err
 	}
-	distance := float64(*row.Distance)
-	result, err := vectorstore.NewSearchResult(doc, s.schema.score(distance))
-	if err != nil {
-		return rankedResult{}, err
-	}
-	return rankedResult{distance: distance, result: result}, nil
+	return ranking.Add(doc, s.schema.score(float64(*row.Distance)))
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {

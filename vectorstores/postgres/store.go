@@ -164,12 +164,8 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 			response = nil
 		}
 	}()
-	results, err := s.rank(ctx, transaction, request.Options, queryVector)
+	response, err = s.rank(ctx, transaction, request.Options, queryVector)
 	if err != nil {
-		return nil, err
-	}
-	response = &vectorstore.SearchResponse{Results: results}
-	if err = response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	if err = transaction.Commit(ctx); err != nil {
@@ -178,16 +174,14 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	return response, nil
 }
 
-// rank reads the nearest rows in distance order and keeps those at or above
-// MinScore.
-func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstore.SearchOptions, queryVector pgvec.Vector) ([]vectorstore.SearchResult, error) {
+func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstore.SearchOptions, queryVector pgvec.Vector) (*vectorstore.SearchResponse, error) {
 	statement := fmt.Sprintf("SELECT id,content,%s,embedding,embedding %s $1 AS distance FROM %s ORDER BY distance,id LIMIT $2", s.metadataColumn, s.distanceMetric.Operator(), s.fullTable)
 	rows, err := transaction.Query(ctx, statement, queryVector, options.ResultLimit())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	results := []vectorstore.SearchResult{}
+	ranking := vectorstore.NewRanking(options)
 	for rows.Next() {
 		var id []byte
 		var text string
@@ -204,15 +198,14 @@ func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstor
 		if err = s.validateNativeVector(vector); err != nil {
 			return nil, err
 		}
-		score, err := s.distanceMetric.Score(distance)
-		if err != nil {
+		if err := ranking.Add(doc, s.distanceMetric.score(distance)); err != nil {
 			return nil, err
 		}
-		if score >= options.MinScore {
-			results = append(results, vectorstore.SearchResult{Document: doc, Score: score})
-		}
 	}
-	return results, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ranking.Response()
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) (err error) {

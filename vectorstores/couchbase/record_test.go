@@ -105,7 +105,7 @@ func TestNativeDistanceScores(t *testing.T) {
 	}{
 		{SimilarityCosine, 0, 1}, {SimilarityCosine, 1, .5}, {SimilarityCosine, 2, 0},
 		{SimilarityL2Norm, 0, 1}, {SimilarityL2Norm, 1, .5},
-		{SimilarityDotProduct, 0, .5}, {SimilarityDotProduct, -1, 1 / (1 + math.Exp(-1))},
+		{SimilarityDotProduct, 0, .5}, {SimilarityDotProduct, -1, .75},
 	} {
 		if got := test.metric.score(test.distance); math.Abs(got.Float64()-test.want) > 1e-12 {
 			t.Fatalf("%s distance %v: %v", test.metric, test.distance, got)
@@ -123,24 +123,6 @@ func TestNativeDistanceScores(t *testing.T) {
 	}
 	if Similarity("invalid").Valid() {
 		t.Fatal("invalid metric accepted")
-	}
-}
-
-func TestResultOrdering(t *testing.T) {
-	hit := func(id string, distance float64) rankedResult {
-		return rankedResult{result: vectorstore.SearchResult{Document: &document.Document{ID: id, Text: "text"}, Score: vectorstore.ScoreFromCosineDistance(distance)}, distance: distance}
-	}
-	rows := []rankedResult{hit("z", 1), hit("id ", 0), hit("id", 0), hit("ID", 0)}
-	slices.SortFunc(rows, compareResults)
-	if got := []string{rows[0].result.Document.ID, rows[1].result.Document.ID, rows[2].result.Document.ID, rows[3].result.Document.ID}; !slices.Equal(got, []string{"ID", "id", "id ", "z"}) {
-		t.Fatal(got)
-	}
-	near := hit("z_near", -1000)
-	far := hit("a_far", -100)
-	near.result.Score = SimilarityDotProduct.score(near.distance)
-	far.result.Score = SimilarityDotProduct.score(far.distance)
-	if near.result.Score != far.result.Score || compareResults(near, far) >= 0 {
-		t.Fatal("rounded score replaced native ranking authority")
 	}
 }
 

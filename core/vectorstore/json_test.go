@@ -16,9 +16,6 @@ func TestModelErrorsAreClassifiable(t *testing.T) {
 	if err := vectorstore.ValidateDocuments(nil); !errors.Is(err, vectorstore.ErrEmptyDocuments) {
 		t.Fatal(err)
 	}
-	if _, err := vectorstore.NewSearchResult(nil, 1); !errors.Is(err, vectorstore.ErrInvalidResponse) {
-		t.Fatalf("NewSearchResult error = %v, want ErrInvalidResponse", err)
-	}
 	if err := (&vectorstore.SearchResponse{Results: []vectorstore.SearchResult{{}}}).Validate(); !errors.Is(err, vectorstore.ErrInvalidResponse) {
 		t.Fatalf("SearchResponse.Validate error = %v, want ErrInvalidResponse", err)
 	}

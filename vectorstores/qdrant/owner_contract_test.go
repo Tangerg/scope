@@ -64,7 +64,7 @@ func TestNativeMetadataConditionRetainsConcurrentUpdate(t *testing.T) {
 	}
 }
 
-func TestNativeRanksMergeBeforeCoreNormalization(t *testing.T) {
+func TestSearchRanksEveryNativeMetric(t *testing.T) {
 	for _, metric := range []qdrantclient.Distance{qdrantclient.Distance_Cosine, qdrantclient.Distance_Dot, qdrantclient.Distance_Euclid, qdrantclient.Distance_Manhattan} {
 		t.Run(metric.String(), func(t *testing.T) {
 			var docs []*document.Document

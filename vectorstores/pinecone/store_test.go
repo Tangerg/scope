@@ -158,7 +158,7 @@ func TestIndexReportsGroupAcknowledgmentsWithoutInventingSuccesses(t *testing.T)
 	}
 }
 
-func TestSearchMergesNativeRankBeforeNormalizedScores(t *testing.T) {
+func TestSearchRanksEveryNativeMetric(t *testing.T) {
 	for _, metric := range []pineconesdk.IndexMetric{pineconesdk.IndexMetricCosine, pineconesdk.IndexMetricDotproduct, pineconesdk.IndexMetricEuclidean} {
 		t.Run(string(metric), func(t *testing.T) {
 			store, native := fixtureStore(t)

@@ -273,7 +273,7 @@ func TestQueriesRefuseWhatTheyCannotAnswer(t *testing.T) {
 	}
 }
 
-func TestRankedRowsAreValidatedBeforeMinScore(t *testing.T) {
+func TestRankedRowsAreValidated(t *testing.T) {
 	valid := []driver.Value{[]byte("valid"), "text", []byte("{}"), 0.0}
 	for _, test := range []struct {
 		name string
@@ -291,9 +291,7 @@ func TestRankedRowsAreValidatedBeforeMinScore(t *testing.T) {
 			database := &sqlstoretest.Database{Query: func(sqlstoretest.Statement) ([][]driver.Value, error) {
 				return [][]driver.Value{valid, test.row}, nil
 			}}
-			query := fixtureQuery(filter.Predicate{})
-			query.Options.MinScore = 0.5
-			response, err := newStore(t, database, fixtureBinding()).Query(t.Context(), query)
+			response, err := newStore(t, database, fixtureBinding()).Query(t.Context(), fixtureQuery(filter.Predicate{}))
 			if response != nil || err == nil || database.OpenReads != 0 {
 				t.Fatalf("response=%v error=%v open=%d", response, err, database.OpenReads)
 			}

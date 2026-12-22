@@ -23,8 +23,8 @@ func TestStoredDocumentsCarryNoMedia(t *testing.T) {
 	if err := batch.ValidateFor("fixture"); !errors.Is(err, vectorstore.ErrInvalidDocument) {
 		t.Fatalf("Batch.ValidateFor = %v", err)
 	}
-	if _, err := vectorstore.NewSearchResult(illustrated, 0.8); !errors.Is(err, vectorstore.ErrInvalidDocument) {
-		t.Fatalf("NewSearchResult = %v", err)
+	if err := (vectorstore.SearchResult{Document: illustrated, Score: 0.8}).Validate(); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+		t.Fatalf("SearchResult.Validate = %v", err)
 	}
 }
 

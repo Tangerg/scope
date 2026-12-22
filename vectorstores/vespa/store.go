@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -119,94 +120,69 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	if err != nil {
 		return nil, err
 	}
-	results := make([]vectorstore.SearchResult, 0, len(selected))
+	ranking := vectorstore.NewRanking(request.Options)
 	for group := range slices.Chunk(selected, queryGroupSize) {
-		results, err = s.rankGroup(results, meter, group, exactRanking{query: narrowed, width: width, options: request.Options})
-		if err != nil {
+		if err := s.rankGroup(ranking, meter, group, narrowed, width); err != nil {
 			return nil, err
 		}
 	}
-	slices.SortStableFunc(results, func(left, right vectorstore.SearchResult) int { return cmp.Compare(right.Score, left.Score) })
-	if limit := request.Options.ResultLimit(); len(results) > limit {
-		results = slices.Clone(results[:limit])
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-// exactRanking is one scan query's ranking input: the narrowed vector, the
-// source tensor width every hit must keep, and the caller's options.
-type exactRanking struct {
-	query   []float32
-	width   int
-	options vectorstore.SearchOptions
+	return ranking.Response()
 }
 
 // rankGroup ranks one group of selected records exactly and requires every
-// selected identity back.
-func (s *Store) rankGroup(results []vectorstore.SearchResult, meter *vectorstore.ScanMeter, group []nativeRecord, ranking exactRanking) ([]vectorstore.SearchResult, error) {
+// selected identity back, with the width its source tensor had.
+func (s *Store) rankGroup(ranking *vectorstore.Ranking, meter *vectorstore.ScanMeter, group []nativeRecord, query []float32, width int) error {
 	ids := make([]string, len(group))
 	for index, record := range group {
 		literal, err := quoteLiteral(s.nativeID(record.document.ID))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		ids[index] = literal
 	}
 	yql := fmt.Sprintf("select %s, %s, %s, %s from %s where {approximate:false,targetHits:%d}nearestNeighbor(%s,%s) and %s in (%s)", s.fields.content, s.fields.embedding, metadataField, nativeIDField, s.schemaName, len(group), s.fields.embedding, s.queryTensorName, identityAttribute, strings.Join(ids, ","))
 	hits, err := s.query(meter, searchRequest{
 		YQL: yql, Hits: len(group), Ranking: s.rankingProfile, Summary: defaultSummary,
-		Inputs: map[string]queryTensor{queryInputName(s.queryTensorName): {Values: ranking.query}},
+		Inputs: map[string]queryTensor{queryInputName(s.queryTensorName): {Values: query}},
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(hits) != len(group) {
-		return nil, errors.New("vespa: exact query omitted selected documents; check native visibility and query limits")
+		return errors.New("vespa: exact query omitted selected documents; check native visibility and query limits")
 	}
 	for _, hit := range hits {
-		results, err = s.appendHit(results, hit, ranking)
+		doc, score, err := s.decodeHit(hit, width)
 		if err != nil {
-			return nil, err
+			return err
+		}
+		if err := ranking.Add(doc, score); err != nil {
+			return err
 		}
 	}
-	return results, nil
+	return nil
 }
 
-func (s *Store) appendHit(results []vectorstore.SearchResult, hit queryHit, ranking exactRanking) ([]vectorstore.SearchResult, error) {
+func (s *Store) decodeHit(hit queryHit, width int) (*document.Document, vectorstore.Score, error) {
 	rawID, present, err := hit.Fields.Decode[string](nativeIDField)
 	if err != nil || !present {
-		return nil, errors.New("vespa: search summary lacks its native document ID")
+		return nil, 0, errors.New("vespa: search summary lacks its native document ID")
 	}
 	id, err := s.documentID(rawID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	record, err := decodeRecord(id, hit.Fields, s.fields, true)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if len(record.vector) != ranking.width {
-		return nil, errors.New("vespa: search tensor dimensions changed")
+	if len(record.vector) != width {
+		return nil, 0, errors.New("vespa: search tensor dimensions changed")
 	}
 	if hit.Relevance == nil {
-		return nil, errors.New("vespa: search hit lacks relevance")
+		return nil, 0, errors.New("vespa: search hit lacks relevance")
 	}
-	score := vectorstore.Score(*hit.Relevance)
-	if err = score.Validate(); err != nil {
-		return nil, err
-	}
-	matches, err := filter.Match(ranking.options.Filter, record.document.Metadata)
-	if err != nil {
-		return nil, err
-	}
-	if matches && score >= ranking.options.MinScore {
-		results = append(results, vectorstore.SearchResult{Document: record.document, Score: score})
-	}
-	return results, nil
+	return record.document, vectorstore.Score(*hit.Relevance), nil
 }
 
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {

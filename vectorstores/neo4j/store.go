@@ -517,25 +517,13 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		return nil, fmt.Errorf("neo4j: score candidates: %w", err)
 	}
 	scores := value.([]vectorstore.Score)
-	results := make([]vectorstore.SearchResult, 0, len(selected))
+	ranking := vectorstore.NewRanking(request.Options)
 	for i, node := range selected {
-		result, err := vectorstore.NewSearchResult(node.document, scores[i])
-		if err != nil {
+		if err := ranking.Add(node.document, scores[i]); err != nil {
 			return nil, err
 		}
-		if result.Score >= request.Options.MinScore {
-			results = append(results, result)
-		}
 	}
-	slices.SortFunc(results, vectorstore.SearchResult.Compare)
-	if limit := request.Options.ResultLimit(); len(results) > limit {
-		results = slices.Clone(results[:limit])
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return ranking.Response()
 }
 
 // DeleteMatching validates the entire observed collection before any deletion.

@@ -53,7 +53,7 @@ func TestSimilarityProjectsNativeScores(t *testing.T) {
 		metric SimilarityFunction
 		raw    float64
 		want   vectorstore.Score
-	}{{SimilarityCosine, .5, .5}, {SimilarityEuclidean, 1, 1}, {SimilarityDotProduct, .5, .5}, {SimilarityDotProduct, 100.5, 1}, {SimilarityDotProduct, -1000, 0}}
+	}{{SimilarityCosine, .5, .5}, {SimilarityEuclidean, 1, 1}, {SimilarityDotProduct, .5, .5}, {SimilarityDotProduct, 1, .75}, {SimilarityDotProduct, 0, .25}}
 	for _, test := range tests {
 		if score := test.metric.score(test.raw); score != test.want {
 			t.Fatalf("score=%v, want %v", score, test.want)

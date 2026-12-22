@@ -137,21 +137,9 @@ type SearchResult struct {
 	Score    Score              `json:"score"`
 }
 
-func NewSearchResult(matched *document.Document, score Score) (SearchResult, error) {
-	result := SearchResult{Document: matched, Score: score}
-	if err := result.Validate(); err != nil {
-		return SearchResult{}, fmt.Errorf("vectorstore: create search result: %w", err)
-	}
-	return result, nil
-}
-
-// Compare orders valid results by decreasing score and then by document ID.
-// Native rankings with their own tie order retain that order instead.
-func (s SearchResult) Compare(other SearchResult) int {
-	if order := cmp.Compare(other.Score, s.Score); order != 0 {
-		return order
-	}
-	return strings.Compare(s.Document.ID, other.Document.ID)
+// compare orders results by decreasing score and then by document ID.
+func (s SearchResult) compare(other SearchResult) int {
+	return cmp.Or(cmp.Compare(other.Score, s.Score), strings.Compare(s.Document.ID, other.Document.ID))
 }
 
 func (s SearchResult) Validate() error {

@@ -1,7 +1,6 @@
 package milvus
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"strconv"
@@ -123,15 +122,6 @@ func (n nativePolicy) validateVector(values []float32) error {
 		return corevector.Coordinates[float32](values).ValidateDirection()
 	}
 	return nil
-}
-
-// compareRaw orders native scores best first: L2 is a distance, while cosine
-// and inner product are similarities.
-func (n nativePolicy) compareRaw(left, right float64) int {
-	if n.metric == entity.L2 {
-		return cmp.Compare(left, right)
-	}
-	return cmp.Compare(right, left)
 }
 
 // score maps a native score totally; Core rejects the invalid ones it yields.

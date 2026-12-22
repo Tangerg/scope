@@ -1,7 +1,6 @@
 package milvus
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -215,25 +214,13 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 	if err != nil {
 		return nil, err
 	}
-	var ranked []rankedDocument
+	ranking := vectorstore.NewRanking(request.Options)
 	for _, group := range groups {
-		hits, err := s.searchGroup(ctx, query, group, request.Options)
-		if err != nil {
+		if err := s.searchGroup(ctx, ranking, query, group, request.Options.ResultLimit()); err != nil {
 			return nil, err
 		}
-		ranked = append(ranked, hits...)
 	}
-	slices.SortFunc(ranked, func(left, right rankedDocument) int {
-		return cmp.Or(s.policy.compareRaw(left.raw, right.raw), cmp.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	response := &vectorstore.SearchResponse{}
-	for _, hit := range ranked[:min(request.Options.ResultLimit(), len(ranked))] {
-		response.Results = append(response.Results, hit.result)
-	}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return ranking.Response()
 }
 
 // identityGroups bounds each native search: one unrestricted group without a
@@ -253,10 +240,8 @@ func (s *Store) identityGroups(ctx context.Context, predicate filter.Predicate, 
 	return slices.Collect(slices.Chunk(ids, identityGroupSize)), nil
 }
 
-// searchGroup ranks one identity group natively and drops hits below the
-// minimum score.
-func (s *Store) searchGroup(ctx context.Context, query []float32, ids []string, options vectorstore.SearchOptions) ([]rankedDocument, error) {
-	limit := options.ResultLimit()
+// searchGroup ranks one identity group natively.
+func (s *Store) searchGroup(ctx context.Context, ranking *vectorstore.Ranking, query []float32, ids []string, limit int) error {
 	if ids != nil {
 		limit = min(limit, len(ids))
 	}
@@ -269,28 +254,22 @@ func (s *Store) searchGroup(ctx context.Context, query []float32, ids []string, 
 	}
 	results, err := s.client.Search(ctx, search)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(results) != 1 {
-		return nil, errors.New("milvus: search must return exactly one query result")
+		return errors.New("milvus: search must return exactly one query result")
 	}
 	rows := results[0]
 	records, err := decodeRows(rows, s.policy)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var ranked []rankedDocument
 	for position, record := range records {
-		raw := float64(rows.Scores[position])
-		result, err := vectorstore.NewSearchResult(record.doc, s.policy.score(raw))
-		if err != nil {
-			return nil, err
-		}
-		if result.Score >= options.MinScore {
-			ranked = append(ranked, rankedDocument{result: result, raw: raw})
+		if err := ranking.Add(record.doc, s.policy.score(float64(rows.Scores[position]))); err != nil {
+			return err
 		}
 	}
-	return ranked, nil
+	return nil
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {

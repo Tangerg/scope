@@ -1,7 +1,6 @@
 package chroma
 
 import (
-	"cmp"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -114,11 +113,6 @@ func binding(collection Collection, space vectorstore.SpaceID) (v2.Space, int, e
 
 type metadataWire struct {
 	JSON string `json:"scope_metadata"`
-}
-
-type rankedResult struct {
-	result   vectorstore.SearchResult
-	distance float64
 }
 
 func decodeDocument(id v2.DocumentID, text v2.Document, facts v2.DocumentMetadata, vector chromaEmbed.Embedding) (*document.Document, error) {
@@ -244,60 +238,37 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if queryErr != nil {
 		return nil, nativeFailure(ctx, "query", queryErr)
 	}
-	ranked, decodeErr := s.decodeQuery(result)
-	if decodeErr != nil {
-		return nil, decodeErr
-	}
-	slices.SortFunc(ranked, func(left, right rankedResult) int {
-		if order := cmp.Compare(left.distance, right.distance); order != 0 {
-			return order
-		}
-		return strings.Compare(left.result.Document.ID, right.result.Document.ID)
-	})
-	results := make([]vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
-	for _, row := range ranked {
-		if row.result.Score >= request.Options.MinScore {
-			results = append(results, row.result)
-			if len(results) == request.Options.ResultLimit() {
-				break
-			}
-		}
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
+	ranking := vectorstore.NewRanking(request.Options)
+	if err := s.rankResult(ranking, result); err != nil {
 		return nil, err
 	}
-	return response, nil
+	return ranking.Response()
 }
 
-// decodeQuery reads the single result group of the one query embedding. The
+// rankResult reads the single result group of the one query embedding. The
 // client passes the server's column arrays through unchecked.
-func (s *Store) decodeQuery(result v2.QueryResult) ([]rankedResult, error) {
+func (s *Store) rankResult(ranking *vectorstore.Ranking, result v2.QueryResult) error {
 	idGroups, textGroups, factGroups, vectorGroups, distanceGroups := result.GetIDGroups(), result.GetDocumentsGroups(), result.GetMetadatasGroups(), result.GetEmbeddingsGroups(), result.GetDistancesGroups()
 	if len(idGroups) != 1 || len(textGroups) != 1 || len(factGroups) != 1 || len(vectorGroups) != 1 || len(distanceGroups) != 1 {
-		return nil, errors.New("chroma: query must return one result group")
+		return errors.New("chroma: query must return one result group")
 	}
 	ids, texts, facts, vectors, distances := idGroups[0], textGroups[0], factGroups[0], vectorGroups[0], distanceGroups[0]
 	if len(texts) != len(ids) || len(facts) != len(ids) || len(vectors) != len(ids) || len(distances) != len(ids) {
-		return nil, errors.New("chroma: query returned ragged columns")
+		return errors.New("chroma: query returned ragged columns")
 	}
-	ranked := make([]rankedResult, 0, len(ids))
 	for i, id := range ids {
 		doc, err := decodeDocument(id, texts[i], facts[i], vectors[i])
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if len(vectors[i].ContentAsFloat32()) != s.dimensions {
-			return nil, fmt.Errorf("chroma: %w: result dimension", vectorstore.ErrIncompatibleSpace)
+			return fmt.Errorf("chroma: %w: result dimension", vectorstore.ErrIncompatibleSpace)
 		}
-		distance := float64(distances[i])
-		matched, err := vectorstore.NewSearchResult(doc, distanceScore(s.metric, distance))
-		if err != nil {
-			return nil, err
+		if err := ranking.Add(doc, distanceScore(s.metric, float64(distances[i]))); err != nil {
+			return err
 		}
-		ranked = append(ranked, rankedResult{result: matched, distance: distance})
 	}
-	return ranked, nil
+	return nil
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {

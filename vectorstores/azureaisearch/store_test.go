@@ -103,8 +103,8 @@ func TestSearchKeepsNativeHybridAndCandidateScope(t *testing.T) {
 	}
 }
 
-func TestSearchCurrentRecordsAndRawRanking(t *testing.T) {
-	for _, test := range []string{"replacement", "duplicate ID", "excess rows", "raw score ranking"} {
+func TestSearchCurrentRecordsAndRanking(t *testing.T) {
+	for _, test := range []string{"replacement", "duplicate ID", "excess rows", "score ranking"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			fixture.schema = nativeSchema("dotProduct")
@@ -121,9 +121,9 @@ func TestSearchCurrentRecordsAndRawRanking(t *testing.T) {
 					rows = append(rows, a)
 				case "excess rows":
 					rows = append(rows, z, a)
-				case "raw score ranking":
-					_ = a.Set("@search.score", 2)
-					_ = z.Set("@search.score", 3)
+				case "score ranking":
+					_ = a.Set("@search.score", 0.2)
+					_ = z.Set("@search.score", 0.3)
 					rows = append(rows, z)
 				}
 				_ = jsonv2.MarshalWrite(writer, map[string]any{"value": rows})
@@ -135,9 +135,9 @@ func TestSearchCurrentRecordsAndRawRanking(t *testing.T) {
 				if err != nil || response.Results[0].Document.Text != "replacement" {
 					t.Fatalf("current record = %v, %v", response, err)
 				}
-			case "raw score ranking":
-				if err != nil || len(response.Results) != 2 || response.Results[0].Document.ID != "z" || response.Results[0].Score != 1 || response.Results[1].Score != 1 {
-					t.Fatalf("raw order = %v, %v", response, err)
+			case "score ranking":
+				if err != nil || len(response.Results) != 2 || response.Results[0].Document.ID != "z" || response.Results[0].Score != 0.3 || response.Results[1].Score != 0.2 {
+					t.Fatalf("ranking = %v, %v", response, err)
 				}
 			default:
 				if err == nil || response != nil {

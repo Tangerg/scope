@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 
 	gocql "github.com/apache/cassandra-gocql-driver/v2"
 	"github.com/samber/lo"
@@ -290,11 +288,6 @@ type storedCandidate struct {
 	document *document.Document
 }
 
-type rankedResult struct {
-	result           vectorstore.SearchResult
-	nativeSimilarity float64
-}
-
 func (s *Store) nativeSimilarity(ctx context.Context, left, right []float32) (float64, error) {
 	query := fmt.Sprintf("SELECT similarity_%s((vector<float,%d>)?, (vector<float,%d>)?) FROM system.local WHERE key='local'", s.similarity, s.dimensions, s.dimensions)
 	var value float32
@@ -435,36 +428,17 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	if err != nil {
 		return nil, err
 	}
-	ranked := make([]rankedResult, 0, len(candidates))
+	ranking := vectorstore.NewRanking(request.Options)
 	for _, candidate := range candidates {
 		raw, scoreErr := s.nativeSimilarity(ctx, candidate.record.vector, queryVector)
 		if scoreErr != nil {
 			return nil, scoreErr
 		}
-		result, resultErr := vectorstore.NewSearchResult(candidate.document, s.similarity.score(raw))
-		if resultErr != nil {
-			return nil, resultErr
-		}
-		if result.Score >= request.Options.MinScore {
-			ranked = append(ranked, rankedResult{result: result, nativeSimilarity: raw})
+		if err := ranking.Add(candidate.document, s.similarity.score(raw)); err != nil {
+			return nil, err
 		}
 	}
-	slices.SortFunc(ranked, func(left, right rankedResult) int {
-		if order := cmp.Compare(right.nativeSimilarity, left.nativeSimilarity); order != 0 {
-			return order
-		}
-		return strings.Compare(left.result.Document.ID, right.result.Document.ID)
-	})
-	limit := min(len(ranked), request.Options.ResultLimit())
-	results := make([]vectorstore.SearchResult, limit)
-	for i := range results {
-		results[i] = ranked[i].result
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return ranking.Response()
 }
 
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {

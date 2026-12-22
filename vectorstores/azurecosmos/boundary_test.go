@@ -155,7 +155,7 @@ func TestSearchCompletesNativePagesBeforeTruncation(t *testing.T) {
 			response, err := store.Query(t.Context(), request)
 			if fault == "none" {
 				if err != nil || response.Results[0].Document.ID != "a" {
-					t.Fatalf("raw native rank lost after saturated score projection: %#v, %v", response, err)
+					t.Fatalf("a later page did not outrank an earlier one: %#v, %v", response, err)
 				}
 				return
 			}

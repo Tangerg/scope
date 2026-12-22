@@ -1,11 +1,9 @@
 package qdrant
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	qdrantclient "github.com/qdrant/go-client/qdrant"
 
@@ -132,42 +130,17 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	ranked, err := s.rankHits(hits)
-	if err != nil {
-		return nil, err
-	}
-	response := &vectorstore.SearchResponse{}
-	for _, hit := range ranked {
-		if hit.result.Score >= request.Options.MinScore {
-			response.Results = append(response.Results, hit.result)
-		}
-	}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-// rankHits decodes native hits nearest first; ties order by ID so equal
-// scores rank deterministically.
-func (s *Store) rankHits(hits []*qdrantclient.ScoredPoint) ([]scoredDocument, error) {
-	ranked := make([]scoredDocument, 0, len(hits))
+	ranking := vectorstore.NewRanking(request.Options)
 	for _, hit := range hits {
 		doc, err := s.schema.decode(hit.Id, hit.Payload, hit.Vectors)
 		if err != nil {
 			return nil, err
 		}
-		raw := float64(hit.Score)
-		result, err := vectorstore.NewSearchResult(doc, s.schema.score(raw))
-		if err != nil {
+		if err := ranking.Add(doc, s.schema.score(float64(hit.Score))); err != nil {
 			return nil, err
 		}
-		ranked = append(ranked, scoredDocument{result: result, rank: s.schema.nearness(raw)})
 	}
-	slices.SortFunc(ranked, func(left, right scoredDocument) int {
-		return cmp.Or(cmp.Compare(right.rank, left.rank), strings.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	return ranked, nil
+	return ranking.Response()
 }
 
 func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) error {

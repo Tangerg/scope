@@ -1,15 +1,11 @@
 package weaviate
 
 import (
-	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
-
-	"slices"
-	"strings"
 
 	pb "github.com/weaviate/weaviate/grpc/generated/protocol/v1"
 
@@ -170,41 +166,17 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	ranked, err := s.rankHits(native.Results, request.Options.Mode, len(query))
-	if err != nil {
-		return nil, err
-	}
-	response := &vectorstore.SearchResponse{}
-	for _, hit := range ranked {
-		if hit.result.Score >= request.Options.MinScore {
-			response.Results = append(response.Results, hit.result)
-		}
-	}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-// rankHits decodes native hits nearest first; ties order by ID so equal
-// scores rank deterministically.
-func (s *Store) rankHits(hits []*pb.SearchResult, mode vectorstore.SearchMode, dimensions int) ([]rankedDocument, error) {
-	ranked := make([]rankedDocument, 0, len(hits))
-	for _, hit := range hits {
-		doc, raw, err := decodeHit(hit, mode, dimensions)
+	ranking := vectorstore.NewRanking(request.Options)
+	for _, hit := range native.Results {
+		doc, raw, err := decodeHit(hit, request.Options.Mode, len(query))
 		if err != nil {
 			return nil, err
 		}
-		result, err := vectorstore.NewSearchResult(doc, s.schema.score(raw, mode))
-		if err != nil {
+		if err := ranking.Add(doc, s.schema.score(raw, request.Options.Mode)); err != nil {
 			return nil, err
 		}
-		ranked = append(ranked, rankedDocument{result: result, rank: nearness(raw, mode)})
 	}
-	slices.SortFunc(ranked, func(left, right rankedDocument) int {
-		return cmp.Or(cmp.Compare(right.rank, left.rank), strings.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	return ranked, nil
+	return ranking.Response()
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {

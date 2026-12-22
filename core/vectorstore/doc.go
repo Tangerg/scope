@@ -1,5 +1,7 @@
 // Package vectorstore defines the raw, space-bound database capabilities.
 // [Upserter] writes prepared records and [Querier] ranks prepared coordinates.
+// A store maps each native hit to a [Score] and adds it to a [Ranking], which
+// alone decides the order, threshold, and limit of the answer.
 // Semantic text encoding and ingestion belong to rag/vector and rag/index.
 // [IDDeleter] and [FilterDeleter] are independent optional operations.
 // Unsupported native predicates must fail without enumerating source documents.

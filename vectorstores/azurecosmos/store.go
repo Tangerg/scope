@@ -1,14 +1,12 @@
 package azurecosmos
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"unicode/utf8"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -181,11 +179,6 @@ func (s *Store) query(ctx context.Context, query string, parameters []azcosmos.Q
 	return nil
 }
 
-type rankedResult struct {
-	raw    float64
-	result vectorstore.SearchResult
-}
-
 func (s *Store) CheckOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
@@ -216,7 +209,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	var ranked []rankedResult
+	ranking := vectorstore.NewRanking(request.Options)
 	parameters := []azcosmos.QueryParameter{{Name: queryVectorParam, Value: queryVector}, {Name: topKParam, Value: request.Options.ResultLimit()}}
 	distance := "VectorDistance(c.embedding, " + queryVectorParam + ")"
 	sql := "SELECT TOP " + topKParam + " c AS item, " + distance + " AS score FROM c ORDER BY " + distance
@@ -235,34 +228,12 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		if decodeErr != nil {
 			return decodeErr
 		}
-		result, resultErr := vectorstore.NewSearchResult(doc, s.schema.score(*row.Score))
-		if resultErr != nil {
-			return resultErr
-		}
-		ranked = append(ranked, rankedResult{raw: *row.Score, result: result})
-		return nil
+		return ranking.Add(doc, s.schema.score(*row.Score))
 	})
 	if queryErr != nil {
 		return nil, queryErr
 	}
-	slices.SortFunc(ranked, func(left, right rankedResult) int {
-		return cmp.Or(cmp.Compare(s.schema.nearness(right.raw), s.schema.nearness(left.raw)), cmp.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	results := make([]vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
-	for _, row := range ranked {
-		if row.result.Score < request.Options.MinScore {
-			continue
-		}
-		results = append(results, row.result)
-		if len(results) == request.Options.ResultLimit() {
-			break
-		}
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return ranking.Response()
 }
 
 func (s *Store) selectItems(ctx context.Context, request vectorstore.ScanRequest) ([]selectedItem, error) {

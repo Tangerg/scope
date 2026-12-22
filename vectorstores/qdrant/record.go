@@ -70,15 +70,6 @@ func (n nativeSchema) score(raw float64) vectorstore.Score {
 	}
 }
 
-// nearness orders native scores so that larger is nearer: Qdrant reports a
-// similarity for cosine and dot product but a distance for the other metrics.
-func (n nativeSchema) nearness(raw float64) float64 {
-	if n.metric == qdrantclient.Distance_Euclid || n.metric == qdrantclient.Distance_Manhattan {
-		return -raw
-	}
-	return raw
-}
-
 func (n nativeSchema) decode(id *qdrantclient.PointId, payload map[string]*qdrantclient.Value, vectors *qdrantclient.VectorsOutput) (*document.Document, error) {
 	identity, err := formatPointID(id)
 	if err != nil {
@@ -147,9 +138,4 @@ func encodeRecord(doc *document.Document) (*qdrantclient.PointStruct, error) {
 		contentField:  {Kind: &qdrantclient.Value_StringValue{StringValue: doc.Text}},
 		metadataField: {Kind: &qdrantclient.Value_StringValue{StringValue: string(facts)}},
 	}}, nil
-}
-
-type scoredDocument struct {
-	result vectorstore.SearchResult
-	rank   float64
 }

@@ -490,7 +490,7 @@ func TestConditionalDeleteReportsChangedMetadata(t *testing.T) {
 	}
 }
 
-func TestFilteredGroupsPreserveRawDistanceRanking(t *testing.T) {
+func TestFilteredGroupsRankTogether(t *testing.T) {
 	fixture := newProtocolFixture(t)
 	fixture.info["attributes"].([]any)[0].(map[string]any)["distance_metric"] = "IP"
 	store := fixture.store(32)
@@ -502,11 +502,11 @@ func TestFilteredGroupsPreserveRawDistanceRanking(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, doc := range docs {
-		fixture.distances[fixturePrefix+doc.ID] = strconv.FormatFloat(-1e30-float64(i)*1e29, 'g', -1, 64)
+		fixture.distances[fixturePrefix+doc.ID] = strconv.Itoa(-1000 - i)
 	}
 	response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.IsNull("unused")}})
 	if err != nil || len(response.Results) != 1 || response.Results[0].Document.ID != "0256" {
-		t.Fatalf("raw native rank changed: %#v, %v", response, err)
+		t.Fatalf("ranking across groups: %#v, %v", response, err)
 	}
 	if !slices.Equal(fixture.queries, []int{256, 1}) {
 		t.Fatalf("native groups=%v", fixture.queries)

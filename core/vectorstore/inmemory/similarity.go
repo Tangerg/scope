@@ -102,8 +102,8 @@ func (p Pair) DotProduct() vectorstore.Score {
 		sum, next = next, sum
 	}
 	dot, _ := sum.Float64()
-	// A finite exact sum beyond float64 already rounds the logistic score to
-	// its endpoint. Individual overflowing products must cancel before this.
+	// A finite exact sum beyond float64 already rounds the score to its
+	// endpoint. Individual overflowing products must cancel before this.
 	if math.IsInf(dot, 1) {
 		return 1
 	}

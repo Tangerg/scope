@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"errors"
-	"math"
 
 	pgvec "github.com/pgvector/pgvector-go"
 
@@ -34,23 +33,18 @@ func (d DistanceMetric) Operator() string {
 	return operator
 }
 
-func (d DistanceMetric) Score(value float64) (vectorstore.Score, error) {
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, errors.New("postgres: non-finite native distance")
-	}
+// score maps a native distance totally; Core rejects the invalid ones it
+// yields. Construction admits only the three metrics, so cosine is the
+// remaining case.
+func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	switch d {
-	case DistanceCosine:
-		score := vectorstore.ScoreFromCosineDistance(value)
-		return score, score.Validate()
 	case DistanceL2:
-		if value < 0 {
-			return 0, errors.New("postgres: negative Euclidean distance")
-		}
-		return vectorstore.ScoreFromDistance(value), nil
+		return vectorstore.ScoreFromDistance(distance)
 	case DistanceIP:
-		return vectorstore.ScoreFromNegativeInnerProductDistance(value), nil
+		return vectorstore.ScoreFromNegativeInnerProductDistance(distance)
+	default:
+		return vectorstore.ScoreFromCosineDistance(distance)
 	}
-	return 0, errors.New("postgres: invalid native distance metric")
 }
 
 // Vector projects coordinates to the native width and single precision.

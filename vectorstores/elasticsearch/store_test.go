@@ -190,9 +190,9 @@ func TestEngineAdmitsEverySimilarityAndRefusesForeignPolicy(t *testing.T) {
 	}
 }
 
-func TestNativeInnerProductScoreAndRawRanking(t *testing.T) {
+func TestInnerProductScoresRankAcrossCandidateGroups(t *testing.T) {
 	schema := nativeSchema{similarity: simMaxInnerProduct}
-	for _, sample := range []struct{ raw, want float64 }{{0.5, 0.2689414213699951}, {1, 0.5}, {2, 0.7310585786300049}} {
+	for _, sample := range []struct{ raw, want float64 }{{0.5, 0.25}, {1, 0.5}, {2, 0.75}} {
 		score, err := schema.Score(sample.raw)
 		if err != nil || math.Abs(float64(score)-sample.want) > 1e-15 {
 			t.Fatalf("score(%g)=%g, %v", sample.raw, score, err)
@@ -208,16 +208,16 @@ func TestNativeInnerProductScoreAndRawRanking(t *testing.T) {
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
-	// Distinct native scores this large saturate to the same Core score, so
-	// only the raw native order can pick the winner across candidate groups.
+	// The nearest document falls in the second candidate group, one unit of an
+	// unnormalized product ahead of the best of the first.
 	for i, doc := range docs {
-		index.Scores[doc.ID] = 1e30 + float64(i)*1e29
+		index.Scores[doc.ID] = 1000 + float64(i)
 	}
 	response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.IsNull("unused")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(response.Results) != 1 || response.Results[0].Document.ID != "0512" || !slices.Equal(index.Groups, []int{512, 1}) {
-		t.Fatalf("raw native rank changed: %#v, groups=%v", response, index.Groups)
+		t.Fatalf("ranking across groups: %#v, groups=%v", response, index.Groups)
 	}
 }

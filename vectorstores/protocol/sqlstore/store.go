@@ -1,14 +1,11 @@
 package sqlstore
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/samber/lo"
 
@@ -241,11 +238,11 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	if err != nil {
 		return nil, err
 	}
-	ranked, err := s.nearest(ctx, s.db, encoded, q.Options, nil)
-	if err != nil {
+	ranking := vectorstore.NewRanking(q.Options)
+	if err := s.rank(ctx, ranking, s.db, encoded, q.Options.ResultLimit(), nil); err != nil {
 		return nil, err
 	}
-	return respond(ranked, q.Options)
+	return ranking.Response()
 }
 
 // QueryByScan ranks the matches of each page before reading the next one, so
@@ -264,68 +261,39 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	if err != nil {
 		return nil, err
 	}
-	var ranked []candidate
+	ranking := vectorstore.NewRanking(q.Options)
 	err = s.scan(ctx, budget, s.binding.Dialect.Ranking, func(source *scan) error {
 		for matches, pageErr := range source.pages(q.Options.Filter) {
 			if pageErr != nil {
 				return pageErr
 			}
-			nearest, rankErr := s.nearest(source.meter.Context(), source.tx, encoded, q.Options, matches)
-			if rankErr != nil {
+			if rankErr := s.rank(source.meter.Context(), ranking, source.tx, encoded, q.Options.ResultLimit(), matches); rankErr != nil {
 				return rankErr
 			}
-			ranked = mergeNearest(ranked, nearest, q.Options.ResultLimit())
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return respond(ranked, q.Options)
-}
-
-func respond(ranked []candidate, options vectorstore.SearchOptions) (*vectorstore.SearchResponse, error) {
-	response := &vectorstore.SearchResponse{Results: make([]vectorstore.SearchResult, len(ranked))}
-	for index, candidate := range ranked {
-		response.Results[index] = candidate.result
-	}
-	if err := response.ValidateFor(options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-// candidate keeps the native distance through the cross-page merge; the public
-// score can round distinct distances to the same value.
-type candidate struct {
-	result   vectorstore.SearchResult
-	distance float64
-}
-
-// mergeNearest retains at most limit candidates by distance, then binary ID.
-func mergeNearest(ranked, page []candidate, limit int) []candidate {
-	ranked = append(ranked, page...)
-	slices.SortFunc(ranked, func(a, b candidate) int {
-		return cmp.Or(cmp.Compare(a.distance, b.distance), strings.Compare(a.result.Document.ID, b.result.Document.ID))
-	})
-	return slices.Delete(ranked, min(len(ranked), limit), len(ranked))
+	return ranking.Response()
 }
 
 type rowReader interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// nearest ranks the whole table, or only the given matches.
-func (s *Store) nearest(ctx context.Context, reader rowReader, encoded string, options vectorstore.SearchOptions, matches []match) (nearest []candidate, err error) {
+// rank adds the nearest rows of the whole table, or of only the given matches.
+func (s *Store) rank(ctx context.Context, ranking *vectorstore.Ranking, reader rowReader, encoded string, limit int, matches []match) (err error) {
 	args := make([]any, 0, len(matches)+2)
 	args = append(args, encoded)
 	for _, match := range matches {
 		args = append(args, match.id)
 	}
-	args = append(args, options.ResultLimit())
+	args = append(args, limit)
 	rows, err := reader.QueryContext(ctx, s.binding.Dialect.rank(len(matches)), args...)
 	if err != nil {
-		return nil, fmt.Errorf("%s: rank %s: %w", s.provider, s.binding.Dialect.Names.QualifiedTable(), err)
+		return fmt.Errorf("%s: rank %s: %w", s.provider, s.binding.Dialect.Names.QualifiedTable(), err)
 	}
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil {
@@ -337,24 +305,20 @@ func (s *Store) nearest(ctx context.Context, reader rowReader, encoded string, o
 		var content sql.NullString
 		var distance float64
 		if err := rows.Scan(&id, &content, &metadata, &distance); err != nil {
-			return nil, fmt.Errorf("%s: read ranked row: %w", s.provider, err)
+			return fmt.Errorf("%s: read ranked row: %w", s.provider, err)
 		}
 		doc := &document.Document{ID: string(id), Text: content.String}
 		if err := doc.UnmarshalStoredMetadata(metadata); err != nil {
-			return nil, fmt.Errorf("%s: decode metadata of %q: %w", s.provider, doc.ID, err)
+			return fmt.Errorf("%s: decode metadata of %q: %w", s.provider, doc.ID, err)
 		}
-		result, err := vectorstore.NewSearchResult(doc, s.binding.Score(distance))
-		if err != nil {
-			return nil, fmt.Errorf("%s: ranked document %q: %w", s.provider, doc.ID, err)
-		}
-		if result.Score >= options.MinScore {
-			nearest = append(nearest, candidate{result: result, distance: distance})
+		if err := ranking.Add(doc, s.binding.Score(distance)); err != nil {
+			return fmt.Errorf("%s: rank %s: %w", s.provider, s.binding.Dialect.Names.QualifiedTable(), err)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%s: read ranked rows: %w", s.provider, err)
+		return fmt.Errorf("%s: read ranked rows: %w", s.provider, err)
 	}
-	return nearest, nil
+	return nil
 }
 
 // DeleteMatching deletes either every document the predicate selects or none.

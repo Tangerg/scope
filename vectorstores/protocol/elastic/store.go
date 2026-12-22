@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/samber/lo"
 
@@ -253,11 +252,11 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	if err != nil {
 		return nil, err
 	}
-	hits, err := s.search(ctx, Neighbors{Vector: vector, K: q.Options.ResultLimit()})
-	if err != nil {
+	ranking := vectorstore.NewRanking(q.Options)
+	if err := s.search(ctx, ranking, Neighbors{Vector: vector, K: q.Options.ResultLimit()}); err != nil {
 		return nil, err
 	}
-	return respond(hits, q.Options)
+	return ranking.Response()
 }
 
 // QueryByScan interprets the filter over a budgeted scroll of the whole index,
@@ -288,38 +287,13 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	if err != nil {
 		return nil, err
 	}
-	var ranked []rankedHit
+	ranking := vectorstore.NewRanking(q.Options)
 	for ids := range slices.Chunk(slices.Sorted(maps.Keys(matches)), filterBatchSize) {
-		hits, searchErr := s.search(meter.Context(), Neighbors{Vector: vector, K: q.Options.ResultLimit(), Filter: newIDFilter(ids)})
-		if searchErr != nil {
-			return nil, searchErr
-		}
-		ranked = append(ranked, hits...)
-	}
-	return respond(ranked, q.Options)
-}
-
-type rankedHit struct {
-	result vectorstore.SearchResult
-	// native orders results across candidate groups before Core normalization
-	// can saturate distinct native scores.
-	native float64
-}
-
-func respond(ranked []rankedHit, options vectorstore.SearchOptions) (*vectorstore.SearchResponse, error) {
-	slices.SortFunc(ranked, func(left, right rankedHit) int {
-		return cmp.Or(cmp.Compare(right.native, left.native), strings.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	response := new(vectorstore.SearchResponse)
-	for _, hit := range ranked[:min(len(ranked), options.ResultLimit())] {
-		if hit.result.Score >= options.MinScore {
-			response.Results = append(response.Results, hit.result)
+		if err := s.search(meter.Context(), ranking, Neighbors{Vector: vector, K: q.Options.ResultLimit(), Filter: newIDFilter(ids)}); err != nil {
+			return nil, err
 		}
 	}
-	if err := response.ValidateFor(options); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return ranking.Response()
 }
 
 // searchMembers are the members of every search body: what its response checks
@@ -336,17 +310,17 @@ func newSearchMembers(size int, fields ...string) searchMembers {
 	return searchMembers{Size: size, TrackTotalHits: true, StoredFields: []string{routingField}, Source: fields}
 }
 
-func (s *Store) search(ctx context.Context, neighbors Neighbors) ([]rankedHit, error) {
+func (s *Store) search(ctx context.Context, ranking *vectorstore.Ranking, neighbors Neighbors) error {
 	clause, err := s.index.schema.NearestClause(neighbors)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	body, err := jsonv2.Marshal(struct {
 		searchMembers
 		Nearest jsontext.Value `json:",embed"`
 	}{searchMembers: newSearchMembers(neighbors.K, ContentField, MetadataField), Nearest: clause})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	raw, err := s.client.read(ctx, call{
 		method:      http.MethodPost,
@@ -356,36 +330,32 @@ func (s *Store) search(ctx context.Context, neighbors Neighbors) ([]rankedHit, e
 		body:        body,
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var page SearchResponse
 	if err := jsonv2.Unmarshal(raw, &page); err != nil {
-		return nil, err
+		return err
 	}
 	if err := page.Validate(s.config.IndexName); err != nil {
-		return nil, err
+		return err
 	}
-	hits := *page.Hits.Hits
-	ranked := make([]rankedHit, 0, len(hits))
-	for _, hit := range hits {
+	for _, hit := range *page.Hits.Hits {
 		doc, err := hit.document()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if hit.Score == nil || *hit.Score < 0 {
-			return nil, s.failure("native hit has no valid score")
+			return s.failure("native hit has no valid score")
 		}
 		score, err := s.index.schema.Score(*hit.Score)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		result, err := vectorstore.NewSearchResult(doc, score)
-		if err != nil {
-			return nil, err
+		if err := ranking.Add(doc, score); err != nil {
+			return err
 		}
-		ranked = append(ranked, rankedHit{result: result, native: *hit.Score})
 	}
-	return ranked, nil
+	return nil
 }
 
 func (s *Store) failure(message string) error {

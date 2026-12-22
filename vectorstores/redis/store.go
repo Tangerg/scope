@@ -233,29 +233,14 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scan
 	if err != nil {
 		return nil, err
 	}
-	search := groupSearch{store: s, options: request.Options, prefix: prefix, query: query}
-	var ranked []rankedHit
+	search := groupSearch{store: s, prefix: prefix, query: query, limit: request.Options.ResultLimit()}
+	ranking := vectorstore.NewRanking(request.Options)
 	for _, group := range groups {
-		hits, err := search.rank(ctx, group)
-		if err != nil {
+		if err := search.rank(ctx, ranking, group); err != nil {
 			return nil, err
 		}
-		ranked = append(ranked, hits...)
 	}
-	slices.SortFunc(ranked, func(left, right rankedHit) int {
-		return cmp.Or(cmp.Compare(left.distance, right.distance), strings.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	var results []vectorstore.SearchResult
-	for _, hit := range ranked[:min(len(ranked), request.Options.ResultLimit())] {
-		if hit.result.Score >= request.Options.MinScore {
-			results = append(results, hit.result)
-		}
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return ranking.Response()
 }
 
 // keyGroups bounds each native search: one unrestricted group for a native
@@ -273,36 +258,36 @@ func (s *Store) keyGroups(ctx context.Context, predicate filter.Predicate, scan 
 
 // groupSearch runs one query's KNN searches.
 type groupSearch struct {
-	store   *Store
-	options vectorstore.SearchOptions
-	prefix  string
-	query   []byte
+	store  *Store
+	prefix string
+	query  []byte
+	limit  int
 }
 
-func (g groupSearch) rank(ctx context.Context, keys []string) ([]rankedHit, error) {
+func (g groupSearch) rank(ctx context.Context, ranking *vectorstore.Ranking, keys []string) error {
 	raw, err := g.store.client.Do(ctx, g.command(keys)...).Result()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	result, err := parseSearchResult(raw)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	ranked := make([]rankedHit, 0, len(result.Docs))
 	for _, hit := range result.Docs {
-		admitted, err := g.admit(hit)
+		doc, score, err := g.store.decodeHit(hit)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		ranked = append(ranked, admitted)
+		if err := ranking.Add(doc, score); err != nil {
+			return err
+		}
 	}
-	return ranked, nil
+	return nil
 }
 
 // command is one FT.SEARCH KNN query, restricted to keys when it has any.
 func (g groupSearch) command(keys []string) []any {
-	limit := g.options.ResultLimit()
-	args := []any{"FT.SEARCH", g.store.indexName, fmt.Sprintf("%s=>[KNN %d @%s $%s AS %s]", g.prefix, limit, embeddingField, vectorParamName, distanceFieldName)}
+	args := []any{"FT.SEARCH", g.store.indexName, fmt.Sprintf("%s=>[KNN %d @%s $%s AS %s]", g.prefix, g.limit, embeddingField, vectorParamName, distanceFieldName)}
 	if len(keys) > 0 {
 		args = append(args, "INKEYS", len(keys))
 		for _, key := range keys {
@@ -313,30 +298,25 @@ func (g groupSearch) command(keys []string) []any {
 	for _, field := range documentFields {
 		args = append(args, field)
 	}
-	return append(args, distanceFieldName, "SORTBY", distanceFieldName, "ASC", "LIMIT", 0, limit, "PARAMS", 2, vectorParamName, g.query, "DIALECT", redisSearchDialectVersion)
+	return append(args, distanceFieldName, "SORTBY", distanceFieldName, "ASC", "LIMIT", 0, g.limit, "PARAMS", 2, vectorParamName, g.query, "DIALECT", redisSearchDialectVersion)
 }
 
-// admit decodes one hit.
-func (g groupSearch) admit(hit goredis.Document) (rankedHit, error) {
+func (s *Store) decodeHit(hit goredis.Document) (*document.Document, vectorstore.Score, error) {
 	fields := maps.Clone(hit.Fields)
 	raw, ok := fields[distanceFieldName]
 	if !ok {
-		return rankedHit{}, errors.New("redis: native hit is missing its distance")
+		return nil, 0, errors.New("redis: native hit is missing its distance")
 	}
 	delete(fields, distanceFieldName)
-	doc, err := g.store.schema.decode(hit.ID, fields)
+	doc, err := s.schema.decode(hit.ID, fields)
 	if err != nil {
-		return rankedHit{}, err
+		return nil, 0, err
 	}
 	distance, err := strconv.ParseFloat(raw, 64)
 	if err != nil {
-		return rankedHit{}, err
+		return nil, 0, err
 	}
-	match, err := vectorstore.NewSearchResult(doc, g.store.schema.score(distance))
-	if err != nil {
-		return rankedHit{}, err
-	}
-	return rankedHit{result: match, distance: distance}, nil
+	return doc, s.schema.score(distance), nil
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
@@ -400,11 +380,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 		}
 	}
 	return nil
-}
-
-type rankedHit struct {
-	result   vectorstore.SearchResult
-	distance float64
 }
 
 const deleteObservedMetadata = `if redis.call("HGET", KEYS[1], ARGV[1]) == ARGV[2] then return redis.call("DEL", KEYS[1]) end return 0`

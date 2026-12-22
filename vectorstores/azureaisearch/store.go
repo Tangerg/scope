@@ -266,11 +266,6 @@ func (s *Store) CheckOptions(opts vectorstore.SearchOptions) error {
 	return nil
 }
 
-type rankedResult struct {
-	result   vectorstore.SearchResult
-	rawScore float64
-}
-
 func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -297,46 +292,21 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	ranked, err := s.rankRows(rows, request.Options)
-	if err != nil {
-		return nil, err
-	}
-	results := make([]vectorstore.SearchResult, 0, len(ranked))
-	for _, row := range ranked {
-		if row.result.Score >= request.Options.MinScore {
-			results = append(results, row.result)
-		}
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-// rankRows decodes the service's rows best first, rejecting a row without its
-// native score.
-func (s *Store) rankRows(rows []metadata.Map, options vectorstore.SearchOptions) ([]rankedResult, error) {
-	ranked := make([]rankedResult, 0, len(rows))
+	ranking := vectorstore.NewRanking(request.Options)
 	for _, row := range rows {
 		doc, err := s.decodeDocument(row)
 		if err != nil {
 			return nil, err
 		}
-		rawScore, present, err := row.Decode[*float64](searchScoreField)
-		if err != nil || !present || rawScore == nil {
+		score, present, err := row.Decode[*float64](searchScoreField)
+		if err != nil || !present || score == nil {
 			return nil, fmt.Errorf("azureaisearch: missing or invalid native score: %w", errors.Join(err, vectorstore.ErrInvalidResponse))
 		}
-		result, err := vectorstore.NewSearchResult(doc, s.metric.score(*rawScore, options.Mode))
-		if err != nil {
+		if err := ranking.Add(doc, s.metric.score(*score, request.Options.Mode)); err != nil {
 			return nil, err
 		}
-		ranked = append(ranked, rankedResult{result: result, rawScore: *rawScore})
 	}
-	slices.SortFunc(ranked, func(left, right rankedResult) int {
-		return cmp.Or(cmp.Compare(right.rawScore, left.rawScore), strings.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	return ranked, nil
+	return ranking.Response()
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {

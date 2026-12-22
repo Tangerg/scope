@@ -176,13 +176,13 @@ func (l *liveInterceptor) intercept(ctx context.Context, method string, request,
 	return invoke(ctx, method, request, reply, connection, options...)
 }
 
-func TestLiveGroupsKeepNativeRawRank(t *testing.T) {
+func TestLiveGroupsRankTogether(t *testing.T) {
 	interceptor := &liveInterceptor{}
 	coords := func(text string) []float64 {
 		if text == "last" {
-			return []float64{1e20, 0}
+			return []float64{101, 0}
 		}
-		return []float64{1e10, 0}
+		return []float64{100, 0}
 	}
 	store, _ := liveStore(t, entity.IP, nil, interceptor.intercept)
 	var docs []*document.Document
@@ -198,7 +198,7 @@ func TestLiveGroupsKeepNativeRawRank(t *testing.T) {
 	}
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.IsNull("unused")}}, fixtureBudget())
 	if err != nil || len(response.Results) != 1 || response.Results[0].Document.ID != "id_128" {
-		t.Fatalf("native raw rank changed: %v %v", response, err)
+		t.Fatalf("ranking across groups: %v %v", response, err)
 	}
 	if !slices.Equal(interceptor.groups, []int{128, 1}) {
 		t.Fatalf("native groups: %v", interceptor.groups)

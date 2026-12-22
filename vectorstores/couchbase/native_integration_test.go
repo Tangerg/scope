@@ -502,7 +502,7 @@ func TestNativeSpaceBoundCollectionKeyBoundary(t *testing.T) {
 	}
 }
 
-func TestNativeScoreSaturationPreservesDistanceRanking(t *testing.T) {
+func TestNativeDotRanksUnnormalizedVectors(t *testing.T) {
 	f := newNativeFixture(t)
 
 	s, err := storecouchbase.NewStore(t.Context(), f.config(storecouchbase.SimilarityDotProduct, true))
@@ -514,7 +514,7 @@ func TestNativeScoreSaturationPreservesDistanceRanking(t *testing.T) {
 	}
 	response, err := s.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1}}, fixtureBudget)
 	if err != nil || len(response.Results) != 1 || response.Results[0].Document.ID != "z_near" {
-		t.Fatalf("rounded Score reversed native distances: %+v, %v", response, err)
+		t.Fatalf("ranking = %+v, %v", response, err)
 	}
 }
 

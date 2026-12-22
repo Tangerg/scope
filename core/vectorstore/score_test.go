@@ -38,15 +38,31 @@ func TestDistanceNormalizationIsMonotonic(t *testing.T) {
 	}
 }
 
-func TestInnerProductNormalizationIsStableAndMonotonic(t *testing.T) {
-	negative := vectorstore.ScoreFromInnerProduct(-1000)
-	zero := vectorstore.ScoreFromInnerProduct(0)
-	positive := vectorstore.ScoreFromInnerProduct(1000)
-	if !(negative < zero && zero < positive) {
-		t.Fatalf("scores are not monotonic: %v, %v, %v", negative, zero, positive)
+func TestInnerProductNormalizationCentersOrthogonalVectors(t *testing.T) {
+	for product, want := range map[float64]vectorstore.Score{
+		0: 0.5, 1: 0.75, -1: 0.25, math.MaxFloat64: 1, -math.MaxFloat64: 0,
+	} {
+		if got := vectorstore.ScoreFromInnerProduct(product); math.Abs(float64(got-want)) > 1e-300 {
+			t.Fatalf("score of %v = %v, want %v", product, got, want)
+		}
 	}
-	if zero != 0.5 || negative != 0 || positive != 1 {
-		t.Fatalf("unexpected scores: %v, %v, %v", negative, zero, positive)
+}
+
+// Stores rank by score alone, so native values an engine can tell apart must
+// never score the same or in the opposite order.
+func TestScoresKeepTheOrderOfAdjacentNativeValues(t *testing.T) {
+	for _, magnitude := range []float32{0.001, 0.5, 1, 40, 768, 1e5, 1e8} {
+		next := math.Nextafter32(magnitude, math.MaxFloat32)
+		near, far := float64(magnitude), float64(next)
+		if vectorstore.ScoreFromInnerProduct(far) <= vectorstore.ScoreFromInnerProduct(near) {
+			t.Fatalf("inner products %v and %v lost their order", near, far)
+		}
+		if vectorstore.ScoreFromInnerProduct(-far) >= vectorstore.ScoreFromInnerProduct(-near) {
+			t.Fatalf("inner products %v and %v lost their order", -near, -far)
+		}
+		if vectorstore.ScoreFromDistance(far) >= vectorstore.ScoreFromDistance(near) {
+			t.Fatalf("distances %v and %v lost their order", near, far)
+		}
 	}
 }
 

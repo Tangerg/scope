@@ -211,29 +211,17 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	if err != nil {
 		return nil, err
 	}
-	var matches []vectorstore.SearchResult
+	ranking := vectorstore.NewRanking(request.Options)
 	for _, group := range groups {
 		where := nativeWhere
 		if group != nil {
 			where = bson.M{idField: bson.M{"$in": group}}
 		}
-		hits, err := s.queryMatches(ctx, s.searchPipeline(query, candidates, request.Options.ResultLimit(), where))
-		if err != nil {
+		if err := s.rankMatches(ctx, ranking, s.searchPipeline(query, candidates, request.Options.ResultLimit(), where)); err != nil {
 			return nil, err
 		}
-		matches = append(matches, hits...)
 	}
-	slices.SortFunc(matches, vectorstore.SearchResult.Compare)
-	response := &vectorstore.SearchResponse{}
-	for _, hit := range matches[:min(len(matches), request.Options.ResultLimit())] {
-		if hit.Score >= request.Options.MinScore {
-			response.Results = append(response.Results, hit)
-		}
-	}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return ranking.Response()
 }
 
 // idGroups bounds each native search: one unrestricted group for a native
@@ -267,33 +255,26 @@ func binaryCollation() *options.Collation {
 	return &options.Collation{Locale: binaryCollationLocale}
 }
 
-func (s *Store) queryMatches(ctx context.Context, pipeline mongo.Pipeline) (matches []vectorstore.SearchResult, err error) {
+func (s *Store) rankMatches(ctx context.Context, ranking *vectorstore.Ranking, pipeline mongo.Pipeline) (err error) {
 	cursor, err := s.collection.Aggregate(ctx, pipeline, options.Aggregate().SetCollation(binaryCollation()))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer func() {
-		err = errors.Join(err, cursor.Close(ctx))
-		if err != nil {
-			matches = nil
-		}
-	}()
+	defer func() { err = errors.Join(err, cursor.Close(ctx)) }()
 	for cursor.Next(ctx) {
-		doc, _, decodeErr := s.schema.decode(cursor.Current, true)
-		if decodeErr != nil {
-			return nil, decodeErr
+		doc, _, err := s.schema.decode(cursor.Current, true)
+		if err != nil {
+			return err
 		}
-		raw, ok := cursor.Current.Lookup(scoreField).DoubleOK()
+		score, ok := cursor.Current.Lookup(scoreField).DoubleOK()
 		if !ok {
-			return nil, errors.New("mongodb: native score must be a double")
+			return errors.New("mongodb: native score must be a double")
 		}
-		result, resultErr := vectorstore.NewSearchResult(doc, vectorstore.Score(raw))
-		if resultErr != nil {
-			return nil, resultErr
+		if err := ranking.Add(doc, vectorstore.Score(score)); err != nil {
+			return err
 		}
-		matches = append(matches, result)
 	}
-	return matches, cursor.Err()
+	return cursor.Err()
 }
 
 func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (selected []selectedDocument, err error) {

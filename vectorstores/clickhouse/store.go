@@ -363,46 +363,29 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 			response = nil
 		}
 	}()
-	results, err := s.readResults(rows, request.Options)
-	if err != nil {
-		return nil, err
-	}
-	response = &vectorstore.SearchResponse{Results: results}
-	if err = response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-// readResults admits every native row and keeps those at or above MinScore.
-func (s *Store) readResults(rows *sql.Rows, options vectorstore.SearchOptions) ([]vectorstore.SearchResult, error) {
-	results := make([]vectorstore.SearchResult, 0, options.ResultLimit())
+	ranking := vectorstore.NewRanking(request.Options)
 	for rows.Next() {
-		result, err := s.scanResult(rows)
-		if err != nil {
+		if err := s.rankRow(ranking, rows); err != nil {
 			return nil, err
-		}
-		if result.Score >= options.MinScore {
-			results = append(results, result)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("clickhouse: read search rows: %w", err)
 	}
-	return results, nil
+	return ranking.Response()
 }
 
-func (s *Store) scanResult(rows *sql.Rows) (vectorstore.SearchResult, error) {
+func (s *Store) rankRow(ranking *vectorstore.Ranking, rows *sql.Rows) error {
 	doc := &document.Document{}
 	var encoded string
 	var distance float64
 	if err := rows.Scan(&doc.ID, &doc.Text, &encoded, &distance); err != nil {
-		return vectorstore.SearchResult{}, fmt.Errorf("clickhouse: scan search row: %w", err)
+		return fmt.Errorf("clickhouse: scan search row: %w", err)
 	}
 	if err := doc.UnmarshalStoredMetadata([]byte(encoded)); err != nil {
-		return vectorstore.SearchResult{}, fmt.Errorf("clickhouse: decode metadata for %q: %w", doc.ID, err)
+		return fmt.Errorf("clickhouse: decode metadata for %q: %w", doc.ID, err)
 	}
-	return vectorstore.NewSearchResult(doc, s.distanceMetric.score(distance))
+	return ranking.Add(doc, s.distanceMetric.score(distance))
 }
 
 // DeleteIDs removes the IDs visible in one native snapshot. Empty input is a no-op.

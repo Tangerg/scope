@@ -122,22 +122,14 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 	if err := vectorstore.RequireWidth(req.Values, s.dimensions); err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
-	hits, err := s.search(ctx, req.Values, options)
+	response, err := s.search(ctx, req.Values, options)
 	if err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
-	// The ranking belongs to this query. A partial window can still
-	// reference discarded documents beyond the returned slice.
-	if len(hits) < cap(hits) {
-		hits = slices.Clone(hits)
+	for i := range response.Results {
+		response.Results[i].Document = response.Results[i].Document.Clone()
 	}
-	for i := range hits {
-		hits[i].Document = hits[i].Document.Clone()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return &vectorstore.SearchResponse{Results: hits}, nil
+	return response, nil
 }
 
 // Readers share one immutable slice until a record changes. Unfinished
@@ -154,7 +146,7 @@ func (s *Store) snapshot() []*record {
 	return s.snapshotCache
 }
 
-func (s *Store) search(ctx context.Context, query []float64, options vectorstore.SearchOptions) ([]vectorstore.SearchResult, error) {
+func (s *Store) search(ctx context.Context, query []float64, options vectorstore.SearchOptions) (*vectorstore.SearchResponse, error) {
 	similarity := s.similarity
 	if similarity == nil {
 		similarity = Pair.Cosine
@@ -163,9 +155,8 @@ func (s *Store) search(ctx context.Context, query []float64, options vectorstore
 		query = slices.Clone(query)
 	}
 	input := measure(query)
-	view := s.snapshot()
-	best := newRanking(options.ResultLimit(), len(view))
-	for _, rec := range view {
+	ranking := vectorstore.NewRanking(options)
+	for _, rec := range s.snapshot() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -176,18 +167,14 @@ func (s *Store) search(ctx context.Context, query []float64, options vectorstore
 		if !matched {
 			continue
 		}
-		score := similarity(Pair{left: input, right: rec.embedding})
-		if err := score.Validate(); err != nil {
-			return nil, fmt.Errorf("similarity score: %w", err)
-		}
-		if score >= options.MinScore {
-			best.add(vectorstore.SearchResult{Document: rec.doc, Score: score})
+		if err := ranking.Add(rec.doc, similarity(Pair{left: input, right: rec.embedding})); err != nil {
+			return nil, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return best.top(), nil
+	return ranking.Response()
 }
 
 func (s *Store) DeleteWhere(ctx context.Context, expr filter.Predicate) error {

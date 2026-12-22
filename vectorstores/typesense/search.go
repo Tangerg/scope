@@ -13,7 +13,7 @@ import (
 )
 
 // Native rank counts every admitted hit, including hits below MinScore. Using
-// the filtered result count as a cursor would change both pagination and fusion
+// the ranked result count as a cursor would change both pagination and fusion
 // scores. The seen identities are the single source of the consumed rank.
 type searchSession struct {
 	schema  collectionSchema
@@ -22,13 +22,13 @@ type searchSession struct {
 	seen    map[string]struct{}
 	page    int
 	total   *int
-	results []vectorstore.SearchResult
+	ranking *vectorstore.Ranking
 }
 
 func newSearchSession(schema collectionSchema, options vectorstore.SearchOptions, query searchQuery, keys []string) *searchSession {
 	session := &searchSession{
 		schema: schema, options: options, query: query, page: 1,
-		seen: make(map[string]struct{}),
+		seen: make(map[string]struct{}), ranking: vectorstore.NewRanking(options),
 	}
 	if !options.Filter.IsZero() {
 		session.query.FilterBy = new(keyFilter(keys))
@@ -68,6 +68,9 @@ func (s *searchSession) admitPage(raw []byte) (bool, error) {
 			return false, err
 		}
 	}
+	if len(s.seen) > *s.total {
+		return false, errors.New("typesense: native search returned more hits than its reported result count")
+	}
 	if len(s.seen) >= min(*s.total, s.options.ResultLimit()) {
 		return true, nil
 	}
@@ -91,15 +94,8 @@ func (s *searchSession) admitHit(hit searchHit) error {
 	if err != nil {
 		return err
 	}
-	result, err := vectorstore.NewSearchResult(doc, score)
-	if err != nil {
-		return err
-	}
 	s.seen[*record.ID] = struct{}{}
-	if score >= s.options.MinScore {
-		s.results = append(s.results, result)
-	}
-	return nil
+	return s.ranking.Add(doc, score)
 }
 
 type searchPage struct {

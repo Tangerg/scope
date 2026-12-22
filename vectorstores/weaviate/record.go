@@ -149,15 +149,6 @@ func (p propertyWire) admit() error {
 	return nil
 }
 
-// nearness orders native values so that larger is nearer: a hybrid search
-// reports a fused score, while a vector search reports a distance.
-func nearness(raw float64, mode vectorstore.SearchMode) float64 {
-	if mode == vectorstore.SearchModeHybrid {
-		return raw
-	}
-	return -raw
-}
-
 // score maps a native value totally; Core rejects the invalid ones it yields.
 // Construction admits only the five metrics, so cosine is the remaining case.
 func (n nativeSchema) score(raw float64, mode vectorstore.SearchMode) vectorstore.Score {
@@ -222,11 +213,6 @@ func encodeRecord(doc *document.Document) (*pb.BatchObject, error) {
 		NonRefProperties:    &structpb.Struct{Fields: map[string]*structpb.Value{fieldContent: structpb.NewStringValue(doc.Text), fieldMetadata: structpb.NewStringValue(string(facts))}},
 		TextArrayProperties: []*pb.TextArrayProperties{{PropName: fieldTerms, Values: terms}},
 	}}, nil
-}
-
-type rankedDocument struct {
-	result vectorstore.SearchResult
-	rank   float64
 }
 
 func nativeTerms(facts metadata.Map) ([]string, error) {

@@ -85,15 +85,6 @@ func (c containerSchema) validateVector(vector []float32) error {
 	return nil
 }
 
-// nearness orders native values so that larger is nearer: VectorDistance
-// reports a distance for Euclidean and a similarity for the other functions.
-func (c containerSchema) nearness(raw float64) float64 {
-	if c.function == azcosmos.VectorDistanceFunctionEuclidean {
-		return -raw
-	}
-	return raw
-}
-
 // score maps a native score totally; Core rejects the invalid ones it yields.
 // Construction admits only the three functions, so cosine is the remaining case.
 func (c containerSchema) score(raw float64) vectorstore.Score {

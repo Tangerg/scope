@@ -215,7 +215,7 @@ func TestLiveConditionalDeletionRetainsMetadataUpdateAndRejectsCorruption(t *tes
 	}
 }
 
-func TestLiveRawRankingAcrossMetadataGroups(t *testing.T) {
+func TestLiveDotRanksUnnormalizedVectors(t *testing.T) {
 	store, client, name := liveStore(t, qdrantclient.Distance_Dot)
 	var docs []*document.Document
 	var points []*qdrantclient.PointStruct
@@ -245,6 +245,6 @@ func TestLiveRawRankingAcrossMetadataGroups(t *testing.T) {
 	}
 	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.EQ("value", "a")}})
 	if err != nil || len(response.Results) != 1 || response.Results[0].Document.ID != docs[len(docs)-1].ID {
-		t.Fatalf("native rank was normalized before TopK: %v, %v", response, err)
+		t.Fatalf("ranking: %v, %v", response, err)
 	}
 }

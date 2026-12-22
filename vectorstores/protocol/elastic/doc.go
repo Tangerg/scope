@@ -15,8 +15,7 @@
 // MaxBulkBytes bounds each group, including action framing. No read returns a
 // stored vector. Query sends only native nearest-neighbor searches and supports
 // no metadata filter. QueryByScan reads the metadata of every record in one
-// budgeted scroll and ranks the matches by native score before Core
-// normalization, so saturated scores keep their order; selection and ranking are
+// budgeted scroll and ranks the matches natively; selection and ranking are
 // separate reads. A scan charges the bytes of its pages, and its deadline covers
 // the ranking or deletion that follows. DeleteMatching deletes each record only
 // at the sequence number and primary term it was selected at, so a concurrent

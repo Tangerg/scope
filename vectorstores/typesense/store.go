@@ -325,11 +325,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 			return nil, pageErr
 		}
 		if done {
-			response := &vectorstore.SearchResponse{Results: session.results}
-			if err := response.ValidateFor(request.Options); err != nil {
-				return nil, err
-			}
-			return response, nil
+			return session.ranking.Response()
 		}
 	}
 }

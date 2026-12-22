@@ -359,13 +359,13 @@ func TestNativeSearchUsesCapturedVectorsAndMetadata(t *testing.T) {
 	}
 }
 
-func TestNativeDotRetainsRawRanking(t *testing.T) {
+func TestNativeDotRanksUnnormalizedVectors(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityDotProduct)
 	nativeIndex(t, store, &document.Document{ID: "a-lower", Text: "query"}, &document.Document{ID: "z-higher", Text: "big"})
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("big query"), Options: vectorstore.SearchOptions{TopK: 1}}, fixtureBudget)
-	if first, ok := response.First(); err != nil || !ok || first.Document.ID != "z-higher" || first.Score != 1 {
-		t.Fatalf("saturated response=%v err=%v", response, err)
+	if first, ok := response.First(); err != nil || !ok || first.Document.ID != "z-higher" {
+		t.Fatalf("response=%v err=%v", response, err)
 	}
 	nativeIndex(t, store, &document.Document{ID: "huge", Text: "huge"})
 	response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1}}, fixtureBudget)

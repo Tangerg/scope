@@ -198,7 +198,7 @@ func TestLiveStrictSource(t *testing.T) {
 	}
 }
 
-func TestLiveRawDistanceGroupsAndSingleHybridFusion(t *testing.T) {
+func TestLiveDotRankingAndSingleHybridFusion(t *testing.T) {
 	store, admin := liveWeaviateStore(t, distanceDot)
 	var docs []*document.Document
 	for i := range 257 {
@@ -225,9 +225,6 @@ func TestLiveRawDistanceGroupsAndSingleHybridFusion(t *testing.T) {
 		response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.EQ("value", "x"), Mode: mode}})
 		if err != nil || len(response.Results) != 1 || response.Results[0].Document.ID != docs[len(docs)-1].ID {
 			t.Fatalf("mode=%s response=%v error=%v", mode, response, err)
-		}
-		if mode == vectorstore.SearchModeSemantic && response.Results[0].Score != 1 {
-			t.Fatalf("expected saturated native dot score: %v", response.Results[0])
 		}
 	}
 }

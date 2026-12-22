@@ -179,25 +179,13 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	if err != nil {
 		return nil, err
 	}
-	var ranked []rankedResult
+	ranking := vectorstore.NewRanking(request.Options)
 	for batch := range slices.Chunk(candidates, rankingBatchSize) {
-		hits, err := s.rankBatch(ctx, request, batch)
-		if err != nil {
+		if err := s.rankBatch(ctx, ranking, request.Values, batch); err != nil {
 			return nil, err
 		}
-		ranked = append(ranked, hits...)
-		slices.SortFunc(ranked, compareResults)
-		ranked = ranked[:min(len(ranked), request.Options.ResultLimit())]
 	}
-	results := make([]vectorstore.SearchResult, len(ranked))
-	for i, hit := range ranked {
-		results[i] = hit.result
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return ranking.Response()
 }
 
 // The named parameters of the statements below; each statement refers to one
@@ -208,16 +196,14 @@ const (
 	readLimitParam  = "readLimit"
 )
 
-// rankBatch has the server measure each candidate's distance to the query and
-// keeps the hits at or above MinScore.
-func (s *Store) rankBatch(ctx context.Context, request *vectorstore.Query, batch []storedCandidate) ([]rankedResult, error) {
+// rankBatch has the server measure each candidate's distance to the query.
+func (s *Store) rankBatch(ctx context.Context, ranking *vectorstore.Ranking, query []float64, batch []storedCandidate) error {
 	projections := make([]vectorProjection, len(batch))
 	for i, candidate := range batch {
 		projections[i] = vectorProjection{Position: i, Embedding: candidate.embedding}
 	}
 	statement := fmt.Sprintf("SELECT c.position, VECTOR_DISTANCE(c.embedding, $%s, %q) AS distance FROM $%s AS c", vectorParam, s.vectors.similarity, candidatesParam)
-	var ranked []rankedResult
-	err := s.runStatement(ctx, statement, map[string]any{candidatesParam: projections, vectorParam: request.Values}, func(raw json.RawMessage) error {
+	return s.runStatement(ctx, statement, map[string]any{candidatesParam: projections, vectorParam: query}, func(raw json.RawMessage) error {
 		var row distanceRow
 		if err := jsonv2.Unmarshal(raw, &row, jsonv2.RejectUnknownMembers(true)); err != nil {
 			return fmt.Errorf("couchbase: decode distance: %w", err)
@@ -225,19 +211,8 @@ func (s *Store) rankBatch(ctx context.Context, request *vectorstore.Query, batch
 		if row.Position == nil || row.Distance == nil {
 			return errors.New("couchbase: incomplete native distance result")
 		}
-		hit, err := vectorstore.NewSearchResult(batch[*row.Position].document, s.vectors.similarity.score(*row.Distance))
-		if err != nil {
-			return err
-		}
-		if hit.Score >= request.Options.MinScore {
-			ranked = append(ranked, rankedResult{result: hit, distance: *row.Distance})
-		}
-		return nil
+		return ranking.Add(batch[*row.Position].document, s.vectors.similarity.score(*row.Distance))
 	})
-	if err != nil {
-		return nil, err
-	}
-	return ranked, nil
 }
 
 // selectDocuments captures each complete KV record once. Filtering, ranking and
@@ -343,13 +318,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 		}
 	}
 	return nil
-}
-
-func compareResults(left, right rankedResult) int {
-	if order := cmp.Compare(left.distance, right.distance); order != 0 {
-		return order
-	}
-	return cmp.Compare(left.result.Document.ID, right.result.Document.ID)
 }
 
 func validateKey(id string) error {

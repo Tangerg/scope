@@ -193,7 +193,7 @@ func TestLowScoreDoesNotHideInvalidNativeHits(t *testing.T) {
 	}
 }
 
-func TestSourcePaginationAndGroupsPreserveLiteralIdentitiesAndRawRank(t *testing.T) {
+func TestSourcePaginationAndGroupsPreserveLiteralIdentitiesAndRank(t *testing.T) {
 	var docs []*document.Document
 	for position := range 129 {
 		text := "first"
@@ -204,9 +204,9 @@ func TestSourcePaginationAndGroupsPreserveLiteralIdentitiesAndRawRank(t *testing
 	}
 	store, service := indexedStore(t, entity.IP, docs, func(text string) []float64 {
 		if text == "last" {
-			return []float64{1e20, 0}
+			return []float64{101, 0}
 		}
-		return []float64{1e10, 0}
+		return []float64{100, 0}
 	})
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.IsNull("absent")}}, fixtureBudget())
 	if err != nil || len(response.Results) != 1 || response.Results[0].Document.ID != docs[128].ID {
@@ -214,9 +214,6 @@ func TestSourcePaginationAndGroupsPreserveLiteralIdentitiesAndRawRank(t *testing
 	}
 	if !slices.Equal(service.groups, []int{128, 1}) {
 		t.Fatalf("native identity groups: %v", service.groups)
-	}
-	if response.Results[0].Score != 1 {
-		t.Fatal("fixture did not expose saturated Core scores")
 	}
 }
 
