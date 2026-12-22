@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -22,12 +24,21 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore/sqlstoretest"
 )
 
 type nativeFixture struct {
-	sqlstoretest.Fixture[*Store]
+	sqlstoretest.Fixture
 	schema string
+}
+
+// creationWidth is the fixture width when a test provisions its table.
+func creationWidth(create bool) vectorstore.CreateDimensions {
+	if create {
+		return 2
+	}
+	return 0
 }
 
 func newNativeFixture(t *testing.T) *nativeFixture {
@@ -46,7 +57,7 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 		}
 	})
 	schema := "scope_filter_" + strings.ToLower(rand.Text())
-	f := &nativeFixture{Fixture: sqlstoretest.Fixture[*Store]{DB: db, Table: schema + ".documents", Space: fixtureSpace, Budget: fixtureBudget(), Vector: fixtureVector}, schema: schema}
+	f := &nativeFixture{Fixture: sqlstoretest.Fixture{DB: db, Table: schema + ".documents", Space: fixtureSpace, Budget: fixtureBudget(), Vector: fixtureVector}, schema: schema}
 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
@@ -67,68 +78,69 @@ func (n *nativeFixture) config(initialize bool) StoreConfig {
 }
 
 func TestLiveMetadataFilters(t *testing.T) {
-	f := newNativeFixture(t)
-	f.CheckFilters(t)
-	t.Run("snapshot", func(t *testing.T) { nativeFilterSnapshot(t, f) })
+	newNativeFixture(t).CheckFilters(t)
 }
 
-func TestLiveSQLNullCostsOnlyItsIDAndBehavesAsMissingMetadata(t *testing.T) {
+func TestLiveSchemaRejectsNullableMetadata(t *testing.T) {
 	f := newNativeFixture(t)
-	ctx := t.Context()
-	docs := sqlstoretest.Documents(t, []any{7})
-	if err := f.Install(ctx, docs); err != nil {
+	if _, err := f.DB.ExecContext(t.Context(), "ALTER TABLE "+f.Table+" MODIFY facts JSON NULL"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = NULL WHERE id = ?", []byte(docs[0].ID)); err != nil {
-		t.Fatal(err)
-	}
-	budget := fixtureBudget()
-	budget.MaxBytes = int64(len(docs[0].ID))
-	filtered := filter.Not(filter.EQ("value", 7))
-	query := &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{Filter: filtered}}
-	response, err := f.Store.QueryByScan(ctx, query, budget)
-	if err != nil || len(response.Results) != 1 || !response.Results[0].Document.Metadata.IsZero() {
-		t.Fatalf("SQL NULL query = %+v, %v", response, err)
-	}
-	if err := f.Store.DeleteMatching(ctx, filtered, budget); err != nil {
-		t.Fatal(err)
-	}
-	if ids, err := f.IDs(ctx); err != nil || len(ids) != 0 {
-		t.Fatalf("SQL NULL deletion left %v, %v", ids, err)
+	if _, err := NewStore(t.Context(), f.config(false)); err == nil || !strings.Contains(err.Error(), "metadata column must be NOT NULL") {
+		t.Fatalf("a second representation of absent metadata was admitted: %v", err)
 	}
 }
 
-func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
+// interrupted opens a store that runs before once, ahead of its first statement
+// carrying the given text.
+func (n *nativeFixture) interrupted(t *testing.T, params map[string]string, statement string, before func() error) (*sqlstore.Store, *sql.DB) {
 	t.Helper()
+	driverConfig, err := mysql.ParseDSN(os.Getenv("SCOPE_MARIADB_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if driverConfig.Params == nil {
+		driverConfig.Params = make(map[string]string)
+	}
+	maps.Copy(driverConfig.Params, params)
+	driverConfig.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		connection, err := new(net.Dialer).DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		return &sqlstoretest.Interruption{Conn: connection, Statement: statement, Before: before}, nil
+	}
+	connector, err := mysql.NewConnector(driverConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	config := n.config(false)
+	config.DB = db
+	store, err := NewStore(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, db
+}
+
+func TestLiveScanRanksTheSnapshotItFiltered(t *testing.T) {
+	f := newNativeFixture(t)
 	docs := sqlstoretest.Documents(t, []any{7})
 	if err := f.Install(t.Context(), docs); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	budget := fixtureBudget()
-	predicate := sqlstoretest.Predicate(t, `value > 3`)
-	tx, err := f.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := f.Store.checkFilterBudget(ctx, tx, budget); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", `{"value":"7"}`, docs[0].ID); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	for matches, err := range f.Store.filterPages(ctx, tx, predicate) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		count += len(matches)
-	}
-	if count != 1 {
-		t.Fatalf("existing scan returned %d matches after the native update, want 1", count)
-	}
+	store, _ := f.interrupted(t, nil, sqlstoretest.RankingStatement, func() error {
+		_, err := f.DB.ExecContext(t.Context(), "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", []byte(`{"value":"7"}`), []byte(docs[0].ID))
+		return err
+	})
+	f.CheckSnapshot(t, store, docs[0])
 }
 
 func TestLiveDocumentIdentity(t *testing.T) {

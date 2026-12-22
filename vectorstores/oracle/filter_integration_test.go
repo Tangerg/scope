@@ -3,7 +3,6 @@
 package oracle
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 
 	"testing"
 	"time"
@@ -27,11 +25,20 @@ import (
 
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore/sqlstoretest"
 )
 
 type nativeFixture struct {
-	sqlstoretest.Fixture[*Store]
+	sqlstoretest.Fixture
+}
+
+// creationWidth is the fixture width when a test provisions its table.
+func creationWidth(create bool) vectorstore.CreateDimensions {
+	if create {
+		return 2
+	}
+	return 0
 }
 
 func newNativeFixture(t *testing.T) *nativeFixture {
@@ -46,7 +53,7 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 			t.Error(err)
 		}
 	})
-	f := &nativeFixture{Fixture: sqlstoretest.Fixture[*Store]{DB: db, Table: "SCOPE_FILTER_" + strings.ToUpper(rand.Text()), Space: fixtureSpace, Budget: fixtureBudget(), Vector: fixtureVector}}
+	f := &nativeFixture{Fixture: sqlstoretest.Fixture{DB: db, Table: "SCOPE_FILTER_" + strings.ToUpper(rand.Text()), Space: fixtureSpace, Budget: fixtureBudget(), Vector: fixtureVector}}
 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
@@ -74,8 +81,52 @@ func TestLiveMetadataFilters(t *testing.T) {
 	newNativeFixture(t).CheckFilters(t)
 }
 
-func TestLiveFilterSnapshot(t *testing.T) {
-	nativeFilterSnapshot(t, newNativeFixture(t))
+// interruptingDialer opens connections that run before once, ahead of their
+// first statement carrying the given text.
+type interruptingDialer struct {
+	statement string
+	before    func() error
+}
+
+func (i interruptingDialer) DialContext(ctx context.Context, protocol, address string) (net.Conn, error) {
+	connection, err := new(net.Dialer).DialContext(ctx, protocol, address)
+	if err != nil {
+		return nil, err
+	}
+	return &sqlstoretest.Interruption{Conn: connection, Statement: i.statement, Before: i.before}, nil
+}
+
+func (n *nativeFixture) interrupted(t *testing.T, statement string, before func() error) (*sqlstore.Store, *sql.DB) {
+	t.Helper()
+	connector := go_ora.NewConnector(os.Getenv("SCOPE_ORACLE_DSN")).(*go_ora.OracleConnector)
+	connector.Dialer(interruptingDialer{statement: statement, before: before})
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	config := n.config(false)
+	config.DB = db
+	store, err := NewStore(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, db
+}
+
+func TestLiveScanRanksTheSnapshotItFiltered(t *testing.T) {
+	f := newNativeFixture(t)
+	docs := sqlstoretest.Documents(t, []any{7})
+	if err := f.Install(t.Context(), docs); err != nil {
+		t.Fatal(err)
+	}
+	store, _ := f.interrupted(t, sqlstoretest.RankingStatement, func() error {
+		_, err := f.DB.ExecContext(t.Context(), "UPDATE "+f.Table+" SET FACTS = :1 WHERE ID = :2", nativeBlob(t, []byte(`{"value":"7"}`)), []byte(docs[0].ID))
+		return err
+	})
+	f.CheckSnapshot(t, store, docs[0])
 }
 
 func TestLiveMetadataRetainsEncodedNumbers(t *testing.T) {
@@ -139,39 +190,6 @@ func TestLiveLargeLOBParametersAndNativeVectorWidth(t *testing.T) {
 	}
 	if got := response.Results[0].Document; got.ID != doc.ID || got.Text != doc.Text || !got.Metadata.Equal(doc.Metadata) {
 		t.Fatal("LOB parameters lost document content or metadata")
-	}
-}
-
-func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
-	t.Helper()
-	docs := sqlstoretest.Documents(t, []any{7})
-	if err := f.Install(t.Context(), docs); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	budget := fixtureBudget()
-	predicate := sqlstoretest.Predicate(t, `value > 3`)
-	tx, err := f.DB.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := f.Store.prepareFilterQuery(ctx, tx, budget); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET FACTS = :1 WHERE ID = :2", nativeBlob(t, []byte(`{"value":"7"}`)), []byte(docs[0].ID)); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	for matches, err := range f.Store.filterPages(ctx, tx, predicate) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		count += len(matches)
-	}
-	if count != 1 {
-		t.Fatalf("existing scan returned %d matches after the native update, want 1", count)
 	}
 }
 
@@ -377,37 +395,6 @@ func TestLivePagedValidationAndDeletionAreAtomic(t *testing.T) {
 	}
 }
 
-type deletionBarrierDialer struct {
-	statement    []byte
-	beforeDelete func() error
-}
-
-func (d deletionBarrierDialer) DialContext(ctx context.Context, protocol, address string) (net.Conn, error) {
-	connection, err := new(net.Dialer).DialContext(ctx, protocol, address)
-	if err != nil {
-		return nil, err
-	}
-	return &deletionBarrierConn{Conn: connection, statement: d.statement, beforeDelete: d.beforeDelete}, nil
-}
-
-type deletionBarrierConn struct {
-	net.Conn
-	statement    []byte
-	beforeDelete func() error
-	once         sync.Once
-	failure      error
-}
-
-func (d *deletionBarrierConn) Write(data []byte) (int, error) {
-	if bytes.Contains(data, d.statement) {
-		d.once.Do(func() { d.failure = d.beforeDelete() })
-		if d.failure != nil {
-			return 0, d.failure
-		}
-	}
-	return d.Conn.Write(data)
-}
-
 func TestLiveFilteredDeletionLocksConcurrentWriters(t *testing.T) {
 	f := newNativeFixture(t)
 	docs := sqlstoretest.Documents(t, []any{7, 7, 7})
@@ -416,9 +403,8 @@ func TestLiveFilteredDeletionLocksConcurrentWriters(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	connector := go_ora.NewConnector(os.Getenv("SCOPE_ORACLE_DSN")).(*go_ora.OracleConnector)
 	blocked, changed := false, false
-	connector.Dialer(deletionBarrierDialer{statement: []byte("DELETE FROM " + f.Store.tableSQL() + " WHERE "), beforeDelete: func() (err error) {
+	store, db := f.interrupted(t, "DELETE FROM ", func() (err error) {
 		writer, err := f.DB.BeginTx(ctx, nil)
 		if err != nil {
 			return err
@@ -444,21 +430,8 @@ func TestLiveFilteredDeletionLocksConcurrentWriters(t *testing.T) {
 		err = writer.Commit()
 		changed = err == nil
 		return err
-	}})
-	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
 	})
-	config := f.config(false)
-	config.DB = db
-	store, err := NewStore(ctx, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = store.DeleteMatching(ctx, sqlstoretest.Predicate(t, `value > 3`), fixtureBudget())
+	err := store.DeleteMatching(ctx, sqlstoretest.Predicate(t, `value > 3`), fixtureBudget())
 	if err != nil || !blocked || changed || db.Stats().InUse != 0 {
 		t.Fatalf("filtered deletion = %v, writer blocked %v, writer changed metadata %v, retained connections %d", err, blocked, changed, db.Stats().InUse)
 	}

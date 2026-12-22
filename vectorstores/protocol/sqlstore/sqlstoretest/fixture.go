@@ -19,28 +19,21 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
+	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
-
-type store interface {
-	vectorstore.Upserter
-	vectorstore.Querier
-	vectorstore.IDDeleter
-	QueryByScan(context.Context, *vectorstore.Query, vectorstore.ScanBudget) (*vectorstore.SearchResponse, error)
-	DeleteMatching(context.Context, filter.Predicate, vectorstore.ScanBudget) error
-}
 
 // Fixture binds conformance checks to one test-owned SQL table and its real adapter.
 // The test that provisions the table owns its lifetime.
-type Fixture[S store] struct {
+type Fixture struct {
 	DB     *sql.DB
 	Table  string
-	Store  S
+	Store  *sqlstore.Store
 	Space  vectorstore.SpaceID
 	Budget vectorstore.ScanBudget
 	Vector func(string) []float64
 }
 
-func (f *Fixture[S]) Batch(docs []*document.Document) *vectorstore.Batch {
+func (f *Fixture) Batch(docs []*document.Document) *vectorstore.Batch {
 	batch := &vectorstore.Batch{Space: f.Space, Records: make([]vectorstore.Record, len(docs))}
 	for i, doc := range docs {
 		batch.Records[i] = vectorstore.Record{Document: doc, Values: f.Vector(doc.Text)}
@@ -48,21 +41,21 @@ func (f *Fixture[S]) Batch(docs []*document.Document) *vectorstore.Batch {
 	return batch
 }
 
-func (f *Fixture[S]) Read(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
+func (f *Fixture) Read(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if !q.Options.Filter.IsZero() {
 		return f.Store.QueryByScan(ctx, q, f.Budget)
 	}
 	return f.Store.Query(ctx, q)
 }
 
-func (f *Fixture[S]) Install(ctx context.Context, docs []*document.Document) error {
+func (f *Fixture) Install(ctx context.Context, docs []*document.Document) error {
 	if _, err := f.DB.ExecContext(ctx, "DELETE FROM "+f.Table); err != nil {
 		return err
 	}
 	return f.Store.Upsert(ctx, f.Batch(docs))
 }
 
-func (f *Fixture[S]) Search(ctx context.Context, predicate filter.Predicate, limit int) ([]string, error) {
+func (f *Fixture) Search(ctx context.Context, predicate filter.Predicate, limit int) ([]string, error) {
 	response, err := f.Read(ctx, &vectorstore.Query{Space: f.Space, Values: f.Vector("filter conformance"), Options: vectorstore.SearchOptions{TopK: limit, Filter: predicate}})
 	if err != nil {
 		return nil, err
@@ -74,7 +67,7 @@ func (f *Fixture[S]) Search(ctx context.Context, predicate filter.Predicate, lim
 	return ids, nil
 }
 
-func (f *Fixture[S]) IDs(ctx context.Context) ([]string, error) {
+func (f *Fixture) IDs(ctx context.Context) ([]string, error) {
 	rows, err := f.DB.QueryContext(ctx, "SELECT ID FROM "+f.Table+" ORDER BY ID")
 	if err != nil {
 		return nil, err
@@ -91,7 +84,7 @@ func (f *Fixture[S]) IDs(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
-func (f *Fixture[S]) deleted(ctx context.Context, docs []*document.Document, predicate filter.Predicate) ([]string, error) {
+func (f *Fixture) deleted(ctx context.Context, docs []*document.Document, predicate filter.Predicate) ([]string, error) {
 	if err := f.Store.DeleteMatching(ctx, predicate, f.Budget); err != nil {
 		return nil, err
 	}
@@ -132,7 +125,7 @@ func Predicate(t *testing.T, source string) filter.Predicate {
 
 type queryFixture func(context.Context, []*document.Document, filter.Predicate) ([]string, error)
 
-func (f *Fixture[S]) CheckFilters(t *testing.T) {
+func (f *Fixture) CheckFilters(t *testing.T) {
 	t.Helper()
 	for _, operation := range []struct {
 		name      string
@@ -221,7 +214,7 @@ func checkFilterValues(t *testing.T, query queryFixture) {
 	}
 }
 
-func (f *Fixture[S]) checkTypeErrors(t *testing.T, query queryFixture) {
+func (f *Fixture) checkTypeErrors(t *testing.T, query queryFixture) {
 	t.Helper()
 	for _, value := range []any{"7", true, []any{7}, map[string]any{"n": 7}, json.Number("1e1000001")} {
 		for _, source := range []string{`value > 3`, `not (value > 3)`, `value > 3 or other == 'x'`, `value > 3 and value == 7`, `value == 7 or value > 3`, `value == 7 and value > 3`, `value != 7 or value > 3`, `value like 'a%'`} {
@@ -256,7 +249,24 @@ func (f *Fixture[S]) checkTypeErrors(t *testing.T, query queryFixture) {
 
 }
 
-func (f *Fixture[S]) CheckDocumentIdentity(t *testing.T) {
+// RankingStatement is the text only a ranking statement carries.
+const RankingStatement = " AS distance "
+
+// CheckSnapshot reads through a store whose ranking statement is preceded by
+// replaced metadata, which the scan's snapshot must not see.
+func (f *Fixture) CheckSnapshot(t *testing.T, interrupted *sqlstore.Store, original *document.Document) {
+	t.Helper()
+	query := &vectorstore.Query{Space: f.Space, Values: f.Vector("query"), Options: vectorstore.SearchOptions{Filter: Predicate(t, `value > 3`)}}
+	response, err := interrupted.QueryByScan(t.Context(), query, f.Budget)
+	if err != nil || len(response.Results) != 1 || !response.Results[0].Document.Metadata.Equal(original.Metadata) {
+		t.Fatalf("scan ranked another snapshot than it filtered: %#v, %v", response, err)
+	}
+	if response, err = f.Store.QueryByScan(t.Context(), query, f.Budget); err == nil {
+		t.Fatalf("the replacement did not reach the table: %#v", response)
+	}
+}
+
+func (f *Fixture) CheckDocumentIdentity(t *testing.T) {
 	t.Helper()
 	var docs []*document.Document
 	for _, id := range []string{"a", "A", "a ", "é", "e", "a\x00", "a\x00b"} {
@@ -281,7 +291,7 @@ func (f *Fixture[S]) CheckDocumentIdentity(t *testing.T) {
 	}
 }
 
-func (f *Fixture[S]) CheckIDLimit(t *testing.T, limit int) {
+func (f *Fixture) CheckIDLimit(t *testing.T, limit int) {
 	t.Helper()
 	docs := []*document.Document{{ID: strings.Repeat("x", limit), Text: "max ID"}, {ID: "empty", Text: "empty metadata", Metadata: metadata.NewMap()}}
 	if err := f.Install(t.Context(), docs); err != nil {
@@ -314,7 +324,7 @@ func (f *Fixture[S]) CheckIDLimit(t *testing.T, limit int) {
 	}
 }
 
-func (f Fixture[S]) CheckPagedRanking(t *testing.T) {
+func (f Fixture) CheckPagedRanking(t *testing.T) {
 	t.Helper()
 	const count = 1030
 	docs := make([]*document.Document, count)
@@ -373,7 +383,7 @@ func (f Fixture[S]) CheckPagedRanking(t *testing.T) {
 	}
 }
 
-func (f *Fixture[S]) CheckSourceBudget(t *testing.T, sourceBytesSQL string) {
+func (f *Fixture) CheckSourceBudget(t *testing.T, sourceBytesSQL string) {
 	t.Helper()
 	ctx := t.Context()
 	docs := Documents(t, []any{1, 2, 3})

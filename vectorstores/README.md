@@ -24,18 +24,18 @@ Each directory below is an independently versioned leaf module that binds one st
 | `vectorstores/clickhouse` | Native vectors | `DeleteMatching`, `Query`, `Scan`, `Upsert` | [clickhouse](clickhouse/doc.go) |
 | `vectorstores/couchbase` | Native vectors (ranked scan only) | `DeleteMatching`, `QueryByScan`, `Upsert` | [couchbase](couchbase/doc.go) |
 | `vectorstores/elasticsearch` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [elastic](protocol/elastic/doc.go), [elasticsearch](elasticsearch/doc.go) |
-| `vectorstores/mariadb` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [mariadb](mariadb/doc.go) |
+| `vectorstores/mariadb` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [mariadb](mariadb/doc.go), [sqlstore](protocol/sqlstore/doc.go) |
 | `vectorstores/milvus` | Native vectors | `QueryByScan`, `Query`, `Upsert` | [milvus](milvus/doc.go) |
 | `vectorstores/mongodb` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [mongodb](mongodb/doc.go) |
 | `vectorstores/neo4j` | Native vectors (ranked scan only) | `DeleteMatching`, `QueryByScan`, `Upsert` | [neo4j](neo4j/doc.go) |
 | `vectorstores/opensearch` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [elastic](protocol/elastic/doc.go), [opensearch](opensearch/doc.go) |
-| `vectorstores/oracle` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [oracle](oracle/doc.go) |
+| `vectorstores/oracle` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [oracle](oracle/doc.go), [sqlstore](protocol/sqlstore/doc.go) |
 | `vectorstores/pinecone` | Native vectors | `Query`, `Upsert` | [pinecone](pinecone/doc.go) |
 | `vectorstores/postgres` | Native vectors | `Query`, `Scan`, `Upsert` | [postgres](postgres/doc.go) |
 | `vectorstores/qdrant` | Native vectors | `Query`, `Upsert` | [qdrant](qdrant/doc.go) |
 | `vectorstores/redis` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [redis](redis/doc.go) |
 | `vectorstores/s3vectors` | Native vectors | `Query`, `Scan`, `Upsert` | [s3vectors](s3vectors/doc.go) |
-| `vectorstores/tidb` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [tidb](tidb/doc.go) |
+| `vectorstores/tidb` | Native vectors | `DeleteMatching`, `QueryByScan`, `Query`, `Upsert` | [sqlstore](protocol/sqlstore/doc.go), [tidb](tidb/doc.go) |
 | `vectorstores/typesense` | Native vectors | `QueryByScan`, `Query`, `Upsert` | [typesense](typesense/doc.go) |
 | `vectorstores/vespa` | Native vectors (ranked scan only) | `DeleteMatching`, `QueryByScan`, `Upsert` | [vespa](vespa/doc.go) |
 | `vectorstores/weaviate` | Native vectors | `Query`, `Upsert` | [weaviate](weaviate/doc.go) |

@@ -3,18 +3,17 @@
 package tidb
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"slices"
 	"strings"
-	"sync"
 
 	"testing"
 	"time"
@@ -26,12 +25,21 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore/sqlstoretest"
 )
 
 type nativeFixture struct {
-	sqlstoretest.Fixture[*Store]
+	sqlstoretest.Fixture
 	schema string
+}
+
+// creationWidth is the fixture width when a test provisions its table.
+func creationWidth(create bool) vectorstore.CreateDimensions {
+	if create {
+		return 2
+	}
+	return 0
 }
 
 func newNativeFixture(t *testing.T) *nativeFixture {
@@ -50,7 +58,7 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 		}
 	})
 	schema := "scope_filter_" + strings.ToLower(rand.Text())
-	f := &nativeFixture{Fixture: sqlstoretest.Fixture[*Store]{DB: db, Table: schema + ".documents", Space: fixtureSpace, Budget: fixtureBudget(), Vector: fixtureVector}, schema: schema}
+	f := &nativeFixture{Fixture: sqlstoretest.Fixture{DB: db, Table: schema + ".documents", Space: fixtureSpace, Budget: fixtureBudget(), Vector: fixtureVector}, schema: schema}
 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
@@ -71,42 +79,59 @@ func (n *nativeFixture) config(initialize bool) StoreConfig {
 }
 
 func TestLiveMetadataFilters(t *testing.T) {
-	f := newNativeFixture(t)
-	f.CheckFilters(t)
-	t.Run("snapshot", func(t *testing.T) { nativeFilterSnapshot(t, f) })
+	newNativeFixture(t).CheckFilters(t)
 }
 
-func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
+// interrupted opens a store that runs before once, ahead of its first statement
+// carrying the given text.
+func (n *nativeFixture) interrupted(t *testing.T, params map[string]string, statement string, before func() error) (*sqlstore.Store, *sql.DB) {
 	t.Helper()
+	driverConfig, err := mysql.ParseDSN(os.Getenv("SCOPE_TIDB_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if driverConfig.Params == nil {
+		driverConfig.Params = make(map[string]string)
+	}
+	maps.Copy(driverConfig.Params, params)
+	driverConfig.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		connection, err := new(net.Dialer).DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		return &sqlstoretest.Interruption{Conn: connection, Statement: statement, Before: before}, nil
+	}
+	connector, err := mysql.NewConnector(driverConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	config := n.config(false)
+	config.DB = db
+	store, err := NewStore(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, db
+}
+
+func TestLiveScanRanksTheSnapshotItFiltered(t *testing.T) {
+	f := newNativeFixture(t)
 	docs := sqlstoretest.Documents(t, []any{7})
 	if err := f.Install(t.Context(), docs); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	budget := fixtureBudget()
-	predicate := sqlstoretest.Predicate(t, `value > 3`)
-	tx, err := f.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := f.Store.checkFilterBudget(ctx, tx, budget); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", `{"value":"7"}`, docs[0].ID); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	for matches, err := range f.Store.filterPages(ctx, tx, predicate) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		count += len(matches)
-	}
-	if count != 1 {
-		t.Fatalf("existing scan returned %d matches after the native update, want 1", count)
-	}
+	store, _ := f.interrupted(t, nil, sqlstoretest.RankingStatement, func() error {
+		_, err := f.DB.ExecContext(t.Context(), "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", []byte(`{"value":"7"}`), []byte(docs[0].ID))
+		return err
+	})
+	f.CheckSnapshot(t, store, docs[0])
 }
 
 func TestLiveDocumentIdentity(t *testing.T) {
@@ -184,7 +209,7 @@ func TestLiveSchemaRejectsCompetingIdentity(t *testing.T) {
 			if _, err := f.DB.ExecContext(t.Context(), "DROP TABLE "+f.Table); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.DB.ExecContext(t.Context(), "CREATE TABLE "+f.Table+" ("+test.columns+", embedding VECTOR(2) NOT NULL)"); err != nil {
+			if _, err := f.DB.ExecContext(t.Context(), "CREATE TABLE "+f.Table+" ("+test.columns+", embedding VECTOR(2) NOT NULL) COMMENT='"+fixtureSpace.StorageKey()+"'"); err != nil {
 				t.Fatal(err)
 			}
 			for _, initialize := range []bool{false, true} {
@@ -341,25 +366,6 @@ func TestLivePagedValidationAndDeletionAreAtomic(t *testing.T) {
 	}
 }
 
-type deletionBarrierConn struct {
-	net.Conn
-	table        string
-	beforeDelete func() error
-	once         sync.Once
-	failure      error
-}
-
-func (d *deletionBarrierConn) Write(data []byte) (int, error) {
-	const queryCommand, prepareCommand = 0x03, 0x16
-	if len(data) > 5 && (data[4] == queryCommand || data[4] == prepareCommand) && bytes.HasPrefix(data[5:], []byte("DELETE FROM "+d.table+" ")) {
-		d.once.Do(func() { d.failure = d.beforeDelete() })
-		if d.failure != nil {
-			return 0, d.failure
-		}
-	}
-	return d.Conn.Write(data)
-}
-
 func TestLiveFilteredDeletionRejectsConcurrentMetadataChanges(t *testing.T) {
 	for _, mode := range []string{"pessimistic", "optimistic"} {
 		t.Run(mode, func(t *testing.T) {
@@ -379,44 +385,13 @@ func TestLiveFilteredDeletionRejectsConcurrentMetadataChanges(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			driverConfig, err := mysql.ParseDSN(os.Getenv("SCOPE_TIDB_DSN"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if driverConfig.Params == nil {
-				driverConfig.Params = make(map[string]string)
-			}
-			driverConfig.Params["tidb_txn_mode"] = "'" + mode + "'"
 			changed := false
-			driverConfig.DialFunc = func(dialContext context.Context, network, address string) (net.Conn, error) {
-				connection, dialErr := new(net.Dialer).DialContext(dialContext, network, address)
-				if dialErr != nil {
-					return nil, dialErr
-				}
-				return &deletionBarrierConn{Conn: connection, table: f.Store.tableSQL(), beforeDelete: func() error {
-					_, updateErr := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", []byte(`{"value":"7"}`), []byte("doc-0600"))
-					changed = updateErr == nil
-					return updateErr
-				}}, nil
-			}
-			connector, err := mysql.NewConnector(driverConfig)
-			if err != nil {
-				t.Fatal(err)
-			}
-			db := sql.OpenDB(connector)
-			db.SetMaxOpenConns(1)
-			t.Cleanup(func() {
-				if closeErr := db.Close(); closeErr != nil {
-					t.Error(closeErr)
-				}
+			store, db := f.interrupted(t, map[string]string{"tidb_txn_mode": "'" + mode + "'"}, "DELETE FROM ", func() error {
+				_, updateErr := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", []byte(`{"value":"7"}`), []byte("doc-0600"))
+				changed = updateErr == nil
+				return updateErr
 			})
-			config := f.config(false)
-			config.DB = db
-			store, err := NewStore(ctx, config)
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = store.DeleteMatching(ctx, sqlstoretest.Predicate(t, `value > 3`), fixtureBudget())
+			err := store.DeleteMatching(ctx, sqlstoretest.Predicate(t, `value > 3`), fixtureBudget())
 			if err == nil || !changed || db.Stats().InUse != 0 {
 				t.Fatalf("changed metadata deletion = %v, writer ran %v, retained connections %d", err, changed, db.Stats().InUse)
 			}

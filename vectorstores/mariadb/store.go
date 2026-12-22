@@ -4,28 +4,17 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"iter"
 	"math"
-	"strconv"
-	"strings"
 
-	"github.com/Tangerg/scope/core/document"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
-	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
 // Provider is the stable backend name for host-side attribution.
 const Provider = "mariadb"
-
-const (
-	documentIDBytes       = 3072
-	requiredStorageEngine = "InnoDB"
-)
 
 const (
 	DefaultTableName       = "vector_store"
@@ -61,31 +50,20 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
-func (d DistanceMetric) encodeVector(values []float64, width int) (string, error) {
-	if err := vectorstore.RequireWidth(values, width); err != nil {
-		return "", err
-	}
-	vector := corevector.Float32(values)
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return "", fmt.Errorf("%w: mariadb float32 vector: %w", vectorstore.ErrInvalidRequest, err)
-	}
-	// VECTOR and VEC_FromText reject nonfinite float32 squared norms for
-	// every metric. Cosine also needs a positive norm for a defined distance.
+// VECTOR and VEC_FromText reject nonfinite float32 squared norms for every
+// metric. Cosine also needs a positive norm for a defined distance.
+func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) error {
 	var squaredNorm float32
 	for _, value := range vector {
 		squaredNorm += value * value
 	}
 	if math.IsInf(float64(squaredNorm), 0) {
-		return "", fmt.Errorf("%w: mariadb vector requires a finite float32 squared norm", vectorstore.ErrInvalidRequest)
+		return errors.New("requires a finite float32 squared norm")
 	}
 	if d == DistanceCosine && squaredNorm == 0 {
-		return "", fmt.Errorf("%w: mariadb cosine vector requires a positive float32 squared norm", vectorstore.ErrInvalidRequest)
+		return errors.New("cosine requires a positive float32 squared norm")
 	}
-	encoded, err := jsonv2.Marshal(vector)
-	if err != nil {
-		return "", fmt.Errorf("%w: mariadb encode vector: %w", vectorstore.ErrInvalidRequest, err)
-	}
-	return string(encoded), nil
+	return nil
 }
 
 type StoreConfig struct {
@@ -112,52 +90,10 @@ type StoreConfig struct {
 
 func (s StoreConfig) Validate() error {
 	s.applyDefaults()
-	if s.DB == nil {
-		return errors.New("mariadb: DB is required")
-	}
-	if err := s.Space.Validate(); err != nil {
-		return err
-	}
-	if err := s.CreateDimensions.Validate(); err != nil {
-		return fmt.Errorf("mariadb: CreateDimensions: %w", err)
-	}
 	if !s.DistanceMetric.Valid() {
 		return fmt.Errorf("mariadb: unsupported DistanceMetric %q", s.DistanceMetric)
 	}
-	return s.validateIdentifiers()
-}
-
-func (s StoreConfig) validateIdentifiers() error {
-	if s.SchemaName != "" {
-		if err := identifier(s.SchemaName).validate("SchemaName"); err != nil {
-			return err
-		}
-	}
-	if err := identifier(s.TableName).validate("TableName"); err != nil {
-		return err
-	}
-	columns := [...]struct {
-		role string
-		name string
-	}{
-		{role: "IDColumn", name: s.IDColumn},
-		{role: "ContentColumn", name: s.ContentColumn},
-		{role: "MetadataColumn", name: s.MetadataColumn},
-		{role: "EmbeddingColumn", name: s.EmbeddingColumn},
-	}
-	owners := make(map[string]string, len(columns))
-	for _, column := range columns {
-		if err := identifier(column.name).validate(column.role); err != nil {
-			return err
-		}
-		// MariaDB column identity is case insensitive, even when quoted.
-		identity := strings.ToLower(column.name)
-		if owner, exists := owners[identity]; exists {
-			return fmt.Errorf("mariadb: %s and %s must name distinct columns", owner, column.role)
-		}
-		owners[identity] = column.role
-	}
-	return nil
+	return s.store().Validate()
 }
 
 func (s *StoreConfig) applyDefaults() {
@@ -169,472 +105,31 @@ func (s *StoreConfig) applyDefaults() {
 	s.DistanceMetric = cmp.Or(s.DistanceMetric, DefaultDistanceMetric)
 }
 
-var (
-	_ vectorstore.Upserter  = (*Store)(nil)
-	_ vectorstore.Querier   = (*Store)(nil)
-	_ vectorstore.IDDeleter = (*Store)(nil)
-)
-
-type Store struct {
-	db              *sql.DB
-	schemaName      identifier
-	tableName       identifier
-	idColumn        identifier
-	contentColumn   identifier
-	metadataColumn  identifier
-	embeddingColumn identifier
-	space           vectorstore.SpaceID
-	distanceMetric  DistanceMetric
-	binding         nativeBinding
+// store expects applied defaults.
+func (s StoreConfig) store() sqlstore.StoreConfig {
+	names := sqlstore.Names{
+		Schema: s.SchemaName, Table: s.TableName,
+		ID: s.IDColumn, Content: s.ContentColumn, Metadata: s.MetadataColumn, Embedding: s.EmbeddingColumn,
+	}
+	return sqlstore.StoreConfig{
+		Provider: Provider,
+		DB:       s.DB,
+		Names:    names,
+		Table: table{
+			MySQLTable: sqlstore.MySQLTable{DB: s.DB, Names: names, Space: s.Space, MetadataType: storedMetadataType},
+			metric:     s.DistanceMetric,
+		},
+		Space:            s.Space,
+		CreateDimensions: s.CreateDimensions,
+	}
 }
 
-// NewStore creates the schema when requested and verifies that the table's
-// constraints preserve exact document IDs. The caller owns the database handle.
-func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
-	config.applyDefaults()
+// NewStore creates the schema and table when requested and admits the table the
+// native catalog declares. The caller owns the database handle.
+func NewStore(ctx context.Context, config StoreConfig) (*sqlstore.Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-
-	var err error
-
-	store := &Store{
-		db:              config.DB,
-		schemaName:      identifier(config.SchemaName),
-		tableName:       identifier(config.TableName),
-		idColumn:        identifier(config.IDColumn),
-		contentColumn:   identifier(config.ContentColumn),
-		metadataColumn:  identifier(config.MetadataColumn),
-		embeddingColumn: identifier(config.EmbeddingColumn),
-		space:           config.Space,
-		distanceMetric:  config.DistanceMetric,
-	}
-
-	if width, creates := config.CreateDimensions.Width(); creates {
-		if err = store.create(ctx, width); err != nil {
-			return nil, fmt.Errorf("mariadb: create store: %w", err)
-		}
-	}
-	if err = store.validateIdentitySchema(ctx); err != nil {
-		return nil, fmt.Errorf("mariadb: open store: %w", err)
-	}
-	if store.binding, err = store.readBinding(ctx); err != nil {
-		return nil, err
-	}
-	if err := config.CreateDimensions.Admit(store.binding.dimensions); err != nil {
-		return nil, fmt.Errorf("mariadb: %w", err)
-	}
-	return store, nil
-}
-
-func (s *Store) tableSQL() string {
-	if s.schemaName == "" {
-		return s.tableName.sql()
-	}
-	return s.schemaName.sql() + "." + s.tableName.sql()
-}
-
-func (s *Store) create(ctx context.Context, dimensions int) error {
-	if s.schemaName != "" {
-		if _, err := s.db.ExecContext(ctx,
-			fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", s.schemaName.sql())); err != nil {
-			return fmt.Errorf("create schema %s: %w", s.schemaName.sql(), err)
-		}
-	}
-
-	if _, err := s.db.ExecContext(ctx, s.createTableStatement(dimensions)); err != nil {
-		return fmt.Errorf("create table %s: %w", s.tableSQL(), err)
-	}
-	return nil
-}
-
-func (s *Store) validateIdentitySchema(ctx context.Context) (err error) {
-	const database = "COALESCE(NULLIF(?, ''), DATABASE())"
-	const columnNotNullable = "NO"
-	var dataType, nullable, engine string
-	var length sql.NullInt64
-	err = s.db.QueryRowContext(ctx,
-		"SELECT c.DATA_TYPE, c.CHARACTER_MAXIMUM_LENGTH, c.IS_NULLABLE, t.ENGINE FROM information_schema.COLUMNS AS c JOIN information_schema.TABLES AS t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME WHERE c.TABLE_SCHEMA = "+database+" AND c.TABLE_NAME = ? AND c.COLUMN_NAME = ?",
-		string(s.schemaName), string(s.tableName), string(s.idColumn)).Scan(&dataType, &length, &nullable, &engine)
-	if err != nil {
-		return fmt.Errorf("read document ID schema: %w", err)
-	}
-	if !strings.EqualFold(dataType, documentIDType) || !length.Valid || length.Int64 != documentIDBytes || nullable != columnNotNullable {
-		return fmt.Errorf("document ID column must be %s(%d) NOT NULL; rebuild the table", documentIDType, documentIDBytes)
-	}
-	if engine != requiredStorageEngine {
-		return errors.New("filter transactions require an InnoDB table; rebuild the table")
-	}
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT INDEX_NAME, COLUMN_NAME, SEQ_IN_INDEX, SUB_PART FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = "+database+" AND TABLE_NAME = ? AND NON_UNIQUE = 0",
-		string(s.schemaName), string(s.tableName))
-	if err != nil {
-		return fmt.Errorf("read document identity constraints: %w", err)
-	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
-	}()
-	primary := false
-	for rows.Next() {
-		var name, column string
-		var ordinal int
-		var prefix sql.NullInt64
-		if err := rows.Scan(&name, &column, &ordinal, &prefix); err != nil {
-			return fmt.Errorf("read document identity constraint: %w", err)
-		}
-		if !strings.EqualFold(column, string(s.idColumn)) || ordinal != 1 || prefix.Valid {
-			return errors.New("unique constraints must use the entire document ID as their sole key; rebuild the table")
-		}
-		primary = primary || name == primaryIndexName
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read document identity constraints: %w", err)
-	}
-	if !primary {
-		return errors.New("document ID must be the sole primary key; rebuild the table")
-	}
-	return nil
-}
-
-// The native vector index can omit existing rows after replacement. Reading
-// the primary table keeps that projection out of document visibility, including
-// tables provisioned externally with a vector index.
-func (s *Store) searchStatement(wherePart string) string {
-	return fmt.Sprintf(
-		`SELECT %s, %s, %s, vec_distance_%s(%s, VEC_FromText(?)) AS distance `+
-			`FROM %s FORCE INDEX(PRIMARY) WHERE 1=1%s ORDER BY distance ASC, %s ASC LIMIT ?`,
-		s.idColumn.sql(), s.contentColumn.sql(), s.metadataColumn.sql(),
-		s.distanceMetric, s.embeddingColumn.sql(),
-		s.tableSQL(), wherePart, s.idColumn.sql(),
-	)
-}
-
-// The identity column type this store creates and later admits, and the name
-// information_schema reports for a primary key; DATA_TYPE is lower case.
-const (
-	documentIDType   = "VARBINARY"
-	primaryIndexName = "PRIMARY"
-)
-
-func (s *Store) createTableStatement(dimensions int) string {
-	return fmt.Sprintf(
-		`CREATE TABLE IF NOT EXISTS %s (
-			%s %s(%d) NOT NULL PRIMARY KEY,
-			%s TEXT,
-			%s JSON,
-			%s VECTOR(%d) NOT NULL
-		) ENGINE=%s DEFAULT CHARACTER SET %s COMMENT='%s'`,
-		s.tableSQL(),
-		s.idColumn.sql(), documentIDType, documentIDBytes,
-		s.contentColumn.sql(),
-		s.metadataColumn.sql(),
-		s.embeddingColumn.sql(), dimensions, requiredStorageEngine, nativeTextCharset, s.space.StorageKey(),
-	)
-}
-
-func (s *Store) readBinding(ctx context.Context) (nativeBinding, error) {
-	var marker, shape string
-	binding := nativeBinding{content: nativeTextColumn{name: string(s.contentColumn)}, metadata: nativeTextColumn{name: string(s.metadataColumn)}}
-	const query = `SELECT t.TABLE_COMMENT, v.COLUMN_TYPE,
-c.DATA_TYPE, c.CHARACTER_SET_NAME, c.CHARACTER_OCTET_LENGTH,
-m.DATA_TYPE, m.CHARACTER_SET_NAME, m.CHARACTER_OCTET_LENGTH
-FROM information_schema.TABLES t
-JOIN information_schema.COLUMNS v ON v.TABLE_SCHEMA = t.TABLE_SCHEMA AND v.TABLE_NAME = t.TABLE_NAME
-JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME
-JOIN information_schema.COLUMNS m ON m.TABLE_SCHEMA = t.TABLE_SCHEMA AND m.TABLE_NAME = t.TABLE_NAME
-WHERE t.TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE()) AND t.TABLE_NAME = ?
-AND v.COLUMN_NAME = ? AND c.COLUMN_NAME = ? AND m.COLUMN_NAME = ?`
-	err := s.db.QueryRowContext(ctx, query, string(s.schemaName), string(s.tableName), string(s.embeddingColumn), string(s.contentColumn), string(s.metadataColumn)).Scan(
-		&marker, &shape,
-		&binding.content.dataType, &binding.content.charset, &binding.content.maxBytes,
-		&binding.metadata.dataType, &binding.metadata.charset, &binding.metadata.maxBytes,
-	)
-	if err != nil {
-		return nativeBinding{}, err
-	}
-	if marker != s.space.StorageKey() {
-		return nativeBinding{}, vectorstore.ErrIncompatibleSpace
-	}
-	if err = binding.content.validate(); err != nil {
-		return nativeBinding{}, err
-	}
-	if err = binding.metadata.validate(); err != nil {
-		return nativeBinding{}, err
-	}
-	width, ok := strings.CutPrefix(strings.ToLower(shape), "vector(")
-	if !ok {
-		return nativeBinding{}, errors.New("mariadb: requires a fixed native vector width")
-	}
-	width, ok = strings.CutSuffix(width, ")")
-	if !ok {
-		return nativeBinding{}, errors.New("mariadb: invalid native vector type")
-	}
-	dim, err := strconv.Atoi(width)
-	if err != nil || dim <= 0 {
-		return nativeBinding{}, errors.New("mariadb: invalid native vector width")
-	}
-	binding.dimensions = dim
-	return binding, nil
-}
-
-func (s *Store) Space() vectorstore.SpaceID { return s.space }
-
-func (s *Store) CheckDocument(doc *document.Document) error {
-	_, err := s.encodeFacts(doc)
-	return err
-}
-
-func (s *Store) encodeFacts(doc *document.Document) ([]byte, error) {
-	if len(doc.ID) > documentIDBytes {
-		return nil, fmt.Errorf("%w: document ID exceeds %d bytes", vectorstore.ErrInvalidDocument, documentIDBytes)
-	}
-	if err := s.binding.content.checkBytes(len(doc.Text)); err != nil {
-		return nil, err
-	}
-	return s.binding.encodeMetadata(doc)
-}
-
-func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
-	return sqlstore.Upsert(ctx, s.db, s.upsertStatement(), s.space, batch, s.encodeRecord)
-}
-
-func (s *Store) encodeRecord(_ context.Context, record vectorstore.Record) (sqlstore.Values, error) {
-	doc := record.Document
-	metaJSON, err := s.encodeFacts(doc)
-	if err != nil {
-		return sqlstore.Values{}, err
-	}
-	vectorJSON, err := s.distanceMetric.encodeVector(record.Values, s.binding.dimensions)
-	if err != nil {
-		return sqlstore.Values{}, err
-	}
-	return sqlstore.Values{Content: doc.Text, Metadata: metaJSON, Vector: vectorJSON}, nil
-}
-
-func (s *Store) upsertStatement() string {
-	return fmt.Sprintf(
-		`INSERT INTO %s (%s, %s, %s, %s) VALUES (?, ?, ?, VEC_FromText(?)) `+
-			`ON DUPLICATE KEY UPDATE %s = VALUES(%s), %s = VALUES(%s), %s = VALUES(%s)`,
-		s.tableSQL(), s.idColumn.sql(), s.contentColumn.sql(), s.metadataColumn.sql(), s.embeddingColumn.sql(),
-		s.contentColumn.sql(), s.contentColumn.sql(),
-		s.metadataColumn.sql(), s.metadataColumn.sql(),
-		s.embeddingColumn.sql(), s.embeddingColumn.sql(),
-	)
-}
-
-func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
-	if !options.Filter.IsZero() {
-		return vectorstore.ErrUnsupportedFilter
-	}
-	return options.RequireMode(vectorstore.SearchModeSemantic)
-}
-
-func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
-	if err := q.ValidateFor(s.space); err != nil {
-		return nil, err
-	}
-	if err := s.CheckOptions(q.Options); err != nil {
-		return nil, err
-	}
-	return s.rank(ctx, q, nil)
-}
-
-func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := q.ValidateFor(s.space); err != nil {
-		return nil, err
-	}
-	if q.Options.Filter.IsZero() {
-		return nil, filter.ErrMissingPredicate
-	}
-	if err := budget.Validate(); err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
-	defer cancel()
-	return s.rank(ctx, q, &budget)
-}
-
-// rank expects a request its entry point already validated for this store.
-func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
-		return nil, fmt.Errorf("mariadb: rank query: %w", err)
-	}
-	encoded, err := s.distanceMetric.encodeVector(request.Values, s.binding.dimensions)
-	if err != nil {
-		return nil, err
-	}
-	var ranked []sqlstore.Ranked
-	if budget == nil {
-		ranked, err = s.searchRows(ctx, nil, request, encoded, nil)
-	} else {
-		ranked, err = s.rankFiltered(ctx, request, encoded, *budget)
-	}
-	if err != nil {
-		return nil, err
-	}
-	results := make([]vectorstore.SearchResult, len(ranked))
-	for index, candidate := range ranked {
-		results[index] = candidate.Result
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-// rankFiltered ranks the filter matches page by page inside one read-only
-// transaction, so every page ranks against the snapshot the filter scanned.
-func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, vector string, budget vectorstore.ScanBudget) ([]sqlstore.Ranked, error) {
-	var ranked []sqlstore.Ranked
-	err := sqlstore.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, func(transaction *sql.Tx) error {
-		if err := s.checkFilterBudget(ctx, transaction, budget); err != nil {
-			return err
-		}
-		for matches, pageErr := range s.filterPages(ctx, transaction, request.Options.Filter) {
-			if pageErr != nil {
-				return pageErr
-			}
-			candidates, queryErr := s.searchRows(ctx, transaction, request, vector, matches)
-			if queryErr != nil {
-				return queryErr
-			}
-			ranked = sqlstore.MergeNearest(ranked, candidates, request.Options.ResultLimit())
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return ranked, nil
-}
-
-func (s *Store) searchRows(ctx context.Context, transaction *sql.Tx, request *vectorstore.Query, vector string, ids []any) (results []sqlstore.Ranked, err error) {
-	where := ""
-	if len(ids) > 0 {
-		where = " AND " + s.idColumn.sql() + " IN (" + strings.Repeat("?, ", len(ids)-1) + "?)"
-	}
-	args := []any{vector}
-	args = append(args, ids...)
-	args = append(args, request.Options.ResultLimit())
-	var rows *sql.Rows
-	if transaction == nil {
-		rows, err = s.db.QueryContext(ctx, s.searchStatement(where), args...)
-	} else {
-		rows, err = transaction.QueryContext(ctx, s.searchStatement(where), args...)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("mariadb: query %s: %w", s.tableSQL(), err)
-	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
-	}()
-	for rows.Next() {
-		var id string
-		var content, raw sql.NullString
-		var distance float64
-		if err := rows.Scan(&id, &content, &raw, &distance); err != nil {
-			return nil, fmt.Errorf("mariadb: scan row: %w", err)
-		}
-		score := s.distanceMetric.score(distance)
-		if err := score.Validate(); err != nil {
-			return nil, fmt.Errorf("mariadb: distance for %q: %w", id, err)
-		}
-		doc := &document.Document{ID: id, Text: content.String}
-		if raw.Valid {
-			if err := doc.UnmarshalStoredMetadata([]byte(raw.String)); err != nil {
-				return nil, fmt.Errorf("mariadb: unmarshal metadata for %s: %w", id, err)
-			}
-		}
-		if err := vectorstore.ValidateDocument(doc); err != nil {
-			return nil, fmt.Errorf("mariadb: invalid native document %q: %w", id, err)
-		}
-		if score < request.Options.MinScore {
-			continue
-		}
-		results = append(results, sqlstore.Ranked{Result: vectorstore.SearchResult{Document: doc, Score: score}, Distance: distance})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("mariadb: read rows: %w", err)
-	}
-	return results, nil
-}
-
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if budgetErr := budget.Validate(); budgetErr != nil {
-		return budgetErr
-	}
-	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
-	defer cancel()
-	if validateErr := predicate.Validate(); validateErr != nil {
-		return fmt.Errorf("mariadb.Store.DeleteMatching: %w", validateErr)
-	}
-	return sqlstore.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, func(transaction *sql.Tx) error {
-		if err := s.checkFilterBudget(ctx, transaction, budget); err != nil {
-			return err
-		}
-		return sqlstore.DeleteMatches(s.filterPages(ctx, transaction, predicate), func(ids []any) error {
-			return s.deleteInTransaction(ctx, transaction, ids)
-		})
-	})
-}
-
-func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
-	ids, err := vectorstore.DistinctIDs(ids)
-	if err != nil {
-		return err
-	}
-	args := make([]any, len(ids))
-	for index, id := range ids {
-		args[index] = []byte(id)
-	}
-	return s.deleteInTransaction(ctx, nil, args)
-}
-
-func (s *Store) deleteInTransaction(ctx context.Context, transaction *sql.Tx, ids []any) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	statement := "DELETE FROM " + s.tableSQL() + " WHERE " + s.idColumn.sql() + " IN (" + strings.Repeat("?, ", len(ids)-1) + "?)"
-	var err error
-	if transaction == nil {
-		_, err = s.db.ExecContext(ctx, statement, ids...)
-	} else {
-		_, err = transaction.ExecContext(ctx, statement, ids...)
-	}
-	if err != nil {
-		return fmt.Errorf("mariadb: delete by IDs from %s: %w", s.tableSQL(), err)
-	}
-	return nil
-}
-
-func (s *Store) filterPages(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate) iter.Seq2[[]any, error] {
-	query := func(lastID []byte, limit int) (*sql.Rows, error) {
-		statement := "SELECT " + s.idColumn.sql() + ", COALESCE(" + s.metadataColumn.sql() + ", 'null') FROM " + s.tableSQL() + " FORCE INDEX(PRIMARY)"
-		var args []any
-		if lastID != nil {
-			statement += " WHERE " + s.idColumn.sql() + " > ?"
-			args = append(args, lastID)
-		}
-		statement += " ORDER BY " + s.idColumn.sql() + " ASC LIMIT ?"
-		args = append(args, limit)
-		return transaction.QueryContext(ctx, statement, args...)
-	}
-	return sqlstore.MatchPages(predicate, query, func(id, _ []byte) any { return id })
-}
-
-func (s *Store) checkFilterBudget(ctx context.Context, transaction *sql.Tx, budget vectorstore.ScanBudget) error {
-	var allowed int
-	statement := fmt.Sprintf("SELECT CASE WHEN COUNT(*)<=? AND COALESCE(SUM(n),0)<=? THEN 1 ELSE 0 END FROM (SELECT OCTET_LENGTH(%s)+COALESCE(OCTET_LENGTH(%s),0) AS n FROM %s LIMIT ?) AS bounded", s.idColumn.sql(), s.metadataColumn.sql(), s.tableSQL())
-	if err := transaction.QueryRowContext(ctx, statement, budget.MaxRecords, budget.MaxBytes, budget.MaxRecords+1).Scan(&allowed); err != nil {
-		return err
-	}
-	if allowed != 1 {
-		return vectorstore.ErrScanBudget
-	}
-	return nil
+	config.applyDefaults()
+	return sqlstore.NewStore(ctx, config.store())
 }

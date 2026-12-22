@@ -4,30 +4,15 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
-	"iter"
-	"strconv"
 	"strings"
 
-	oratypes "github.com/sijms/go-ora/v3/types"
-
-	"github.com/Tangerg/scope/core/document"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
-	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
-// The column types this store creates and later admits from the catalog.
-const (
-	documentIDBytes     = 2000
-	contentCharacterSet = "AL32UTF8"
-	documentIDType      = "RAW"
-	contentColumnType   = "CLOB"
-	metadataColumnType  = "BLOB"
-)
+const contentCharacterSet = "AL32UTF8"
 
 // Provider is the stable backend name for host-side attribution.
 const Provider = "oracle"
@@ -81,6 +66,15 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
+// Cosine compares directions, and a zero vector has none; stored once, it
+// would leave every cosine ranking of the table with an undefined distance.
+func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) error {
+	if d == DistanceCosine {
+		return vector.ValidateDirection()
+	}
+	return nil
+}
+
 type StoreConfig struct {
 	// DB must be a *sql.DB built from github.com/sijms/go-ora/v3 pointed at
 	// an Oracle 23ai instance.
@@ -104,47 +98,10 @@ type StoreConfig struct {
 
 func (s StoreConfig) Validate() error {
 	s.applyDefaults()
-	if s.DB == nil {
-		return errors.New("oracle: DB is required")
-	}
-	if err := s.Space.Validate(); err != nil {
-		return err
-	}
-	if err := s.CreateDimensions.Validate(); err != nil {
-		return fmt.Errorf("oracle: CreateDimensions: %w", err)
-	}
 	if !s.DistanceMetric.Valid() {
 		return fmt.Errorf("oracle: unsupported DistanceMetric %q", s.DistanceMetric)
 	}
-	return s.validateIdentifiers()
-}
-
-func (s StoreConfig) validateIdentifiers() error {
-	if s.SchemaName != "" {
-		if err := identifier(s.SchemaName).validate("SchemaName"); err != nil {
-			return err
-		}
-	}
-	if err := identifier(s.TableName).validate("TableName"); err != nil {
-		return err
-	}
-	columns := [...]struct{ role, name string }{
-		{"IDColumn", s.IDColumn}, {"ContentColumn", s.ContentColumn},
-		{"MetadataColumn", s.MetadataColumn}, {"EmbeddingColumn", s.EmbeddingColumn},
-	}
-	owners := make(map[string]string, len(columns))
-	for _, column := range columns {
-		id := identifier(column.name)
-		if err := id.validate(column.role); err != nil {
-			return err
-		}
-		key := id.name()
-		if previous, exists := owners[key]; exists {
-			return fmt.Errorf("oracle: %s and %s must name distinct columns", previous, column.role)
-		}
-		owners[key] = column.role
-	}
-	return nil
+	return s.store().Validate()
 }
 
 func (s *StoreConfig) applyDefaults() {
@@ -156,557 +113,50 @@ func (s *StoreConfig) applyDefaults() {
 	s.DistanceMetric = cmp.Or(s.DistanceMetric, DefaultDistanceMetric)
 }
 
-var (
-	_ vectorstore.Upserter  = (*Store)(nil)
-	_ vectorstore.Querier   = (*Store)(nil)
-	_ vectorstore.IDDeleter = (*Store)(nil)
-)
-
-type Store struct {
-	db              *sql.DB
-	schemaName      identifier
-	tableName       identifier
-	idColumn        identifier
-	contentColumn   identifier
-	metadataColumn  identifier
-	embeddingColumn identifier
-	space           vectorstore.SpaceID
-	distanceMetric  DistanceMetric
-	dimensions      int
+// store expects applied defaults.
+func (s StoreConfig) store() sqlstore.StoreConfig {
+	names := sqlstore.Names{
+		Schema: s.SchemaName, Table: s.TableName,
+		ID: s.IDColumn, Content: s.ContentColumn, Metadata: s.MetadataColumn, Embedding: s.EmbeddingColumn,
+	}
+	return sqlstore.StoreConfig{
+		Provider:         Provider,
+		DB:               s.DB,
+		Names:            names,
+		Table:            table{db: s.DB, names: names.Map(strings.ToUpper), space: s.Space, metric: s.DistanceMetric},
+		Space:            s.Space,
+		CreateDimensions: s.CreateDimensions,
+	}
 }
 
-// NewStore creates the table when requested and verifies the storage
-// contract. The host owns the database handle. An omitted schema is bound to
-// the connection's current schema at construction.
-func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
-	config.applyDefaults()
+// NewStore creates the table when requested and admits the table the native
+// catalog declares. The caller owns the database handle. An omitted schema is
+// bound to the connection's current schema at construction.
+func NewStore(ctx context.Context, config StoreConfig) (*sqlstore.Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-
-	var err error
-
+	config.applyDefaults()
 	if config.SchemaName == "" {
-		if err = config.DB.QueryRowContext(ctx, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL").Scan(&config.SchemaName); err != nil {
+		if err := config.DB.QueryRowContext(ctx, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL").Scan(&config.SchemaName); err != nil {
 			return nil, fmt.Errorf("oracle: read current schema: %w", err)
 		}
-		if err = identifier(config.SchemaName).validate("current schema"); err != nil {
-			return nil, err
-		}
 	}
-
-	store := &Store{
-		db:              config.DB,
-		schemaName:      identifier(config.SchemaName),
-		tableName:       identifier(config.TableName),
-		idColumn:        identifier(config.IDColumn),
-		contentColumn:   identifier(config.ContentColumn),
-		metadataColumn:  identifier(config.MetadataColumn),
-		embeddingColumn: identifier(config.EmbeddingColumn),
-		space:           config.Space,
-		distanceMetric:  config.DistanceMetric,
-	}
-
-	if err = store.requireContentCharacterSet(ctx); err != nil {
+	if err := requireContentCharacterSet(ctx, config.DB); err != nil {
 		return nil, err
 	}
-	if width, creates := config.CreateDimensions.Width(); creates {
-		if _, err = store.db.ExecContext(ctx, store.createTableStatement(width)); err != nil {
-			return nil, fmt.Errorf("oracle: create table %s: %w", store.tableSQL(), err)
-		}
-	}
-	if err = store.validateSchema(ctx); err != nil {
-		return nil, fmt.Errorf("oracle: open store: %w", err)
-	}
-	if store.dimensions, err = store.readBinding(ctx); err != nil {
-		return nil, err
-	}
-	if err := config.CreateDimensions.Admit(store.dimensions); err != nil {
-		return nil, fmt.Errorf("oracle: %w", err)
-	}
-	return store, nil
+	return sqlstore.NewStore(ctx, config.store())
 }
 
-func (s *Store) tableSQL() string {
-	return s.schemaName.sql() + "." + s.tableName.sql()
-}
-
-func (s *Store) createTableStatement(dimensions int) string {
-	return fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
-		%s %s(%d) NOT NULL PRIMARY KEY,
-		%s %s NOT NULL,
-		%s %s NOT NULL,
-		%s VECTOR(%d, FLOAT32) NOT NULL,
-CONSTRAINT %s CHECK (1=1)
-	)`, s.tableSQL(), s.idColumn.sql(), documentIDType, documentIDBytes, s.contentColumn.sql(), contentColumnType, s.metadataColumn.sql(), metadataColumnType, s.embeddingColumn.sql(), dimensions, identifier(s.space.StorageKey()).sql())
-}
-
-// Oracle catalog vocabulary for the admitted table shape.
-const (
-	columnNotNullable       = "N"
-	constraintStatusEnabled = "ENABLED"
-	constraintValidated     = "VALIDATED"
-	constraintPrimaryKey    = "P"
-)
-
-func (s *Store) validateSchema(ctx context.Context) error {
-	if err := s.validateColumns(ctx); err != nil {
-		return err
-	}
-	if err := s.requireIdentityConstraints(ctx); err != nil {
-		return err
-	}
-	return s.requireIdentityIndexes(ctx)
-}
-
-// catalogColumn is one column as ALL_TAB_COLUMNS reports it.
-type catalogColumn struct {
-	dataType string
-	length   int
-	nullable string
-}
-
-func (s *Store) readColumn(ctx context.Context, column identifier) (catalogColumn, error) {
-	const query = "SELECT DATA_TYPE, DATA_LENGTH, NULLABLE FROM ALL_TAB_COLUMNS WHERE OWNER = :1 AND TABLE_NAME = :2 AND COLUMN_NAME = :3"
-	var c catalogColumn
-	err := s.db.QueryRowContext(ctx, query, s.schemaName.name(), s.tableName.name(), column.name()).Scan(&c.dataType, &c.length, &c.nullable)
-	return c, err
-}
-
-func (s *Store) validateColumns(ctx context.Context) error {
-	id, err := s.readColumn(ctx, s.idColumn)
-	if err != nil {
-		return fmt.Errorf("read document ID schema: %w", err)
-	}
-	if id.dataType != documentIDType || id.length != documentIDBytes || id.nullable != columnNotNullable {
-		return fmt.Errorf("document ID column must be %s(%d) NOT NULL; rebuild the table", documentIDType, documentIDBytes)
-	}
-	facts, err := s.readColumn(ctx, s.metadataColumn)
-	if err != nil {
-		return fmt.Errorf("read metadata schema: %w", err)
-	}
-	if facts.dataType != metadataColumnType || facts.nullable != columnNotNullable {
-		return fmt.Errorf("metadata column must be %s NOT NULL to retain encoded JSON; rebuild the table", metadataColumnType)
-	}
-	content, err := s.readColumn(ctx, s.contentColumn)
-	if err != nil {
-		return fmt.Errorf("read content schema: %w", err)
-	}
-	if content.dataType != contentColumnType || content.nullable != columnNotNullable {
-		return fmt.Errorf("content column must be %s NOT NULL; rebuild the table", contentColumnType)
-	}
-	return nil
-}
-
-// requireIdentityConstraints admits only enabled, validated primary or unique
-// constraints on the full ID, and requires the primary key among them.
-func (s *Store) requireIdentityConstraints(ctx context.Context) (err error) {
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT c.CONSTRAINT_TYPE, c.STATUS, c.VALIDATED, cc.COLUMN_NAME, cc.POSITION FROM ALL_CONSTRAINTS c JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = c.OWNER AND cc.CONSTRAINT_NAME = c.CONSTRAINT_NAME WHERE c.OWNER = :1 AND c.TABLE_NAME = :2 AND c.CONSTRAINT_TYPE IN ('P', 'U')", s.schemaName.name(), s.tableName.name())
-	if err != nil {
-		return fmt.Errorf("read document identity constraints: %w", err)
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	primary := false
-	for rows.Next() {
-		var kind, status, validated, column string
-		var position int
-		if err = rows.Scan(&kind, &status, &validated, &column, &position); err != nil {
-			return fmt.Errorf("read document identity constraint: %w", err)
-		}
-		if column != s.idColumn.name() || position != 1 || status != constraintStatusEnabled || validated != constraintValidated {
-			return errors.New("uniqueness constraints must identify a document solely by its full ID; rebuild the table")
-		}
-		primary = primary || kind == constraintPrimaryKey
-	}
-	if err = rows.Err(); err != nil {
-		return fmt.Errorf("read document identity constraints: %w", err)
-	}
-	if !primary {
-		return errors.New("document ID must be the sole primary key; rebuild the table")
-	}
-	return nil
-}
-
-func (s *Store) requireIdentityIndexes(ctx context.Context) (err error) {
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT cc.COLUMN_NAME, cc.COLUMN_POSITION FROM ALL_INDEXES i JOIN ALL_IND_COLUMNS cc ON cc.INDEX_OWNER = i.OWNER AND cc.INDEX_NAME = i.INDEX_NAME WHERE i.TABLE_OWNER = :1 AND i.TABLE_NAME = :2 AND i.UNIQUENESS = 'UNIQUE'", s.schemaName.name(), s.tableName.name())
-	if err != nil {
-		return fmt.Errorf("read document identity indexes: %w", err)
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	for rows.Next() {
-		var column string
-		var position int
-		if err = rows.Scan(&column, &position); err != nil {
-			return fmt.Errorf("read document identity index: %w", err)
-		}
-		if column != s.idColumn.name() || position != 1 {
-			return errors.New("unique indexes must identify a document solely by its full ID; rebuild the table")
-		}
-	}
-	if err = rows.Err(); err != nil {
-		return fmt.Errorf("read document identity indexes: %w", err)
-	}
-	return nil
-}
-
-func (s *Store) readBinding(ctx context.Context) (int, error) {
-	var shape string
-	err := s.db.QueryRowContext(ctx, `SELECT VECTOR_INFO FROM ALL_TAB_COLS WHERE OWNER=:1 AND TABLE_NAME=:2 AND COLUMN_NAME=:3`, s.schemaName.name(), s.tableName.name(), s.embeddingColumn.name()).Scan(&shape)
-	if err != nil {
-		return 0, err
-	}
-	var found int
-	const markerQuery = `SELECT COUNT(*) FROM ALL_CONSTRAINTS
- WHERE OWNER=:1 AND TABLE_NAME=:2 AND CONSTRAINT_TYPE='C' AND INSTR(CONSTRAINT_NAME,:3)=1
- HAVING MIN(CONSTRAINT_NAME)=:4`
-	err = s.db.QueryRowContext(ctx, markerQuery, s.schemaName.name(), s.tableName.name(),
-		identifier(vectorstore.SpaceStorageKeyPrefix).name(), identifier(s.space.StorageKey()).name()).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && found != 1 {
-		return 0, vectorstore.ErrIncompatibleSpace
-	}
-	if err != nil {
-		return 0, err
-	}
-	shape = strings.ToUpper(strings.ReplaceAll(shape, " ", ""))
-	body, ok := strings.CutPrefix(shape, "VECTOR(")
-	if !ok {
-		return 0, errors.New("oracle: invalid VECTOR_INFO")
-	}
-	body, ok = strings.CutSuffix(body, ")")
-	if !ok {
-		return 0, errors.New("oracle: invalid VECTOR_INFO")
-	}
-	fields := strings.Split(body, ",")
-	if len(fields) < 2 || len(fields) > 3 || fields[1] != "FLOAT32" || len(fields) == 3 && fields[2] != "DENSE" {
-		return 0, errors.New("oracle: requires a fixed dense FLOAT32 vector")
-	}
-	dim, err := strconv.Atoi(fields[0])
-	if err != nil || dim <= 0 {
-		return 0, errors.New("oracle: invalid native vector width")
-	}
-	return dim, nil
-}
-
-func (s *Store) requireContentCharacterSet(ctx context.Context) error {
+// CLOB uses the database character set. The driver can replace unsupported
+// runes without an error, so the native binding must guarantee lossless UTF-8.
+func requireContentCharacterSet(ctx context.Context, db *sql.DB) error {
 	var characterSet string
-	if err := s.db.QueryRowContext(ctx, `SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = 'NLS_CHARACTERSET'`).Scan(&characterSet); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = 'NLS_CHARACTERSET'`).Scan(&characterSet); err != nil {
 		return fmt.Errorf("oracle: read content character set: %w", err)
 	}
-	// CLOB uses the database character set. The driver can replace unsupported
-	// runes without an error, so the native binding must guarantee lossless UTF-8.
 	if characterSet != contentCharacterSet {
 		return fmt.Errorf("oracle: CLOB content requires database character set %s; found %q", contentCharacterSet, characterSet)
-	}
-	return nil
-}
-
-func (s *Store) Space() vectorstore.SpaceID { return s.space }
-
-func (s *Store) CheckDocument(doc *document.Document) error {
-	if len(doc.ID) > documentIDBytes {
-		return fmt.Errorf("%w: document ID exceeds %d bytes", vectorstore.ErrInvalidDocument, documentIDBytes)
-	}
-	return nil
-}
-
-func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
-	return sqlstore.Upsert(ctx, s.db, s.mergeStatement(), s.space, batch, s.encodeRecord)
-}
-
-func (s *Store) encodeRecord(ctx context.Context, record vectorstore.Record) (sqlstore.Values, error) {
-	doc := record.Document
-	if err := s.CheckDocument(doc); err != nil {
-		return sqlstore.Values{}, err
-	}
-	if err := vectorstore.RequireWidth(record.Values, s.dimensions); err != nil {
-		return sqlstore.Values{}, err
-	}
-	metaJSON, err := doc.MarshalStoredMetadata()
-	if err != nil {
-		return sqlstore.Values{}, err
-	}
-	vectorJSON, err := jsonv2.Marshal(corevector.Float32(record.Values))
-	if err != nil {
-		return sqlstore.Values{}, err
-	}
-	content, err := oratypes.NewClob(nil, ctx, doc.Text, false)
-	if err != nil {
-		return sqlstore.Values{}, err
-	}
-	facts, err := oratypes.NewBlob(nil, ctx, metaJSON)
-	if err != nil {
-		return sqlstore.Values{}, err
-	}
-	return sqlstore.Values{Content: content, Metadata: facts, Vector: string(vectorJSON)}, nil
-}
-
-func (s *Store) mergeStatement() string {
-	return fmt.Sprintf(
-		`MERGE INTO %s tgt USING (SELECT :1 AS id, :2 AS content, :3 AS metadata, TO_VECTOR(:4, *, FLOAT32) AS embedding FROM dual) src `+
-			`ON (tgt.%s = src.id) `+
-			`WHEN MATCHED THEN UPDATE SET tgt.%s = src.content, tgt.%s = src.metadata, tgt.%s = src.embedding `+
-			`WHEN NOT MATCHED THEN INSERT (tgt.%s, tgt.%s, tgt.%s, tgt.%s) VALUES (src.id, src.content, src.metadata, src.embedding)`,
-		s.tableSQL(),
-		s.idColumn.sql(),
-		s.contentColumn.sql(), s.metadataColumn.sql(), s.embeddingColumn.sql(),
-		s.idColumn.sql(), s.contentColumn.sql(), s.metadataColumn.sql(), s.embeddingColumn.sql(),
-	)
-}
-
-func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
-	if !options.Filter.IsZero() {
-		return vectorstore.ErrUnsupportedFilter
-	}
-	return options.RequireMode(vectorstore.SearchModeSemantic)
-}
-
-func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
-	if err := q.ValidateFor(s.space); err != nil {
-		return nil, err
-	}
-	if err := s.CheckOptions(q.Options); err != nil {
-		return nil, err
-	}
-	return s.rank(ctx, q, nil)
-}
-
-func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := q.ValidateFor(s.space); err != nil {
-		return nil, err
-	}
-	if q.Options.Filter.IsZero() {
-		return nil, filter.ErrMissingPredicate
-	}
-	if err := budget.Validate(); err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
-	defer cancel()
-	return s.rank(ctx, q, &budget)
-}
-
-// rank expects a request its entry point already validated for this store.
-func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
-		return nil, fmt.Errorf("oracle: rank query: %w", err)
-	}
-	if err := vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
-		return nil, err
-	}
-	vectorJSON, err := jsonv2.Marshal(corevector.Float32(request.Values))
-	if err != nil {
-		return nil, fmt.Errorf("oracle: marshal query vector: %w", err)
-	}
-	var ranked []sqlstore.Ranked
-	if budget == nil {
-		ranked, err = s.searchRows(ctx, nil, request, string(vectorJSON), nil)
-	} else {
-		ranked, err = s.rankFiltered(ctx, request, string(vectorJSON), *budget)
-	}
-	if err != nil {
-		return nil, err
-	}
-	results := make([]vectorstore.SearchResult, len(ranked))
-	for index, candidate := range ranked {
-		results[index] = candidate.Result
-	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
-		return nil, err
-	}
-	return response, nil
-}
-
-// rankFiltered ranks the filter matches page by page inside one transaction,
-// so every page ranks against the same snapshot the filter scanned.
-func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, vector string, budget vectorstore.ScanBudget) ([]sqlstore.Ranked, error) {
-	var ranked []sqlstore.Ranked
-	err := sqlstore.WithTransaction(ctx, s.db, nil, func(transaction *sql.Tx) error {
-		if err := s.prepareFilterQuery(ctx, transaction, budget); err != nil {
-			return err
-		}
-		for matches, pageErr := range s.filterPages(ctx, transaction, request.Options.Filter) {
-			if pageErr != nil {
-				return pageErr
-			}
-			candidates, queryErr := s.searchRows(ctx, transaction, request, vector, matches)
-			if queryErr != nil {
-				return queryErr
-			}
-			ranked = sqlstore.MergeNearest(ranked, candidates, request.Options.ResultLimit())
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return ranked, nil
-}
-
-func (s *Store) searchRows(ctx context.Context, transaction *sql.Tx, request *vectorstore.Query, vector string, ids [][]byte) (results []sqlstore.Ranked, err error) {
-	args := []any{vector}
-	where := ""
-	if len(ids) > 0 {
-		placeholders := make([]string, len(ids))
-		for index, id := range ids {
-			args = append(args, id)
-			placeholders[index] = ":" + strconv.Itoa(len(args))
-		}
-		where = " WHERE " + s.idColumn.sql() + " IN (" + strings.Join(placeholders, ", ") + ")"
-	}
-	args = append(args, request.Options.ResultLimit())
-	statement := fmt.Sprintf(
-		`SELECT %s, %s, %s, VECTOR_DISTANCE(%s, TO_VECTOR(:1, *, FLOAT32), %s) AS distance FROM %s%s ORDER BY distance ASC, %s ASC FETCH FIRST :%d ROWS ONLY`,
-		s.idColumn.sql(), s.contentColumn.sql(), s.metadataColumn.sql(), s.embeddingColumn.sql(), s.distanceMetric, s.tableSQL(), where, s.idColumn.sql(), len(args))
-	var rows *sql.Rows
-	if transaction == nil {
-		rows, err = s.db.QueryContext(ctx, statement, args...)
-	} else {
-		rows, err = transaction.QueryContext(ctx, statement, args...)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("oracle: query %s: %w", s.tableSQL(), err)
-	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
-	}()
-	for rows.Next() {
-		var id []byte
-		var content sql.NullString
-		var raw []byte
-		var distance float64
-		if err := rows.Scan(&id, &content, &raw, &distance); err != nil {
-			return nil, fmt.Errorf("oracle: scan row: %w", err)
-		}
-
-		score := s.distanceMetric.score(distance)
-		if err := score.Validate(); err != nil {
-			return nil, fmt.Errorf("oracle: distance for %q: %w", id, err)
-		}
-
-		doc := &document.Document{ID: string(id), Text: content.String}
-		if err := doc.UnmarshalStoredMetadata(raw); err != nil {
-			return nil, fmt.Errorf("oracle: unmarshal metadata for %s: %w", id, err)
-		}
-		if err := vectorstore.ValidateDocument(doc); err != nil {
-			return nil, fmt.Errorf("oracle: invalid native document %q: %w", id, err)
-		}
-		if score < request.Options.MinScore {
-			continue
-		}
-		results = append(results, sqlstore.Ranked{Result: vectorstore.SearchResult{Document: doc, Score: score}, Distance: distance})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("oracle: read rows: %w", err)
-	}
-	return results, nil
-}
-
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if budgetErr := budget.Validate(); budgetErr != nil {
-		return budgetErr
-	}
-	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
-	defer cancel()
-	if validateErr := predicate.Validate(); validateErr != nil {
-		return fmt.Errorf("oracle.Store.DeleteMatching: %w", validateErr)
-	}
-
-	return sqlstore.WithTransaction(ctx, s.db, nil, func(transaction *sql.Tx) error {
-		if _, err := transaction.ExecContext(ctx, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"); err != nil {
-			return fmt.Errorf("oracle: set filter transaction isolation: %w", err)
-		}
-		if _, err := transaction.ExecContext(ctx, "LOCK TABLE "+s.tableSQL()+" IN EXCLUSIVE MODE NOWAIT"); err != nil {
-			return fmt.Errorf("oracle: lock documents for filtered deletion: %w", err)
-		}
-		if err := s.checkFilterBudget(ctx, transaction, budget); err != nil {
-			return err
-		}
-		return sqlstore.DeleteMatches(s.filterPages(ctx, transaction, predicate), func(ids [][]byte) error {
-			return s.deleteMatches(ctx, transaction, ids)
-		})
-	})
-}
-
-func (s *Store) deleteMatches(ctx context.Context, transaction *sql.Tx, ids [][]byte) error {
-	placeholders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for index, id := range ids {
-		placeholders[index] = ":" + strconv.Itoa(index+1)
-		args[index] = id
-	}
-	result, execErr := transaction.ExecContext(ctx, "DELETE FROM "+s.tableSQL()+" WHERE "+s.idColumn.sql()+" IN ("+strings.Join(placeholders, ", ")+")", args...)
-	if execErr != nil {
-		return fmt.Errorf("oracle: delete matching documents: %w", execErr)
-	}
-	count, countErr := result.RowsAffected()
-	if countErr != nil {
-		return fmt.Errorf("oracle: read matching deletion count: %w", countErr)
-	}
-	if count != int64(len(ids)) {
-		return fmt.Errorf("oracle: matching documents changed during deletion: deleted %d of %d snapshot documents", count, len(ids))
-	}
-	return nil
-}
-
-func (s *Store) DeleteIDs(ctx context.Context, ids []string) (err error) {
-	ids, err = vectorstore.DistinctIDs(ids)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
-
-	placeholders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		placeholders[i] = ":" + strconv.Itoa(i+1)
-		args[i] = []byte(id)
-	}
-
-	stmt := fmt.Sprintf("DELETE FROM %s WHERE %s IN (%s)",
-		s.tableSQL(), s.idColumn.sql(), strings.Join(placeholders, ", "))
-	if _, err = s.db.ExecContext(ctx, stmt, args...); err != nil {
-		return fmt.Errorf("oracle: delete by ids from %s: %w", s.tableSQL(), err)
-	}
-	return nil
-}
-
-func (s *Store) filterPages(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate) iter.Seq2[[][]byte, error] {
-	query := func(lastID []byte, limit int) (*sql.Rows, error) {
-		statement := "SELECT " + s.idColumn.sql() + ", " + s.metadataColumn.sql() + " FROM " + s.tableSQL()
-		var args []any
-		if lastID != nil {
-			statement += " WHERE " + s.idColumn.sql() + " > :1"
-			args = append(args, lastID)
-		}
-		args = append(args, limit)
-		statement += " ORDER BY " + s.idColumn.sql() + " ASC FETCH FIRST :" + strconv.Itoa(len(args)) + " ROWS ONLY"
-		return transaction.QueryContext(ctx, statement, args...)
-	}
-	return sqlstore.MatchPages(predicate, query, func(id, _ []byte) []byte { return id })
-}
-
-// go-ora cannot set isolation through TxOptions. A serializable query keeps
-// ranking on its snapshot. Deletion locks the table under READ COMMITTED to
-// avoid ORA-08177 conflicts on unchanged rows.
-func (s *Store) prepareFilterQuery(ctx context.Context, transaction *sql.Tx, budget vectorstore.ScanBudget) error {
-	if _, err := transaction.ExecContext(ctx, "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"); err != nil {
-		return fmt.Errorf("oracle: set filter transaction isolation: %w", err)
-	}
-	return s.checkFilterBudget(ctx, transaction, budget)
-}
-
-func (s *Store) checkFilterBudget(ctx context.Context, transaction *sql.Tx, budget vectorstore.ScanBudget) error {
-	var allowed int
-	statement := fmt.Sprintf("SELECT CASE WHEN COUNT(*)<=:1 AND COALESCE(SUM(n),0)<=:2 THEN 1 ELSE 0 END FROM (SELECT UTL_RAW.LENGTH(%s)+COALESCE(DBMS_LOB.GETLENGTH(%s),0) n FROM %s FETCH FIRST :3 ROWS ONLY)", s.idColumn.sql(), s.metadataColumn.sql(), s.tableSQL())
-	if err := transaction.QueryRowContext(ctx, statement, budget.MaxRecords, budget.MaxBytes, budget.MaxRecords+1).Scan(&allowed); err != nil {
-		return err
-	}
-	if allowed != 1 {
-		return vectorstore.ErrScanBudget
 	}
 	return nil
 }
