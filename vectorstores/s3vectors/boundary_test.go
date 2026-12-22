@@ -33,7 +33,7 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 			}
 		})
 	}
-	for _, test := range []string{"data type", "metric", "missing metadata configuration", "filterable content", "unknown nonfilterable key", "legacy record", "key projection", "vector width", "bad Core JSON"} {
+	for _, test := range []string{"data type", "metric", "missing metadata configuration", "filterable content", "unknown nonfilterable key", "legacy record", "bad Core JSON"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t, &document.Document{ID: "first", Text: "text"}, &document.Document{ID: "late", Text: "text"})
 			switch test {
@@ -49,28 +49,17 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 				fixture.index["metadataConfiguration"] = map[string]any{"nonFilterableMetadataKeys": []string{"scope_content", "scope_metadata", "extra"}}
 			case "legacy record":
 				fixture.records[1].Metadata = json.RawMessage(`{"scope_content":"text","tenant":"old"}`)
-			case "key projection":
-				fixture.records[1].Metadata = json.RawMessage(`{"scope_id":"other","scope_content":"text","scope_metadata":"{}"}`)
-			case "vector width":
-				fixture.records[1].Data.Vector = []float32{1}
 			case "bad Core JSON":
-				fixture.records[1].Metadata = json.RawMessage(`{"scope_id":"late","scope_content":"text","scope_metadata":"{]"}`)
+				fixture.records[1].Metadata = json.RawMessage(`{"scope_content":"text","scope_metadata":"{]"}`)
 			}
 			config := fixture.config()
 			store, err := NewStore(t.Context(), config)
 			switch test {
-			case "legacy record", "key projection", "vector width", "bad Core JSON":
+			case "legacy record", "bad Core JSON":
 				if err != nil || !slices.Equal(fixture.paths, []string{"/GetIndex"}) {
 					t.Fatalf("construction read stored vectors: %v", err)
 				}
-				options := vectorstore.SearchOptions{}
-				if test == "vector width" {
-					if docs, scanErr := store.Scan(t.Context(), vectorstore.ScanRequest{Budget: scanBudget()}); scanErr == nil || docs != nil {
-						t.Fatal("invalid vector width accepted")
-					}
-					return
-				}
-				response, searchErr := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: options})
+				response, searchErr := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")})
 				if searchErr == nil || response != nil {
 					t.Fatalf("invalid returned vector accepted: %v, %v", response, searchErr)
 				}
@@ -84,7 +73,7 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 }
 
 func TestSearchPreflightRunsBeforeModelAndNativeTopK(t *testing.T) {
-	for _, test := range []string{"predicate", "malformed late record", "invalid width"} {
+	for _, test := range []string{"predicate", "malformed late record"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t, &document.Document{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]int{"value": 42})})
 			config := fixture.config()
@@ -99,10 +88,8 @@ func TestSearchPreflightRunsBeforeModelAndNativeTopK(t *testing.T) {
 			switch test {
 			case "malformed late record":
 				row := fixture.record(&document.Document{ID: "late", Text: "text"}, .5)
-				row.Metadata = json.RawMessage(`{"scope_id":"late","scope_content":"text","scope_metadata":"{]"}`)
+				row.Metadata = json.RawMessage(`{"scope_content":"text","scope_metadata":"{]"}`)
 				fixture.records = append(fixture.records, row)
-			case "invalid width":
-				fixture.records[0].Data.Vector = []float32{1}
 			}
 			response, err := store.Scan(t.Context(), vectorstore.ScanRequest{Filter: predicate, Budget: scanBudget()})
 			if err == nil || response != nil || len(fixture.queries) != 0 {
@@ -114,7 +101,7 @@ func TestSearchPreflightRunsBeforeModelAndNativeTopK(t *testing.T) {
 
 func TestNativeQueryPagesValidateToCompletionAndOwnRank(t *testing.T) {
 	row := func(key string, distance string) string {
-		return fmt.Sprintf(`{"key":%q,"distance":%s,"metadata":{"scope_id":%q,"scope_content":"text","scope_metadata":"{}"}}`, key, distance, key)
+		return fmt.Sprintf(`{"key":%q,"distance":%s,"metadata":{"scope_content":"text","scope_metadata":"{}"}}`, key, distance)
 	}
 	for _, test := range []string{"rank", "empty advancing page", "bad late metadata", "nonfinite distance"} {
 		t.Run(test, func(t *testing.T) {

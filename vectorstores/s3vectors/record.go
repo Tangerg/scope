@@ -1,23 +1,20 @@
 package s3vectors
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"unicode/utf8"
 
 	s3vdoc "github.com/aws/aws-sdk-go-v2/service/s3vectors/document"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 const (
-	idMetaKey          = "scope_id"
-	contentMetaKey     = "scope_content"
-	metadataMetaKey    = "scope_metadata"
-	maxMetadataBytes   = 40 * 1024
-	maxFilterableBytes = 2 * 1024
+	contentMetaKey   = "scope_content"
+	metadataMetaKey  = "scope_metadata"
+	maxMetadataBytes = 40 * 1024
 )
 
 func validateKey(id string) error {
@@ -35,15 +32,7 @@ func encodeDocument(doc *document.Document) (s3vdoc.Interface, error) {
 	if err != nil {
 		return nil, err
 	}
-	projection := s3vdoc.NewLazyDocument(map[string]string{idMetaKey: doc.ID})
-	filterable, err := projection.MarshalSmithyDocument()
-	if err != nil {
-		return nil, err
-	}
-	if len(filterable) > maxFilterableBytes {
-		return nil, errors.New("s3vectors: ID projection exceeds the native filterable metadata budget")
-	}
-	wire := s3vdoc.NewLazyDocument(map[string]string{idMetaKey: doc.ID, contentMetaKey: doc.Text, metadataMetaKey: string(encoded)})
+	wire := s3vdoc.NewLazyDocument(map[string]string{contentMetaKey: doc.Text, metadataMetaKey: string(encoded)})
 	full, err := wire.MarshalSmithyDocument()
 	if err != nil {
 		return nil, err
@@ -54,35 +43,35 @@ func encodeDocument(doc *document.Document) (s3vdoc.Interface, error) {
 	return wire, nil
 }
 
-func decodeDocument(key string, raw s3vdoc.Interface) (*document.Document, error) {
-	if err := validateKey(key); err != nil {
-		return nil, err
+// storedRecord is one native vector's key and metadata, the whole document.
+type storedRecord struct {
+	key      string
+	Content  *string `document:"scope_content"`
+	Metadata *string `document:"scope_metadata"`
+}
+
+func readRecord(key *string, metadata s3vdoc.Interface) (storedRecord, error) {
+	if key == nil || lo.IsNil(metadata) {
+		return storedRecord{}, errors.New("s3vectors: native vector is missing its key or metadata")
 	}
-	if lo.IsNil(raw) {
-		return nil, errors.New("s3vectors: native vector has no metadata")
+	record := storedRecord{key: *key}
+	if err := metadata.UnmarshalSmithyDocument(&record); err != nil {
+		return storedRecord{}, fmt.Errorf("s3vectors: decode metadata of %q: %w", *key, err)
 	}
-	encoded, err := raw.MarshalSmithyDocument()
-	if err != nil {
-		return nil, err
+	if record.Content == nil || record.Metadata == nil {
+		return storedRecord{}, fmt.Errorf("s3vectors: metadata of %q lacks %s or %s", *key, contentMetaKey, metadataMetaKey)
 	}
-	var wire struct {
-		ID       *string `json:"scope_id"`
-		Content  *string `json:"scope_content"`
-		Metadata *string `json:"scope_metadata"`
-	}
-	if err = jsonv2.Unmarshal(encoded, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, err
-	}
-	if wire.ID == nil || *wire.ID != key || wire.Content == nil || wire.Metadata == nil {
-		return nil, errors.New("s3vectors: native document does not match the strict schema or key projection")
-	}
-	doc := new(document.Document)
-	if err = doc.UnmarshalStoredMetadata([]byte(*wire.Metadata)); err != nil {
-		return nil, err
-	}
-	doc.ID, doc.Text = key, *wire.Content
-	if err = vectorstore.ValidateDocument(doc); err != nil {
-		return nil, err
+	return record, nil
+}
+
+func (s storedRecord) size() int64 {
+	return int64(len(s.key) + len(*s.Content) + len(*s.Metadata))
+}
+
+func (s storedRecord) document() (*document.Document, error) {
+	doc := &document.Document{ID: s.key, Text: *s.Content}
+	if err := doc.UnmarshalStoredMetadata([]byte(*s.Metadata)); err != nil {
+		return nil, fmt.Errorf("s3vectors: decode Core metadata of %q: %w", s.key, err)
 	}
 	return doc, nil
 }

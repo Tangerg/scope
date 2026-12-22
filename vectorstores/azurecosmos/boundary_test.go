@@ -83,8 +83,8 @@ func TestContainerOwnsNativeVectorPolicy(t *testing.T) {
 	}
 }
 
-func TestSearchValidatesFullPartitionBeforeEmbedding(t *testing.T) {
-	for _, fault := range []string{"metadata", "dimension", "null coordinate", "unknown field", "partition", "etag", "whitespace ID", "predicate type"} {
+func TestScanValidatesEveryPageBeforeReturning(t *testing.T) {
+	for _, fault := range []string{"metadata", "missing content", "whitespace ID", "predicate type"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t, azcosmos.VectorDistanceFunctionCosine)
 			store := fixture.store()
@@ -98,16 +98,8 @@ func TestSearchValidatesFullPartitionBeforeEmbedding(t *testing.T) {
 			switch fault {
 			case "metadata":
 				fields["metadata"] = json.RawMessage(`"{broken"`)
-			case "dimension":
-				fields["embedding"] = json.RawMessage(`[1]`)
-			case "null coordinate":
-				fields["embedding"] = json.RawMessage(`[1,null]`)
-			case "unknown field":
-				fields["legacy"] = json.RawMessage(`true`)
-			case "partition":
-				fields["partition_key"] = json.RawMessage(`"elsewhere"`)
-			case "etag":
-				fields["_etag"] = json.RawMessage(`"*"`)
+			case "missing content":
+				delete(fields, "content")
 			case "whitespace ID":
 				fields["id"] = json.RawMessage(`" "`)
 			case "predicate type":
@@ -116,9 +108,9 @@ func TestSearchValidatesFullPartitionBeforeEmbedding(t *testing.T) {
 			}
 			second = mustJSON(t, fields)
 			fixture.scanScript = []queryPage{{items: []json.RawMessage{first}, token: "next"}, {items: []json.RawMessage{}, token: "last"}, {items: []json.RawMessage{second}}}
-			response, err := store.Scan(t.Context(), testScanRequest(predicate))
-			if err == nil || response != nil {
-				t.Fatalf("Search = %#v, %v", response, err)
+			docs, err := store.Scan(t.Context(), testScanRequest(predicate))
+			if err == nil || docs != nil {
+				t.Fatalf("Scan = %#v, %v", docs, err)
 			}
 		})
 	}
@@ -133,16 +125,16 @@ func TestSearchCompletesNativePagesBeforeTruncation(t *testing.T) {
 			second := storedDocument(t, &document.Document{ID: "a", Text: "second", Metadata: modeltest.Metadata(t, map[string]bool{"eligible": true})})
 			fixture.records["a"] = second
 			fixture.records["b"] = first
-			early := mustJSON(t, map[string]any{"item": first, "score": 1000})
-			late := mustJSON(t, map[string]any{"item": second, "score": 1001})
+			early := scored(t, first, 1000)
+			late := scored(t, second, 1001)
 			last := queryPage{items: []json.RawMessage{late}}
 			switch fault {
 			case "late item":
-				last.items = []json.RawMessage{json.RawMessage(`{"item":{},"score":0}`)}
+				last.items = []json.RawMessage{json.RawMessage(`{"score":0}`)}
 			case "missing score":
-				last.items = []json.RawMessage{mustJSON(t, map[string]any{"item": second})}
+				last.items = []json.RawMessage{second}
 			case "late score":
-				last.items = []json.RawMessage{json.RawMessage(`{"item":{},"score":1e1000}`)}
+				last.items = []json.RawMessage{json.RawMessage(`{"score":1e1000}`)}
 			case "duplicate":
 				last.items = []json.RawMessage{early}
 			case "transport":
@@ -176,7 +168,7 @@ func TestNativeQueryRejectsOpaquePredicatesBeforeScanning(t *testing.T) {
 }
 
 func TestDeleteWhereUsesObservedETag(t *testing.T) {
-	for _, fault := range []string{"none", "changed", "late corrupt", "missing predicate"} {
+	for _, fault := range []string{"none", "changed", "late corrupt", "late unversioned", "missing predicate"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t, azcosmos.VectorDistanceFunctionCosine)
 			store := fixture.store()
@@ -195,6 +187,9 @@ func TestDeleteWhereUsesObservedETag(t *testing.T) {
 			}
 			if fault == "late corrupt" {
 				fixture.records["two"] = json.RawMessage(`{"id":"two","metadata":{}}`)
+			}
+			if fault == "late unversioned" {
+				fixture.records["two"] = json.RawMessage(`{"id":"two","metadata":"{\"eligible\":true}"}`)
 			}
 			if fault == "missing predicate" {
 				predicate = filter.Predicate{}

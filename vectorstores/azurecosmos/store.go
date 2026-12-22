@@ -2,7 +2,6 @@ package azurecosmos
 
 import (
 	"context"
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -102,7 +100,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		rec.Embedding = new(corevector.Coordinates[float32](v))
+		rec.Embedding = v
 		bodies[i], err = rec.marshal()
 		if err != nil {
 			return err
@@ -212,23 +210,20 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	ranking := vectorstore.NewRanking(request.Options)
 	parameters := []azcosmos.QueryParameter{{Name: queryVectorParam, Value: queryVector}, {Name: topKParam, Value: request.Options.ResultLimit()}}
 	distance := "VectorDistance(c.embedding, " + queryVectorParam + ")"
-	sql := "SELECT TOP " + topKParam + " c AS item, " + distance + " AS score FROM c ORDER BY " + distance
+	sql := "SELECT TOP " + topKParam + " " + documentProjection + ", " + distance + " AS score FROM c ORDER BY " + distance
 	queryErr := s.query(ctx, sql, parameters, func(raw []byte) error {
-		var row struct {
-			Item  json.RawMessage `json:"item"`
-			Score *float64        `json:"score"`
-		}
-		if decodeErr := jsonv2.Unmarshal(raw, &row, jsonv2.RejectUnknownMembers(true)); decodeErr != nil {
+		var item projectedItem
+		if decodeErr := jsonv2.Unmarshal(raw, &item); decodeErr != nil {
 			return decodeErr
 		}
-		if row.Score == nil {
+		if item.Score == nil {
 			return errors.New("azurecosmos: native result is missing its numeric score")
 		}
-		doc, _, decodeErr := s.schema.decodeDocument(row.Item, s.partitionKey)
+		doc, decodeErr := item.document()
 		if decodeErr != nil {
 			return decodeErr
 		}
-		return ranking.Add(doc, s.schema.score(*row.Score))
+		return ranking.Add(doc, s.schema.score(*item.Score))
 	})
 	if queryErr != nil {
 		return nil, queryErr
@@ -236,22 +231,34 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return ranking.Response()
 }
 
-func (s *Store) selectItems(ctx context.Context, request vectorstore.ScanRequest) ([]selectedItem, error) {
+// The projections of the scanning statements: a scanned document, and what
+// deleting exactly the version that was scanned requires.
+const (
+	documentProjection = "c.id, c.content, c.metadata"
+	versionProjection  = "c.id, c.metadata, c._etag"
+)
+
+// scan charges the raw bytes of every item a projection of the partition returns
+// and visits those whose metadata the predicate accepts.
+func (s *Store) scan(ctx context.Context, projection string, request vectorstore.ScanRequest, visit func(projectedItem, *document.Document) error) error {
 	if err := request.Validate(); err != nil {
-		return nil, err
+		return err
 	}
 	meter, err := request.Budget.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	var selected []selectedItem
-	err = s.query(ctx, "SELECT VALUE c FROM c", nil, func(raw []byte) error {
+	err = s.query(ctx, "SELECT "+projection+" FROM c", nil, func(raw []byte) error {
 		if chargeErr := meter.Charge(int64(len(raw))); chargeErr != nil {
 			return chargeErr
 		}
-		doc, etag, decodeErr := s.schema.decodeDocument(raw, s.partitionKey)
+		var item projectedItem
+		if decodeErr := jsonv2.Unmarshal(raw, &item); decodeErr != nil {
+			return decodeErr
+		}
+		doc, decodeErr := item.document()
 		if decodeErr != nil {
 			return decodeErr
 		}
@@ -259,28 +266,24 @@ func (s *Store) selectItems(ctx context.Context, request vectorstore.ScanRequest
 		if matchErr != nil || !matched {
 			return matchErr
 		}
-		selected = append(selected, selectedItem{doc: doc, etag: etag})
-		return nil
+		return visit(item, doc)
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err = ctx.Err(); err != nil {
-		return nil, err
-	}
-	return selected, nil
+	return ctx.Err()
 }
 
 // Scan evaluates Core metadata predicates after charging every raw Cosmos item.
 // Cosmos continuation pages do not form a multi-page transactional snapshot.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
-	selected, err := s.selectItems(ctx, request)
+	var docs []*document.Document
+	err := s.scan(ctx, documentProjection, request, func(_ projectedItem, doc *document.Document) error {
+		docs = append(docs, doc)
+		return vectorstore.ValidateDocument(doc)
+	})
 	if err != nil {
 		return nil, err
-	}
-	docs := make([]*document.Document, len(selected))
-	for i, item := range selected {
-		docs[i] = item.doc
 	}
 	return docs, nil
 }
@@ -292,16 +295,21 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	if predicate.IsZero() {
 		return filter.ErrMissingPredicate
 	}
-	selected, err := s.selectItems(ctx, vectorstore.ScanRequest{Budget: budget, Filter: predicate})
+	var ids []string
+	var versions []azcore.ETag
+	err := s.scan(ctx, versionProjection, vectorstore.ScanRequest{Budget: budget, Filter: predicate}, func(item projectedItem, _ *document.Document) error {
+		// An empty If-Match would delete whatever version is current.
+		if item.ID == "" || item.ETag == "" {
+			return errors.New("azurecosmos: scanned item is missing its ID or ETag")
+		}
+		ids, versions = append(ids, item.ID), append(versions, item.ETag)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	ids := make([]string, len(selected))
-	for i, r := range selected {
-		ids[i] = r.doc.ID
-	}
 	return s.writeItems(ctx, ids, func(i int) error {
-		_, err := s.container.DeleteItem(ctx, azcosmos.NewPartitionKeyString(s.partitionKey), ids[i], &azcosmos.ItemOptions{IfMatchEtag: &selected[i].etag})
+		_, err := s.container.DeleteItem(ctx, azcosmos.NewPartitionKeyString(s.partitionKey), ids[i], &azcosmos.ItemOptions{IfMatchEtag: &versions[i]})
 		return err
 	})
 }

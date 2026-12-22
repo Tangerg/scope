@@ -11,7 +11,6 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/httpguard"
@@ -82,27 +81,6 @@ func (n *nativeSchema) read(index *pineconesdk.Index, name string) error {
 	return nil
 }
 
-func (n nativeSchema) vector(values []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(values, n.dimensions); err != nil {
-		return nil, err
-	}
-	vector := corevector.Float32(values)
-	if err := n.validateVector(vector); err != nil {
-		return nil, err
-	}
-	return vector, nil
-}
-
-func (n nativeSchema) validateVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return err
-	}
-	if len(vector) != n.dimensions {
-		return fmt.Errorf("pinecone: vector dimension %d differs from native dimension %d", len(vector), n.dimensions)
-	}
-	return nil
-}
-
 // score maps a native score totally; Core rejects the invalid ones it yields.
 // Construction admits only the three metrics, so cosine is the remaining case.
 func (n nativeSchema) score(raw float64) vectorstore.Score {
@@ -116,45 +94,18 @@ func (n nativeSchema) score(raw float64) vectorstore.Score {
 	}
 }
 
-func (n nativeSchema) decode(point *pineconesdk.Vector) (*document.Document, error) {
-	if point == nil || point.Id == "" || point.Values == nil || point.SparseValues != nil || point.Metadata == nil || len(point.Metadata.Fields) != len(metadataFields) {
-		return nil, errors.New("pinecone: native record does not have the dense document shape")
+// decodePoint reads the two native fields a document is restored from.
+func decodePoint(point *pineconesdk.Vector) (*document.Document, error) {
+	if point == nil || point.Metadata == nil {
+		return nil, errors.New("pinecone: native record lacks its metadata")
 	}
-	if err := n.validateVector(*point.Values); err != nil {
-		return nil, err
-	}
-	content := point.Metadata.Fields[contentField]
-	payload := point.Metadata.Fields[metadataField]
-	if content == nil || payload == nil {
-		return nil, errors.New("pinecone: native record is missing content or metadata_json")
-	}
-	text, textOK := content.Kind.(*structpb.Value_StringValue)
-	facts, factsOK := payload.Kind.(*structpb.Value_StringValue)
+	text, textOK := point.Metadata.Fields[contentField].GetKind().(*structpb.Value_StringValue)
+	facts, factsOK := point.Metadata.Fields[metadataField].GetKind().(*structpb.Value_StringValue)
 	if !textOK || !factsOK {
 		return nil, errors.New("pinecone: native content and metadata_json must be strings")
 	}
-	doc := new(document.Document)
+	doc := &document.Document{ID: point.Id, Text: text.StringValue}
 	if err := doc.UnmarshalStoredMetadata([]byte(facts.StringValue)); err != nil {
-		return nil, err
-	}
-	terms, err := keyword.Project(doc.Metadata)
-	if err != nil {
-		return nil, err
-	}
-	list := point.Metadata.Fields[termsField].GetListValue()
-	if list == nil || len(list.Values) != len(terms) {
-		return nil, errors.New("pinecone: missing or inconsistent metadata terms")
-	}
-	for i, v := range list.Values {
-		if v.GetStringValue() != terms[i] {
-			return nil, errors.New("pinecone: invalid derived metadata term")
-		}
-	}
-	doc.ID, doc.Text = point.Id, text.StringValue
-	if err := validateNativeIdentifier(doc.ID, false); err != nil {
-		return nil, err
-	}
-	if err := vectorstore.ValidateDocument(doc); err != nil {
 		return nil, err
 	}
 	return doc, nil

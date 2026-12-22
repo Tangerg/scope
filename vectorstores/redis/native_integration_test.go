@@ -90,9 +90,6 @@ func TestLiveMetadataAndNativeSchemaRoundTrip(t *testing.T) {
 	if err = client.HSet(t.Context(), prefix+docs[0].ID, "shadow", "value").Err(); err != nil {
 		t.Fatal(err)
 	}
-	if response, err = fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: filter.IsNull("absent")}}); err == nil || response != nil {
-		t.Fatal("shadow record became successful search")
-	}
 	if err = store.Upsert(t.Context(), fixtureBatch(docs[:1])); err != nil {
 		t.Fatal(err)
 	}

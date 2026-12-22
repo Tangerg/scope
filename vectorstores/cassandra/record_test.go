@@ -17,7 +17,7 @@ import (
 
 func TestStoredRecordPreservesCoreFacts(t *testing.T) {
 	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]json.RawMessage{"value": json.RawMessage(`9007199254740993.0`), "nested": json.RawMessage(`{"values":[null,1e1000]}`), "exact": json.RawMessage(`1.00000000000000001`)})} {
-		record, err := encodeStoredRecord(&document.Document{ID: "id/路径", Text: "content", Metadata: facts}, []float64{1, 0})
+		record, err := encodeStoredRecord(&document.Document{ID: "id/路径", Text: "content", Metadata: facts}, []float32{1, 0})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -32,18 +32,13 @@ func TestStoredRecordPreservesCoreFacts(t *testing.T) {
 }
 
 func TestStoredRecordRejectsMalformedData(t *testing.T) {
-	cases := []storedRecord{{id: "id", content: "content", metadata: "", vector: []float32{1, 0}}, {id: "id", content: "content", metadata: `{"a":1,"a":2}`, vector: []float32{1, 0}}, {id: "id", content: "content", metadata: `[]`, vector: []float32{1, 0}}, {id: " ", content: "content", metadata: `null`, vector: []float32{1, 0}}, {id: "id", content: "", metadata: `null`, vector: []float32{1, 0}}, {id: "id", content: "content", metadata: `null`, vector: []float32{}}, {id: "id", content: "content", metadata: `null`, vector: []float32{float32(math.Inf(1))}}}
+	cases := []storedRecord{{id: "id", content: "content", metadata: "", vector: []float32{1, 0}}, {id: "id", content: "content", metadata: `{"a":1,"a":2}`, vector: []float32{1, 0}}, {id: "id", content: "content", metadata: `[]`, vector: []float32{1, 0}}}
 	for i, record := range cases {
 		if _, err := decodeStoredRecord(record); err == nil {
 			t.Fatalf("accepted malformed record %d", i)
 		}
 	}
-	for _, vector := range [][]float64{nil, {math.MaxFloat64, 1}} {
-		if _, err := encodeStoredRecord(&document.Document{ID: "id", Text: "content"}, vector); err == nil {
-			t.Fatal("accepted invalid native vector", vector)
-		}
-	}
-	if _, err := encodeStoredRecord(&document.Document{ID: "id", Text: "content", Metadata: modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})}, []float64{1, 0}); err == nil {
+	if _, err := encodeStoredRecord(&document.Document{ID: "id", Text: "content", Metadata: modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})}, []float32{1, 0}); err == nil {
 		t.Fatal("accepted reserved metadata")
 	}
 }

@@ -131,7 +131,7 @@ func TestNativePolicyOwnsScoresAndRejectsBadSchema(t *testing.T) {
 }
 
 func TestExplicitScanChecksAllRowsWithoutMakingWritesEnumerate(t *testing.T) {
-	for _, corrupt := range []string{"JSON duplicate", "JSON array", "JSON malformed", "empty ID", "empty text", "infinite vector", "zero cosine vector"} {
+	for _, corrupt := range []string{"JSON duplicate", "JSON array", "JSON malformed", "empty ID"} {
 		t.Run(corrupt, func(t *testing.T) {
 			store, service := indexedStore(t, entity.COSINE, []*document.Document{{ID: "one", Text: "one"}}, nil)
 			switch corrupt {
@@ -142,13 +142,7 @@ func TestExplicitScanChecksAllRowsWithoutMakingWritesEnumerate(t *testing.T) {
 			case "JSON malformed":
 				service.records[0].metadata = `{`
 			case "empty ID":
-				service.records[0].id = " "
-			case "empty text":
-				service.records[0].text = ""
-			case "infinite vector":
-				service.records[0].vector[0] = float32(math.Inf(1))
-			case "zero cosine vector":
-				service.records[0].vector = []float32{0, 0}
+				service.records[0].id = ""
 			}
 			response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: mustPredicate(t, "x == 'absent'")}}, fixtureBudget())
 			if err == nil || response != nil || service.searches != 0 {
@@ -164,19 +158,19 @@ func TestExplicitScanChecksAllRowsWithoutMakingWritesEnumerate(t *testing.T) {
 }
 
 func TestLowScoreDoesNotHideInvalidNativeHits(t *testing.T) {
-	for _, corrupt := range []string{"empty ID", "empty text", "bad metadata", "bad score", "NaN", "infinite"} {
+	for _, corrupt := range []string{"bad metadata", "bad score", "NaN", "infinite"} {
 		t.Run(corrupt, func(t *testing.T) {
 			store, service := indexedStore(t, entity.COSINE, []*document.Document{{ID: "one", Text: "one", Metadata: modeltest.Metadata(t, map[string]int{"x": 1})}}, nil)
 			service.searchHook = func(response *milvuspb.SearchResults) {
 				rows := response.Results
 				rows.Scores[0] = -0.5
 				switch corrupt {
-				case "empty ID":
-					rows.FieldsData[0].GetScalars().GetStringData().Data[0] = ""
-				case "empty text":
-					rows.FieldsData[1].GetScalars().GetStringData().Data[0] = ""
 				case "bad metadata":
-					rows.FieldsData[2].GetScalars().GetStringData().Data[0] = "[]"
+					for _, field := range rows.FieldsData {
+						if field.FieldName == fieldMeta {
+							field.GetScalars().GetStringData().Data[0] = "[]"
+						}
+					}
 				case "bad score":
 					rows.Scores[0] = -2
 				case "NaN":

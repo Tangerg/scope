@@ -13,10 +13,10 @@ func Example() {
 	if err := jsonv2.Unmarshal([]byte(`[0,1.5]`), &coordinates); err != nil {
 		panic(err)
 	}
-	fmt.Println(vector.Float32(coordinates))
+	fmt.Println(coordinates.ValidateDirection())
 	err := jsonv2.Unmarshal([]byte(`[1,null]`), &coordinates)
 	fmt.Println(errors.Is(err, vector.ErrInvalidCoordinates), coordinates)
 	// Output:
-	// [0 1.5]
+	// <nil>
 	// true [0 1.5]
 }

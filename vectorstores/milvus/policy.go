@@ -1,7 +1,6 @@
 package milvus
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/milvus-io/milvus/client/v3/milvusclient"
 	"github.com/samber/lo"
 
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -26,7 +24,7 @@ type nativePolicy struct {
 }
 
 func decodePolicy(collection *entity.Collection, name string) (nativePolicy, error) {
-	fields, err := documentFieldsByName(collection, name)
+	fields, err := documentFields(collection, name)
 	if err != nil {
 		return nativePolicy{}, err
 	}
@@ -48,14 +46,14 @@ func decodePolicy(collection *entity.Collection, name string) (nativePolicy, err
 	return policy, nil
 }
 
-// documentFieldsByName admits exactly the document fields with caller-supplied IDs
-// and vectors, keyed by name.
-func documentFieldsByName(collection *entity.Collection, name string) (map[string]*entity.Field, error) {
+// documentFields admits exactly the fields a document is stored in, with
+// caller-supplied IDs and vectors, keyed by name.
+func documentFields(collection *entity.Collection, name string) (map[string]*entity.Field, error) {
 	if collection == nil || collection.Schema == nil {
 		return nil, fmt.Errorf("%w: missing collection", ErrSchemaMismatch)
 	}
 	schema := collection.Schema
-	if collection.Name != name || schema.CollectionName != name || schema.AutoID || schema.EnableDynamicField || len(schema.Functions) != 0 || len(schema.Fields) != len(documentFields) {
+	if collection.Name != name || schema.CollectionName != name || schema.AutoID || schema.EnableDynamicField || len(schema.Functions) != 0 || len(schema.Fields) != len(resultFields)+1 {
 		return nil, fmt.Errorf("%w: collection must have exactly the document fields and caller-supplied IDs and vectors", ErrSchemaMismatch)
 	}
 	fields := make(map[string]*entity.Field, len(schema.Fields))
@@ -101,27 +99,11 @@ func (n *nativePolicy) readMetric(description milvusclient.IndexDescription) err
 }
 
 func (n nativePolicy) vector(values []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(values, n.dimensions); err != nil {
-		return nil, err
+	narrowed, err := vectorstore.Narrow(values, n.dimensions)
+	if err != nil || n.metric != entity.COSINE {
+		return narrowed, err
 	}
-	result := corevector.Float32(values)
-	if err := n.validateVector(result); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-func (n nativePolicy) validateVector(values []float32) error {
-	if err := corevector.Coordinates[float32](values).Validate(); err != nil {
-		return err
-	}
-	if len(values) != n.dimensions {
-		return errors.New("milvus: native vector width is inconsistent")
-	}
-	if n.metric == entity.COSINE {
-		return corevector.Coordinates[float32](values).ValidateDirection()
-	}
-	return nil
+	return narrowed, vectorstore.RequireDirection(narrowed)
 }
 
 // score maps a native score totally; Core rejects the invalid ones it yields.

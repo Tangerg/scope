@@ -1,14 +1,10 @@
 package typesense
 
 import (
-	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 
 	"github.com/typesense/typesense-go/v3/typesense/api"
 
-	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -93,49 +89,10 @@ func cosineEmbedding(field api.Field) bool {
 		(field.Index == nil || *field.Index) && (field.VecDist == nil || *field.VecDist == distanceCosine)
 }
 
-func (c collectionSchema) narrow(vector []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(vector, c.dimensions); err != nil {
-		return nil, err
-	}
-	narrowed := corevector.Float32(vector)
-	if err := c.validateVector(narrowed); err != nil {
-		return nil, err
-	}
-	return narrowed, nil
-}
-
-func (c collectionSchema) validateVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return err
-	}
-	if len(vector) != c.dimensions {
-		return fmt.Errorf("typesense: vector dimension %d differs from native dimension %d", len(vector), c.dimensions)
-	}
-	return corevector.Coordinates[float32](vector).ValidateDirection()
-}
-
-func (c collectionSchema) decodeDocument(raw []byte) (storedRecord, *document.Document, error) {
-	var record storedRecord
-	if err := jsonv2.Unmarshal(raw, &record, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return storedRecord{}, nil, err
-	}
-	if record.ID == nil || record.Content == nil || record.Metadata == nil || record.Embedding == nil {
-		return storedRecord{}, nil, errors.New("typesense: record is missing required fields")
-	}
-	id, err := decodeKey(*record.ID)
+func (c collectionSchema) narrow(values []float64) ([]float32, error) {
+	narrowed, err := vectorstore.Narrow(values, c.dimensions)
 	if err != nil {
-		return storedRecord{}, nil, err
+		return nil, err
 	}
-	if err = c.validateVector(*record.Embedding); err != nil {
-		return storedRecord{}, nil, err
-	}
-	doc := new(document.Document)
-	if err = doc.UnmarshalStoredMetadata([]byte(*record.Metadata)); err != nil {
-		return storedRecord{}, nil, err
-	}
-	doc.ID, doc.Text = id, *record.Content
-	if err = vectorstore.ValidateDocument(doc); err != nil {
-		return storedRecord{}, nil, err
-	}
-	return record, doc, nil
+	return narrowed, vectorstore.RequireDirection(narrowed)
 }

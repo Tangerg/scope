@@ -14,6 +14,7 @@
 // batch publishes no rows and a lost acknowledgment leaves every ID unconfirmed;
 // FINAL reads choose the current version. Query runs one exact ORDER BY distance
 // statement without an approximate index and supports no metadata filter. Scan
-// charges every ID, text, and metadata byte. DeleteMatching validates its whole
+// charges every ID, text, and metadata byte it reads. DeleteMatching reads no
+// text and validates its whole
 // bounded selection before the first delete, inside one transaction.
 package clickhouse

@@ -93,16 +93,16 @@ func (s *searchPeer) serve(conn net.Conn) error {
 			// A native ranking query needs the vector, limit, and distance order.
 			// A preliminary full-source read cannot satisfy this boundary.
 			statement := strings.Join(strings.Fields(query.String), " ")
-			if strings.Contains(statement, "WHERE") || !strings.Contains(statement, "embedding <=> '[1,0]' AS distance") || !strings.Contains(statement, "ORDER BY distance,id LIMIT '1'") {
+			if strings.Contains(statement, "WHERE") || !strings.HasPrefix(statement, `SELECT id,content,"facts",embedding <=> '[1,0]' AS distance FROM`) || !strings.Contains(statement, "ORDER BY distance,id LIMIT '1'") {
 				return fmt.Errorf("unfiltered search did not issue one bounded native ranking query: %s", query.String)
 			}
 			s.queries++
 			backend.Send(&pgproto3.RowDescription{Fields: []pgproto3.FieldDescription{
 				{Name: []byte("id"), DataTypeOID: pgtype.ByteaOID}, {Name: []byte("content"), DataTypeOID: pgtype.TextOID},
-				{Name: []byte("facts"), DataTypeOID: pgtype.ByteaOID}, {Name: []byte("embedding"), DataTypeOID: pgtype.TextOID},
+				{Name: []byte("facts"), DataTypeOID: pgtype.ByteaOID},
 				{Name: []byte("distance"), DataTypeOID: pgtype.Float8OID},
 			}})
-			backend.Send(&pgproto3.DataRow{Values: [][]byte{[]byte(`\x6f6e65`), []byte("text"), []byte(`\x` + hex.EncodeToString(s.facts)), []byte("[1,0]"), []byte("0")}})
+			backend.Send(&pgproto3.DataRow{Values: [][]byte{[]byte(`\x6f6e65`), []byte("text"), []byte(`\x` + hex.EncodeToString(s.facts)), []byte("0")}})
 		default:
 			return fmt.Errorf("unexpected query: %s", query.String)
 		}

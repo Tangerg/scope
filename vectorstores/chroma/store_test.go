@@ -111,11 +111,11 @@ func budget() vectorstore.ScanBudget {
 }
 
 func oneRecord(raw string) *v2.GetResultImpl {
-	return &v2.GetResultImpl{Ids: v2.DocumentIDs{"id"}, Documents: v2.Documents{v2.NewTextDocument("text")}, Metadatas: v2.DocumentMetadatas{v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, raw))}, Embeddings: ce.Embeddings{ce.NewEmbeddingFromFloat32([]float32{1, 0})}}
+	return &v2.GetResultImpl{Ids: v2.DocumentIDs{"id"}, Documents: v2.Documents{v2.NewTextDocument("text")}, Metadatas: v2.DocumentMetadatas{v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, raw))}}
 }
 
 func queryRecords(rows *v2.GetResultImpl, distances ...ce.Distance) *v2.QueryResultImpl {
-	return &v2.QueryResultImpl{IDLists: []v2.DocumentIDs{slices.Clone(rows.Ids)}, DocumentsLists: []v2.Documents{slices.Clone(rows.Documents)}, MetadatasLists: []v2.DocumentMetadatas{slices.Clone(rows.Metadatas)}, EmbeddingsLists: []ce.Embeddings{slices.Clone(rows.Embeddings)}, DistancesLists: []ce.Distances{distances}}
+	return &v2.QueryResultImpl{IDLists: []v2.DocumentIDs{slices.Clone(rows.Ids)}, DocumentsLists: []v2.Documents{slices.Clone(rows.Documents)}, MetadatasLists: []v2.DocumentMetadatas{slices.Clone(rows.Metadatas)}, DistancesLists: []ce.Distances{distances}}
 }
 
 func parseBoundaryPredicate(t *testing.T, source string) filter.Predicate {
@@ -170,35 +170,49 @@ func TestPublicConstructionOwnsNoNativeLifecycle(t *testing.T) {
 }
 
 func TestCoreJSONRoundtripAndStrictRecords(t *testing.T) {
+	cfg, b := boundaryConfig(t, v2.SpaceCosine)
+	s, err := NewStore(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(rows *v2.GetResultImpl) ([]*document.Document, error) {
+		t.Helper()
+		b.rows, b.query = rows, queryRecords(rows, 0)
+		docs, scanErr := s.Scan(t.Context(), vectorstore.ScanRequest{Budget: budget()})
+		response, queryErr := s.Query(t.Context(), query(vectorstore.SearchOptions{}))
+		if (scanErr == nil) != (queryErr == nil) {
+			t.Fatalf("scan and query disagree: %v, %v", scanErr, queryErr)
+		}
+		if queryErr == nil && (len(docs) != 1 || len(response.Results) != 1 || !docs[0].Metadata.Equal(response.Results[0].Document.Metadata)) {
+			t.Fatalf("scan=%v query=%v", docs, response)
+		}
+		return docs, scanErr
+	}
 	for _, raw := range []string{`null`, `{}`, `{"nested":{"array":[null,1e1000]},"precise":1.00000000000000001,"value":9007199254740993}`} {
-		rows := oneRecord(raw)
-		doc, err := decodeDocument(rows.Ids[0], rows.Documents[0], rows.Metadatas[0], rows.Embeddings[0])
-		if err != nil {
-			t.Fatal(err)
+		docs, readErr := read(oneRecord(raw))
+		if readErr != nil {
+			t.Fatal(readErr)
 		}
 		var want metadata.Map
 		if err = jsonv2.Unmarshal([]byte(raw), &want); err != nil {
 			t.Fatal(err)
 		}
-		if !want.Equal(doc.Metadata) {
-			t.Fatalf("doc=%v", doc)
+		if !want.Equal(docs[0].Metadata) {
+			t.Fatalf("doc=%v", docs[0])
 		}
 	}
 	for _, raw := range []string{"", `[]`, `{"a":1,"a":2}`} {
-		rows := oneRecord(raw)
-		if _, err := decodeDocument(rows.Ids[0], rows.Documents[0], rows.Metadatas[0], rows.Embeddings[0]); err == nil {
+		if _, readErr := read(oneRecord(raw)); readErr == nil {
 			t.Fatal("accepted invalid", raw)
 		}
 	}
 	for _, change := range []func(*v2.GetResultImpl){
-		func(r *v2.GetResultImpl) { r.Documents[0] = nil }, func(r *v2.GetResultImpl) { r.Metadatas[0] = nil }, func(r *v2.GetResultImpl) { r.Embeddings[0] = nil },
-		func(r *v2.GetResultImpl) { r.Ids[0] = " " }, func(r *v2.GetResultImpl) { r.Documents[0] = v2.NewTextDocument("") }, func(r *v2.GetResultImpl) {
-			r.Embeddings[0] = ce.NewEmbeddingFromFloat32([]float32{float32(math.Inf(1))})
-		},
+		func(r *v2.GetResultImpl) { r.Documents[0] = nil }, func(r *v2.GetResultImpl) { r.Metadatas[0] = nil },
+		func(r *v2.GetResultImpl) { r.Ids[0] = " " }, func(r *v2.GetResultImpl) { r.Documents[0] = v2.NewTextDocument("") },
 	} {
 		rows := oneRecord(`null`)
 		change(rows)
-		if _, err := decodeDocument(rows.Ids[0], rows.Documents[0], rows.Metadatas[0], rows.Embeddings[0]); err == nil {
+		if _, readErr := read(rows); readErr == nil {
 			t.Fatal("accepted malformed row")
 		}
 	}
@@ -236,7 +250,7 @@ func TestMalformedNativeResponseReturnsNoPartialResults(t *testing.T) {
 		func(q *v2.QueryResultImpl) {
 			q.MetadatasLists[0][0] = v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, `[]`))
 		},
-		func(q *v2.QueryResultImpl) { q.EmbeddingsLists[0][0] = ce.NewEmbeddingFromFloat32([]float32{1}) }, func(q *v2.QueryResultImpl) { q.DistancesLists[0][0] = ce.Distance(math.Inf(1)) },
+		func(q *v2.QueryResultImpl) { q.DistancesLists[0][0] = ce.Distance(math.Inf(1)) },
 	} {
 		b.query = queryRecords(oneRecord("null"), 2)
 		mutate(b.query)

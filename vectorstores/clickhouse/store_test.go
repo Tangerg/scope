@@ -58,8 +58,7 @@ func mockStore(t *testing.T) (*Store, sqlmock.Sqlmock) {
 func TestSearchRetainsCoreMetadataAndIgnoresAnUnmatchedNativeRow(t *testing.T) {
 	store, mock := mockStore(t)
 	mock.ExpectExec("BEGIN TRANSACTION").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery("SELECT id, content, metadata").WillReturnRows(sqlmock.NewRows([]string{"id", "content", "metadata"}).AddRow("match", "text", `{"items":[7],"n":1e400,"s":"\u0041lice"}`).AddRow("miss", "text", `{"items":[8]}`)).RowsWillBeClosed()
-	mock.ExpectQuery("SELECT id, content, metadata").WillReturnRows(sqlmock.NewRows([]string{"id", "content", "metadata"})).RowsWillBeClosed()
+	mock.ExpectQuery("SELECT id, metadata, content FROM").WillReturnRows(sqlmock.NewRows([]string{"id", "metadata", "content"}).AddRow("match", `{"items":[7],"n":1e400,"s":"\u0041lice"}`, "text").AddRow("miss", `{"items":[8]}`, "text")).RowsWillBeClosed()
 	mock.ExpectExec("COMMIT").WillReturnResult(sqlmock.NewResult(0, 0))
 	predicate, err := filter.Parse(`items[0] == 7`)
 	if err != nil {
@@ -82,7 +81,7 @@ func TestStoredFilterFailuresPrecedeEmbeddingAndReturnNoResponse(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			store, mock := mockStore(t)
 			mock.ExpectExec("BEGIN TRANSACTION").WillReturnResult(sqlmock.NewResult(0, 0))
-			mock.ExpectQuery("SELECT id, content, metadata").WillReturnRows(sqlmock.NewRows([]string{"id", "content", "metadata"}).AddRow("a", "text", `{"n":7}`).AddRow("z", "text", raw)).RowsWillBeClosed()
+			mock.ExpectQuery("SELECT id, metadata, content FROM").WillReturnRows(sqlmock.NewRows([]string{"id", "metadata", "content"}).AddRow("a", `{"n":7}`, "text").AddRow("z", raw, "text")).RowsWillBeClosed()
 			mock.ExpectExec("ROLLBACK").WillReturnResult(sqlmock.NewResult(0, 0))
 			response, err := store.Scan(t.Context(), testScanRequest(filter.GT("n", 1)))
 			if err == nil || response != nil {

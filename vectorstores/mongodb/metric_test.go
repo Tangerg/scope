@@ -5,8 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
-
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -86,50 +84,6 @@ func TestNativeMetricAdmitsWholeBatchAndQueryBeforeIO(t *testing.T) {
 				if !slices.Equal(request.Values, sample.values) {
 					t.Fatal("query changed the host vector")
 				}
-			}
-		})
-	}
-}
-
-func TestNativeMetricRejectsStoredVectorsBeforePublicationOrDeletion(t *testing.T) {
-	for _, sample := range metricVectorCases() {
-		t.Run(sample.name, func(t *testing.T) {
-			var record bson.M
-			if err := bson.Unmarshal(nativeRecord(t, "stored", "null"), &record); err != nil {
-				t.Fatal(err)
-			}
-			record[fixtureSpace.StorageKey()] = sample.values
-			raw, err := bson.Marshal(record)
-			if err != nil {
-				t.Fatal(err)
-			}
-			collection := &filterCollection{
-				policy:  []any{nativeIndexPolicy(DefaultVectorIndexName, sample.metric, 2)},
-				records: []bson.Raw{raw},
-			}
-			store := upsertStore(t, collection)
-			for _, scan := range []bool{false, true} {
-				request := &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}}
-				var response *vectorstore.SearchResponse
-				if scan {
-					request.Options.Filter = filter.IsNull("absent")
-					response, err = store.QueryByScan(t.Context(), request, fixtureBudget())
-				} else {
-					response, err = store.Query(t.Context(), request)
-				}
-				if (err == nil) != sample.valid || !sample.valid && response != nil {
-					t.Fatalf("scan=%t response=%+v error=%v, valid=%t", scan, response, err, sample.valid)
-				}
-				if sample.valid && (response == nil || len(response.Results) != 1 || response.Results[0].Document.ID != "stored") {
-					t.Fatalf("valid stored vector lost its document: %+v", response)
-				}
-			}
-			err = store.DeleteMatching(t.Context(), filter.IsNull("absent"), fixtureBudget())
-			if (err == nil) != sample.valid || !sample.valid && len(collection.deleted) != 0 {
-				t.Fatalf("DeleteMatching error=%v deleted=%v, valid=%t", err, collection.deleted, sample.valid)
-			}
-			if sample.valid && !slices.Equal(collection.deleted, []string{"stored"}) {
-				t.Fatalf("valid stored vector could not be deleted: %v", collection.deleted)
 			}
 		})
 	}

@@ -9,8 +9,8 @@
 // WriteBatchSize groups without a transaction. Query supports top-level scalar
 // string equality when the TAG field exists.
 //
-// QueryByScan and DeleteMatching charge each key before fetching it, counting the
-// key and its four field names and values. ScanNodes must cover the complete
+// QueryByScan and DeleteMatching read no content or vector. They charge each page
+// before fetching it, counting its keys and their metadata_json. ScanNodes must cover the complete
 // keyspace: use ClusterClient.ForEachMaster, not Ring.ForEachShard, which can
 // skip unavailable shards. A scan has no snapshot isolation. DeleteMatching
 // re-checks current metadata before each delete, and a later failure can leave

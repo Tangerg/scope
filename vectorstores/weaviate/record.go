@@ -3,9 +3,7 @@ package weaviate
 import (
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/weaviate/weaviate-go-client/v6/collections"
 	"github.com/weaviate/weaviate-go-client/v6/collections/vectorindex"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
@@ -165,36 +162,10 @@ func (n nativeSchema) score(raw float64, mode vectorstore.SearchMode) vectorstor
 	}
 }
 
-// nativeVector narrows request coordinates. The collection declares no width
-// before a search, so hits are held to the query's own width instead.
+// nativeVector narrows request coordinates. The collection declares no width, so
+// Weaviate alone rejects coordinates of another one.
 func nativeVector(values []float64) ([]float32, error) {
-	vector := corevector.Float32(values)
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return nil, err
-	}
-	return vector, nil
-}
-
-func decodeDocument(id, text, facts string, reported []string) (*document.Document, error) {
-	if err := validateObjectID(id); err != nil {
-		return nil, err
-	}
-	doc := new(document.Document)
-	if err := doc.UnmarshalStoredMetadata([]byte(facts)); err != nil {
-		return nil, err
-	}
-	expected, err := nativeTerms(doc.Metadata)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.Equal(expected, reported) {
-		return nil, errors.New("weaviate: terms differ from canonical metadata")
-	}
-	doc.ID, doc.Text = id, text
-	if err := vectorstore.ValidateDocument(doc); err != nil {
-		return nil, err
-	}
-	return doc, nil
+	return vectorstore.Narrow(values, len(values))
 }
 
 func encodeRecord(doc *document.Document) (*pb.BatchObject, error) {

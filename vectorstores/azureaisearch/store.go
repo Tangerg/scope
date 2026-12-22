@@ -17,7 +17,6 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/httpguard"
@@ -150,62 +149,32 @@ func (s *Store) binding(ctx context.Context) (nativeMetric, int, error) {
 	return metric, width, nil
 }
 
-func (s *Store) coordinates(values []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(values, s.dimensions); err != nil {
-		return nil, err
-	}
-	native := corevector.Float32(values)
-	if err := s.validateVector(native); err != nil {
-		return nil, err
-	}
-	return native, nil
+// storedRecord is one native row with every field a document is restored from.
+type storedRecord struct {
+	id, text, metadata string
 }
 
-func (s *Store) validateVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return fmt.Errorf("azureaisearch: %w: %w", vectorstore.ErrInvalidRequest, err)
+func (s *Store) readRecord(row metadata.Map) (record storedRecord, err error) {
+	if record.id, err = requiredString(row, s.idField, "document key"); err != nil {
+		return storedRecord{}, err
 	}
-	if len(vector) != s.dimensions {
-		return fmt.Errorf("azureaisearch: native vector width is %d, got %d", s.dimensions, len(vector))
+	if record.text, err = requiredString(row, s.contentField, "content"); err != nil {
+		return storedRecord{}, err
 	}
-	return nil
+	if record.metadata, err = requiredString(row, s.metadataField, "Core metadata JSON"); err != nil {
+		return storedRecord{}, err
+	}
+	return record, nil
 }
 
-func (s *Store) decodeDocument(row metadata.Map) (*document.Document, error) {
-	for field := range row.Keys() {
-		if field != s.idField && field != s.contentField && field != s.embeddingField && field != s.metadataField && !strings.HasPrefix(field, searchAnnotationPrefix) {
-			return nil, fmt.Errorf("azureaisearch: unexpected stored field %q", field)
-		}
-	}
-	id, err := requiredString(row, s.idField, "document key")
-	if err != nil {
-		return nil, err
-	}
-	if err = validateID(id); err != nil {
-		return nil, err
-	}
-	text, err := requiredString(row, s.contentField, "content")
-	if err != nil {
-		return nil, err
-	}
-	encoded, err := requiredString(row, s.metadataField, "Core metadata JSON")
-	if err != nil {
-		return nil, err
-	}
-	doc := new(document.Document)
-	if err = doc.UnmarshalStoredMetadata([]byte(encoded)); err != nil {
+func (s storedRecord) size() int64 {
+	return int64(len(s.id) + len(s.text) + len(s.metadata))
+}
+
+func (s storedRecord) document() (*document.Document, error) {
+	doc := &document.Document{ID: s.id, Text: s.text}
+	if err := doc.UnmarshalStoredMetadata([]byte(s.metadata)); err != nil {
 		return nil, fmt.Errorf("azureaisearch: decode Core metadata: %w", err)
-	}
-	vector, present, err := row.Decode[corevector.Coordinates[float32]](s.embeddingField)
-	if err != nil || !present {
-		return nil, fmt.Errorf("azureaisearch: missing or invalid vector: %w", errors.Join(err, vectorstore.ErrInvalidDocument))
-	}
-	if err = s.validateVector(vector); err != nil {
-		return nil, err
-	}
-	doc.ID, doc.Text = id, text
-	if err = vectorstore.ValidateDocument(doc); err != nil {
-		return nil, err
 	}
 	return doc, nil
 }
@@ -220,7 +189,7 @@ func requiredString(row metadata.Map, field, label string) (string, error) {
 }
 
 func (s *Store) selectedFields() string {
-	return strings.Join([]string{s.idField, s.contentField, s.embeddingField, s.metadataField}, ",")
+	return strings.Join([]string{s.idField, s.contentField, s.metadataField}, ",")
 }
 
 func (s *Store) Space() vectorstore.SpaceID { return s.space }
@@ -244,7 +213,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		coords, err := s.coordinates(record.Values)
+		coords, err := vectorstore.Narrow(record.Values, s.dimensions)
 		if err != nil {
 			return err
 		}
@@ -276,7 +245,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err := s.CheckOptions(request.Options); err != nil {
 		return nil, err
 	}
-	queryVector, err := s.coordinates(request.Values)
+	queryVector, err := vectorstore.Narrow(request.Values, s.dimensions)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +263,11 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	}
 	ranking := vectorstore.NewRanking(request.Options)
 	for _, row := range rows {
-		doc, err := s.decodeDocument(row)
+		record, err := s.readRecord(row)
+		if err != nil {
+			return nil, err
+		}
+		doc, err := record.document()
 		if err != nil {
 			return nil, err
 		}
@@ -453,9 +426,8 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 	return raw, nil
 }
 
-// Scan reads by increasing native key. MaxBytes counts canonical returned JSON
-// rows, including vectors and metadata, even for rows the predicate rejects.
-// Index changes between requests are visible; this is not a snapshot.
+// Scan reads by increasing native key. MaxBytes counts the key, content and
+// metadata JSON of every row read, even of rows the predicate rejects. Index changes between requests are visible; this is not a snapshot.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -491,11 +463,25 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 		}
 		count += len(rows)
 		for _, row := range rows {
-			doc, err := s.admitScanned(meter, row)
+			record, err := s.readRecord(row)
 			if err != nil {
 				return nil, err
 			}
-			last = doc.ID
+			if err = meter.ChargePage(0, record.size()); err != nil {
+				return nil, err
+			}
+			// The key becomes a literal in the next page's filter.
+			if err = validateID(record.id); err != nil {
+				return nil, err
+			}
+			last = record.id
+			doc, err := record.document()
+			if err != nil {
+				return nil, err
+			}
+			if err = vectorstore.ValidateDocument(doc); err != nil {
+				return nil, err
+			}
 			ok, err := filter.Match(request.Filter, doc.Metadata)
 			if err != nil {
 				return nil, err
@@ -509,16 +495,4 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 		return nil, errors.Join(err, context.Cause(ctx))
 	}
 	return found, nil
-}
-
-// admitScanned charges a row's canonical wire bytes before decoding it.
-func (s *Store) admitScanned(meter *vectorstore.ScanMeter, row metadata.Map) (*document.Document, error) {
-	wire, err := jsonv2.Marshal(row, jsonv2.Deterministic(true))
-	if err != nil {
-		return nil, err
-	}
-	if err = meter.ChargePage(0, int64(len(wire))); err != nil {
-		return nil, err
-	}
-	return s.decodeDocument(row)
 }

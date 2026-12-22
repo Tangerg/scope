@@ -131,7 +131,7 @@ func TestNativeGuardRetainsChangedMetadata(t *testing.T) {
 }
 
 func TestIndexPreparesEveryVectorBeforeWriting(t *testing.T) {
-	for name, late := range map[string][]float64{"overflow": {math.MaxFloat64, 0}, "underflow": {math.SmallestNonzeroFloat64, 0}, "width": {1}, "nan": {math.NaN(), 0}} {
+	for name, late := range map[string][]float64{"overflow": {math.MaxFloat64, 0}, "width": {1}, "nan": {math.NaN(), 0}} {
 		t.Run(name, func(t *testing.T) {
 			store, fixture := newFixtureStore(t, StoreConfig{})
 			batch := fixtureBatch([]*document.Document{{ID: "early", Text: "early"}, {ID: "late", Text: "late"}})
@@ -154,10 +154,6 @@ func TestCurrentSourceValidatedBeforePredicateAndMutation(t *testing.T) {
 			"SQL-like null":    {metadataField, json.RawMessage(`null`)},
 			"invalid JSON":     {metadataField, json.RawMessage(`"broken"`)},
 			"metadata array":   {metadataField, json.RawMessage(`"[]"`)},
-			"old projection":   {"value", json.RawMessage(`0`)},
-			"wrong tensor":     {"embedding", json.RawMessage(`{"type":"tensor<double>(x[2])","values":[1,0]}`)},
-			"null coordinate":  {"embedding", json.RawMessage(`{"type":"tensor<float>(x[2])","values":[1,null]}`)},
-			"missing content":  {"content", nil},
 		} {
 			t.Run(operation+"/"+name, func(t *testing.T) {
 				store, fixture := newFixtureStore(t, StoreConfig{})
@@ -197,6 +193,7 @@ func TestSearchValidatesEveryHitBeforeMinimumScore(t *testing.T) {
 		},
 		"missing ID":       func(hit *queryHit) { hit.Fields.Delete(nativeIDField) },
 		"missing metadata": func(hit *queryHit) { hit.Fields.Delete(metadataField) },
+		"missing content":  func(hit *queryHit) { hit.Fields.Delete("content") },
 		"invalid score":    func(hit *queryHit) { hit.Relevance = new(-1.0) },
 		"missing score":    func(hit *queryHit) { hit.Relevance = nil },
 	} {
@@ -321,7 +318,7 @@ func TestVisitRejectsForeignIdentities(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store, fixture := newFixtureStore(t, StoreConfig{})
 			fixture.visitResponse = func(*http.Request) any { return response }
-			if _, _, err := store.readSource(fixtureMeter(t, t.Context())); err == nil {
+			if _, err := store.matching(fixtureMeter(t, t.Context()), filter.Predicate{}); err == nil {
 				t.Fatal("malformed visit accepted")
 			}
 		})

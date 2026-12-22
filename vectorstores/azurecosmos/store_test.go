@@ -23,7 +23,6 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -146,7 +145,7 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := strings.TrimPrefix(r.URL.Path, "/dbs/test/colls/vectors/docs/")
-		var record itemRecord
+		var record projectedItem
 		if _, ok := p.records[id]; !ok {
 			w.WriteHeader(404)
 			p.respond(w, map[string]string{"code": "NotFound"})
@@ -157,7 +156,7 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(404)
 			return
 		}
-		if r.Header.Get("If-Match") != "" && (record.ETag == nil || r.Header.Get("If-Match") != *record.ETag) {
+		if r.Header.Get("If-Match") != "" && r.Header.Get("If-Match") != string(record.ETag) {
 			w.WriteHeader(http.StatusPreconditionFailed)
 			p.respond(w, map[string]string{"code": "PreconditionFailed", "message": "changed item"})
 			return
@@ -199,7 +198,7 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.queries = append(p.queries, query)
-	scan := query.Query == "SELECT VALUE c FROM c"
+	scan := !strings.Contains(query.Query, "VectorDistance")
 	script := &p.rankScript
 	if scan {
 		script = &p.scanScript
@@ -277,13 +276,37 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	items := make([]json.RawMessage, 0, end-offset)
 	for _, id := range ids[offset:end] {
 		if scan {
-			items = append(items, p.records[id])
+			items = append(items, p.project(query.Query, p.records[id]))
 			continue
 		}
 		function := p.properties["vectorEmbeddingPolicy"].(map[string]any)["vectorEmbeddings"].([]any)[0].(map[string]any)["distanceFunction"].(string)
-		items = append(items, mustJSON(p.t, map[string]any{"item": p.records[id], "score": p.nativeScore(id, function)}))
+		items = append(items, scored(p.t, p.project(query.Query, p.records[id]), p.nativeScore(id, function)))
 	}
 	p.respond(w, map[string]any{"Documents": items, "_count": len(items)})
+}
+
+// project keeps the fields of a stored item the statement selects by name.
+func (p *protocolFixture) project(statement string, stored json.RawMessage) json.RawMessage {
+	selection, _, _ := strings.Cut(statement, " FROM c")
+	var item map[string]json.RawMessage
+	if err := jsonv2.Unmarshal(stored, &item); err != nil {
+		p.t.Error(err)
+	}
+	maps.DeleteFunc(item, func(name string, _ json.RawMessage) bool {
+		return !slices.Contains(strings.Split(strings.ReplaceAll(selection, ",", ""), " "), "c."+name)
+	})
+	return mustJSON(p.t, item)
+}
+
+// scored is the row a ranked statement returns for one projected item.
+func scored(t *testing.T, item json.RawMessage, score any) json.RawMessage {
+	t.Helper()
+	var row map[string]any
+	if err := jsonv2.Unmarshal(item, &row); err != nil {
+		t.Fatal(err)
+	}
+	row["score"] = score
+	return mustJSON(t, row)
 }
 
 func (p *protocolFixture) nativeScore(id, function string) float64 {
@@ -317,11 +340,13 @@ func storedDocument(t *testing.T, doc *document.Document) json.RawMessage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vector := []float32{1, 0}
-	etag := `"original"`
-	record.Embedding = new(corevector.Coordinates[float32](vector))
-	record.ETag = &etag
-	return mustJSON(t, record)
+	record.Embedding = []float32{1, 0}
+	var item map[string]any
+	if err := jsonv2.Unmarshal(mustJSON(t, record), &item); err != nil {
+		t.Fatal(err)
+	}
+	item["_etag"] = `"original"`
+	return mustJSON(t, item)
 }
 
 func TestNativeIDSelectionHasCoreFilterSemantics(t *testing.T) {

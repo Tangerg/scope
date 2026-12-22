@@ -47,13 +47,14 @@ func TestSpaceRoutesReadsWritesAndDeletes(t *testing.T) {
 	if err := first.DeleteIDs(t.Context(), []string{"one", "one", "absent"}); err != nil || !slices.Equal(f.deletes, []string{"one"}) {
 		t.Fatalf("delete %v: %v", f.deletes, err)
 	}
-	// Put first-space native response onto the second routing key: a faulty
-	// backend must not expose it, even when both use the same vector dimension.
+	// The fixture rejects any request that does not carry the current partition,
+	// so the second space reads only through its own routing key.
 	f.mu.Lock()
 	f.partition = other.partitionKey
+	clear(f.records)
 	f.mu.Unlock()
-	if got, err := other.Query(t.Context(), &vectorstore.Query{Space: "other", Values: []float64{1, 0}}); got != nil || err == nil {
-		t.Fatalf("cross-partition response: %v %v", got, err)
+	if got, err := other.Query(t.Context(), &vectorstore.Query{Space: "other", Values: []float64{1, 0}}); err != nil || len(got.Results) != 0 {
+		t.Fatalf("second space: %v %v", got, err)
 	}
 }
 

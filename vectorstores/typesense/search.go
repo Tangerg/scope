@@ -1,7 +1,6 @@
 package typesense
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 // the ranked result count as a cursor would change both pagination and fusion
 // scores. The seen identities are the single source of the consumed rank.
 type searchSession struct {
-	schema  collectionSchema
 	options vectorstore.SearchOptions
 	query   searchQuery
 	seen    map[string]struct{}
@@ -25,9 +23,9 @@ type searchSession struct {
 	ranking *vectorstore.Ranking
 }
 
-func newSearchSession(schema collectionSchema, options vectorstore.SearchOptions, query searchQuery, keys []string) *searchSession {
+func newSearchSession(options vectorstore.SearchOptions, query searchQuery, keys []string) *searchSession {
 	session := &searchSession{
-		schema: schema, options: options, query: query, page: 1,
+		options: options, query: query, page: 1,
 		seen: make(map[string]struct{}), ranking: vectorstore.NewRanking(options),
 	}
 	if !options.Filter.IsZero() {
@@ -82,19 +80,19 @@ func (s *searchSession) admitPage(raw []byte) (bool, error) {
 }
 
 func (s *searchSession) admitHit(hit searchHit) error {
-	record, doc, err := s.schema.decodeDocument(hit.Document)
+	doc, err := hit.Document.document()
 	if err != nil {
 		return err
 	}
 	// Page-numbered pagination over a live collection can repeat a hit.
-	if _, duplicate := s.seen[*record.ID]; duplicate {
+	if _, duplicate := s.seen[hit.Document.ID]; duplicate {
 		return errors.New("typesense: search repeated a native key")
 	}
 	score, err := hit.score(s.options.Mode, len(s.seen)+1)
 	if err != nil {
 		return err
 	}
-	s.seen[*record.ID] = struct{}{}
+	s.seen[hit.Document.ID] = struct{}{}
 	return s.ranking.Add(doc, score)
 }
 
@@ -117,8 +115,8 @@ func (s searchPage) validate() error {
 }
 
 type searchHit struct {
-	Document       json.RawMessage `json:"document"`
-	VectorDistance *float64        `json:"vector_distance"`
+	Document       storedRecord `json:"document"`
+	VectorDistance *float64     `json:"vector_distance"`
 }
 
 // score uses the native cosine distance for a semantic search and the native

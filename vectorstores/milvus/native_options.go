@@ -27,7 +27,7 @@ type sourcePage struct {
 
 func (s sourcePage) Request() (*milvuspb.QueryRequest, error) {
 	options := milvusclient.NewQueryOption(s.collection).WithLimit(sourcePageSize).
-		WithOutputFields(documentFields...).WithConsistencyLevel(entity.ClStrong)
+		WithOutputFields(membershipFields...).WithConsistencyLevel(entity.ClStrong)
 	if s.after != "" {
 		options.WithFilter(cursorFilter).WithTemplateParam(cursorParam, s.after)
 	}

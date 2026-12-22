@@ -73,11 +73,11 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		values, err := s.schema.vector(record.Values)
+		values, err := vectorstore.Narrow(record.Values, s.schema.dimensions)
 		if err != nil {
 			return err
 		}
-		point.Values = &values
+		point.Values = new([]float32(values))
 		points[i] = point
 	}
 	prepared, err := newUpsertBatchPlan(s.index.Namespace(), points)
@@ -122,18 +122,18 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	query, err := s.schema.vector(request.Values)
+	query, err := vectorstore.Narrow(request.Values, s.schema.dimensions)
 	if err != nil {
 		return nil, err
 	}
-	native := &pineconesdk.QueryByVectorValuesRequest{Vector: query, TopK: uint32(request.Options.ResultLimit()), IncludeMetadata: true, IncludeValues: true, MetadataFilter: where}
+	native := &pineconesdk.QueryByVectorValuesRequest{Vector: query, TopK: uint32(request.Options.ResultLimit()), IncludeMetadata: true, MetadataFilter: where}
 	page, err := s.index.QueryByVectorValues(ctx, native)
 	if err != nil {
 		return nil, err
 	}
 	ranking := vectorstore.NewRanking(request.Options)
 	for _, hit := range page.Matches {
-		doc, err := s.schema.decode(hit.Vector)
+		doc, err := decodePoint(hit.Vector)
 		if err != nil {
 			return nil, err
 		}

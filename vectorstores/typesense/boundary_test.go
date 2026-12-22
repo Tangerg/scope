@@ -56,8 +56,8 @@ func TestConstructorBindsActualNativeSchema(t *testing.T) {
 	}
 }
 
-func TestFullExportRejectsCorruptCurrentRecordsBeforeEmbedding(t *testing.T) {
-	for _, fault := range []string{"legacy metadata", "missing", "unknown", "dimension", "zero vector", "null coordinate", "invalid key", "key alias", "whitespace ID", "corrupt metadata", "empty content"} {
+func TestScanRejectsCorruptRecordsBeforeRanking(t *testing.T) {
+	for _, fault := range []string{"legacy metadata", "missing", "invalid key", "key alias", "corrupt metadata"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			store := fixture.store()
@@ -71,33 +71,12 @@ func TestFullExportRejectsCorruptCurrentRecordsBeforeEmbedding(t *testing.T) {
 				broken["metadata"] = map[string]any{}
 			case "missing":
 				delete(broken, "metadata")
-			case "unknown":
-				broken["another"] = true
-			case "dimension":
-				broken["embedding"] = []float32{1}
-			case "zero vector":
-				broken["embedding"] = []float32{0, 0}
-			case "null coordinate":
-				broken["embedding"] = json.RawMessage(`[1,null]`)
-				key, err := encodeKey("two")
-				if err != nil {
-					t.Fatal(err)
-				}
-				broken["id"] = key
 			case "invalid key":
 				broken["id"] = "*"
 			case "key alias":
 				broken["id"] = "b25l\n"
-			case "whitespace ID":
-				key, err := encodeKey(" ")
-				if err != nil {
-					t.Fatal(err)
-				}
-				broken["id"] = key
 			case "corrupt metadata":
 				broken["metadata"] = "broken"
-			case "empty content":
-				broken["content"] = ""
 			}
 			raw := string(valid) + "\n" + string(mustJSON(t, broken)) + "\n"
 			fixture.exportOverride = &raw

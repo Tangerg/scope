@@ -16,7 +16,7 @@
 //	      indexing: summary
 //	    }
 //	    field embedding type tensor<float>(x[2]) {
-//	      indexing: attribute | summary
+//	      indexing: attribute
 //	      attribute { distance-metric: euclidean }
 //	    }
 //	  }
@@ -33,14 +33,14 @@
 //
 // scope_documentid sits outside the document block because Vespa derives it from
 // the native document ID and refuses writes to it. The default summary must
-// return the document ID, content, scope_metadata, and tensor, and
+// return the document ID, content, and scope_metadata, and
 // [StoreConfig.RankingProfile] must rank solely by closeness with finite
 // relevance in [0,1]. Vespa exposes no schema API here, so NewStore performs no
 // I/O, and because a rank profile does not prove an ANN index, Store does not
 // implement Querier.
 //
-// QueryByScan visits the whole source, checks every tensor's width, filters by
-// Core semantics, and then ranks the selection with exact nearestNeighbor
+// QueryByScan visits the ID and scope_metadata of the whole source, filters them
+// by Core semantics, and then ranks the selection with exact nearestNeighbor
 // queries, failing on degraded coverage or a missing document. The grant counts
 // visited records and native JSON bytes, including continuation pages and
 // ranking responses. DeleteMatching removes each selected document with a

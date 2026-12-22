@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -235,19 +234,16 @@ func (s *Store) Space() vectorstore.SpaceID { return s.space }
 func (s *Store) CheckDocument(*document.Document) error { return nil }
 
 func (s *Store) narrow(values []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(values, s.dimensions); err != nil {
+	narrowed, err := vectorstore.Narrow(values, s.dimensions)
+	if err != nil {
 		return nil, err
 	}
-	v := corevector.Float32(values)
-	if err := corevector.Coordinates[float32](v).Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
-	}
 	if s.distanceMetric == DistanceCosine {
-		if err := corevector.Coordinates[float32](v).ValidateDirection(); err != nil {
-			return nil, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
+		if err := vectorstore.RequireDirection(narrowed); err != nil {
+			return nil, err
 		}
 	}
-	return v, nil
+	return narrowed, nil
 }
 
 type insertRecord struct {
@@ -527,29 +523,40 @@ func (s *Store) admitColumns(ctx context.Context) (err error) {
 	return nil
 }
 
-// selectMatching visits FINAL records in one native transaction, one
-// ID-ordered page at a time, until a page comes back empty.
-func (s *Store) selectMatching(tx *nativeTransaction, meter *vectorstore.ScanMeter, p filter.Predicate) ([]*document.Document, error) {
-	var after string
-	var docs []*document.Document
-	for {
-		page, next, err := s.scanPage(tx, meter, p, after)
+// selectMatching reads every FINAL record in one native transaction, one
+// ID-ordered page at a time, and keeps those the predicate selects. Only a
+// document that is returned needs its content.
+func (s *Store) selectMatching(tx *nativeTransaction, meter *vectorstore.ScanMeter, p filter.Predicate, withContent bool) ([]*document.Document, error) {
+	var selected []*document.Document
+	for after := ""; ; {
+		page, err := s.scanPage(tx, meter, withContent, after)
 		if err != nil {
 			return nil, err
 		}
-		if next == after {
-			return docs, meter.Context().Err()
+		for _, doc := range page {
+			matched, err := filter.Match(p, doc.Metadata)
+			if err != nil {
+				return nil, err
+			}
+			if matched {
+				selected = append(selected, doc)
+			}
 		}
-		docs, after = append(docs, page...), next
+		if len(page) < metadataPageSize {
+			return selected, meter.Context().Err()
+		}
+		after = page[len(page)-1].ID
 	}
 }
 
-// scanPage reads the page of records after the cursor and returns those the
-// predicate selects with the next cursor, which equals after when the page was
-// empty. It charges every ID, content and raw metadata byte before decoding
-// the predicate.
-func (s *Store) scanPage(tx *nativeTransaction, meter *vectorstore.ScanMeter, p filter.Predicate, after string) (selected []*document.Document, next string, err error) {
-	query := fmt.Sprintf("SELECT %s, %s, %s FROM %s FINAL", s.idColumn, s.contentColumn, s.metadataColumn, s.fullTable)
+// scanPage reads one page of records after the cursor, charging every byte of a
+// record before decoding its metadata.
+func (s *Store) scanPage(tx *nativeTransaction, meter *vectorstore.ScanMeter, withContent bool, after string) (page []*document.Document, err error) {
+	columns := s.idColumn + ", " + s.metadataColumn
+	if withContent {
+		columns += ", " + s.contentColumn
+	}
+	query := fmt.Sprintf("SELECT %s FROM %s FINAL", columns, s.fullTable)
 	var args []any
 	if after != "" {
 		query += fmt.Sprintf(" WHERE %s > {%s:String}", s.idColumn, cursorParam)
@@ -558,41 +565,28 @@ func (s *Store) scanPage(tx *nativeTransaction, meter *vectorstore.ScanMeter, p 
 	query += fmt.Sprintf(" ORDER BY %s LIMIT %d", s.idColumn, metadataPageSize)
 	rows, err := tx.Query(query, args...)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	next = after
-	for count := 1; rows.Next(); count++ {
-		if count > metadataPageSize {
-			return nil, "", errors.New("clickhouse: source exceeded scan page")
-		}
-		d := new(document.Document)
+	for rows.Next() {
+		doc := new(document.Document)
 		var raw string
-		if err := rows.Scan(&d.ID, &d.Text, &raw); err != nil {
-			return nil, "", err
+		columns := []any{&doc.ID, &raw}
+		if withContent {
+			columns = append(columns, &doc.Text)
 		}
-		if err := meter.Charge(int64(len(d.ID)) + int64(len(d.Text)) + int64(len(raw))); err != nil {
-			return nil, "", err
+		if err := rows.Scan(columns...); err != nil {
+			return nil, err
 		}
-		if d.ID <= next {
-			return nil, "", errors.New("clickhouse: scan key failed to advance")
+		if err := meter.Charge(int64(len(doc.ID) + len(doc.Text) + len(raw))); err != nil {
+			return nil, err
 		}
-		next = d.ID
-		if err := d.UnmarshalStoredMetadata([]byte(raw)); err != nil {
-			return nil, "", err
+		if err := doc.UnmarshalStoredMetadata([]byte(raw)); err != nil {
+			return nil, fmt.Errorf("clickhouse: decode metadata for %q: %w", doc.ID, err)
 		}
-		if err := vectorstore.ValidateDocument(d); err != nil {
-			return nil, "", err
-		}
-		matched, err := filter.Match(p, d.Metadata)
-		if err != nil {
-			return nil, "", err
-		}
-		if matched {
-			selected = append(selected, d)
-		}
+		page = append(page, doc)
 	}
-	return selected, next, rows.Err()
+	return page, rows.Err()
 }
 
 // Scan returns no partial records. Its grant covers a single native snapshot.
@@ -615,9 +609,14 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (foun
 			found = nil
 		}
 	}()
-	found, err = s.selectMatching(tx, m, request.Filter)
+	found, err = s.selectMatching(tx, m, request.Filter, true)
 	if err != nil {
 		return nil, err
+	}
+	for _, doc := range found {
+		if err = vectorstore.ValidateDocument(doc); err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
@@ -645,7 +644,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 		return err
 	}
 	defer func() { err = errors.Join(err, tx.Close()) }()
-	docs, err := s.selectMatching(tx, m, request.Filter)
+	docs, err := s.selectMatching(tx, m, request.Filter, false)
 	if err != nil {
 		return err
 	}

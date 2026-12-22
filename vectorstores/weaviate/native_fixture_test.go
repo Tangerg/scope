@@ -138,8 +138,8 @@ func (n *nativeFixture) Search(ctx context.Context, req *pb.SearchRequest) (*pb.
 			return nil, status.Error(codes.PermissionDenied, "source enumeration not granted")
 		}
 	}
-	if req.Collection != "Documents" || req.Limit == 0 || !slices.Equal(req.Metadata.GetVectors(), []string{vectorName}) {
-		n.t.Errorf("query lost collection, requested vector or native limit: %v", req)
+	if req.Collection != "Documents" || req.Limit == 0 || len(req.Metadata.GetVectors()) != 0 || req.Metadata.GetVector() {
+		n.t.Errorf("query lost collection or native limit, or requested stored vectors: %v", req)
 	}
 	near := req.NearVector
 	if hybrid {
@@ -154,7 +154,7 @@ func (n *nativeFixture) Search(ctx context.Context, req *pb.SearchRequest) (*pb.
 	if !slices.Equal(near.GetTargets().GetTargetVectors(), []string{vectorName}) || len(near.GetVectorForTargets()) != 1 || near.GetVectorForTargets()[0].Name != vectorName {
 		n.t.Errorf("missing named query coordinates: %v", near)
 	}
-	if !req.Metadata.GetUuid() || !slices.Equal(req.Properties.GetNonRefProperties(), []string{fieldContent, fieldMetadata, fieldTerms}) {
+	if !req.Metadata.GetUuid() || !slices.Equal(req.Properties.GetNonRefProperties(), []string{fieldContent, fieldMetadata}) {
 		n.t.Errorf("missing hit identity or storage fields: %v", req)
 	}
 	var terms []string
@@ -203,9 +203,8 @@ func (n *nativeFixture) Search(ctx context.Context, req *pb.SearchRequest) (*pb.
 				fields[key] = &pb.Value{Kind: &pb.Value_TextValue{TextValue: v.GetStringValue()}}
 			}
 		}
-		fields[fieldTerms] = &pb.Value{Kind: &pb.Value_ListValue{ListValue: &pb.ListValue{Kind: &pb.ListValue_TextValues{TextValues: &pb.TextValues{Values: rowTerms}}}}}
 		uid := uuid.MustParse(id)
-		meta := &pb.MetadataResult{IdAsBytes: uid[:], Vectors: o.Vectors}
+		meta := &pb.MetadataResult{IdAsBytes: uid[:]}
 		if hybrid {
 			meta.ScorePresent = true
 			meta.Score = float32(score(id))

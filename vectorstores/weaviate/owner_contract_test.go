@@ -42,7 +42,7 @@ func TestLaterInvalidCoordinatesPreventEveryWrite(t *testing.T) {
 	}
 }
 
-func TestNativeHitsAreCheckedAgainstTheirOriginalMetadata(t *testing.T) {
+func TestReturnedHitsMustRestoreADocumentTheFilterSelects(t *testing.T) {
 	for _, corrupt := range []func(*pb.BatchObject){
 		func(o *pb.BatchObject) {
 			o.Properties.NonRefProperties.Fields[fieldMetadata] = structpb.NewStringValue(`{"key":1,"key":2}`)
@@ -50,14 +50,13 @@ func TestNativeHitsAreCheckedAgainstTheirOriginalMetadata(t *testing.T) {
 		func(o *pb.BatchObject) {
 			o.Properties.NonRefProperties.Fields[fieldMetadata] = structpb.NewStringValue(`{"v":"no"}`)
 		},
-		func(o *pb.BatchObject) { o.Vectors = nil },
 	} {
 		id := "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4"
 		s, f := indexedNativeStore(t, []*document.Document{{ID: id, Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"v": "x"})}})
 		f.mu.Lock()
 		corrupt(f.objects[id])
 		f.mu.Unlock()
-		r, err := s.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: filter.EQ("v", "x"), MinScore: 1}})
+		r, err := s.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: filter.EQ("v", "x")}})
 		if err == nil || r != nil {
 			t.Fatalf("invalid native hit=%v %v", r, err)
 		}
@@ -65,7 +64,7 @@ func TestNativeHitsAreCheckedAgainstTheirOriginalMetadata(t *testing.T) {
 }
 
 func TestNativeHybridScoresAndInvalidHitsNeverReturnPartialSuccess(t *testing.T) {
-	for _, fault := range []string{"score range", "missing score", "score NaN", "wrong vector", "duplicate", "surplus", "query failure"} {
+	for _, fault := range []string{"score range", "missing score", "score NaN", "duplicate", "surplus", "query failure"} {
 		t.Run(fault, func(t *testing.T) {
 			store, fixture := indexedNativeStore(t, []*document.Document{{ID: "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4", Text: "text"}})
 			fixture.mu.Lock()
@@ -78,8 +77,6 @@ func TestNativeHybridScoresAndInvalidHitsNeverReturnPartialSuccess(t *testing.T)
 					additional.ScorePresent = false
 				case "score NaN":
 					additional.Score = float32(math.NaN())
-				case "wrong vector":
-					additional.Vectors = nil
 				case "duplicate":
 					items = append(items, items[0])
 				case "surplus":

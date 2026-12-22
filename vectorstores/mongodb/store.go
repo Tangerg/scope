@@ -236,7 +236,7 @@ func (s *Store) idGroups(ctx context.Context, predicate filter.Predicate, budget
 	}
 	ids := make([]string, len(selected))
 	for index, record := range selected {
-		ids[index] = record.id
+		ids[index] = record.ID
 	}
 	return slices.Collect(slices.Chunk(ids, filterPageSize)), nil
 }
@@ -246,7 +246,7 @@ func (s *Store) searchPipeline(query []float32, candidates, limit int, where bso
 	if where != nil {
 		search["filter"] = where
 	}
-	return mongo.Pipeline{{{Key: "$vectorSearch", Value: search}}, {{Key: "$addFields", Value: bson.M{scoreField: bson.M{"$meta": "vectorSearchScore"}}}}}
+	return mongo.Pipeline{{{Key: "$vectorSearch", Value: search}}, {{Key: "$project", Value: bson.M{contentField: 1, metadataField: 1, scoreField: bson.M{"$meta": "vectorSearchScore"}}}}}
 }
 
 // binaryCollation compares identities and terms byte for byte, matching Core
@@ -262,22 +262,25 @@ func (s *Store) rankMatches(ctx context.Context, ranking *vectorstore.Ranking, p
 	}
 	defer func() { err = errors.Join(err, cursor.Close(ctx)) }()
 	for cursor.Next(ctx) {
-		doc, _, err := s.schema.decode(cursor.Current, true)
+		var hit storedRecord
+		if err := bson.Unmarshal(cursor.Current, &hit); err != nil {
+			return err
+		}
+		if hit.Score == nil {
+			return errors.New("mongodb: search hit has no score")
+		}
+		doc, err := hit.document()
 		if err != nil {
 			return err
 		}
-		score, ok := cursor.Current.Lookup(scoreField).DoubleOK()
-		if !ok {
-			return errors.New("mongodb: native score must be a double")
-		}
-		if err := ranking.Add(doc, vectorstore.Score(score)); err != nil {
+		if err := ranking.Add(doc, vectorstore.Score(*hit.Score)); err != nil {
 			return err
 		}
 	}
 	return cursor.Err()
 }
 
-func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (selected []selectedDocument, err error) {
+func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (selected []storedRecord, err error) {
 	cursor, err := s.collection.Aggregate(ctx, scanPipeline(s.schema, budget), options.Aggregate().SetCollation(binaryCollation()))
 	if err != nil {
 		return nil, err
@@ -289,18 +292,17 @@ func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate,
 		}
 	}()
 	for cursor.Next(ctx) {
-		within, ok := cursor.Current.Lookup("within").BooleanOK()
-		if !ok {
-			return nil, errors.New("mongodb: malformed scan budget evidence")
+		var row struct {
+			Within bool         `bson:"within"`
+			Record storedRecord `bson:"record"`
 		}
-		if !within {
+		if decodeErr := bson.Unmarshal(cursor.Current, &row); decodeErr != nil {
+			return nil, decodeErr
+		}
+		if !row.Within {
 			return nil, vectorstore.ErrScanBudget
 		}
-		source, ok := cursor.Current.Lookup("document").DocumentOK()
-		if !ok {
-			return nil, errors.New("mongodb: missing scan document")
-		}
-		doc, facts, decodeErr := s.schema.decode(source, false)
+		doc, decodeErr := row.Record.document()
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
@@ -309,7 +311,7 @@ func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate,
 			return nil, matchErr
 		}
 		if matched {
-			selected = append(selected, selectedDocument{id: doc.ID, metadataJSON: facts})
+			selected = append(selected, row.Record)
 		}
 	}
 	return selected, cursor.Err()
@@ -347,7 +349,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 		return err
 	}
 	for _, record := range records {
-		constraint := s.schema.scoped(bson.M{idField: record.id, "$expr": bson.M{"$eq": bson.A{"$" + metadataField, bson.M{"$literal": record.metadataJSON}}}})
+		constraint := s.schema.scoped(bson.M{idField: record.ID, "$expr": bson.M{"$eq": bson.A{"$" + metadataField, bson.M{"$literal": record.Metadata}}}})
 		result, deleteErr := s.collection.DeleteMany(ctx, constraint, options.DeleteMany().SetCollation(binaryCollation()))
 		if deleteErr != nil {
 			return deleteErr

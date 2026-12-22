@@ -47,15 +47,16 @@ func (f *filterCollection) Aggregate(_ context.Context, value any, _ ...options.
 	f.reads++
 	if len(pipeline) > 0 && pipeline[0][0].Key == "$match" {
 		limit := pipeline[1][0].Value.(int64) - 1
-		maxBytes := pipeline[4][0].Value.(bson.M)["within"].(bson.M)["$and"].(bson.A)[1].(bson.M)["$lte"].(bson.A)[1].(int64)
+		maxBytes := pipeline[5][0].Value.(bson.M)["within"].(bson.M)["$and"].(bson.A)[1].(bson.M)["$lte"].(bson.A)[1].(int64)
 		var sum int64
 		var rows []any
 		for i, record := range f.records {
+			record = projected(record, pipeline[2][0].Value.(bson.M))
 			sum += int64(len(record))
 			fits := int64(i) < limit && sum <= maxBytes
 			row := bson.M{"within": fits}
 			if fits {
-				row["document"] = record
+				row["record"] = record
 			}
 			rows = append(rows, row)
 			if !fits {
@@ -67,7 +68,7 @@ func (f *filterCollection) Aggregate(_ context.Context, value any, _ ...options.
 	if f.queryErr != nil {
 		return nil, f.queryErr
 	}
-	if len(pipeline) != 2 || pipeline[0][0].Key != "$vectorSearch" || pipeline[1][0].Key != "$addFields" {
+	if len(pipeline) != 2 || pipeline[0][0].Key != "$vectorSearch" || pipeline[1][0].Key != "$project" {
 		return nil, errors.New("query must preserve all returned hits before Core MinScore")
 	}
 	if f.beforeQuery != nil {
@@ -98,7 +99,7 @@ func (f *filterCollection) Aggregate(_ context.Context, value any, _ ...options.
 			continue
 		}
 		var row bson.M
-		if err := bson.Unmarshal(record, &row); err != nil {
+		if err := bson.Unmarshal(projected(record, pipeline[1][0].Value.(bson.M)), &row); err != nil {
 			return nil, err
 		}
 		score := 1.0
@@ -117,6 +118,25 @@ func (f *filterCollection) Aggregate(_ context.Context, value any, _ ...options.
 		rows = append(rows, hit)
 	}
 	return mongo.NewCursorFromDocuments(rows, nil, nil)
+}
+
+// projected keeps the identity and the included fields of one record.
+func projected(record bson.Raw, projection bson.M) bson.Raw {
+	elements, err := record.Elements()
+	if err != nil {
+		panic(err)
+	}
+	kept := bson.D{}
+	for _, element := range elements {
+		if _, included := projection[element.Key()]; included || element.Key() == idField {
+			kept = append(kept, bson.E{Key: element.Key(), Value: element.Value()})
+		}
+	}
+	raw, err := bson.Marshal(kept)
+	if err != nil {
+		panic(err)
+	}
+	return raw
 }
 
 func (f *filterCollection) BulkWrite(_ context.Context, writes []mongo.WriteModel, _ ...options.Lister[options.BulkWriteOptions]) (*mongo.BulkWriteResult, error) {

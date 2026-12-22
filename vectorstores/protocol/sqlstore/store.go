@@ -136,14 +136,11 @@ func (s *Store) encodeMetadata(doc *document.Document) ([]byte, error) {
 }
 
 func (s *Store) encodeVector(values vector.Coordinates[float64]) (string, error) {
-	if err := vectorstore.RequireWidth(values, s.binding.Dimensions); err != nil {
+	narrowed, err := vectorstore.Narrow(values, s.binding.Dimensions)
+	if err != nil {
 		return "", err
 	}
-	narrowed := vector.Coordinates[float32](vector.Float32(values))
-	if err := narrowed.Validate(); err != nil {
-		return "", fmt.Errorf("%w: %s float32 vector: %w", vectorstore.ErrInvalidRequest, s.provider, err)
-	}
-	if err := s.binding.CheckVector(narrowed); err != nil {
+	if err = s.binding.CheckVector(narrowed); err != nil {
 		return "", fmt.Errorf("%w: %s vector: %w", vectorstore.ErrInvalidRequest, s.provider, err)
 	}
 	encoded, err := jsonv2.Marshal([]float32(narrowed))

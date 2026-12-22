@@ -92,15 +92,18 @@ func TestNativeCosmos(t *testing.T) {
 					t.Fatal("native metadata roundtrip changed its fact")
 				}
 			}
-			selected, selectErr := store.selectItems(ctx, testScanRequest(filter.Predicate{}))
-			if selectErr != nil || len(selected) != 1 {
-				t.Fatalf("native selection = %d, %v", len(selected), selectErr)
+			var observed []azcore.ETag
+			scanErr := store.scan(ctx, versionProjection, testScanRequest(filter.Predicate{}), func(item projectedItem, _ *document.Document) error {
+				observed = append(observed, item.ETag)
+				return nil
+			})
+			if scanErr != nil || len(observed) != 1 {
+				t.Fatalf("native selection = %d, %v", len(observed), scanErr)
 			}
 			if indexErr := store.Upsert(ctx, testBatch([]*document.Document{{ID: "one", Text: "changed"}})); indexErr != nil {
 				t.Fatal(indexErr)
 			}
-			etag := selected[0].etag
-			_, deleteErr := container.DeleteItem(ctx, azcosmos.NewPartitionKeyString(testPartition()), "one", &azcosmos.ItemOptions{IfMatchEtag: &etag})
+			_, deleteErr := container.DeleteItem(ctx, azcosmos.NewPartitionKeyString(testPartition()), "one", &azcosmos.ItemOptions{IfMatchEtag: &observed[0]})
 			var nativeErr *azcore.ResponseError
 			if !errors.As(deleteErr, &nativeErr) || nativeErr.StatusCode != 412 {
 				t.Fatalf("native stale conditional delete = %v", deleteErr)

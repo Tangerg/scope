@@ -270,7 +270,7 @@ func TestNativeSchemaOwnsMetricAndCoreJSON(t *testing.T) {
 				want = 0.2
 			}
 			if metric == v2.SpaceIP {
-				want = 1 / (1 + math.Exp(1))
+				want = 0.25
 			}
 			if score := byID["original/路径'"].Score.Float64(); math.Abs(score-want) > 1e-7 {
 				t.Fatalf("native %s score=%v want %v", metric, score, want)

@@ -1,18 +1,15 @@
 package redis
 
 import (
-	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"math"
+	"strconv"
 	"strings"
 
 	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
@@ -67,68 +64,30 @@ func (n *nativeSchema) readAttributes(attributes []goredis.FTAttribute) error {
 }
 
 func (n nativeSchema) vector(values []float64) ([]byte, error) {
-	if err := vectorstore.RequireWidth(values, n.dimensions); err != nil {
-		return nil, err
+	narrowed, err := vectorstore.Narrow(values, n.dimensions)
+	if err == nil && n.metric == metricCosine {
+		err = vectorstore.RequireDirection(narrowed)
 	}
-	vector := corevector.Float32(values)
-	if err := n.validateVector(vector); err != nil {
-		return nil, err
-	}
-	return float32sToBytes(vector), nil
-}
-
-func (n nativeSchema) validateVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return err
-	}
-	if len(vector) != n.dimensions {
-		return fmt.Errorf("redis: vector dimension %d differs from native dimension %d", len(vector), n.dimensions)
-	}
-	if n.metric == metricCosine {
-		return corevector.Coordinates[float32](vector).ValidateDirection()
-	}
-	return nil
-}
-
-func (n nativeSchema) decode(key string, fields map[string]string) (*document.Document, error) {
-	if !strings.HasPrefix(key, n.prefix) || len(key) == len(n.prefix) {
-		return nil, errors.New("redis: native key is outside the document namespace")
-	}
-	if len(fields) != len(documentFields) {
-		return nil, errors.New("redis: HASH must contain exactly the document fields")
-	}
-	text, textOK := fields[contentField]
-	facts, factsOK := fields[metadataField]
-	blob, vectorOK := fields[embeddingField]
-	if !textOK || !factsOK || !vectorOK {
-		return nil, errors.New("redis: HASH is missing required fields")
-	}
-	if len(blob)%float32ByteWidth != 0 {
-		return nil, errors.New("redis: vector blob is not a complete FLOAT32 sequence")
-	}
-	vector := make([]float32, len(blob)/float32ByteWidth)
-	for i := range vector {
-		vector[i] = math.Float32frombits(binary.LittleEndian.Uint32([]byte(blob[i*float32ByteWidth : (i+1)*float32ByteWidth])))
-	}
-	if err := n.validateVector(vector); err != nil {
-		return nil, err
-	}
-	doc := new(document.Document)
-	if err := doc.UnmarshalStoredMetadata([]byte(facts)); err != nil {
-		return nil, err
-	}
-	expected, err := tagValues(doc.Metadata)
 	if err != nil {
 		return nil, err
 	}
-	if got, ok := fields[termsField]; !ok || got != expected {
-		return nil, errors.New("redis: invalid derived metadata terms")
+	return float32sToBytes(narrowed), nil
+}
+
+func (n nativeSchema) decodeHit(hit goredis.Document) (*document.Document, vectorstore.Score, error) {
+	id, ok := strings.CutPrefix(hit.ID, n.prefix)
+	if !ok {
+		return nil, 0, fmt.Errorf("redis: native key %q is outside the document namespace", hit.ID)
 	}
-	doc.ID, doc.Text = strings.TrimPrefix(key, n.prefix), text
-	if err := vectorstore.ValidateDocument(doc); err != nil {
-		return nil, err
+	distance, err := strconv.ParseFloat(hit.Fields[distanceFieldName], 64)
+	if err != nil {
+		return nil, 0, fmt.Errorf("redis: distance of %q: %w", id, err)
 	}
-	return doc, nil
+	doc := &document.Document{ID: id, Text: hit.Fields[contentField]}
+	if err = doc.UnmarshalStoredMetadata([]byte(hit.Fields[metadataField])); err != nil {
+		return nil, 0, fmt.Errorf("redis: decode metadata of %q: %w", id, err)
+	}
+	return doc, n.score(distance), nil
 }
 
 // score maps a native distance totally; Core rejects the invalid ones it

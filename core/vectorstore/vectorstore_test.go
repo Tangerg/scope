@@ -3,10 +3,12 @@ package vectorstore_test
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/media"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -139,6 +141,30 @@ func TestRequireWidthRejectsCoordinatesOfAnotherWidth(t *testing.T) {
 	err := vectorstore.RequireWidth([]float32{1}, 2)
 	if !errors.Is(err, vectorstore.ErrIncompatibleSpace) || err.Error() != "vectorstore: incompatible vector space: 1 coordinates for native width 2" {
 		t.Fatalf("other width: %v", err)
+	}
+}
+
+func TestNarrowAdmitsOnlyRepresentableCoordinates(t *testing.T) {
+	narrowed, err := vectorstore.Narrow([]float64{1.5, math.SmallestNonzeroFloat64}, 2)
+	if err != nil || !slices.Equal(narrowed, []float32{1.5, 0}) {
+		t.Fatalf("Narrow = %v, %v", narrowed, err)
+	}
+	if _, err = vectorstore.Narrow([]float64{1}, 2); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
+		t.Fatalf("other width: %v", err)
+	}
+	for _, values := range [][]float64{{math.MaxFloat64, 0}, {0, math.NaN()}, {}} {
+		if narrowed, err = vectorstore.Narrow(values, len(values)); narrowed != nil || !errors.Is(err, vectorstore.ErrInvalidRequest) || !errors.Is(err, vector.ErrInvalidCoordinates) {
+			t.Fatalf("Narrow(%v) = %v, %v", values, narrowed, err)
+		}
+	}
+}
+
+func TestRequireDirectionRejectsZeroVectors(t *testing.T) {
+	if err := vectorstore.RequireDirection([]float64{0, math.SmallestNonzeroFloat64}); err != nil {
+		t.Fatal(err)
+	}
+	if err := vectorstore.RequireDirection([]float32{0, 0}); !errors.Is(err, vectorstore.ErrInvalidRequest) || !errors.Is(err, vector.ErrInvalidCoordinates) {
+		t.Fatalf("zero vector: %v", err)
 	}
 }
 

@@ -2,7 +2,6 @@ package chroma
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,7 +12,6 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -111,45 +109,32 @@ func binding(collection Collection, space vectorstore.SpaceID) (v2.Space, int, e
 	return metric, width, nil
 }
 
-type metadataWire struct {
-	JSON string `json:"scope_metadata"`
+// storedRecord is one native row with every column a document is restored from.
+type storedRecord struct {
+	id, text, metadata string
 }
 
-func decodeDocument(id v2.DocumentID, text v2.Document, facts v2.DocumentMetadata, vector chromaEmbed.Embedding) (*document.Document, error) {
-	if lo.IsNil(text) || lo.IsNil(facts) || lo.IsNil(vector) {
-		return nil, fmt.Errorf("chroma: incomplete stored record %q", id)
+func readRecord(id v2.DocumentID, text v2.Document, facts v2.DocumentMetadata) (storedRecord, error) {
+	if lo.IsNil(text) || lo.IsNil(facts) {
+		return storedRecord{}, fmt.Errorf("chroma: incomplete stored record %q", id)
 	}
-	encoded, err := jsonv2.Marshal(facts)
-	if err != nil {
-		return nil, err
+	encoded, ok := facts.GetString(metadataField)
+	if !ok {
+		return storedRecord{}, fmt.Errorf("chroma: stored record %q lacks %s", id, metadataField)
 	}
-	var wire metadataWire
-	if err = jsonv2.Unmarshal(encoded, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("chroma: decode native metadata for %q: %w", id, err)
-	}
-	doc := new(document.Document)
-	if err = doc.UnmarshalStoredMetadata([]byte(wire.JSON)); err != nil {
-		return nil, fmt.Errorf("chroma: decode Core metadata for %q: %w", id, err)
-	}
-	doc.ID, doc.Text = string(id), text.ContentString()
-	if err = vectorstore.ValidateDocument(doc); err != nil {
-		return nil, err
-	}
-	if err = corevector.Coordinates[float32](vector.ContentAsFloat32()).Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
+	return storedRecord{id: string(id), text: text.ContentString(), metadata: encoded}, nil
+}
+
+func (s storedRecord) size() int64 {
+	return int64(len(s.id) + len(s.text) + len(s.metadata))
+}
+
+func (s storedRecord) document() (*document.Document, error) {
+	doc := &document.Document{ID: s.id, Text: s.text}
+	if err := doc.UnmarshalStoredMetadata([]byte(s.metadata)); err != nil {
+		return nil, fmt.Errorf("chroma: decode Core metadata for %q: %w", s.id, err)
 	}
 	return doc, nil
-}
-
-func (s *Store) coordinates(values []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(values, s.dimensions); err != nil {
-		return nil, err
-	}
-	native := corevector.Float32(values)
-	if err := corevector.Coordinates[float32](native).Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
-	}
-	return native, nil
 }
 
 func (s *Store) Space() vectorstore.SpaceID { return s.space }
@@ -178,7 +163,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		narrow, err := s.coordinates(record.Values)
+		narrow, err := vectorstore.Narrow(record.Values, s.dimensions)
 		if err != nil {
 			return err
 		}
@@ -230,11 +215,11 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err := s.CheckOptions(request.Options); err != nil {
 		return nil, err
 	}
-	vector, err := s.coordinates(request.Values)
+	vector, err := vectorstore.Narrow(request.Values, s.dimensions)
 	if err != nil {
 		return nil, err
 	}
-	result, queryErr := s.collection.Query(ctx, v2.WithQueryEmbeddings(chromaEmbed.NewEmbeddingFromFloat32(vector)), v2.WithNResults(request.Options.ResultLimit()), v2.WithInclude(v2.IncludeDocuments, v2.IncludeMetadatas, v2.IncludeEmbeddings, v2.IncludeDistances))
+	result, queryErr := s.collection.Query(ctx, v2.WithQueryEmbeddings(chromaEmbed.NewEmbeddingFromFloat32(vector)), v2.WithNResults(request.Options.ResultLimit()), v2.WithInclude(v2.IncludeDocuments, v2.IncludeMetadatas, v2.IncludeDistances))
 	if queryErr != nil {
 		return nil, nativeFailure(ctx, "query", queryErr)
 	}
@@ -248,21 +233,22 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 // rankResult reads the single result group of the one query embedding. The
 // client passes the server's column arrays through unchecked.
 func (s *Store) rankResult(ranking *vectorstore.Ranking, result v2.QueryResult) error {
-	idGroups, textGroups, factGroups, vectorGroups, distanceGroups := result.GetIDGroups(), result.GetDocumentsGroups(), result.GetMetadatasGroups(), result.GetEmbeddingsGroups(), result.GetDistancesGroups()
-	if len(idGroups) != 1 || len(textGroups) != 1 || len(factGroups) != 1 || len(vectorGroups) != 1 || len(distanceGroups) != 1 {
+	idGroups, textGroups, factGroups, distanceGroups := result.GetIDGroups(), result.GetDocumentsGroups(), result.GetMetadatasGroups(), result.GetDistancesGroups()
+	if len(idGroups) != 1 || len(textGroups) != 1 || len(factGroups) != 1 || len(distanceGroups) != 1 {
 		return errors.New("chroma: query must return one result group")
 	}
-	ids, texts, facts, vectors, distances := idGroups[0], textGroups[0], factGroups[0], vectorGroups[0], distanceGroups[0]
-	if len(texts) != len(ids) || len(facts) != len(ids) || len(vectors) != len(ids) || len(distances) != len(ids) {
+	ids, texts, facts, distances := idGroups[0], textGroups[0], factGroups[0], distanceGroups[0]
+	if len(texts) != len(ids) || len(facts) != len(ids) || len(distances) != len(ids) {
 		return errors.New("chroma: query returned ragged columns")
 	}
 	for i, id := range ids {
-		doc, err := decodeDocument(id, texts[i], facts[i], vectors[i])
+		record, err := readRecord(id, texts[i], facts[i])
 		if err != nil {
 			return err
 		}
-		if len(vectors[i].ContentAsFloat32()) != s.dimensions {
-			return fmt.Errorf("chroma: %w: result dimension", vectorstore.ErrIncompatibleSpace)
+		doc, err := record.document()
+		if err != nil {
+			return err
 		}
 		if err := ranking.Add(doc, distanceScore(s.metric, float64(distances[i]))); err != nil {
 			return err
@@ -296,9 +282,9 @@ func nativeFailure(ctx context.Context, operation string, err error) error {
 }
 
 // Scan returns the matching documents from observed pages, sorted by ID.
-// Counted bytes are ID, document text, stored Core metadata JSON and four bytes
-// per coordinate. The SDK has already materialized the current page: the byte
-// budget is not a transport frame limit. Offset pagination is not a snapshot.
+// Counted bytes are ID, document text and stored Core metadata JSON. The SDK has
+// already materialized the current page: the byte budget is not a transport
+// frame limit. Offset pagination is not a snapshot.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -324,8 +310,14 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 			return nil, err
 		}
 		for _, record := range page {
-			doc, err := s.admitScanned(meter, record)
+			if err := meter.ChargePage(0, record.size()); err != nil {
+				return nil, err
+			}
+			doc, err := record.document()
 			if err != nil {
+				return nil, err
+			}
+			if err = vectorstore.ValidateDocument(doc); err != nil {
 				return nil, err
 			}
 			match, err := filter.Match(request.Filter, doc.Metadata)
@@ -345,49 +337,23 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 	return found, nil
 }
 
-// scannedRecord is one row of a scan page, before admission.
-type scannedRecord struct {
-	id     v2.DocumentID
-	text   v2.Document
-	facts  v2.DocumentMetadata
-	vector chromaEmbed.Embedding
-}
-
-func (s *Store) scanPage(ctx context.Context, offset, limit int) ([]scannedRecord, error) {
+func (s *Store) scanPage(ctx context.Context, offset, limit int) ([]storedRecord, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Join(err, context.Cause(ctx))
 	}
-	page, err := s.collection.Get(ctx, v2.WithOffset(offset), v2.WithLimit(limit), v2.WithInclude(v2.IncludeDocuments, v2.IncludeMetadatas, v2.IncludeEmbeddings))
+	page, err := s.collection.Get(ctx, v2.WithOffset(offset), v2.WithLimit(limit), v2.WithInclude(v2.IncludeDocuments, v2.IncludeMetadatas))
 	if err != nil {
 		return nil, errors.Join(nativeFailure(ctx, "scan records", err), context.Cause(ctx))
 	}
-	ids, texts, facts, vectors := page.GetIDs(), page.GetDocuments(), page.GetMetadatas(), page.GetEmbeddings()
-	if len(texts) != len(ids) || len(facts) != len(ids) || len(vectors) != len(ids) {
+	ids, texts, facts := page.GetIDs(), page.GetDocuments(), page.GetMetadatas()
+	if len(texts) != len(ids) || len(facts) != len(ids) {
 		return nil, errors.New("chroma: scan returned ragged columns")
 	}
-	records := make([]scannedRecord, len(ids))
+	records := make([]storedRecord, len(ids))
 	for index, id := range ids {
-		records[index] = scannedRecord{id: id, text: texts[index], facts: facts[index], vector: vectors[index]}
+		if records[index], err = readRecord(id, texts[index], facts[index]); err != nil {
+			return nil, err
+		}
 	}
 	return records, nil
-}
-
-// admitScanned charges a record's native bytes before decoding it and rejects
-// an incomplete record.
-func (s *Store) admitScanned(meter *vectorstore.ScanMeter, record scannedRecord) (*document.Document, error) {
-	if lo.IsNil(record.text) || lo.IsNil(record.facts) || lo.IsNil(record.vector) {
-		return nil, errors.New("chroma: incomplete scan record")
-	}
-	raw, ok := record.facts.GetString(metadataField)
-	if !ok {
-		return nil, errors.New("chroma: missing stored metadata")
-	}
-	width := len(record.vector.ContentAsFloat32())
-	if width != s.dimensions {
-		return nil, fmt.Errorf("chroma: %w: scan dimension", vectorstore.ErrIncompatibleSpace)
-	}
-	if err := meter.ChargePage(0, int64(len(record.id))+int64(len(record.text.ContentString()))+int64(len(raw))+int64(width)*4); err != nil {
-		return nil, err
-	}
-	return decodeDocument(record.id, record.text, record.facts, record.vector)
 }

@@ -9,7 +9,6 @@ import (
 	pb "github.com/weaviate/weaviate/grpc/generated/protocol/v1"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -26,8 +25,8 @@ func searchRequest(collection string, request *vectorstore.Query, values []float
 	named := packVector(values)
 	targets := &pb.Targets{TargetVectors: []string{vectorName}}
 	near := &pb.NearVector{Targets: targets, VectorForTargets: []*pb.VectorForTarget{{Name: vectorName, Vectors: []*pb.Vectors{named}}}}
-	meta := &pb.MetadataRequest{Uuid: true, Vectors: []string{vectorName}}
-	out := &pb.SearchRequest{Collection: collection, Limit: uint32(request.Options.ResultLimit()), Metadata: meta, Properties: &pb.PropertiesRequest{NonRefProperties: documentProperties}, Filters: where}
+	meta := &pb.MetadataRequest{Uuid: true}
+	out := &pb.SearchRequest{Collection: collection, Limit: uint32(request.Options.ResultLimit()), Metadata: meta, Properties: &pb.PropertiesRequest{NonRefProperties: []string{fieldContent, fieldMetadata}}, Filters: where}
 	if request.Options.Mode == vectorstore.SearchModeHybrid {
 		meta.Score = true
 		out.HybridSearch = &pb.Hybrid{Query: request.LexicalText, Properties: []string{fieldContent}, FusionType: pb.Hybrid_FUSION_TYPE_RELATIVE_SCORE, AlphaParam: alpha, UseAlphaParam: true, Targets: targets, NearVector: near}
@@ -38,7 +37,7 @@ func searchRequest(collection string, request *vectorstore.Query, values []float
 	return out
 }
 
-func decodeHit(hit *pb.SearchResult, mode vectorstore.SearchMode, dimensions int) (*document.Document, float64, error) {
+func decodeHit(hit *pb.SearchResult, mode vectorstore.SearchMode) (*document.Document, float64, error) {
 	m := hit.GetMetadata()
 	id, err := uuid.FromBytes(m.GetIdAsBytes())
 	if err != nil || id == uuid.Nil {
@@ -47,27 +46,11 @@ func decodeHit(hit *pb.SearchResult, mode vectorstore.SearchMode, dimensions int
 	fields := hit.GetProperties().GetNonRefProps().GetFields()
 	text, okText := fields[fieldContent].GetKind().(*pb.Value_TextValue)
 	facts, okFacts := fields[fieldMetadata].GetKind().(*pb.Value_TextValue)
-	terms := fields[fieldTerms].GetListValue().GetTextValues()
-	if len(fields) != len(documentProperties) || !okText || !okFacts || terms == nil {
-		return nil, 0, errors.New("weaviate: invalid native property shape")
+	if !okText || !okFacts {
+		return nil, 0, errors.New("weaviate: content and metadata must be text")
 	}
-	doc, err := decodeDocument(id.String(), text.TextValue, facts.TextValue, terms.Values)
-	if err != nil {
-		return nil, 0, err
-	}
-	vectors := m.GetVectors()
-	if len(vectors) != 1 || vectors[0].GetName() != vectorName || vectors[0].GetType() != pb.Vectors_VECTOR_TYPE_SINGLE_FP32 {
-		return nil, 0, errors.New("weaviate: missing requested dense vector")
-	}
-	raw := vectors[0].GetVectorBytes()
-	if len(raw)%4 != 0 || len(raw)/4 != dimensions {
-		return nil, 0, errors.New("weaviate: named vector has invalid width")
-	}
-	coordinates := make(corevector.Coordinates[float32], dimensions)
-	for index := range coordinates {
-		coordinates[index] = math.Float32frombits(binary.LittleEndian.Uint32(raw[index*4:]))
-	}
-	if err := coordinates.Validate(); err != nil {
+	doc := &document.Document{ID: id.String(), Text: text.TextValue}
+	if err := doc.UnmarshalStoredMetadata([]byte(facts.TextValue)); err != nil {
 		return nil, 0, err
 	}
 	if mode == vectorstore.SearchModeHybrid {

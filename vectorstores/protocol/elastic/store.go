@@ -17,7 +17,6 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/httpguard"
@@ -102,22 +101,25 @@ type admittedIndex struct {
 	resultWindow int
 }
 
-// narrow converts coordinates to the precision the index holds.
-func (a admittedIndex) narrow(values vector.Coordinates[float64]) (vector.Coordinates[float32], error) {
-	if err := vectorstore.RequireWidth(values, a.schema.Dimensions()); err != nil {
-		return nil, err
-	}
-	narrowed := vector.Coordinates[float32](vector.Float32(values))
-	return narrowed, narrowed.Validate()
+// indexedVector admits coordinates the index can store.
+func (a admittedIndex) indexedVector(values []float64) ([]float32, error) {
+	return a.admitVector(values, a.schema.ValidateIndexedVector)
 }
 
-// queryVector admits a vector to search the index with.
-func (a admittedIndex) queryVector(values vector.Coordinates[float64]) ([]float32, error) {
-	narrowed, err := a.narrow(values)
+// queryVector admits coordinates the index can be searched with.
+func (a admittedIndex) queryVector(values []float64) ([]float32, error) {
+	return a.admitVector(values, a.schema.ValidateQueryVector)
+}
+
+func (a admittedIndex) admitVector(values []float64, validate func([]float32) error) ([]float32, error) {
+	narrowed, err := vectorstore.Narrow(values, a.schema.Dimensions())
 	if err != nil {
 		return nil, err
 	}
-	return narrowed, a.schema.ValidateQueryVector(narrowed)
+	if err := validate(narrowed); err != nil {
+		return nil, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
+	}
+	return narrowed, nil
 }
 
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
@@ -201,11 +203,8 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	}
 	plan := s.plan(operationIndex)
 	for _, r := range batch.Records {
-		coords, err := s.index.narrow(r.Values)
+		coords, err := s.index.indexedVector(r.Values)
 		if err != nil {
-			return err
-		}
-		if err = s.index.schema.ValidateIndexedVector(coords); err != nil {
 			return err
 		}
 		facts, err := r.Document.MarshalStoredMetadata()

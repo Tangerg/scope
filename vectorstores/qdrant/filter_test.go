@@ -27,14 +27,12 @@ type filterPoints struct {
 	qdrantclient.UnimplementedPointsServer
 	points                    []*qdrantclient.PointStruct
 	deleted                   []string
-	scrolls                   int
 	upserts                   int
 	scores                    map[string]float32
 	metric                    qdrantclient.Distance
 	beforeQuery, beforeDelete func()
 	ignoreSelected            bool
 	queryHook                 func(*qdrantclient.QueryPoints) (*qdrantclient.QueryResponse, error)
-	scrollHook                func(*qdrantclient.ScrollPoints) (*qdrantclient.ScrollResponse, error)
 }
 
 func (f *filterPoints) Upsert(_ context.Context, request *qdrantclient.UpsertPoints) (*qdrantclient.PointsOperationResponse, error) {
@@ -48,31 +46,6 @@ func (f *filterPoints) Upsert(_ context.Context, request *qdrantclient.UpsertPoi
 	return &qdrantclient.PointsOperationResponse{Result: &qdrantclient.UpdateResult{Status: qdrantclient.UpdateStatus_Completed}}, nil
 }
 
-func (f *filterPoints) Scroll(_ context.Context, request *qdrantclient.ScrollPoints) (*qdrantclient.ScrollResponse, error) {
-	f.scrolls++
-	if f.scrollHook != nil {
-		return f.scrollHook(request)
-	}
-	start := 0
-	if request.Offset != nil {
-		for i, point := range f.points {
-			if point.Id.String() == request.Offset.String() {
-				start = i
-				break
-			}
-		}
-	}
-	end := min(start+1, len(f.points))
-	response := &qdrantclient.ScrollResponse{}
-	for _, point := range f.points[start:end] {
-		response.Result = append(response.Result, &qdrantclient.RetrievedPoint{Id: point.Id, Payload: point.Payload, Vectors: nativeOutput(point.Vectors)})
-	}
-	if end < len(f.points) {
-		response.NextPageOffset = f.points[end].Id
-	}
-	return response, nil
-}
-
 func (f *filterPoints) Query(_ context.Context, request *qdrantclient.QueryPoints) (*qdrantclient.QueryResponse, error) {
 	if f.beforeQuery != nil {
 		f.beforeQuery()
@@ -81,8 +54,8 @@ func (f *filterPoints) Query(_ context.Context, request *qdrantclient.QueryPoint
 	if f.queryHook != nil {
 		return f.queryHook(request)
 	}
-	if request.ScoreThreshold != nil || !request.WithPayload.GetEnable() || !request.WithVectors.GetEnable() {
-		return nil, fmt.Errorf("native query omitted complete records or duplicated score normalization")
+	if request.ScoreThreshold != nil || !slices.Equal(request.WithPayload.GetInclude().GetFields(), []string{contentField, metadataField}) || request.WithVectors != nil {
+		return nil, fmt.Errorf("native query requested more than a document or duplicated score normalization")
 	}
 	response := &qdrantclient.QueryResponse{}
 	for _, point := range f.points {
@@ -97,7 +70,7 @@ func (f *filterPoints) Query(_ context.Context, request *qdrantclient.QueryPoint
 		if !ok {
 			score = 1
 		}
-		response.Result = append(response.Result, &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Vectors: nativeOutput(point.Vectors), Score: score})
+		response.Result = append(response.Result, &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: score})
 	}
 	slices.SortFunc(response.Result, func(left, right *qdrantclient.ScoredPoint) int {
 		order := cmp.Compare(right.Score, left.Score)
@@ -193,10 +166,6 @@ func fixtureBatch(docs []*document.Document) *vectorstore.Batch {
 	return b
 }
 
-func nativeOutput(vectors *qdrantclient.Vectors) *qdrantclient.VectorsOutput {
-	return &qdrantclient.VectorsOutput{VectorsOptions: &qdrantclient.VectorsOutput_Vector{Vector: &qdrantclient.VectorOutput{Vector: &qdrantclient.VectorOutput_Dense{Dense: vectors.GetVector().GetDense()}}}}
-}
-
 func qdrantFilterStore(t *testing.T, docs []*document.Document) (*Store, *filterPoints) {
 	t.Helper()
 	fixture := &filterPoints{scores: make(map[string]float32), metric: qdrantclient.Distance_Cosine}
@@ -262,8 +231,8 @@ func TestDeleteWherePreservesEmptyArraysForNull(t *testing.T) {
 	if err := store.DeleteWhere(t.Context(), filter.IsNull("value")); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(fixture.deleted, []string{"1", "2"}) || fixture.scrolls != 0 {
-		t.Fatalf("deleted=%v scrolls=%d", fixture.deleted, fixture.scrolls)
+	if !slices.Equal(fixture.deleted, []string{"1", "2"}) {
+		t.Fatalf("deleted=%v", fixture.deleted)
 	}
 }
 

@@ -81,13 +81,18 @@ func (n *nativeService) DescribeIndex(_ context.Context, request *milvuspb.Descr
 	return &milvuspb.DescribeIndexResponse{Status: &commonpb.Status{}, IndexDescriptions: []*milvuspb.IndexDescription{{FieldName: fieldVector, IndexName: "vectors", State: commonpb.IndexState_Finished, Params: []*commonpb.KeyValuePair{{Key: "metric_type", Value: string(n.metric)}}}}}, n.nativeError
 }
 
-func fixtureFields(records []fixtureRecord) []*schemapb.FieldData {
+func fixtureFields(records []fixtureRecord, names []string) []*schemapb.FieldData {
 	ids, texts, facts := make([]string, len(records)), make([]string, len(records)), make([]string, len(records))
 	vectors := make([][]float32, len(records))
 	for position, record := range records {
 		ids[position], texts[position], facts[position], vectors[position] = record.id, record.text, record.metadata, record.vector
 	}
-	return []*schemapb.FieldData{column.NewColumnVarChar(fieldID, ids).FieldData(), column.NewColumnVarChar(fieldContent, texts).FieldData(), column.NewColumnVarChar(fieldMeta, facts).FieldData(), column.NewColumnFloatVector(fieldVector, 2, vectors).FieldData()}
+	stored := map[string]column.Column{fieldID: column.NewColumnVarChar(fieldID, ids), fieldContent: column.NewColumnVarChar(fieldContent, texts), fieldMeta: column.NewColumnVarChar(fieldMeta, facts), fieldVector: column.NewColumnFloatVector(fieldVector, 2, vectors)}
+	fields := make([]*schemapb.FieldData, len(names))
+	for position, name := range names {
+		fields[position] = stored[name].FieldData()
+	}
+	return fields
 }
 
 func (n *nativeService) Query(_ context.Context, request *milvuspb.QueryRequest) (*milvuspb.QueryResults, error) {
@@ -100,7 +105,7 @@ func (n *nativeService) Query(_ context.Context, request *milvuspb.QueryRequest)
 	after := request.ExprTemplateValues["after"].GetStringVal()
 	var records []fixtureRecord
 	for _, record := range n.records {
-		if record.id > after {
+		if after == "" || record.id > after {
 			records = append(records, record)
 		}
 	}
@@ -116,7 +121,7 @@ func (n *nativeService) Query(_ context.Context, request *milvuspb.QueryRequest)
 		}
 	}
 	records = records[:min(limit, len(records))]
-	response := &milvuspb.QueryResults{Status: &commonpb.Status{}, OutputFields: request.OutputFields, FieldsData: fixtureFields(records)}
+	response := &milvuspb.QueryResults{Status: &commonpb.Status{}, OutputFields: request.OutputFields, FieldsData: fixtureFields(records, request.OutputFields)}
 	return response, n.nativeError
 }
 
@@ -213,7 +218,7 @@ func (n *nativeService) Search(_ context.Context, request *milvuspb.SearchReques
 	for position, value := range ranked {
 		records[position], scores[position], selected[position] = value.record, value.score, value.record.id
 	}
-	response := &milvuspb.SearchResults{Status: &commonpb.Status{}, Results: &schemapb.SearchResultData{NumQueries: 1, TopK: int64(limit), Topks: []int64{int64(len(records))}, Scores: scores, Ids: &schemapb.IDs{IdField: &schemapb.IDs_StrId{StrId: &schemapb.StringArray{Data: selected}}}, FieldsData: fixtureFields(records)}}
+	response := &milvuspb.SearchResults{Status: &commonpb.Status{}, Results: &schemapb.SearchResultData{NumQueries: 1, TopK: int64(limit), Topks: []int64{int64(len(records))}, Scores: scores, Ids: &schemapb.IDs{IdField: &schemapb.IDs_StrId{StrId: &schemapb.StringArray{Data: selected}}}, FieldsData: fixtureFields(records, request.OutputFields)}}
 	if n.searchHook != nil {
 		n.searchHook(response)
 	}

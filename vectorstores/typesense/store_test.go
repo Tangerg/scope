@@ -23,7 +23,6 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -125,7 +124,7 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, key := range slices.Sorted(maps.Keys(p.records)) {
-			w.Write(p.records[key])
+			w.Write(p.project(p.records[key], r.URL.Query().Get("include_fields")))
 			io.WriteString(w, "\n")
 		}
 		return
@@ -148,14 +147,14 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			var record storedRecord
-			if err = jsonv2.Unmarshal(value, &record); err != nil || record.ID == nil {
+			if err = jsonv2.Unmarshal(value, &record); err != nil || record.ID == "" {
 				p.t.Errorf("native import = %#v, %v", record, err)
 				w.WriteHeader(400)
 				return
 			}
-			p.records[*record.ID] = slices.Clone(value)
+			p.records[record.ID] = slices.Clone(value)
 			if p.importOverride == nil {
-				fmt.Fprintf(&replies, "{\"id\":%q,\"success\":true}\n", *record.ID)
+				fmt.Fprintf(&replies, "{\"id\":%q,\"success\":true}\n", record.ID)
 			}
 		}
 		if p.importOverride != nil {
@@ -211,6 +210,9 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write(value)
 		return
 	}
+	if query.IncludeFields == nil {
+		p.t.Error("search requested stored vectors")
+	}
 	keys := slices.Sorted(maps.Keys(p.records))
 	if query.FilterBy != nil {
 		source := *query.FilterBy
@@ -236,9 +238,20 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	end := min(len(keys), offset+size)
 	hits := make([]any, 0, end-offset)
 	for _, key := range keys[offset:end] {
-		hits = append(hits, map[string]any{"document": p.records[key], "vector_distance": 0})
+		hits = append(hits, map[string]any{"document": p.project(p.records[key], *query.IncludeFields), "vector_distance": 0})
 	}
 	p.respond(w, map[string]any{"results": []any{map[string]any{"found": len(keys), "hits": hits, "search_cutoff": false}}})
+}
+
+func (p *protocolFixture) project(record json.RawMessage, include string) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if err := jsonv2.Unmarshal(record, &fields); err != nil {
+		p.t.Error(err)
+	}
+	maps.DeleteFunc(fields, func(name string, _ json.RawMessage) bool {
+		return !slices.Contains(strings.Split(include, ","), name)
+	})
+	return mustJSON(p.t, fields)
 }
 
 func (p *protocolFixture) respond(w http.ResponseWriter, value any) {
@@ -262,8 +275,7 @@ func nativeRecord(t *testing.T, doc *document.Document) json.RawMessage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vector := []float32{1, 0}
-	record.Embedding = new(corevector.Coordinates[float32](vector))
+	record.Embedding = []float32{1, 0}
 	return mustJSON(t, record)
 }
 

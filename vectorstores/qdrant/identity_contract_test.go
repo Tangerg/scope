@@ -73,21 +73,10 @@ func (i *identityPoints) Query(_ context.Context, request *qdrantclient.QueryPoi
 	response := &qdrantclient.QueryResponse{}
 	for _, id := range slices.Sorted(maps.Keys(i.points)) {
 		point := i.points[id]
-		response.Result = append(response.Result, &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Vectors: nativeOutput(point.Vectors), Score: 1})
+		response.Result = append(response.Result, &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: 1})
 		if len(response.Result) >= int(request.GetLimit()) {
 			break
 		}
-	}
-	return response, nil
-}
-
-func (i *identityPoints) Scroll(_ context.Context, request *qdrantclient.ScrollPoints) (*qdrantclient.ScrollResponse, error) {
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	response := &qdrantclient.ScrollResponse{}
-	for _, id := range slices.Sorted(maps.Keys(i.points)) {
-		point := i.points[id]
-		response.Result = append(response.Result, &qdrantclient.RetrievedPoint{Id: point.Id, Payload: point.Payload, Vectors: nativeOutput(point.Vectors)})
 	}
 	return response, nil
 }

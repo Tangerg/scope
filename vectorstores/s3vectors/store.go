@@ -138,8 +138,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 }
 
 // Scan evaluates predicate over pages the caller is authorized to enumerate.
-// MaxBytes counts returned key, encoded metadata and float32 coordinates;
-// service pagination provides no snapshot isolation. No partial result is returned.
+// MaxBytes counts each vector's key, content and metadata JSON; service pagination provides no snapshot isolation. No partial result is returned.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -152,15 +151,25 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 	ctx = meter.Context()
 	var docs []*document.Document
 	// One record past the grant proves that the source exceeds it.
-	pages := awss3.NewListVectorsPaginator(s.client, &awss3.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, request.Budget.MaxRecords+1))), ReturnMetadata: true, ReturnData: true})
+	pages := awss3.NewListVectorsPaginator(s.client, &awss3.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, request.Budget.MaxRecords+1))), ReturnMetadata: true})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("s3vectors: ListVectors: %w", err)
 		}
 		for _, row := range page.Vectors {
-			doc, err := s.admitListed(meter, row)
+			record, err := readRecord(row.Key, row.Metadata)
 			if err != nil {
+				return nil, err
+			}
+			if err = meter.Charge(record.size()); err != nil {
+				return nil, err
+			}
+			doc, err := record.document()
+			if err != nil {
+				return nil, err
+			}
+			if err = vectorstore.ValidateDocument(doc); err != nil {
 				return nil, err
 			}
 			matched, err := filter.Match(request.Filter, doc.Metadata)
@@ -173,33 +182,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 		}
 	}
 	return docs, nil
-}
-
-// admitListed charges one listed vector's key, encoded metadata and float32
-// coordinates before decoding it.
-func (s *Store) admitListed(meter *vectorstore.ScanMeter, row types.ListOutputVector) (*document.Document, error) {
-	if row.Key == nil {
-		return nil, errors.New("s3vectors: listed vector is missing its key")
-	}
-	data, ok := row.Data.(*types.VectorDataMemberFloat32)
-	if !ok || data == nil {
-		return nil, errors.New("s3vectors: listed vector is missing float32 data")
-	}
-	raw, err := row.Metadata.MarshalSmithyDocument()
-	if err != nil {
-		return nil, err
-	}
-	if err = meter.Charge(int64(len(raw)) + int64(len(*row.Key)) + 4*int64(len(data.Value))); err != nil {
-		return nil, err
-	}
-	doc, err := decodeDocument(*row.Key, row.Metadata)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.schema.validateVector(data.Value); err != nil {
-		return nil, err
-	}
-	return doc, nil
 }
 
 // CheckOptions holds validated options to what one native QueryVectors call
@@ -248,10 +230,14 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 }
 
 func (s *Store) rankRow(ranking *vectorstore.Ranking, row types.QueryOutputVector) error {
-	if row.Key == nil || row.Distance == nil {
-		return errors.New("s3vectors: query result is missing key or distance")
+	if row.Distance == nil {
+		return errors.New("s3vectors: query result is missing its distance")
 	}
-	doc, err := decodeDocument(*row.Key, row.Metadata)
+	record, err := readRecord(row.Key, row.Metadata)
+	if err != nil {
+		return err
+	}
+	doc, err := record.document()
 	if err != nil {
 		return err
 	}

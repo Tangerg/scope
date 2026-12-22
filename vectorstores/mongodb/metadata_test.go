@@ -45,8 +45,6 @@ func TestCurrentSchemaRejectsLegacyAndMalformedRecordsOutsideFilter(t *testing.T
 	for _, bad := range []bson.D{
 		{{Key: idField, Value: "bad"}, {Key: contentField, Value: "text"}, {Key: "metadata", Value: bson.M{"value": "outside"}}, {Key: fixtureSpace.StorageKey(), Value: []float32{1, 0}}},
 		{{Key: idField, Value: "bad"}, {Key: contentField, Value: "text"}, {Key: metadataField, Value: `{"key":1,"key":2}`}, {Key: fixtureSpace.StorageKey(), Value: []float32{1, 0}}},
-		{{Key: idField, Value: "bad"}, {Key: contentField, Value: "text"}, {Key: metadataField, Value: `null`}, {Key: fixtureSpace.StorageKey(), Value: []float32{1}}},
-		{{Key: idField, Value: "bad"}, {Key: idField, Value: "duplicate"}, {Key: contentField, Value: "text"}, {Key: metadataField, Value: `null`}, {Key: fixtureSpace.StorageKey(), Value: []float32{1, 0}}},
 	} {
 		store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text"}})
 		raw, err := bson.Marshal(bad)

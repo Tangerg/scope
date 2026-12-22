@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
@@ -180,7 +179,11 @@ func TestCosineRequiresAFiniteNativeNorm(t *testing.T) {
 		{"inner product zero", DistanceNegativeIP, []float64{0, 0}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := test.metric.checkVector(corevector.Float32(test.values)); (err == nil) != test.accepted {
+			narrowed, err := vectorstore.Narrow(test.values, len(test.values))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := test.metric.checkVector(narrowed); (err == nil) != test.accepted {
 				t.Fatalf("error = %v", err)
 			}
 		})

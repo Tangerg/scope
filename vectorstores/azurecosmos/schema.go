@@ -1,16 +1,10 @@
 package azurecosmos
 
 import (
-	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
-	"strings"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 
-	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -61,28 +55,17 @@ func newContainerSchema(properties *azcosmos.ContainerProperties, name, partitio
 	}
 }
 
-func (c containerSchema) narrow(vector []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(vector, c.dimensions); err != nil {
+func (c containerSchema) narrow(values []float64) ([]float32, error) {
+	narrowed, err := vectorstore.Narrow(values, c.dimensions)
+	if err != nil {
 		return nil, err
-	}
-	narrowed := corevector.Float32(vector)
-	if err := c.validateVector(narrowed); err != nil {
-		return nil, err
-	}
-	return narrowed, nil
-}
-
-func (c containerSchema) validateVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return err
-	}
-	if len(vector) != c.dimensions {
-		return fmt.Errorf("azurecosmos: vector dimension %d differs from native dimension %d", len(vector), c.dimensions)
 	}
 	if c.function == azcosmos.VectorDistanceFunctionCosine {
-		return corevector.Coordinates[float32](vector).ValidateDirection()
+		if err := vectorstore.RequireDirection(narrowed); err != nil {
+			return nil, err
+		}
 	}
-	return nil
+	return narrowed, nil
 }
 
 // score maps a native score totally; Core rejects the invalid ones it yields.
@@ -96,29 +79,4 @@ func (c containerSchema) score(raw float64) vectorstore.Score {
 	default:
 		return vectorstore.ScoreFromCosineSimilarity(raw)
 	}
-}
-
-func (c containerSchema) decodeDocument(raw []byte, partition string) (*document.Document, azcore.ETag, error) {
-	var record itemRecord
-	if err := jsonv2.Unmarshal(raw, &record, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, "", err
-	}
-	if record.ID == nil || record.PartitionKey == nil || *record.PartitionKey != partition || record.Content == nil || record.Metadata == nil || record.Embedding == nil || record.ETag == nil || *record.ETag == "" || *record.ETag == "*" || strings.ContainsAny(*record.ETag, "\r\n") {
-		return nil, "", errors.New("azurecosmos: item violates the strict schema, partition or ETag contract")
-	}
-	if err := validateID(*record.ID); err != nil {
-		return nil, "", err
-	}
-	if err := c.validateVector(*record.Embedding); err != nil {
-		return nil, "", err
-	}
-	doc := new(document.Document)
-	if err := doc.UnmarshalStoredMetadata([]byte(*record.Metadata)); err != nil {
-		return nil, "", err
-	}
-	doc.ID, doc.Text = *record.ID, *record.Content
-	if err := vectorstore.ValidateDocument(doc); err != nil {
-		return nil, "", err
-	}
-	return doc, azcore.ETag(*record.ETag), nil
 }

@@ -15,36 +15,28 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-func TestReadsRejectEveryIncompleteCurrentRecord(t *testing.T) {
+func TestReturnedRecordsMustRestoreADocument(t *testing.T) {
 	mutations := map[string]func(*pineconesdk.Vector){
 		"missing content":     func(point *pineconesdk.Vector) { delete(point.Metadata.Fields, contentField) },
 		"missing metadata":    func(point *pineconesdk.Vector) { delete(point.Metadata.Fields, metadataField) },
-		"legacy extra field":  func(point *pineconesdk.Vector) { point.Metadata.Fields["value"] = structpb.NewStringValue("a") },
 		"wrong content type":  func(point *pineconesdk.Vector) { point.Metadata.Fields[contentField] = structpb.NewNumberValue(1) },
 		"wrong metadata type": func(point *pineconesdk.Vector) { point.Metadata.Fields[metadataField] = structpb.NewNullValue() },
 		"invalid metadata": func(point *pineconesdk.Vector) {
 			point.Metadata.Fields[metadataField] = structpb.NewStringValue(`{"x":1,"x":2}`)
 		},
 		"nonobject metadata":      func(point *pineconesdk.Vector) { point.Metadata.Fields[metadataField] = structpb.NewStringValue(`[]`) },
-		"missing values":          func(point *pineconesdk.Vector) { point.Values = nil },
-		"wrong dimensions":        func(point *pineconesdk.Vector) { point.Values = new([]float32{1}) },
-		"nonfinite vector":        func(point *pineconesdk.Vector) { point.Values = new([]float32{float32(math.Inf(1)), 0}) },
-		"sparse values":           func(point *pineconesdk.Vector) { point.SparseValues = &pineconesdk.SparseValues{} },
 		"missing metadata object": func(point *pineconesdk.Vector) { point.Metadata = nil },
 		"empty text":              func(point *pineconesdk.Vector) { point.Metadata.Fields[contentField] = structpb.NewStringValue("") },
-		"native invalid ID":       func(point *pineconesdk.Vector) { point.Id = "🙂" },
+		"missing ID":              func(point *pineconesdk.Vector) { point.Id = "" },
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {
 			store, native := fixtureStore(t)
 			installDocuments(t, store, &document.Document{ID: "one", Text: "text"}, &document.Document{ID: "two", Text: "text"})
 			mutate(native.points["two"])
-			response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{MinScore: 1}})
+			response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q")})
 			if err == nil || response != nil || len(native.queries) != 1 {
 				t.Fatalf("corrupt source became apparent empty success: %v, %v", response, err)
-			}
-			if err = store.DeleteWhere(t.Context(), filter.IsNull("absent")); err == nil || len(native.points) != 2 {
-				t.Fatalf("corrupt source permitted deletion: %v", err)
 			}
 		})
 	}

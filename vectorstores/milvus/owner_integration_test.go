@@ -114,16 +114,16 @@ func TestLiveFilterConformance(t *testing.T) {
 					return nil, meterErr
 				}
 				defer meter.Close()
-				remaining, err := store.selectDocuments(ctx, filter.Predicate{}, meter)
+				remaining, err := store.matchingIDs(ctx, filter.Predicate{}, meter)
 				if err != nil {
 					return nil, err
 				}
 				if len(remaining) != len(docs)-len(ids) {
 					return nil, fmt.Errorf("native deletion changed unexpected identities: %d", len(remaining))
 				}
-				for _, record := range remaining {
-					if slices.Contains(ids, record.doc.ID) {
-						return nil, fmt.Errorf("native deletion retained %s", record.doc.ID)
+				for _, id := range remaining {
+					if slices.Contains(ids, id) {
+						return nil, fmt.Errorf("native deletion retained %s", id)
 					}
 				}
 				return ids, nil

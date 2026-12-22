@@ -4,8 +4,6 @@ import (
 	"math"
 	"testing"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
-
 	"github.com/Tangerg/scope/core/document"
 
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -58,20 +56,5 @@ func TestDeleteIDsValidatesWholeBatchAndUsesNativeIdentity(t *testing.T) {
 	}
 	if err := store.DeleteIDs(t.Context(), []string{"A", "A"}); err != nil || len(collection.deleted) != 1 {
 		t.Fatal("native identity was not deleted exactly once")
-	}
-}
-
-func TestSourceRequiresNativeVectorAndNoScoreProjection(t *testing.T) {
-	for _, value := range []any{bson.A{1.0, math.Inf(1)}, bson.A{1, 0}, "not a vector"} {
-		store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text"}})
-		raw, err := bson.Marshal(bson.M{idField: "one", contentField: "text", fixtureSpace.StorageKey(): value, metadataField: "null"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		collection.records[0] = raw
-		response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q")})
-		if err == nil || response != nil {
-			t.Fatal("invalid native vector became success")
-		}
 	}
 }

@@ -168,7 +168,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	}
 	ranking := vectorstore.NewRanking(request.Options)
 	for _, hit := range native.Results {
-		doc, raw, err := decodeHit(hit, request.Options.Mode, len(query))
+		doc, raw, err := decodeHit(hit, request.Options.Mode)
 		if err != nil {
 			return nil, err
 		}

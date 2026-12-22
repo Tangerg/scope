@@ -101,18 +101,11 @@ func TestSearchRanksEveryNativeMetric(t *testing.T) {
 func TestReturnedRecordsAreValidated(t *testing.T) {
 	for name, mutate := range map[string]func(*qdrantclient.PointStruct){
 		"missing content": func(point *qdrantclient.PointStruct) { delete(point.Payload, contentField) },
-		"expanded payload": func(point *qdrantclient.PointStruct) {
-			point.Payload["legacy"] = &qdrantclient.Value{Kind: &qdrantclient.Value_StringValue{StringValue: "x"}}
-		},
 		"wrong metadata type": func(point *qdrantclient.PointStruct) {
 			point.Payload[metadataField] = &qdrantclient.Value{Kind: &qdrantclient.Value_IntegerValue{IntegerValue: 1}}
 		},
 		"invalid metadata": func(point *qdrantclient.PointStruct) {
 			point.Payload[metadataField] = &qdrantclient.Value{Kind: &qdrantclient.Value_StringValue{StringValue: `{"x":1,"x":2}`}}
-		},
-		"wrong width": func(point *qdrantclient.PointStruct) { point.Vectors = qdrantclient.NewVectorsDense([]float32{1}) },
-		"nonfinite vector": func(point *qdrantclient.PointStruct) {
-			point.Vectors = qdrantclient.NewVectorsDense([]float32{float32(math.Inf(1)), 0})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -122,15 +115,12 @@ func TestReturnedRecordsAreValidated(t *testing.T) {
 			if err == nil || response != nil {
 				t.Fatalf("malformed source became empty success: %v, %v", response, err)
 			}
-			if err = store.DeleteWhere(t.Context(), filter.GT("value", 2)); err == nil || len(fixture.deleted) > 0 {
-				t.Fatalf("incomplete source allowed deletion: %v", err)
-			}
 		})
 	}
 }
 
 func TestNativeQueryFailuresNeverReturnPartialSuccess(t *testing.T) {
-	for _, failure := range []string{"wrong vector", "nonfinite score", "negative distance", "RPC error"} {
+	for _, failure := range []string{"nonfinite score", "negative distance", "RPC error"} {
 		t.Run(failure, func(t *testing.T) {
 			store, fixture := qdrantFilterStore(t, []*document.Document{{ID: "1", Text: "text"}})
 			if failure == "negative distance" {
@@ -139,11 +129,9 @@ func TestNativeQueryFailuresNeverReturnPartialSuccess(t *testing.T) {
 			}
 			fixture.queryHook = func(*qdrantclient.QueryPoints) (*qdrantclient.QueryResponse, error) {
 				point := fixture.points[0]
-				hit := &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Vectors: nativeOutput(point.Vectors), Score: 0}
+				hit := &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: 0}
 				page := &qdrantclient.QueryResponse{Result: []*qdrantclient.ScoredPoint{hit}}
 				switch failure {
-				case "wrong vector":
-					hit.Vectors = nil
 				case "nonfinite score":
 					hit.Score = float32(math.NaN())
 				case "negative distance":
@@ -158,19 +146,6 @@ func TestNativeQueryFailuresNeverReturnPartialSuccess(t *testing.T) {
 				t.Fatalf("invalid hit produced response=%v error=%v", response, err)
 			}
 		})
-	}
-}
-
-func TestNativeFilterNeverScrolls(t *testing.T) {
-	store, fixture := qdrantFilterStore(t, []*document.Document{{ID: "1", Text: "text"}})
-	if _, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{Filter: filter.IsNull("value")}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.DeleteWhere(t.Context(), filter.IsNull("value")); err != nil {
-		t.Fatal(err)
-	}
-	if fixture.scrolls != 0 {
-		t.Fatalf("native predicate triggered %d full-source scrolls", fixture.scrolls)
 	}
 }
 

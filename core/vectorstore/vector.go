@@ -64,6 +64,32 @@ func RequireWidth[T float32 | float64](values vector.Coordinates[T], width int) 
 	return nil
 }
 
+// RequireDirection rejects a request vector whose components are all zero. A
+// cosine index compares directions, and a zero vector has none.
+func RequireDirection[T float32 | float64](values vector.Coordinates[T]) error {
+	if err := values.ValidateDirection(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+	}
+	return nil
+}
+
+// Narrow admits request coordinates to a store that holds width components in
+// single precision. A component beyond that range has no native form; one too
+// small for it rounds to zero like every other loss of precision.
+func Narrow(values vector.Coordinates[float64], width int) (vector.Coordinates[float32], error) {
+	if err := RequireWidth(values, width); err != nil {
+		return nil, err
+	}
+	narrowed := make(vector.Coordinates[float32], len(values))
+	for index, value := range values {
+		narrowed[index] = float32(value)
+	}
+	if err := narrowed.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: single precision: %w", ErrInvalidRequest, err)
+	}
+	return narrowed, nil
+}
+
 // Record associates an indexed document with already-computed coordinates.
 type Record struct {
 	Document *document.Document          `json:"document"`

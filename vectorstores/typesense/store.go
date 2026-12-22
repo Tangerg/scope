@@ -20,7 +20,6 @@ import (
 	"github.com/typesense/typesense-go/v3/typesense/api"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -179,7 +178,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		item.Embedding = new(corevector.Coordinates[float32](vec))
+		item.Embedding = vec
 		wire, err := jsonv2.Marshal(item)
 		if err != nil {
 			return err
@@ -197,7 +196,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 }
 
 func (s *Store) matchingKeys(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([]string, error) {
-	native, callErr := s.client.ExportDocuments(ctx, s.collectionName, nil)
+	native, callErr := s.client.ExportDocuments(ctx, s.collectionName, &api.ExportDocumentsParams{IncludeFields: new(membershipFields)})
 	granted := meter.RemainingBytes()
 	raw, err := readNativeResponse(native, callErr, min(granted, s.maxResponseBytes))
 	if errors.Is(err, errResponseLimit) && granted <= s.maxResponseBytes {
@@ -222,7 +221,11 @@ func (s *Store) matchingKeys(ctx context.Context, predicate filter.Predicate, me
 		if err := meter.ChargePage(1, 0); err != nil {
 			return nil, err
 		}
-		record, doc, decodeErr := s.schema.decodeDocument(value)
+		var record storedRecord
+		if decodeErr := jsonv2.Unmarshal(value, &record); decodeErr != nil {
+			return nil, decodeErr
+		}
+		doc, decodeErr := record.document()
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
@@ -233,7 +236,7 @@ func (s *Store) matchingKeys(ctx context.Context, predicate filter.Predicate, me
 		if !matched {
 			continue
 		}
-		keys = append(keys, *record.ID)
+		keys = append(keys, record.ID)
 	}
 }
 
@@ -248,7 +251,8 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 }
 
 // QueryByScan explicitly authorizes an export of the entire collection to compute
-// exact membership. MaxBytes bounds the JSONL source payload, not ANN pages.
+// exact membership. MaxBytes bounds the exported JSONL, each line an ID and its
+// metadata, not ANN pages.
 // The collection can change between export and ranking; membership is rechecked.
 func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
 	if err := q.ValidateFor(s.space); err != nil {
@@ -309,7 +313,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 			return &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{}}, nil
 		}
 	}
-	session := newSearchSession(s.schema, request.Options, *s.searchParameters(request, query), keys)
+	session := newSearchSession(request.Options, *s.searchParameters(request, query), keys)
 	for {
 		body, encodeErr := session.requestBody()
 		if encodeErr != nil {
@@ -335,7 +339,7 @@ func (s *Store) searchParameters(request *vectorstore.Query, vector []float32) *
 	if request.Options.Mode == vectorstore.SearchModeHybrid {
 		alpha = s.hybridAlpha
 	}
-	params := &searchQuery{MultiSearchCollectionParameters: api.MultiSearchCollectionParameters{Collection: new(s.collectionName), Q: new(wildcardQuery), VectorQuery: new(formatVectorQuery(vector, request.Options.ResultLimit(), alpha)), PerPage: new(min(request.Options.ResultLimit(), MaxResultsPerPage))}}
+	params := &searchQuery{MultiSearchCollectionParameters: api.MultiSearchCollectionParameters{Collection: new(s.collectionName), Q: new(wildcardQuery), VectorQuery: new(formatVectorQuery(vector, request.Options.ResultLimit(), alpha)), PerPage: new(min(request.Options.ResultLimit(), MaxResultsPerPage)), IncludeFields: new(returnedFields)}}
 	if request.Options.Mode == vectorstore.SearchModeHybrid {
 		params.Q = new(request.LexicalText)
 		params.QueryBy = new(fieldContent)

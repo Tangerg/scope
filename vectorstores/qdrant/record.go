@@ -8,7 +8,6 @@ import (
 	qdrantclient "github.com/qdrant/go-client/qdrant"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
@@ -36,27 +35,6 @@ func (n *nativeSchema) read(info *qdrantclient.CollectionInfo) error {
 	return nil
 }
 
-func (n nativeSchema) vector(values []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(values, n.dimensions); err != nil {
-		return nil, err
-	}
-	vector := corevector.Float32(values)
-	if err := n.validateVector(vector); err != nil {
-		return nil, err
-	}
-	return vector, nil
-}
-
-func (n nativeSchema) validateVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return err
-	}
-	if len(vector) != n.dimensions {
-		return fmt.Errorf("qdrant: vector width %d differs from native dimension %d", len(vector), n.dimensions)
-	}
-	return nil
-}
-
 // score maps a native score totally; Core rejects the invalid ones it yields.
 // Construction admits only the four metrics, so cosine is the remaining case.
 func (n nativeSchema) score(raw float64) vectorstore.Score {
@@ -70,47 +48,18 @@ func (n nativeSchema) score(raw float64) vectorstore.Score {
 	}
 }
 
-func (n nativeSchema) decode(id *qdrantclient.PointId, payload map[string]*qdrantclient.Value, vectors *qdrantclient.VectorsOutput) (*document.Document, error) {
+func decodePoint(id *qdrantclient.PointId, payload map[string]*qdrantclient.Value) (*document.Document, error) {
 	identity, err := formatPointID(id)
 	if err != nil {
 		return nil, err
 	}
-	if vectors.GetVector().GetDense() == nil {
-		return nil, errors.New("qdrant: native record lacks the dense vector")
-	}
-	if err = n.validateVector(vectors.GetVector().GetDense().Data); err != nil {
-		return nil, err
-	}
-	if len(payload) != len(payloadFields) || payload[contentField] == nil || payload[metadataField] == nil {
-		return nil, errors.New("qdrant: native record does not have the document payload shape")
-	}
-	content, contentOK := payload[contentField].Kind.(*qdrantclient.Value_StringValue)
-	facts, factsOK := payload[metadataField].Kind.(*qdrantclient.Value_StringValue)
+	content, contentOK := payload[contentField].GetKind().(*qdrantclient.Value_StringValue)
+	facts, factsOK := payload[metadataField].GetKind().(*qdrantclient.Value_StringValue)
 	if !contentOK || !factsOK {
 		return nil, errors.New("qdrant: content and metadata_json must be strings")
 	}
-	doc := new(document.Document)
+	doc := &document.Document{ID: identity, Text: content.StringValue}
 	if err = doc.UnmarshalStoredMetadata([]byte(facts.StringValue)); err != nil {
-		return nil, err
-	}
-	terms, err := keyword.Project(doc.Metadata)
-	if err != nil {
-		return nil, err
-	}
-	if payload[termsField] == nil || payload[termsField].GetListValue() == nil {
-		return nil, errors.New("qdrant: missing derived metadata terms")
-	}
-	if got := payload[termsField].GetListValue().GetValues(); len(got) != len(terms) {
-		return nil, errors.New("qdrant: inconsistent derived metadata terms")
-	} else {
-		for i, v := range got {
-			if v.GetStringValue() != terms[i] {
-				return nil, errors.New("qdrant: corrupted derived metadata term")
-			}
-		}
-	}
-	doc.ID, doc.Text = identity, content.StringValue
-	if err = vectorstore.ValidateDocument(doc); err != nil {
 		return nil, err
 	}
 	return doc, nil

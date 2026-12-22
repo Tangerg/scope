@@ -2,7 +2,6 @@ package azureaisearch
 
 import (
 	"context"
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -271,7 +270,7 @@ func TestSearchContinuationAndCredentialOrigin(t *testing.T) {
 }
 
 func TestSearchRejectsMalformedReturnedFacts(t *testing.T) {
-	for _, test := range []string{"flat metadata", "null metadata column", "invalid JSON", "wrong vector width", "null coordinate", "missing text", "unknown field", "invalid key"} {
+	for _, test := range []string{"flat metadata", "null metadata column", "invalid JSON", "missing text"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			fixture.put(&document.Document{ID: "one", Text: "one"})
@@ -286,16 +285,8 @@ func TestSearchRejectsMalformedReturnedFacts(t *testing.T) {
 				setErr = row.Set("scope_metadata", nil)
 			case "invalid JSON":
 				setErr = row.Set("scope_metadata", `{"n":`)
-			case "wrong vector width":
-				setErr = row.Set(testSpace.StorageKey(), []float32{1})
-			case "null coordinate":
-				setErr = row.Set(testSpace.StorageKey(), json.RawMessage(`[1,null]`))
 			case "missing text":
 				row.Delete("content")
-			case "unknown field":
-				setErr = row.Set("other", 1)
-			case "invalid key":
-				setErr = row.Set("id", "_one")
 			}
 			fixture.mu.Unlock()
 			if setErr != nil {

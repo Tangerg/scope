@@ -13,7 +13,6 @@ import (
 	pgvec "github.com/pgvector/pgvector-go"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -93,7 +92,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 		if metadataErr != nil {
 			return metadataErr
 		}
-		coords, vectorErr := s.distanceMetric.Vector(record.Values, s.width)
+		coords, vectorErr := s.distanceMetric.vector(record.Values, s.width)
 		if vectorErr != nil {
 			return vectorErr
 		}
@@ -150,7 +149,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	if err = s.CheckOptions(request.Options); err != nil {
 		return nil, err
 	}
-	queryVector, err := s.distanceMetric.Vector(request.Values, s.width)
+	queryVector, err := s.distanceMetric.vector(request.Values, s.width)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +174,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 }
 
 func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstore.SearchOptions, queryVector pgvec.Vector) (*vectorstore.SearchResponse, error) {
-	statement := fmt.Sprintf("SELECT id,content,%s,embedding,embedding %s $1 AS distance FROM %s ORDER BY distance,id LIMIT $2", s.metadataColumn, s.distanceMetric.Operator(), s.fullTable)
+	statement := fmt.Sprintf("SELECT id,content,%s,embedding %s $1 AS distance FROM %s ORDER BY distance,id LIMIT $2", s.metadataColumn, s.distanceMetric.Operator(), s.fullTable)
 	rows, err := transaction.Query(ctx, statement, queryVector, options.ResultLimit())
 	if err != nil {
 		return nil, err
@@ -186,16 +185,12 @@ func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstor
 		var id []byte
 		var text string
 		var facts []byte
-		var vector pgvec.Vector
 		var distance float64
-		if err := rows.Scan(&id, &text, &facts, &vector, &distance); err != nil {
+		if err := rows.Scan(&id, &text, &facts, &distance); err != nil {
 			return nil, err
 		}
 		doc, err := decodeDocument(id, text, facts)
 		if err != nil {
-			return nil, err
-		}
-		if err = s.validateNativeVector(vector); err != nil {
 			return nil, err
 		}
 		if err := ranking.Add(doc, s.distanceMetric.score(distance)); err != nil {
@@ -364,19 +359,14 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (resu
 		}
 	}()
 	var fits bool
-	stmt := fmt.Sprintf("SELECT count(*) <= $2 AND COALESCE(sum(n),0) <= $3 FROM (SELECT octet_length(id)::bigint + octet_length(content) + octet_length(%s) + 4::bigint * $4 AS n FROM %s LIMIT $1) AS bounded", s.metadataColumn, s.fullTable)
-	if err = tx.QueryRow(ctx, stmt, request.Budget.MaxRecords+1, request.Budget.MaxRecords, request.Budget.MaxBytes, s.width).Scan(&fits); err != nil {
+	stmt := fmt.Sprintf("SELECT count(*) <= $2 AND COALESCE(sum(n),0) <= $3 FROM (SELECT octet_length(id)::bigint + octet_length(content) + octet_length(%s) AS n FROM %s LIMIT $1) AS bounded", s.metadataColumn, s.fullTable)
+	if err = tx.QueryRow(ctx, stmt, request.Budget.MaxRecords+1, request.Budget.MaxRecords, request.Budget.MaxBytes).Scan(&fits); err != nil {
 		return nil, err
 	}
 	if !fits {
 		return nil, vectorstore.ErrScanBudget
 	}
-	docs, err := s.readSource(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	result, err = selectRecords(ctx, docs, request.Filter)
-	if err != nil {
+	if result, err = s.selectRecords(ctx, tx, request.Filter); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -385,41 +375,39 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (resu
 	return result, nil
 }
 
-func (s *Store) readSource(ctx context.Context, transaction pgx.Tx) ([]*document.Document, error) {
-	statement := fmt.Sprintf("SELECT id,content,%s,embedding FROM %s ORDER BY id", s.metadataColumn, s.fullTable)
-
+// selectRecords reads every document in ID order and keeps those the predicate
+// accepts.
+func (s *Store) selectRecords(ctx context.Context, transaction pgx.Tx, predicate filter.Predicate) ([]*document.Document, error) {
+	statement := fmt.Sprintf("SELECT id,content,%s FROM %s ORDER BY id", s.metadataColumn, s.fullTable)
 	rows, err := transaction.Query(ctx, statement)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	docs := make([]*document.Document, 0)
+	var selected []*document.Document
 	for rows.Next() {
 		var id []byte
 		var text string
 		var facts []byte
-		var vector pgvec.Vector
-		if err = rows.Scan(&id, &text, &facts, &vector); err != nil {
+		if err = rows.Scan(&id, &text, &facts); err != nil {
 			return nil, err
 		}
 		doc, err := decodeDocument(id, text, facts)
 		if err != nil {
 			return nil, err
 		}
-		if err = s.validateNativeVector(vector); err != nil {
+		if err = vectorstore.ValidateDocument(doc); err != nil {
 			return nil, err
 		}
-		docs = append(docs, doc)
+		matches, err := filter.Match(predicate, doc.Metadata)
+		if err != nil {
+			return nil, err
+		}
+		if matches {
+			selected = append(selected, doc)
+		}
 	}
-	return docs, rows.Err()
-}
-
-func (s *Store) validateNativeVector(vector pgvec.Vector) error {
-	values := corevector.Coordinates[float32](vector.Slice())
-	if err := vectorstore.RequireWidth(values, s.width); err != nil {
-		return err
-	}
-	return s.distanceMetric.validateNativeCoordinates(values)
+	return selected, rows.Err()
 }
 
 func (s *Store) rollbackTransaction(ctx context.Context, transaction pgx.Tx, operationErr *error) {
@@ -435,34 +423,9 @@ type rowQuerier interface {
 }
 
 func decodeDocument(id []byte, text string, facts []byte) (*document.Document, error) {
-	doc := new(document.Document)
+	doc := &document.Document{ID: string(id), Text: text}
 	if err := doc.UnmarshalStoredMetadata(facts); err != nil {
 		return nil, err
 	}
-	doc.ID, doc.Text = string(id), text
-	if err := vectorstore.ValidateDocument(doc); err != nil {
-		return nil, err
-	}
-	if strings.ContainsRune(text, 0) {
-		return nil, errors.New("postgres: native content contains NUL")
-	}
 	return doc, nil
-}
-
-func selectRecords(ctx context.Context, docs []*document.Document, predicate filter.Predicate) ([]*document.Document, error) {
-	ids := make([]*document.Document, 0, len(docs))
-	for _, doc := range docs {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		matches, err := filter.Match(predicate, doc.Metadata)
-		if err != nil {
-			return nil, err
-		}
-		if !matches {
-			continue
-		}
-		ids = append(ids, doc)
-	}
-	return ids, nil
 }

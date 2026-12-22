@@ -78,7 +78,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		values, err := s.schema.vector(record.Values)
+		values, err := vectorstore.Narrow(record.Values, s.schema.dimensions)
 		if err != nil {
 			return err
 		}
@@ -121,18 +121,18 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	query, err := s.schema.vector(request.Values)
+	query, err := vectorstore.Narrow(request.Values, s.schema.dimensions)
 	if err != nil {
 		return nil, err
 	}
-	native := &qdrantclient.QueryPoints{CollectionName: s.collectionName, Limit: new(uint64(request.Options.ResultLimit())), WithPayload: qdrantclient.NewWithPayload(true), WithVectors: qdrantclient.NewWithVectors(true), Query: qdrantclient.NewQueryDense(query), Filter: where}
+	native := &qdrantclient.QueryPoints{CollectionName: s.collectionName, Limit: new(uint64(request.Options.ResultLimit())), WithPayload: qdrantclient.NewWithPayloadInclude(contentField, metadataField), Query: qdrantclient.NewQueryDense(query), Filter: where}
 	hits, err := s.client.Query(ctx, native)
 	if err != nil {
 		return nil, err
 	}
 	ranking := vectorstore.NewRanking(request.Options)
 	for _, hit := range hits {
-		doc, err := s.schema.decode(hit.Id, hit.Payload, hit.Vectors)
+		doc, err := decodePoint(hit.Id, hit.Payload)
 		if err != nil {
 			return nil, err
 		}

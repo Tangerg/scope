@@ -4,20 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
 	goredis "github.com/redis/go-redis/v9"
 
+	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-const (
-	measureHashBytes = "measure"
-	scanCursorStart  = "0"
-)
+const scanCursorStart = "0"
 
 type scanGrant struct {
 	meter *vectorstore.ScanMeter
@@ -35,30 +34,20 @@ if n > tonumber(ARGV[5]) then return {-1} end
 return {r[1],r[2]}
 `
 
-// Both the size probe and the subsequent read use the same atomic size check.
-// Only the fixed document fields can cross the wire. A concurrent size change
-// invalidates admission; equal-size replacements are legal (this is not a snapshot).
-const readHash = `
-local count = redis.call('HLEN',KEYS[1])
-if count==0 then return 0 end
-if count~=#ARGV-1 then return -1 end
-local bytes=#KEYS[1]
-for i=2,#ARGV do bytes=bytes+#ARGV[i]+redis.call('HSTRLEN',KEYS[1],ARGV[i]) end
-if ARGV[1]=='` + measureHashBytes + `' then return bytes end
-if bytes~=tonumber(ARGV[1]) then return -1 end
-return redis.call('HMGET',KEYS[1],unpack(ARGV,2,#ARGV))
+// A key without metadata was not written by this store; a missing key was
+// deleted since SCAN named it.
+const measureMetadata = `
+local bytes=redis.call('HSTRLEN',KEYS[1],ARGV[1])
+if bytes==0 and redis.call('EXISTS',KEYS[1])==1 then return -1 end
+return bytes
 `
 
-// readHashArgs leads readHash's arguments with its mode, a measure request or
-// the measured size, followed by every document field.
-func readHashArgs(mode any) []any {
-	args := make([]any, 0, 1+len(documentFields))
-	args = append(args, mode)
-	for _, field := range documentFields {
-		args = append(args, field)
-	}
-	return args
-}
+// A concurrent size change invalidates admission; equal-size replacements are
+// legal (this is not a snapshot).
+const readMeasuredMetadata = `
+if redis.call('HSTRLEN',KEYS[1],ARGV[1])~=tonumber(ARGV[2]) then return -1 end
+return redis.call('HGET',KEYS[1],ARGV[1])
+`
 
 func (s *scanGrant) selectRecords(ctx context.Context, store *Store, p filter.Predicate) (map[string]string, error) {
 	scan := &keyScan{grant: s, store: store, predicate: p, seen: make(map[string]bool), selected: make(map[string]string)}
@@ -80,7 +69,7 @@ type keyScan struct {
 }
 
 // node walks one node's keyspace; SCAN starts and ends at cursor zero.
-func (k *keyScan) node(ctx context.Context, c hashReader) error {
+func (k *keyScan) node(ctx context.Context, c *goredis.Client) error {
 	pattern := strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?", "[", "\\[", "]", "\\]").Replace(k.store.schema.prefix) + "*"
 	cursor := scanCursorStart
 	for {
@@ -91,13 +80,8 @@ func (k *keyScan) node(ctx context.Context, c hashReader) error {
 		if err != nil {
 			return err
 		}
-		for _, key := range keys {
-			if !k.claim(key) {
-				continue
-			}
-			if err := k.consider(ctx, c, key); err != nil {
-				return err
-			}
+		if err := k.consider(ctx, c, k.claim(keys)); err != nil {
+			return err
 		}
 		if next == scanCursorStart {
 			return nil
@@ -106,7 +90,7 @@ func (k *keyScan) node(ctx context.Context, c hashReader) error {
 	}
 }
 
-func (k *keyScan) page(ctx context.Context, c hashReader, cursor, pattern string) (string, []string, error) {
+func (k *keyScan) page(ctx context.Context, c *goredis.Client, cursor, pattern string) (string, []string, error) {
 	budget := k.grant.grant
 	page, err := c.Eval(ctx, scanKeyPage, nil, cursor, pattern, min(filterPageSize, budget.MaxRecords), budget.MaxRecords, budget.MaxBytes).Slice()
 	if err != nil {
@@ -140,67 +124,80 @@ func (k *keyScan) page(ctx context.Context, c hashReader, cursor, pattern string
 	return next, keys, nil
 }
 
-// claim reports whether key is new; SCAN may return a key more than once.
-func (k *keyScan) claim(key string) bool {
+// claim returns the keys no page has named yet; SCAN may repeat a key.
+func (k *keyScan) claim(keys []string) []string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.seen[key] {
-		return false
-	}
-	k.seen[key] = true
-	return true
+	return slices.DeleteFunc(keys, func(key string) bool {
+		repeated := k.seen[key]
+		k.seen[key] = true
+		return repeated
+	})
 }
 
-// consider charges the grant for one HASH before reading it, then selects the
-// document when it satisfies the predicate. An empty HASH costs its key.
-func (k *keyScan) consider(ctx context.Context, c hashReader, key string) error {
-	size, err := c.Eval(ctx, readHash, []string{key}, readHashArgs(measureHashBytes)...).Int64()
+// consider charges the grant for one page's keys and metadata before reading
+// that metadata, then selects the keys that satisfy the predicate.
+func (k *keyScan) consider(ctx context.Context, c *goredis.Client, keys []string) error {
+	present, sizes, err := k.admit(ctx, c, keys)
 	if err != nil {
 		return err
 	}
-	if size < 0 {
-		return errors.New("redis: HASH has unexpected fields")
+	pipe := c.Pipeline()
+	replies := make([]*goredis.Cmd, len(present))
+	for index, key := range present {
+		replies[index] = pipe.Eval(ctx, readMeasuredMetadata, []string{key}, metadataField, sizes[index])
 	}
-	if size == 0 {
-		return k.grant.meter.Charge(int64(len(key)))
-	}
-	if err = k.grant.meter.Charge(size); err != nil {
+	if _, err := pipe.Exec(ctx); err != nil {
 		return err
 	}
-	fields, err := k.read(ctx, c, key, size)
-	if err != nil {
-		return err
+	for index, key := range present {
+		facts, ok := replies[index].Val().(string)
+		if !ok {
+			return fmt.Errorf("redis: metadata of %q changed during the scan", key)
+		}
+		var member document.Document
+		if err := member.UnmarshalStoredMetadata([]byte(facts)); err != nil {
+			return fmt.Errorf("redis: decode metadata of %q: %w", key, err)
+		}
+		accept, err := filter.Match(k.predicate, member.Metadata)
+		if err != nil {
+			return err
+		}
+		if accept {
+			k.mu.Lock()
+			k.selected[key] = facts
+			k.mu.Unlock()
+		}
 	}
-	doc, err := k.store.schema.decode(key, fields)
-	if err != nil {
-		return err
-	}
-	accept, err := filter.Match(k.predicate, doc.Metadata)
-	if err != nil || !accept {
-		return err
-	}
-	k.mu.Lock()
-	k.selected[key] = fields[metadataField]
-	k.mu.Unlock()
 	return nil
 }
 
-func (k *keyScan) read(ctx context.Context, c hashReader, key string, size int64) (map[string]string, error) {
-	raw, err := c.Eval(ctx, readHash, []string{key}, readHashArgs(size)...).Result()
-	if err != nil {
-		return nil, err
+// admit charges every key, and returns those that still exist with the
+// metadata size each was charged for.
+func (k *keyScan) admit(ctx context.Context, c *goredis.Client, keys []string) ([]string, []int64, error) {
+	pipe := c.Pipeline()
+	replies := make([]*goredis.Cmd, len(keys))
+	for index, key := range keys {
+		replies[index] = pipe.Eval(ctx, measureMetadata, []string{key}, metadataField)
 	}
-	values, ok := raw.([]any)
-	if !ok || len(values) != len(documentFields) {
-		return nil, errors.New("redis: HASH changed or has an invalid shape")
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, nil, err
 	}
-	fields := make(map[string]string, len(documentFields))
-	for index, name := range documentFields {
-		value, ok := values[index].(string)
-		if !ok {
-			return nil, errors.New("redis: mandatory HASH field missing")
+	present, sizes := make([]string, 0, len(keys)), make([]int64, 0, len(keys))
+	for index, key := range keys {
+		size, err := replies[index].Int64()
+		if err != nil {
+			return nil, nil, err
 		}
-		fields[name] = value
+		if size < 0 {
+			return nil, nil, fmt.Errorf("redis: HASH %q has no metadata", key)
+		}
+		if err := k.grant.meter.Charge(int64(len(key)) + size); err != nil {
+			return nil, nil, err
+		}
+		if size > 0 {
+			present, sizes = append(present, key), append(sizes, size)
+		}
 	}
-	return fields, nil
+	return present, sizes, nil
 }

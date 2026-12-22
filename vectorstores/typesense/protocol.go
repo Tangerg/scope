@@ -6,6 +6,11 @@ const (
 	fieldMetadata  = "metadata"
 	fieldEmbedding = "embedding"
 
+	// A search returns whole documents without their vectors; a scan needs only
+	// what its predicate reads and what ranking selects by.
+	returnedFields   = fieldID + "," + fieldContent + "," + fieldMetadata
+	membershipFields = fieldID + "," + fieldMetadata
+
 	fieldTypeString     = "string"
 	fieldTypeFloatArray = "float[]"
 	distanceCosine      = "cosine"

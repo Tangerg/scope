@@ -100,9 +100,16 @@ func awaitWeaviateDocuments(ctx context.Context, collection *collections.Handle,
 			if len(o.Properties) != 3 || !textOK || !factsOK || !termsOK {
 				return fmt.Errorf("invalid independently read native fields: %v", o.Properties)
 			}
-			doc, decodeErr := decodeDocument(o.UUID.String(), text, facts, terms)
-			if decodeErr != nil {
+			doc := &document.Document{ID: o.UUID.String(), Text: text}
+			if decodeErr := doc.UnmarshalStoredMetadata([]byte(facts)); decodeErr != nil {
 				return decodeErr
+			}
+			expected, projectErr := nativeTerms(doc.Metadata)
+			if projectErr != nil {
+				return projectErr
+			}
+			if !slices.Equal(terms, expected) {
+				return fmt.Errorf("stored terms %v differ from the metadata projection %v", terms, expected)
 			}
 			stored[doc.ID] = doc
 		}

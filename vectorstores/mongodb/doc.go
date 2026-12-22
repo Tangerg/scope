@@ -13,6 +13,7 @@
 // when metadata_terms is indexed; DeleteWhere also requires an ordinary
 // ascending metadata_terms index, which it hints so it never scans the
 // collection. QueryByScan and DeleteMatching accept any Core predicate under a
-// grant that counts source BSON bytes. Selection and action share no snapshot;
-// deletion compares observed metadata, which does not prove a record revision.
+// grant that counts the BSON bytes of each ID and its metadata. Selection and
+// action share no snapshot; deletion compares observed metadata, which does not
+// prove a record revision.
 package mongodb

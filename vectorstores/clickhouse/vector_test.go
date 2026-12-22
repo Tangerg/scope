@@ -58,7 +58,7 @@ func TestBudgetStopsAtomicDeleteBeforeMutation(t *testing.T) {
 	for _, bytes := range []bool{false, true} {
 		s, m := mockStore(t)
 		m.ExpectExec("BEGIN TRANSACTION").WillReturnResult(sqlmock.NewResult(0, 0))
-		m.ExpectQuery("SELECT id, content, metadata").WillReturnRows(sqlmock.NewRows([]string{"id", "content", "metadata"}).AddRow("a", "a", "null").AddRow("b", "b", "null")).RowsWillBeClosed()
+		m.ExpectQuery("SELECT id, metadata FROM").WillReturnRows(sqlmock.NewRows([]string{"id", "metadata"}).AddRow("a", "null").AddRow("b", "null")).RowsWillBeClosed()
 		m.ExpectExec("ROLLBACK").WillReturnResult(sqlmock.NewResult(0, 0))
 		request := testScanRequest(filter.IsNull("absent"))
 		if bytes {

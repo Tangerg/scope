@@ -5,7 +5,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	"github.com/Tangerg/scope/core/document"
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -29,36 +30,28 @@ func TestCoreBytesOwnMetadataAndIdentity(t *testing.T) {
 			t.Fatalf("malformed Core bytes %q accepted", facts)
 		}
 	}
-	if _, err := decodeDocument(nil, "text", []byte("null")); err == nil {
-		t.Fatal("missing native ID accepted")
-	}
-	if _, err := decodeDocument([]byte("one"), "", []byte("null")); err == nil {
-		t.Fatal("missing content accepted")
-	}
 }
 
 func TestCoreSelectsAllRowsBeforeEffects(t *testing.T) {
-	facts, err := metadata.FromValues(map[string]any{"value": 1})
-	if err != nil {
-		t.Fatal(err)
+	store := Store{metadataColumn: "facts", fullTable: "documents", width: 2}
+	source := func(facts string) *fixtureTransaction {
+		return &fixtureTransaction{query: func(string) (pgx.Rows, error) {
+			return &fixtureRows{rows: [][]any{{[]byte("one"), "text", []byte(facts)}}}, nil
+		}}
 	}
 	predicate, err := filter.Parse("value[2147483648] is null")
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs := []*document.Document{{ID: "one", Text: "text", Metadata: facts}}
-	ids, err := selectRecords(t.Context(), docs, predicate)
+	ids, err := store.selectRecords(t.Context(), source(`{"value":1}`), predicate)
 	if err != nil || len(ids) != 1 || ids[0].ID != "one" {
 		t.Fatalf("native int4 restriction leaked into Core: ids=%v error=%v", ids, err)
-	}
-	if err = docs[0].Metadata.Set("value", "wrong type"); err != nil {
-		t.Fatal(err)
 	}
 	predicate, err = filter.Parse("value < 2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := selectRecords(t.Context(), docs, predicate); err == nil || ids != nil {
+	if ids, err := store.selectRecords(t.Context(), source(`{"value":"wrong type"}`), predicate); err == nil || ids != nil {
 		t.Fatalf("type error concealed: ids=%v error=%v", ids, err)
 	}
 }

@@ -1,14 +1,15 @@
 package azurecosmos
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 )
 
 const (
@@ -17,16 +18,11 @@ const (
 )
 
 type itemRecord struct {
-	ID           *string                          `json:"id"`
-	PartitionKey *string                          `json:"partition_key"`
-	Content      *string                          `json:"content"`
-	Metadata     *string                          `json:"metadata"`
-	Embedding    *corevector.Coordinates[float32] `json:"embedding"`
-	ETag         *string                          `json:"_etag,omitzero"`
-	RID          json.RawMessage                  `json:"_rid,omitzero"`
-	Self         json.RawMessage                  `json:"_self,omitzero"`
-	Attachments  json.RawMessage                  `json:"_attachments,omitzero"`
-	Timestamp    json.RawMessage                  `json:"_ts,omitzero"`
+	ID           string    `json:"id"`
+	PartitionKey string    `json:"partition_key"`
+	Content      string    `json:"content"`
+	Metadata     string    `json:"metadata"`
+	Embedding    []float32 `json:"embedding"`
 }
 
 func (i itemRecord) marshal() ([]byte, error) {
@@ -55,10 +51,27 @@ func encodeDocument(doc *document.Document, partition string) (itemRecord, error
 	if err != nil {
 		return itemRecord{}, err
 	}
-	facts := string(encoded)
-	record := itemRecord{ID: &doc.ID, PartitionKey: &partition, Content: &doc.Text, Metadata: &facts}
+	record := itemRecord{ID: doc.ID, PartitionKey: partition, Content: doc.Text, Metadata: string(encoded)}
 	if _, err = record.marshal(); err != nil {
 		return itemRecord{}, err
 	}
 	return record, nil
+}
+
+// projectedItem holds the fields the store's statements project. A statement
+// that does not select a field leaves it empty.
+type projectedItem struct {
+	ID       string      `json:"id"`
+	Content  string      `json:"content"`
+	Metadata string      `json:"metadata"`
+	ETag     azcore.ETag `json:"_etag"`
+	Score    *float64    `json:"score"`
+}
+
+func (p projectedItem) document() (*document.Document, error) {
+	doc := &document.Document{ID: p.ID, Text: p.Content}
+	if err := doc.UnmarshalStoredMetadata([]byte(p.Metadata)); err != nil {
+		return nil, fmt.Errorf("azurecosmos: decode metadata of item %q: %w", p.ID, err)
+	}
+	return doc, nil
 }

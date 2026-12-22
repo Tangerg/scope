@@ -12,8 +12,8 @@
 // documents. Query requires a same-space vector, and hybrid mode adds
 // LexicalText for native RRF; results are ordered by raw score, ties broken by
 // ID, with TopK at most 1000. Cosine scores invert to similarity and other scores
-// clamp to [0,1]. No metadata filter is supported. Scan counts observed JSON row
-// bytes and is not a snapshot, so quiesce writers when membership must be
+// clamp to [0,1]. No metadata filter is supported. Scan counts key, content
+// and metadata bytes and is not a snapshot, so quiesce writers when membership must be
 // stable. With no predicate compare-and-swap, the adapter offers DeleteIDs but no
 // DeleteMatching.
 package azureaisearch

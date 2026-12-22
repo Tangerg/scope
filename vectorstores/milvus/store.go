@@ -81,15 +81,16 @@ func (s *Store) readPolicy(ctx context.Context) (nativePolicy, error) {
 	return policy, nil
 }
 
-func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([]nativeRecord, error) {
-	var selected []nativeRecord
+// matchingIDs reads the whole collection in ID order.
+func (s *Store) matchingIDs(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([]string, error) {
+	var selected []string
 	cursor := ""
 	for {
 		rows, err := s.client.Query(ctx, sourcePage{collection: s.collectionName, after: cursor})
 		if err != nil {
 			return nil, err
 		}
-		records, err := decodeRows(rows, s.policy)
+		records, err := decodeRows(rows, membershipFields)
 		if err != nil {
 			return nil, err
 		}
@@ -97,18 +98,26 @@ func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate,
 			return selected, nil
 		}
 		for _, record := range records {
-			if err := meter.Charge(int64(len(record.doc.ID)) + int64(len(record.doc.Text)) + int64(len(record.metadata)) + 4*int64(s.policy.dimensions)); err != nil {
+			if err := meter.Charge(int64(len(record.id)) + int64(len(record.metadata))); err != nil {
 				return nil, err
 			}
-			cursor = record.doc.ID
-			matches, err := filter.Match(predicate, record.doc.Metadata)
+			doc, err := record.document()
+			if err != nil {
+				return nil, err
+			}
+			matches, err := filter.Match(predicate, doc.Metadata)
 			if err != nil {
 				return nil, err
 			}
 			if matches {
-				selected = append(selected, record)
+				selected = append(selected, record.id)
 			}
 		}
+		last := records[len(records)-1].id
+		if last <= cursor {
+			return nil, fmt.Errorf("milvus: scan page after %q did not advance", cursor)
+		}
+		cursor = last
 	}
 }
 
@@ -229,13 +238,9 @@ func (s *Store) identityGroups(ctx context.Context, predicate filter.Predicate, 
 	if predicate.IsZero() {
 		return [][]string{nil}, nil
 	}
-	candidates, err := s.selectDocuments(ctx, predicate, meter)
+	ids, err := s.matchingIDs(ctx, predicate, meter)
 	if err != nil {
 		return nil, err
-	}
-	ids := make([]string, len(candidates))
-	for index, record := range candidates {
-		ids[index] = record.doc.ID
 	}
 	return slices.Collect(slices.Chunk(ids, identityGroupSize)), nil
 }
@@ -246,7 +251,7 @@ func (s *Store) searchGroup(ctx context.Context, ranking *vectorstore.Ranking, q
 		limit = min(limit, len(ids))
 	}
 	search := milvusclient.NewSearchOption(s.collectionName, limit, []entity.Vector{entity.FloatVector(query)}).
-		WithANNSField(fieldVector).WithOutputFields(documentFields...).
+		WithANNSField(fieldVector).WithOutputFields(resultFields...).
 		WithConsistencyLevel(entity.ClStrong).
 		WithSearchParam(index.MetricTypeKey, string(s.policy.metric))
 	if ids != nil {
@@ -260,12 +265,16 @@ func (s *Store) searchGroup(ctx context.Context, ranking *vectorstore.Ranking, q
 		return errors.New("milvus: search must return exactly one query result")
 	}
 	rows := results[0]
-	records, err := decodeRows(rows, s.policy)
+	records, err := decodeRows(rows, resultFields)
 	if err != nil {
 		return err
 	}
 	for position, record := range records {
-		if err := ranking.Add(record.doc, s.policy.score(float64(rows.Scores[position]))); err != nil {
+		doc, err := record.document()
+		if err != nil {
+			return err
+		}
+		if err := ranking.Add(doc, s.policy.score(float64(rows.Scores[position]))); err != nil {
 			return err
 		}
 	}

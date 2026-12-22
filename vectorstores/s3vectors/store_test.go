@@ -80,7 +80,7 @@ func (p *protocolFixture) record(doc *document.Document, distance float32) proto
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	encoded, err := jsonv2.Marshal(map[string]string{"scope_id": doc.ID, "scope_content": doc.Text, "scope_metadata": string(facts)})
+	encoded, err := jsonv2.Marshal(map[string]string{"scope_content": doc.Text, "scope_metadata": string(facts)})
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -130,8 +130,8 @@ func (p *protocolFixture) serveHTTP(writer http.ResponseWriter, request *http.Re
 	case "/GetIndex":
 		output = map[string]any{"index": p.index}
 	case "/ListVectors":
-		if !input.ReturnMetadata || !input.ReturnData {
-			p.t.Error("complete native record preflight was not requested")
+		if !input.ReturnMetadata || input.ReturnData {
+			p.t.Error("scan did not request exactly the stored documents")
 		}
 		offset := 0
 		if input.Next != "" {
@@ -144,7 +144,7 @@ func (p *protocolFixture) serveHTTP(writer http.ResponseWriter, request *http.Re
 		end := min(offset+p.pageSize, len(p.records))
 		rows := make([]map[string]any, 0, end-offset)
 		for _, row := range p.records[offset:end] {
-			rows = append(rows, map[string]any{"key": row.Key, "metadata": row.Metadata, "data": row.Data})
+			rows = append(rows, map[string]any{"key": row.Key, "metadata": row.Metadata})
 		}
 		page := map[string]any{"vectors": rows}
 		if end < len(p.records) {
@@ -174,29 +174,10 @@ func (p *protocolFixture) serveHTTP(writer http.ResponseWriter, request *http.Re
 			p.queryScript = p.queryScript[1:]
 			return
 		}
-		var keys []string
 		if len(input.Filter) != 0 {
-			var selection struct {
-				ID struct {
-					Keys []string `json:"$in"`
-				} `json:"scope_id"`
-			}
-			if err = jsonv2.Unmarshal(input.Filter, &selection, jsonv2.RejectUnknownMembers(true)); err != nil {
-				p.t.Error(err)
-				writer.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			keys = selection.ID.Keys
-			if len(keys) == 0 {
-				p.t.Error("empty native ID selection")
-			}
+			p.t.Errorf("unexpected native filter: %s", input.Filter)
 		}
-		rows := make([]protocolRecord, 0, len(p.records))
-		for _, row := range p.records {
-			if keys == nil || slices.Contains(keys, row.Key) {
-				rows = append(rows, row)
-			}
-		}
+		rows := slices.Clone(p.records)
 		slices.SortFunc(rows, func(left, right protocolRecord) int {
 			if left.Distance < right.Distance {
 				return -1

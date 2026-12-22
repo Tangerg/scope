@@ -1,11 +1,8 @@
 package postgres
 
 import (
-	"errors"
-
 	pgvec "github.com/pgvector/pgvector-go"
 
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -47,37 +44,19 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
-// Vector projects coordinates to the native width and single precision.
-func (d DistanceMetric) Vector(values []float64, width int) (pgvec.Vector, error) {
-	if !d.Valid() {
-		return pgvec.Vector{}, errors.New("postgres: invalid native distance metric")
-	}
-	if width <= 0 {
-		return pgvec.Vector{}, errors.New("postgres: vector dimensions disagree with native schema")
-	}
-	if err := vectorstore.RequireWidth(corevector.Coordinates[float64](values), width); err != nil {
+// vector narrows coordinates to the native width; pgvector has no cosine
+// distance from a zero vector.
+func (d DistanceMetric) vector(values []float64, width int) (pgvec.Vector, error) {
+	narrowed, err := vectorstore.Narrow(values, width)
+	if err != nil {
 		return pgvec.Vector{}, err
-	}
-	narrowed := corevector.Coordinates[float32](corevector.Float32(values))
-	for index, value := range values {
-		if value != 0 && narrowed[index] == 0 {
-			return pgvec.Vector{}, errors.New("postgres: vector is not representable in float32")
-		}
-	}
-	if err := d.validateNativeCoordinates(narrowed); err != nil {
-		return pgvec.Vector{}, err
-	}
-	return pgvec.NewVector(narrowed), nil
-}
-
-func (d DistanceMetric) validateNativeCoordinates(values corevector.Coordinates[float32]) error {
-	if err := values.Validate(); err != nil {
-		return err
 	}
 	if d == DistanceCosine {
-		return values.ValidateDirection()
+		if err := vectorstore.RequireDirection(narrowed); err != nil {
+			return pgvec.Vector{}, err
+		}
 	}
-	return nil
+	return pgvec.NewVector(narrowed), nil
 }
 
 // IndexOpClass returns the native vector index class and panics for an invalid metric.

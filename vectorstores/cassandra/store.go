@@ -10,7 +10,6 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -256,16 +255,12 @@ type storedRecord struct {
 	vector   []float32
 }
 
-func encodeStoredRecord(doc *document.Document, vector []float64) (storedRecord, error) {
+func encodeStoredRecord(doc *document.Document, vector []float32) (storedRecord, error) {
 	encoded, err := doc.MarshalStoredMetadata()
 	if err != nil {
 		return storedRecord{}, err
 	}
-	narrowed := corevector.Float32(vector)
-	if err := corevector.Coordinates[float32](narrowed).Validate(); err != nil {
-		return storedRecord{}, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
-	}
-	return storedRecord{id: doc.ID, content: doc.Text, metadata: string(encoded), vector: narrowed}, nil
+	return storedRecord{id: doc.ID, content: doc.Text, metadata: string(encoded), vector: vector}, nil
 }
 
 func decodeStoredRecord(record storedRecord) (*document.Document, error) {
@@ -274,12 +269,6 @@ func decodeStoredRecord(record storedRecord) (*document.Document, error) {
 		return nil, fmt.Errorf("cassandra: decode metadata for %q: %w", record.id, err)
 	}
 	doc.ID, doc.Text = record.id, record.content
-	if err := vectorstore.ValidateDocument(doc); err != nil {
-		return nil, err
-	}
-	if err := corevector.Coordinates[float32](record.vector).Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
-	}
 	return doc, nil
 }
 
@@ -315,13 +304,14 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) error {
 	if err := request.ValidateFor(s.space); err != nil {
 		return err
 	}
-	if err := vectorstore.RequireWidth(request.Records[0].Values, s.dimensions); err != nil {
-		return err
-	}
 	records := make([]storedRecord, 0, len(request.Records))
 	ids := make([]string, 0, len(request.Records))
 	for _, r := range request.Records {
-		row, err := encodeStoredRecord(r.Document, r.Values)
+		vector, err := vectorstore.Narrow(r.Values, s.dimensions)
+		if err != nil {
+			return err
+		}
+		row, err := encodeStoredRecord(r.Document, vector)
 		if err != nil {
 			return err
 		}
@@ -408,12 +398,9 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
-	if err := vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
+	queryVector, err := vectorstore.Narrow(request.Values, s.dimensions)
+	if err != nil {
 		return nil, err
-	}
-	queryVector := corevector.Float32(request.Values)
-	if err := corevector.Coordinates[float32](queryVector).Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {

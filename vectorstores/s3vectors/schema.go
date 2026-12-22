@@ -7,7 +7,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
 
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -36,28 +35,17 @@ func newIndexSchema(index *types.Index, space vectorstore.SpaceID) (indexSchema,
 	return indexSchema{dimensions: int(aws.ToInt32(index.Dimension)), metric: index.DistanceMetric}, nil
 }
 
-func (i indexSchema) narrow(vector []float64) ([]float32, error) {
-	if err := vectorstore.RequireWidth(vector, i.dimensions); err != nil {
+func (i indexSchema) narrow(values []float64) ([]float32, error) {
+	narrowed, err := vectorstore.Narrow(values, i.dimensions)
+	if err != nil {
 		return nil, err
-	}
-	narrowed := corevector.Float32(vector)
-	if err := i.validateVector(narrowed); err != nil {
-		return nil, err
-	}
-	return narrowed, nil
-}
-
-func (i indexSchema) validateVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return err
-	}
-	if len(vector) != i.dimensions {
-		return fmt.Errorf("s3vectors: vector dimension %d differs from native dimension %d", len(vector), i.dimensions)
 	}
 	if i.metric == types.DistanceMetricCosine {
-		return corevector.Coordinates[float32](vector).ValidateDirection()
+		if err := vectorstore.RequireDirection(narrowed); err != nil {
+			return nil, err
+		}
 	}
-	return nil
+	return narrowed, nil
 }
 
 // score maps a native distance totally; Core rejects the invalid ones it

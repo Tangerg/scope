@@ -191,7 +191,7 @@ func TestSearchRanksEveryNativeMetric(t *testing.T) {
 				t.Fatalf("response=%v calls=%d error=%v", response, len(native.queries), err)
 			}
 			for _, request := range native.queries {
-				if !request.IncludeMetadata || !request.IncludeValues || request.MetadataFilter == nil {
+				if !request.IncludeMetadata || request.IncludeValues || request.MetadataFilter == nil {
 					t.Fatal("native rank did not request complete records and exact metadata")
 				}
 			}

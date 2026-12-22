@@ -137,40 +137,22 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			return nil
 		}
 		key := args[3].(string)
-		if script == readHash {
-			f := p.rows[key]
-			if len(f) == 0 {
-				command.(*goredis.Cmd).SetVal(int64(0))
-				return nil
-			}
-			if len(f) != 4 {
-				command.(*goredis.Cmd).SetVal(int64(-1))
-				return nil
-			}
-			n := int64(len(key))
-			values := []any{}
-			for _, k := range args[5:] {
-				k := k.(string)
-				n += int64(len(k) + len(f[k]))
-				v, ok := f[k]
-				if !ok {
-					values = append(values, nil)
-				} else {
-					values = append(values, v)
-				}
-			}
-			switch args[4] {
-			case "measure":
-				command.(*goredis.Cmd).SetVal(n)
-			case n:
-				p.payloads++
-				command.(*goredis.Cmd).SetVal(values)
-			default:
-				command.(*goredis.Cmd).SetVal(int64(-1))
-			}
-			return nil
-		}
 		switch script {
+		case measureMetadata:
+			row, exists := p.rows[key]
+			size := int64(len(row[args[4].(string)]))
+			if exists && size == 0 {
+				size = -1
+			}
+			command.(*goredis.Cmd).SetVal(size)
+		case readMeasuredMetadata:
+			value := p.rows[key][args[4].(string)]
+			if int64(len(value)) != args[5].(int64) {
+				command.(*goredis.Cmd).SetVal(int64(-1))
+				return nil
+			}
+			p.payloads++
+			command.(*goredis.Cmd).SetVal(value)
 		case replaceDocumentHash:
 			fields := make(map[string]string)
 			for i := 4; i < len(args); i += 2 {
@@ -257,7 +239,12 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			if keysRestricted && !slices.Contains(selected, key) {
 				continue
 			}
-			copy := maps.Clone(fields)
+			copy := make(map[string]string)
+			for _, name := range returnedFields(args) {
+				if value, ok := fields[name]; ok {
+					copy[name] = value
+				}
+			}
 			distance := p.distances[key]
 			if distance == "" {
 				distance = "0"
@@ -290,6 +277,16 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 		return fmt.Errorf("unexpected native command: %s", command.Name())
 	}
 	return nil
+}
+
+// returnedFields reads the counted RETURN clause of one FT.SEARCH command.
+func returnedFields(args []any) []string {
+	at := slices.Index(args, any("RETURN"))
+	names := make([]string, args[at+1].(int))
+	for i := range names {
+		names[i] = args[at+2+i].(string)
+	}
+	return names
 }
 
 func (p *protocolFixture) scanNodes(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
@@ -425,7 +422,7 @@ func TestNativeSchemaOwnsMetricAndNamespace(t *testing.T) {
 }
 
 func TestReadRejectsMissingFactsAndInvalidNativeDistances(t *testing.T) {
-	for _, fault := range []string{"metadata", "embedding", "unknown", "bad metadata", "short vector", "zero vector", "whitespace ID"} {
+	for _, fault := range []string{"metadata", "bad metadata"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			store := fixture.store(32)
@@ -436,19 +433,8 @@ func TestReadRejectsMissingFactsAndInvalidNativeDistances(t *testing.T) {
 			switch fault {
 			case "metadata":
 				delete(fields, metadataField)
-			case "embedding":
-				delete(fields, embeddingField)
-			case "unknown":
-				fields["shadow"] = "value"
 			case "bad metadata":
 				fields[metadataField] = "broken"
-			case "short vector":
-				fields[embeddingField] = "bad"
-			case "zero vector":
-				fields[embeddingField] = string(float32sToBytes([]float32{0, 0}))
-			case "whitespace ID":
-				delete(fixture.rows, fixturePrefix+"one")
-				fixture.rows[fixturePrefix+" "] = fields
 			}
 			response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: filter.IsNull("absent")}})
 			if err == nil || response != nil || len(fixture.queries) != 0 {
@@ -547,10 +533,10 @@ func TestPipelineEvidenceSeparatesSentAndUnsent(t *testing.T) {
 	}
 }
 
-func TestGrantDebitedBeforeTransferringHashPayload(t *testing.T) {
+func TestGrantIsChargedBeforeMetadataIsTransferred(t *testing.T) {
 	f := newProtocolFixture(t)
 	s := f.store(1)
-	if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "one", Text: strings.Repeat("x", 1024)}})); err != nil {
+	if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"note": strings.Repeat("x", 1024)})}})); err != nil {
 		t.Fatal(err)
 	}
 	q := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: filter.IsNull("absent")}}

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -274,7 +273,7 @@ func (g groupSearch) rank(ctx context.Context, ranking *vectorstore.Ranking, key
 		return err
 	}
 	for _, hit := range result.Docs {
-		doc, score, err := g.store.decodeHit(hit)
+		doc, score, err := g.store.schema.decodeHit(hit)
 		if err != nil {
 			return err
 		}
@@ -294,29 +293,7 @@ func (g groupSearch) command(keys []string) []any {
 			args = append(args, key)
 		}
 	}
-	args = append(args, "RETURN", len(documentFields)+1)
-	for _, field := range documentFields {
-		args = append(args, field)
-	}
-	return append(args, distanceFieldName, "SORTBY", distanceFieldName, "ASC", "LIMIT", 0, g.limit, "PARAMS", 2, vectorParamName, g.query, "DIALECT", redisSearchDialectVersion)
-}
-
-func (s *Store) decodeHit(hit goredis.Document) (*document.Document, vectorstore.Score, error) {
-	fields := maps.Clone(hit.Fields)
-	raw, ok := fields[distanceFieldName]
-	if !ok {
-		return nil, 0, errors.New("redis: native hit is missing its distance")
-	}
-	delete(fields, distanceFieldName)
-	doc, err := s.schema.decode(hit.ID, fields)
-	if err != nil {
-		return nil, 0, err
-	}
-	distance, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		return nil, 0, err
-	}
-	return doc, s.schema.score(distance), nil
+	return append(args, "RETURN", 3, contentField, metadataField, distanceFieldName, "SORTBY", distanceFieldName, "ASC", "LIMIT", 0, g.limit, "PARAMS", 2, vectorParamName, g.query, "DIALECT", redisSearchDialectVersion)
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {

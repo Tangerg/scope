@@ -4,30 +4,24 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
+// nativeRecord is one document as written.
 type nativeRecord struct {
-	document *document.Document
-	metadata string
-	vector   []float32
+	id, content, metadata string
+	vector                []float32
 }
 
-type nativeTensor struct {
-	Type   string                          `json:"type,omitzero"`
-	Values corevector.Coordinates[float64] `json:"values"`
-}
-
-var denseTensorType = regexp.MustCompile(`^tensor<float>\([A-Za-z_][A-Za-z0-9_]*\[([1-9][0-9]*)\]\)$`)
+// member is what a visit reads of one document: its identity and the metadata
+// its predicate and its conditional deletion depend on.
+type member struct{ id, metadata string }
 
 func encodeRecord(record vectorstore.Record, width int) (nativeRecord, error) {
 	doc := record.Document
@@ -41,14 +35,11 @@ func encodeRecord(record vectorstore.Record, width int) (nativeRecord, error) {
 	if err != nil {
 		return nativeRecord{}, err
 	}
-	if err = vectorstore.RequireWidth(record.Values, width); err != nil {
-		return nativeRecord{}, err
-	}
-	values, err := floatVector(record.Values, width)
+	values, err := vectorstore.Narrow(record.Values, width)
 	if err != nil {
 		return nativeRecord{}, err
 	}
-	return nativeRecord{document: doc, metadata: escapeMetadataJSON(facts), vector: values}, nil
+	return nativeRecord{id: doc.ID, content: doc.Text, metadata: escapeMetadataJSON(facts), vector: values}, nil
 }
 
 // Valid JSON syntax is ASCII, so every forbidden text character is inside a
@@ -77,96 +68,23 @@ func escapeMetadataJSON(raw []byte) string {
 	return escaped.String()
 }
 
-// Fields Vespa adds to a search summary beside the document's own fields.
-const (
-	summaryFieldDocumentName  = "sddocname"
-	summaryFieldSummaryRank   = "summaryfeatures"
-	summaryFieldMatchFeatures = "matchfeatures"
-)
+func decodeDocument(id, content, facts string) (*document.Document, error) {
+	doc := &document.Document{ID: id, Text: content}
+	if err := doc.UnmarshalStoredMetadata([]byte(facts)); err != nil {
+		return nil, fmt.Errorf("vespa: decode metadata of %q: %w", id, err)
+	}
+	return doc, nil
+}
 
-func decodeRecord(id string, fields metadata.Map, names schemaFields, summary bool) (nativeRecord, error) {
-	if err := admitRecordFields(id, fields, names, summary); err != nil {
-		return nativeRecord{}, err
-	}
-	text, present, err := fields.Decode[string](names.content)
-	if err != nil || !present {
-		return nativeRecord{}, fmt.Errorf("vespa: document %q lacks content: %w", id, errors.Join(err, vectorstore.ErrInvalidDocument))
-	}
-	facts, present, err := fields.Decode[string](metadataField)
-	if err != nil || !present {
-		return nativeRecord{}, fmt.Errorf("vespa: document %q lacks metadata: %w", id, errors.Join(err, vectorstore.ErrInvalidDocument))
-	}
-	doc := new(document.Document)
-	if err = doc.UnmarshalStoredMetadata([]byte(facts)); err != nil {
-		return nativeRecord{}, err
-	}
-	doc.ID, doc.Text = id, text
-	if err = vectorstore.ValidateDocument(doc); err != nil {
-		return nativeRecord{}, err
-	}
-	if err = validateText(id); err != nil {
-		return nativeRecord{}, err
-	}
-	if err = validateText(text); err != nil {
-		return nativeRecord{}, err
-	}
-	vector, err := decodeTensor(id, fields, names)
+func requiredString(fields metadata.Map, name string) (string, error) {
+	value, present, err := fields.Decode[string](name)
 	if err != nil {
-		return nativeRecord{}, err
+		return "", fmt.Errorf("vespa: field %q: %w", name, err)
 	}
-	return nativeRecord{document: doc, metadata: facts, vector: vector}, nil
-}
-
-// admitRecordFields allows only the document's fields, plus the
-// fields Vespa adds to a search summary.
-func admitRecordFields(id string, fields metadata.Map, names schemaFields, summary bool) error {
-	for name := range fields.Keys() {
-		switch name {
-		case names.content, names.embedding, metadataField:
-			continue
-		case nativeIDField, summaryFieldDocumentName, summaryFieldSummaryRank, summaryFieldMatchFeatures:
-			if summary {
-				continue
-			}
-		}
-		return fmt.Errorf("vespa: document %q has unexpected field %q", id, name)
+	if !present {
+		return "", fmt.Errorf("vespa: field %q is missing", name)
 	}
-	return nil
-}
-
-// decodeTensor reads the one fixed float dimension a record's tensor declares
-// and requires its values to fill it.
-func decodeTensor(id string, fields metadata.Map, names schemaFields) ([]float32, error) {
-	tensor, present, err := fields.Decode[nativeTensor](names.embedding)
-	if err != nil || !present {
-		return nil, fmt.Errorf("vespa: document %q lacks a dense tensor: %w", id, errors.Join(err, vectorstore.ErrInvalidDocument))
-	}
-	dimensions := denseTensorType.FindStringSubmatch(tensor.Type)
-	if dimensions == nil {
-		return nil, fmt.Errorf("vespa: document %q tensor must be one fixed float dimension", id)
-	}
-	width, err := strconv.Atoi(dimensions[1])
-	if err != nil || width != len(tensor.Values) {
-		return nil, errors.New("vespa: tensor type and values disagree")
-	}
-	return floatVector(tensor.Values, width)
-}
-
-func floatVector(values []float64, width int) ([]float32, error) {
-	if len(values) == 0 || (width != 0 && len(values) != width) {
-		return nil, errors.New("vespa: vector has inconsistent dimensions")
-	}
-	vector := corevector.Float32(values)
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return nil, err
-	}
-	for index, value := range values {
-		narrowed := float64(vector[index])
-		if value != 0 && narrowed == 0 {
-			return nil, errors.New("vespa: vector is not representable in float32")
-		}
-	}
-	return vector, nil
+	return value, nil
 }
 
 // Vespa's document IDs and string fields use com.yahoo.text.Text.isTextCharacter.

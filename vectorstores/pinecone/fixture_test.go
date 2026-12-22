@@ -4,9 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"slices"
-	"strconv"
 	"testing"
 
 	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
@@ -25,8 +23,6 @@ type nativeFixture struct {
 	upserts, deletes    [][]string
 	queries             []*pineconesdk.QueryByVectorValuesRequest
 	beforeDelete        func()
-	list                func(*pineconesdk.ListVectorsRequest) (*pineconesdk.ListVectorsResponse, error)
-	fetch               func([]string) (*pineconesdk.FetchVectorsResponse, error)
 	query               func(*pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error)
 	upsert              func([]*pineconesdk.Vector) (uint32, error)
 	deleteErr, closeErr error
@@ -55,43 +51,6 @@ func (n *nativeFixture) UpsertVectors(_ context.Context, points []*pineconesdk.V
 	return uint32(len(points)), nil
 }
 
-func (n *nativeFixture) ListVectors(_ context.Context, request *pineconesdk.ListVectorsRequest) (*pineconesdk.ListVectorsResponse, error) {
-	if n.list != nil {
-		return n.list(request)
-	}
-	ids := slices.Sorted(maps.Keys(n.points))
-	start := 0
-	if request.PaginationToken != nil {
-		var err error
-		start, err = strconv.Atoi(*request.PaginationToken)
-		if err != nil {
-			return nil, err
-		}
-	}
-	end := min(start+2, len(ids))
-	page := &pineconesdk.ListVectorsResponse{Namespace: n.Namespace()}
-	for _, id := range ids[start:end] {
-		page.VectorIds = append(page.VectorIds, new(id))
-	}
-	if end < len(ids) {
-		page.NextPaginationToken = new(strconv.Itoa(end))
-	}
-	return page, nil
-}
-
-func (n *nativeFixture) FetchVectors(_ context.Context, ids []string) (*pineconesdk.FetchVectorsResponse, error) {
-	if n.fetch != nil {
-		return n.fetch(ids)
-	}
-	page := &pineconesdk.FetchVectorsResponse{Namespace: n.Namespace(), Vectors: make(map[string]*pineconesdk.Vector)}
-	for _, id := range ids {
-		if point, ok := n.points[id]; ok {
-			page.Vectors[id] = clonePoint(point)
-		}
-	}
-	return page, nil
-}
-
 func (n *nativeFixture) QueryByVectorValues(_ context.Context, request *pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error) {
 	n.queries = append(n.queries, request)
 	if n.query != nil {
@@ -104,7 +63,11 @@ func (n *nativeFixture) QueryByVectorValues(_ context.Context, request *pinecone
 			if !ok {
 				score = 1
 			}
-			page.Matches = append(page.Matches, &pineconesdk.ScoredVector{Vector: clonePoint(point), Score: score})
+			hit := clonePoint(point)
+			if !request.IncludeValues {
+				hit.Values = nil
+			}
+			page.Matches = append(page.Matches, &pineconesdk.ScoredVector{Vector: hit, Score: score})
 		}
 	}
 	slices.SortFunc(page.Matches, func(left, right *pineconesdk.ScoredVector) int {

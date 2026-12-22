@@ -9,10 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	pgvec "github.com/pgvector/pgvector-go"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 type fixtureRows struct {
@@ -161,13 +161,11 @@ func TestNativeSourceValidatedBeforeSelection(t *testing.T) {
 		"empty ID":     func(rows *fixtureRows) { rows.rows[0][0] = []byte{} },
 		"empty text":   func(rows *fixtureRows) { rows.rows[0][1] = "" },
 		"bad metadata": func(rows *fixtureRows) { rows.rows[0][2] = []byte("[]") },
-		"bad width":    func(rows *fixtureRows) { rows.rows[0][3] = pgvec.NewVector([]float32{1}) },
-		"bad float":    func(rows *fixtureRows) { rows.rows[0][3] = pgvec.NewVector([]float32{0, 0}) },
 		"scan failure": func(rows *fixtureRows) { rows.scanErr = errors.New("native scan") },
 		"read failure": func(rows *fixtureRows) { rows.readErr = errors.New("native read") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			rows := &fixtureRows{rows: [][]any{{[]byte("one"), "text", []byte("null"), pgvec.NewVector([]float32{1, 0})}}}
+			rows := &fixtureRows{rows: [][]any{{[]byte("one"), "text", []byte("null")}}}
 			alter(rows)
 			transaction := &fixtureTransaction{query: func(statement string) (pgx.Rows, error) {
 				if strings.Contains(statement, "FOR UPDATE") {
@@ -176,7 +174,7 @@ func TestNativeSourceValidatedBeforeSelection(t *testing.T) {
 				return rows, nil
 			}}
 			store := Store{distanceMetric: DistanceCosine, metadataColumn: "facts", fullTable: "documents", width: 2}
-			docs, err := store.readSource(t.Context(), transaction)
+			docs, err := store.selectRecords(t.Context(), transaction, filter.Predicate{})
 			if name == "current" {
 				if err != nil || len(docs) != 1 || !docs[0].Metadata.IsZero() {
 					t.Fatalf("native source: docs=%v error=%v", docs, err)

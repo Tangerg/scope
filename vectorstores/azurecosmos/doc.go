@@ -9,9 +9,10 @@
 // key. Each item, at most 2 MiB, carries the exact Core metadata JSON.
 //
 // Query issues a native VectorDistance TOP query ordered by raw score and
-// supports no metadata filter. Scan counts raw item bytes, though the SDK buffers
-// one native page before its items are charged, and its pages do not form a
-// snapshot. DeleteMatching deletes each scanned item with its observed ETag as
-// If-Match, so a replacement is never deleted by a stale scan. Requests are
-// independent and are not retried by the adapter.
+// supports no metadata filter. Scans read no vector and count the raw bytes of the
+// fields they project, though the SDK buffers one native page before its items are
+// charged, and its pages do not form a snapshot. DeleteMatching deletes each
+// scanned item with its observed ETag as If-Match, so a replacement is never
+// deleted by a stale scan. Requests are independent and are not retried by the
+// adapter.
 package azurecosmos

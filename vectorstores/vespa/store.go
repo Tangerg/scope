@@ -70,25 +70,24 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 			return err
 		}
 		records = append(records, record)
-		ids = append(ids, record.document.ID)
+		ids = append(ids, record.id)
 	}
 	for i, record := range records {
 		if err := ctx.Err(); err != nil {
 			return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unattempted: ids[i:]})
 		}
-		fields := map[string]any{s.fields.content: record.document.Text, metadataField: record.metadata, s.fields.embedding: struct {
+		fields := map[string]any{s.fields.content: record.content, metadataField: record.metadata, s.fields.embedding: struct {
 			Values []float32 `json:"values"`
 		}{record.vector}}
-		raw, status, err := s.sendJSON(ctx, http.MethodPost, s.documentPath(record.document.ID), struct {
+		raw, status, err := s.sendJSON(ctx, http.MethodPost, s.documentPath(record.id), struct {
 			Fields map[string]any `json:"fields"`
 		}{fields})
 		if err == nil {
-			err = s.mutationAcknowledgment(raw, status, record.document.ID)
+			err = s.mutationAcknowledgment(raw, status, record.id)
 		}
 		if err != nil {
 			return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unconfirmed: ids[i : i+1], Unattempted: ids[i+1:]})
 		}
-
 	}
 	return nil
 }
@@ -100,10 +99,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
-	if err := vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
-		return nil, err
-	}
-	narrowed, err := floatVector(request.Values, s.dimensions)
+	narrowed, err := vectorstore.Narrow(request.Values, s.dimensions)
 	if err != nil {
 		return nil, err
 	}
@@ -112,35 +108,31 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		return nil, err
 	}
 	defer meter.Close()
-	records, width, err := s.readSource(meter)
-	if err != nil {
-		return nil, err
-	}
-	selected, err := selectRecords(records, request.Options.Filter)
+	selected, err := s.matching(meter, request.Options.Filter)
 	if err != nil {
 		return nil, err
 	}
 	ranking := vectorstore.NewRanking(request.Options)
 	for group := range slices.Chunk(selected, queryGroupSize) {
-		if err := s.rankGroup(ranking, meter, group, narrowed, width); err != nil {
+		if err := s.rankGroup(ranking, meter, group, narrowed); err != nil {
 			return nil, err
 		}
 	}
 	return ranking.Response()
 }
 
-// rankGroup ranks one group of selected records exactly and requires every
-// selected identity back, with the width its source tensor had.
-func (s *Store) rankGroup(ranking *vectorstore.Ranking, meter *vectorstore.ScanMeter, group []nativeRecord, query []float32, width int) error {
+// rankGroup ranks one group of selected documents exactly and requires every
+// selected identity back.
+func (s *Store) rankGroup(ranking *vectorstore.Ranking, meter *vectorstore.ScanMeter, group []member, query []float32) error {
 	ids := make([]string, len(group))
-	for index, record := range group {
-		literal, err := quoteLiteral(s.nativeID(record.document.ID))
+	for index, selected := range group {
+		literal, err := quoteLiteral(s.nativeID(selected.id))
 		if err != nil {
 			return err
 		}
 		ids[index] = literal
 	}
-	yql := fmt.Sprintf("select %s, %s, %s, %s from %s where {approximate:false,targetHits:%d}nearestNeighbor(%s,%s) and %s in (%s)", s.fields.content, s.fields.embedding, metadataField, nativeIDField, s.schemaName, len(group), s.fields.embedding, s.queryTensorName, identityAttribute, strings.Join(ids, ","))
+	yql := fmt.Sprintf("select %s, %s, %s from %s where {approximate:false,targetHits:%d}nearestNeighbor(%s,%s) and %s in (%s)", s.fields.content, metadataField, nativeIDField, s.schemaName, len(group), s.fields.embedding, s.queryTensorName, identityAttribute, strings.Join(ids, ","))
 	hits, err := s.query(meter, searchRequest{
 		YQL: yql, Hits: len(group), Ranking: s.rankingProfile, Summary: defaultSummary,
 		Inputs: map[string]queryTensor{queryInputName(s.queryTensorName): {Values: query}},
@@ -152,7 +144,7 @@ func (s *Store) rankGroup(ranking *vectorstore.Ranking, meter *vectorstore.ScanM
 		return errors.New("vespa: exact query omitted selected documents; check native visibility and query limits")
 	}
 	for _, hit := range hits {
-		doc, score, err := s.decodeHit(hit, width)
+		doc, score, err := s.decodeHit(hit)
 		if err != nil {
 			return err
 		}
@@ -163,26 +155,26 @@ func (s *Store) rankGroup(ranking *vectorstore.Ranking, meter *vectorstore.ScanM
 	return nil
 }
 
-func (s *Store) decodeHit(hit queryHit, width int) (*document.Document, vectorstore.Score, error) {
-	rawID, present, err := hit.Fields.Decode[string](nativeIDField)
-	if err != nil || !present {
-		return nil, 0, errors.New("vespa: search summary lacks its native document ID")
+func (s *Store) decodeHit(hit queryHit) (*document.Document, vectorstore.Score, error) {
+	var values [3]string
+	for index, name := range []string{nativeIDField, s.fields.content, metadataField} {
+		var err error
+		if values[index], err = requiredString(hit.Fields, name); err != nil {
+			return nil, 0, err
+		}
 	}
-	id, err := s.documentID(rawID)
+	id, err := s.documentID(values[0])
 	if err != nil {
 		return nil, 0, err
-	}
-	record, err := decodeRecord(id, hit.Fields, s.fields, true)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(record.vector) != width {
-		return nil, 0, errors.New("vespa: search tensor dimensions changed")
 	}
 	if hit.Relevance == nil {
-		return nil, 0, errors.New("vespa: search hit lacks relevance")
+		return nil, 0, fmt.Errorf("vespa: search hit %q lacks relevance", id)
 	}
-	return record.document, vectorstore.Score(*hit.Relevance), nil
+	doc, err := decodeDocument(id, values[1], values[2])
+	if err != nil {
+		return nil, 0, err
+	}
+	return doc, vectorstore.Score(*hit.Relevance), nil
 }
 
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
@@ -195,70 +187,73 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	records, _, err := s.readSource(meter)
+	selected, err := s.matching(meter, predicate)
 	if err != nil {
 		return err
 	}
-	selected, err := selectRecords(records, predicate)
-	if err != nil {
-		return err
-	}
-	for _, record := range selected {
-		literal, err := quoteLiteral(record.metadata)
+	for _, observed := range selected {
+		literal, err := quoteLiteral(observed.metadata)
 		if err != nil {
 			return err
 		}
 		parameters := url.Values{"condition": {s.schemaName + "." + metadataField + " == " + literal}}
-		raw, status, err := s.sendJSON(ctx, http.MethodDelete, s.documentPath(record.document.ID)+"?"+parameters.Encode(), nil)
+		raw, status, err := s.sendJSON(ctx, http.MethodDelete, s.documentPath(observed.id)+"?"+parameters.Encode(), nil)
 		if err != nil {
 			return err
 		}
 		if status == http.StatusPreconditionFailed {
 			continue
 		}
-		if err := s.mutationAcknowledgment(raw, status, record.document.ID); err != nil {
+		if err := s.mutationAcknowledgment(raw, status, observed.id); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) readSource(meter *vectorstore.ScanMeter) ([]nativeRecord, int, error) {
-	records := make([]nativeRecord, 0)
-	width := s.dimensions
-	parameters := url.Values{"fieldSet": {"[document]"}, "wantedDocumentCount": {strconv.Itoa(visitPageSize)}}
+// matching visits the whole namespace and returns the documents that satisfy the
+// predicate, or all of them when it is zero.
+func (s *Store) matching(meter *vectorstore.ScanMeter, predicate filter.Predicate) ([]member, error) {
+	var selected []member
+	parameters := url.Values{"fieldSet": {s.schemaName + ":" + metadataField}, "wantedDocumentCount": {strconv.Itoa(visitPageSize)}}
 	for {
 		raw, status, err := s.wire(meter.Context(), http.MethodGet, s.documentPath("")+"?"+parameters.Encode(), nil, meter)
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		if status != http.StatusOK {
-			return nil, 0, fmt.Errorf("vespa: visit status %d", status)
+			return nil, fmt.Errorf("vespa: visit status %d", status)
 		}
 		var response visitResponse
 		if err := jsonv2.Unmarshal(raw, &response); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		if err := meter.ChargePage(len(response.Documents), 0); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		for _, item := range response.Documents {
 			id, err := s.documentID(item.ID)
 			if err != nil {
-				return nil, 0, err
+				return nil, err
 			}
-			record, err := decodeRecord(id, item.Fields, s.fields, false)
+			facts, err := requiredString(item.Fields, metadataField)
 			if err != nil {
-				return nil, 0, err
+				return nil, err
 			}
-			if width != 0 && width != len(record.vector) {
-				return nil, 0, errors.New("vespa: native tensor dimensions disagree")
+			doc, err := decodeDocument(id, "", facts)
+			if err != nil {
+				return nil, err
 			}
-			width = len(record.vector)
-			records = append(records, record)
+			matches, err := filter.Match(predicate, doc.Metadata)
+			if err != nil {
+				return nil, err
+			}
+			if matches {
+				selected = append(selected, member{id: id, metadata: facts})
+			}
 		}
 		if response.Continuation == "" {
-			return records, width, nil
+			return selected, nil
 		}
 		parameters.Set("continuation", response.Continuation)
 	}
@@ -427,18 +422,4 @@ type queryCoverage struct {
 	Coverage int             `json:"coverage"`
 	Full     bool            `json:"full"`
 	Degraded map[string]bool `json:"degraded"`
-}
-
-func selectRecords(records []nativeRecord, predicate filter.Predicate) ([]nativeRecord, error) {
-	selected := make([]nativeRecord, 0, len(records))
-	for _, record := range records {
-		matches, err := filter.Match(predicate, record.document.Metadata)
-		if err != nil {
-			return nil, err
-		}
-		if matches {
-			selected = append(selected, record)
-		}
-	}
-	return selected, nil
 }

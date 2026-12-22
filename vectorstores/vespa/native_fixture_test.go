@@ -52,6 +52,23 @@ func fixtureNamespace() string {
 	return (StoreConfig{Namespace: "scope", Space: fixtureSpace, Dimensions: 2}).DocumentNamespace()
 }
 
+type nativeTensor struct {
+	Type   string    `json:"type,omitzero"`
+	Values []float64 `json:"values"`
+}
+
+// project returns the named fields of one stored row, as a field set or a
+// select list does.
+func project(row metadata.Map, names []string) metadata.Map {
+	projected := row.Clone()
+	for name := range row.Keys() {
+		if !slices.Contains(names, name) {
+			projected.Delete(name)
+		}
+	}
+	return projected
+}
+
 type nativeFixture struct {
 	mu             sync.Mutex
 	rows           map[string]metadata.Map
@@ -130,7 +147,8 @@ func (n *nativeFixture) serve(writer http.ResponseWriter, request *http.Request)
 				squared += difference * difference
 			}
 			score := 1 / (1 + math.Sqrt(squared))
-			summary := fields.Clone()
+			selected, _, _ := strings.Cut(strings.TrimPrefix(body.YQL, "select "), " from ")
+			summary := project(fields, strings.Split(selected, ", "))
 			if err := summary.Set(nativeIDField, rawID); err != nil {
 				http.Error(writer, err.Error(), 400)
 				return
@@ -172,6 +190,11 @@ func (n *nativeFixture) serve(writer http.ResponseWriter, request *http.Request)
 					return
 				}
 			}
+			fieldSet, ok := strings.CutPrefix(request.URL.Query().Get("fieldSet"), "scope:")
+			if !ok {
+				http.Error(writer, "invalid field set", 400)
+				return
+			}
 			ids := make([]string, 0, len(n.rows))
 			for identity := range n.rows {
 				ids = append(ids, identity)
@@ -180,7 +203,7 @@ func (n *nativeFixture) serve(writer http.ResponseWriter, request *http.Request)
 			end := min(start+n.pageSize, len(ids))
 			page := visitResponse{Documents: make([]visitDocument, 0, end-start)}
 			for _, identity := range ids[start:end] {
-				page.Documents = append(page.Documents, visitDocument{ID: "id:" + fixtureNamespace() + ":scope::" + identity, Fields: n.rows[identity]})
+				page.Documents = append(page.Documents, visitDocument{ID: "id:" + fixtureNamespace() + ":scope::" + identity, Fields: project(n.rows[identity], strings.Split(fieldSet, ","))})
 			}
 			if end < len(ids) {
 				page.Continuation = "opaque:" + strconv.Itoa(end)
