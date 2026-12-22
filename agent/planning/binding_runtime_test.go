@@ -1,52 +1,54 @@
 package planning_test
 
 import (
-	"context"
-	"sync/atomic"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/planning"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/workflow"
 )
 
-func TestCompiledActionBindingsKeepTheirExecutorAcrossChildSlots(t *testing.T) {
+func TestActionInputDerivesFromTheObservationThatSelectedIt(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	done, goal, _ := domain()
 	ready := require(planning.NewCondition("world.ready", planning.TruthTrue))
-	unused := require(planning.NewCondition("world.unused", planning.TruthTrue))
 	prepare := require(planning.NewAction(planning.ActionConfig{Name: "prepare", Description: "Prepare the work.", Effects: []planning.Condition{ready}}))
 	finish := require(planning.NewAction(planning.ActionConfig{Name: "finish", Description: "Finish prepared work.", Preconditions: []planning.Condition{ready}, Effects: []planning.Condition{done}}))
-	childAction := require(planning.NewAction(planning.ActionConfig{Name: "unused", Description: "Run an unrelated child.", Effects: []planning.Condition{unused}}))
-	childStage := require(workflow.Transform("identity", func(value string) (string, error) { return value, nil }))
-	childProgram := require(workflow.Compile[string, string](runtime.Compiler(), workflow.Config{
-		Name: "test.planning.unused-child", Description: "Keep a child action between dispatcher actions.", Revision: "identity", Stages: []workflow.Stage{childStage},
-	}))
 	world := &observedWorld{}
-	var preparations, finishes atomic.Int32
-	executor := func(action planning.Action, effect planning.Condition, count *atomic.Int32) planning.ActionExecutorFunc {
-		return func(_ context.Context, request planning.ActionRequest) (planning.ActionResult, error) {
-			if request.ActionName != action.Name() || request.ActionDescription != action.Description() {
-				t.Errorf("executor received another action's declaration: %+v", request)
-			}
-			count.Add(1)
-			world.apply(effect)
-			return planning.ActionSucceeded(), nil
-		}
+	type work struct {
+		Task  string `json:"task"`
+		Ready bool   `json:"ready"`
 	}
-	config := baseConfig(goal, world,
-		require(planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: prepare, Executor: executor(prepare, ready, &preparations)})),
-		require(planning.NewChildBinding(planning.ChildBindingConfig{Action: childAction, Child: run.ChildBinding{Program: childProgram.Erase()}})),
-		require(planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: finish, Executor: executor(finish, done, &finishes)})),
+	var prepared, finished []any
+	config := baseConfig(goal, world.sensor(runtime.Compiler()),
+		planning.ActionBinding{Action: finish,
+			Child: performing(runtime.Compiler(), "test.finish", func(request operation.Request[work]) error {
+				finished = append(finished, request.Input)
+				world.apply(done)
+				return nil
+			}),
+			Input: func(input run.Payload, observed planning.WorldState) (run.Payload, error) {
+				task, err := input.Decode[string]()
+				if err != nil {
+					return run.Payload{}, err
+				}
+				return run.EncodePayload(work{Task: task, Ready: observed.Satisfies(ready)})
+			},
+		},
+		planning.ActionBinding{Action: prepare, Child: performing(runtime.Compiler(), "test.prepare", func(request operation.Request[string]) error {
+			prepared = append(prepared, request.Input)
+			world.apply(ready)
+			return nil
+		})},
 	)
 	program := require(planning.Compile[string](runtime.Compiler(), config))
-	config.Actions[0], config.Actions[2] = config.Actions[2], config.Actions[0]
+	config.Actions[0], config.Actions[1] = config.Actions[1], config.Actions[0]
 	output := require(runtime.Run(t.Context(), program, "work"))
-	if output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 2 || preparations.Load() != 1 || finishes.Load() != 1 {
-		t.Fatalf("compiled bindings changed their execution owner: output=%+v prepare=%d finish=%d", output, preparations.Load(), finishes.Load())
+	if output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 2 || string(output.Attempts[0].ActionName) != prepare.Name() || string(output.Attempts[1].ActionName) != finish.Name() {
+		t.Fatalf("execution order disagrees with the frozen declarations: %+v", output)
 	}
-	if string(output.Attempts[0].ActionName) != prepare.Name() || string(output.Attempts[1].ActionName) != finish.Name() {
-		t.Fatalf("execution order disagrees with the frozen declarations: %+v", output.Attempts)
+	if len(prepared) != 1 || prepared[0] != "work" || len(finished) != 1 || finished[0] != (work{Task: "work", Ready: true}) {
+		t.Fatalf("children received other inputs: prepare=%v finish=%v", prepared, finished)
 	}
 }

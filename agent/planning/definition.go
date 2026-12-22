@@ -9,18 +9,16 @@ import (
 
 const executionStateKind = "planning"
 
-// definition is an immutable Planning Strategy definition. It contains no
-// Sensor or ActionExecutor; those I/O capabilities belong to its
-// Program-bound dispatcher.
 // Failed and unconfirmed Action names remain excluded for this definition's
 // entire execution, including after WorldState changes. Restore enforces this
 // admission policy; portable Output validation only checks attempt facts.
 type definition struct {
 	descriptor        run.Descriptor
 	goal              Goal
-	bindings          []actionDeclaration
-	bindingsByName    map[string]int
+	actions           []ActionBinding
+	actionsByName     map[string]int
 	planner           Planner
+	sensor            run.ChildBinding
 	maxActionAttempts run.Quota
 }
 
@@ -42,12 +40,12 @@ func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.E
 	return &execution{definition: d, input: point.Input, state: decoded}, nil
 }
 
-func (d *definition) binding(name string) (actionDeclaration, bool) {
-	index, found := d.bindingsByName[name]
+func (d *definition) action(name string) (ActionBinding, bool) {
+	index, found := d.actionsByName[name]
 	if !found {
-		return actionDeclaration{}, false
+		return ActionBinding{}, false
 	}
-	return d.bindings[index], true
+	return d.actions[index], true
 }
 
 var _ run.Definition = (*definition)(nil)

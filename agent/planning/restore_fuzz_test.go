@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 )
@@ -13,8 +14,8 @@ func FuzzPlanningRestoreRoundTrip(f *testing.F) {
 	definition := planningValue(validationDefinition(config))
 	input := planningValue(run.EncodePayload("task"))
 	seeds := []executionState{
-		{WorldState: validationWorld(f), Sense: &awaitedSense{}},
-		{WorldState: validationWorld(f), Action: &awaitedAction{Name: config.Actions[0].Action().Name()}},
+		{WorldState: validationWorld(f), Sensing: true, Child: child.Pending()},
+		{WorldState: validationWorld(f), Action: config.Actions[0].Action.Name(), Child: child.Pending()},
 	}
 	states := make([]run.RestorePoint, len(seeds))
 	for index, seed := range seeds {

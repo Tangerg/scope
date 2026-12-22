@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
 
@@ -18,13 +19,12 @@ func BenchmarkPlanningObservation(b *testing.B) {
 			config := validationConfig(b)
 			config.Goal = mustGoal(b, facts...)
 			current := planningValue(validationDefinition(config))
-			outcome := planningValue(run.NewSettlement(run.SettlementStatusSucceeded, planningValue(run.EncodePayload(senseResult{WorldState: observed}))))
-			request := validationTurn(1).EffectID(0)
-			reply := validationTurn(2, run.Completion{Effect: request, Outcome: outcome})
-			instance := execution{definition: current, input: planningValue(run.EncodePayload("work"))}
+			instance := execution{definition: current, input: planningValue(run.EncodePayload("work")), state: executionState{Sensing: true}}
+			process := planningValue(validationTurn(1).Process.Child(planningValue(instance.state.childKey())))
+			reply := validationTurn(2, run.Exit{Child: process, Termination: completedWith(observed)})
 			b.ReportAllocs()
 			for b.Loop() {
-				instance.state = executionState{Sense: &awaitedSense{effect: request}}
+				instance.state = executionState{Sensing: true, Child: child.Running(process)}
 				next, err := instance.Step(b.Context(), reply)
 				if err != nil || next.Kind() != run.TransitionKindComplete {
 					b.Fatalf("expected completed goal, got %v, %v", next.Kind(), err)

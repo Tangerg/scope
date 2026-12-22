@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
@@ -26,7 +27,7 @@ func BenchmarkActionHistory(b *testing.B) {
 				b.Fatal(err)
 			}
 			bindings := make([]ActionBinding, count)
-			executor := ActionExecutorFunc(func(context.Context, ActionRequest) (ActionResult, error) { return ActionSucceeded(), nil })
+			performer := childOf[string, string](b)
 			attempts := make([]Attempt, count)
 			for index := range count {
 				name := fmt.Sprintf("action.%04d", index)
@@ -34,17 +35,17 @@ func BenchmarkActionHistory(b *testing.B) {
 				if actionErr != nil {
 					b.Fatal(actionErr)
 				}
-				bindings[index] = planningValue(NewDispatcherBinding(DispatcherBindingConfig{Action: action, Executor: executor}))
+				bindings[index] = ActionBinding{Action: action, Child: performer}
 				attempts[index] = Attempt{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: "operation failed"}
 			}
-			config := Config{Revision: "benchmark", Actions: bindings, Sensor: SensorFunc(func(context.Context, SenseRequest) (WorldState, error) { return WorldState{}, nil }), Name: "benchmark.planning", Description: "Measure action history admission.", Goal: goal, MaxActionAttempts: run.NewQuota(uint64(count)), Planner: PlannerFunc(func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, nil })}
+			config := Config{Revision: "benchmark", Actions: bindings, Sensor: childOf[string, WorldState](b), Name: "benchmark.planning", Description: "Measure action history admission.", Goal: goal, MaxActionAttempts: run.NewQuota(uint64(count)), Planner: PlannerFunc(func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, nil })}
 			binding, err := config.binding(schema)
 			if err != nil {
 				b.Fatal(err)
 			}
 			definition := binding.Definition.(*definition)
 			captured := executionState{
-				Attempts: attempts, Sense: &awaitedSense{},
+				Attempts: attempts, Sensing: true, Child: child.Pending(),
 			}
 			sense := validationTurn(uint64(2*count + 1)).EffectID(0)
 			point := runtest.RestorePoint(planningValue(run.EncodePayload("work")), planningValue(captured.snapshot()), sense.Process, sense.Position())

@@ -1,6 +1,6 @@
 // Package operation turns one external call into a Program, so a call composes
-// wherever a child Program does: as a workflow stage, a planning action, a team
-// worker or an interaction delegate. A strategy that needs I/O binds one of
+// wherever a child Program does: as a workflow stage, a planning action or
+// sensor, a team worker or an interaction delegate. A strategy that needs I/O binds one of
 // these instead of writing a Definition and a Dispatcher.
 //
 // [Compile] freezes the call's ports, [Safety] and required capabilities. The

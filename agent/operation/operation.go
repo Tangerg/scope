@@ -49,6 +49,12 @@ func (s Safety) replay() run.ReplayPolicy {
 	}
 }
 
+// Budget is what one call consumes, however often its attempt repeats. A parent
+// with a finite budget grants it to each operation it starts.
+func Budget() run.Budget {
+	return run.Budget{Steps: run.NewQuota(2), Effects: run.NewQuota(1), Messages: run.NewQuota(1)}
+}
+
 type Config[I, O any] struct {
 	Name        string
 	Description string

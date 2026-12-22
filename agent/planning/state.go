@@ -3,41 +3,28 @@ package planning
 import (
 	"context"
 	"fmt"
+	"strconv"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// executionState awaits exactly one operation once a Step has requested the
-// initial observation. The awaited variant alone decides what the next Step
-// accepts, so no separate phase can disagree with it.
+// executionState awaits exactly one child once a Step has requested the
+// initial observation. Observations and Actions alternate, so the pair of
+// Action and Sensing alone says what the child does and what follows it.
 type executionState struct {
-	WorldState WorldState     `json:"world_state" jsonwire:"required"`
-	Attempts   []Attempt      `json:"attempts,omitempty"`
-	Sense      *awaitedSense  `json:"sense,omitzero"`
-	Action     *awaitedAction `json:"action,omitzero"`
+	WorldState WorldState `json:"world_state" jsonwire:"required"`
+	Attempts   []Attempt  `json:"attempts,omitempty"`
+	// Action names the Action the child performs or, while Sensing, the
+	// completed Action whose effects the observation confirms. It is empty for
+	// the initial observation and for the one after a failed attempt.
+	Action  string           `json:"action,omitempty"`
+	Sensing bool             `json:"sensing,omitzero"`
+	Child   child.Invocation `json:"child" jsonwire:"required"`
 
 	// Attempts own the history. Only failed or unconfirmed attempts
 	// contribute to this index, rebuilt in order when restoring.
 	excluded map[string]bool
-}
-
-// awaitedSense is an observation in flight. Confirms names the completed
-// Action whose effects it checks; it is empty for the initial observation and
-// after a failed attempt.
-type awaitedSense struct {
-	effect   run.EffectID
-	Confirms string `json:"confirms,omitempty"`
-}
-
-// awaitedAction is an Action in flight. Its binding decides whether it runs as
-// a dispatcher Effect or as a child Process. Only the child has its own state.
-type awaitedAction struct {
-	effect run.EffectID
-	Name   string            `json:"name"`
-	Child  *child.Invocation `json:"child,omitzero"`
 }
 
 func (e *executionState) recordAttempt(attempt Attempt) {
@@ -55,6 +42,20 @@ func (e *executionState) indexAttempt(attempt Attempt) {
 	e.excluded[string(attempt.ActionName)] = true
 }
 
+// childKey numbers Actions by attempt and observations by the attempts they
+// follow. An observation that confirms an Action follows the attempt it is
+// about to record.
+func (e *executionState) childKey() (run.ChildKey, error) {
+	ordinal := uint64(len(e.Attempts))
+	if e.Action != "" {
+		ordinal++
+	}
+	if e.Sensing {
+		return run.DeriveChildKey("planning.sense", strconv.FormatUint(ordinal, 10))
+	}
+	return run.DeriveChildKey("planning.action", e.Action, strconv.FormatUint(ordinal, 10))
+}
+
 func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	if !definition.maxActionAttempts.Allows(uint64(len(e.Attempts))) {
 		return fmt.Errorf("%w: action attempt count exceeds configured limit", ErrInvalidExecutionState)
@@ -67,7 +68,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 			return fmt.Errorf("%w: attempt %d: %w", ErrInvalidExecutionState, index, err)
 		}
 		name := string(attempt.ActionName)
-		if _, found := definition.binding(name); !found {
+		if _, found := definition.action(name); !found {
 			return fmt.Errorf("%w: attempt references unknown Action %q", ErrInvalidExecutionState, name)
 		}
 		if e.excluded[name] {
@@ -75,65 +76,38 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 		}
 		e.indexAttempt(attempt)
 	}
-	if !jsonwire.ExactlyOne(e.Sense != nil, e.Action != nil) {
-		return fmt.Errorf("%w: exactly one of an observation and an Action is awaited", ErrInvalidExecutionState)
-	}
-	if e.Action != nil {
-		binding, err := e.pendingAction(definition, e.Action.Name)
-		if err != nil {
-			return err
-		}
-		return e.Action.restore(binding, uint64(len(e.Attempts))+1, point)
-	}
-	if e.Sense.Confirms != "" {
-		if _, err := e.pendingAction(definition, e.Sense.Confirms); err != nil {
+	if e.Action != "" || !e.Sensing {
+		if err := e.admitsAction(definition); err != nil {
 			return err
 		}
 	}
-	id, err := awaited.Single(point, ErrInvalidExecutionState)
-	e.Sense.effect = id
-	return err
-}
-
-func (a *awaitedAction) restore(binding actionDeclaration, attempt uint64, point run.RestorePoint) error {
-	if !binding.delegatesToChild() {
-		if a.Child != nil {
-			return fmt.Errorf("%w: dispatcher Action requires exactly its Effect", ErrInvalidExecutionState)
-		}
-		id, err := awaited.Single(point, ErrInvalidExecutionState)
-		a.effect = id
-		return err
-	}
-	if a.Child == nil {
-		return fmt.Errorf("%w: child Action requires exactly its running child", ErrInvalidExecutionState)
-	}
-	key, err := planningChildKey(a.Name, attempt)
+	key, err := e.childKey()
 	if err != nil {
 		return fmt.Errorf("%w: child key: %w", ErrInvalidExecutionState, err)
 	}
-	if err = a.Child.RestoreSingle(point, key); err != nil {
+	if err := e.Child.RestoreSingle(point, key); err != nil {
 		return fmt.Errorf("%w: child: %w", ErrInvalidExecutionState, err)
 	}
 	return nil
 }
 
 // The last observation and completed attempts are the evidence that admitted
-// a pending Action. They stay unchanged until its confirmation arrives.
-func (e executionState) pendingAction(definition *definition, name string) (actionDeclaration, error) {
+// the current Action. They stay unchanged until its confirmation arrives.
+func (e *executionState) admitsAction(definition *definition) error {
 	if _, stop := e.beforePlanning(definition); stop {
-		return actionDeclaration{}, fmt.Errorf("%w: no further Action was admissible", ErrInvalidExecutionState)
+		return fmt.Errorf("%w: no further Action was admissible", ErrInvalidExecutionState)
 	}
-	binding, found := definition.binding(name)
+	binding, found := definition.action(e.Action)
 	if !found {
-		return actionDeclaration{}, fmt.Errorf("%w: unknown current Action %q", ErrInvalidExecutionState, name)
+		return fmt.Errorf("%w: unknown current Action %q", ErrInvalidExecutionState, e.Action)
 	}
-	if e.excluded[name] || !binding.action.Applicable(e.WorldState) {
-		return actionDeclaration{}, fmt.Errorf("%w: current Action %q was excluded or inapplicable", ErrInvalidExecutionState, name)
+	if e.excluded[e.Action] || !binding.Action.Applicable(e.WorldState) {
+		return fmt.Errorf("%w: current Action %q was excluded or inapplicable", ErrInvalidExecutionState, e.Action)
 	}
-	return binding, nil
+	return nil
 }
 
-func (e executionState) beforePlanning(definition *definition) (Outcome, bool) {
+func (e *executionState) beforePlanning(definition *definition) (Outcome, bool) {
 	if definition.goal.SatisfiedBy(e.WorldState) {
 		return OutcomeAchieved, true
 	}
@@ -143,6 +117,6 @@ func (e executionState) beforePlanning(definition *definition) (Outcome, bool) {
 	return OutcomeInvalid, false
 }
 
-func (e executionState) snapshot() (run.ExecutionState, error) {
+func (e *executionState) snapshot() (run.ExecutionState, error) {
 	return run.NewExecutionState(executionStateKind, e)
 }

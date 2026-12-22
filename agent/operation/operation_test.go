@@ -61,6 +61,29 @@ func TestCallReceivesItsInputAndCompletesTheProcess(t *testing.T) {
 	}
 }
 
+func TestBudgetIsExactlyWhatOneCallConsumes(t *testing.T) {
+	exact := operation.Budget()
+	for name, sample := range map[string]struct {
+		budget run.Budget
+		status run.Status
+	}{
+		"exact":       {exact, run.StatusCompleted},
+		"no steps":    {run.Budget{Steps: run.NewQuota(1), Effects: exact.Effects, Messages: exact.Messages}, run.StatusFailed},
+		"no effects":  {run.Budget{Steps: exact.Steps, Effects: run.NewQuota(0), Messages: exact.Messages}, run.StatusFailed},
+		"no messages": {run.Budget{Steps: exact.Steps, Effects: exact.Effects, Messages: run.NewQuota(0)}, run.StatusFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runtime := conformancetest.Runtime(t, run.Config{Budget: sample.budget})
+			program := compile(runtime, operation.AtMostOnce, func(_ context.Context, request operation.Request[string]) (string, error) {
+				return request.Input, nil
+			})
+			if status := require(start(t, runtime, program, "work").Await(t.Context())).Termination().Status(); status != sample.status {
+				t.Fatalf("status = %s, want %s", status, sample.status)
+			}
+		})
+	}
+}
+
 func TestSafetyDecidesWhatAnErrorProves(t *testing.T) {
 	cause := errors.New("connection reset")
 	failed := &invocation.Failure{Kind: invocation.FailureFailed, Cause: cause}

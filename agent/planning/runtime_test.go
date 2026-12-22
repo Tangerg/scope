@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/planning"
 	"github.com/Tangerg/scope/agent/planning/goap"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/workflow"
+	"github.com/Tangerg/scope/core/invocation"
 )
 
 func require[T any](value T, err error) T {
@@ -28,17 +29,33 @@ type observedWorld struct {
 	observations int
 }
 
-func (o *observedWorld) Sense(context.Context, planning.SenseRequest) (planning.WorldState, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.observations++
-	return o.state, nil
+func (o *observedWorld) sensor(compiler *run.Compiler) run.ChildBinding {
+	program := require(operation.Compile(compiler, operation.Config[string, planning.WorldState]{
+		Name: "test.sensor", Description: "Observe the world.", Safety: operation.ReadOnly,
+		Perform: func(context.Context, operation.Request[string]) (planning.WorldState, error) {
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			o.observations++
+			return o.state, nil
+		},
+	}))
+	return run.ChildBinding{Program: program.Erase()}
 }
 
 func (o *observedWorld) apply(effect planning.Condition) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.state = require(o.state.Apply(effect))
+}
+
+func performing[I any](compiler *run.Compiler, name string, perform func(operation.Request[I]) error) run.ChildBinding {
+	program := require(operation.Compile(compiler, operation.Config[I, struct{}]{
+		Name: name, Description: "Perform one action.",
+		Perform: func(_ context.Context, request operation.Request[I]) (struct{}, error) {
+			return struct{}{}, perform(request)
+		},
+	}))
+	return run.ChildBinding{Program: program.Erase()}
 }
 
 func domain() (planning.Condition, planning.Goal, planning.Action) {
@@ -48,8 +65,8 @@ func domain() (planning.Condition, planning.Goal, planning.Action) {
 	return done, goal, action
 }
 
-func baseConfig(goal planning.Goal, world planning.Sensor, bindings ...planning.ActionBinding) planning.Config {
-	return planning.Config{Name: "test.planning", Description: "Plan against observed truth.", Revision: "test-planning", Goal: goal, Actions: bindings, Planner: goap.New(goap.Config{}), Sensor: world, MaxActionAttempts: run.NewQuota(3)}
+func baseConfig(goal planning.Goal, sensor run.ChildBinding, actions ...planning.ActionBinding) planning.Config {
+	return planning.Config{Name: "test.planning", Description: "Plan against observed truth.", Revision: "test-planning", Goal: goal, Actions: actions, Planner: goap.New(goap.Config{}), Sensor: sensor, MaxActionAttempts: run.NewQuota(3)}
 }
 
 func TestPlanningConfirmsEffectsThroughSensor(t *testing.T) {
@@ -58,16 +75,13 @@ func TestPlanningConfirmsEffectsThroughSensor(t *testing.T) {
 			runtime := conformancetest.Runtime(t, run.Config{})
 			done, goal, action := domain()
 			world := &observedWorld{}
-			binding := require(planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: action, Executor: planning.ActionExecutorFunc(func(context.Context, planning.ActionRequest) (planning.ActionResult, error) {
+			config := baseConfig(goal, world.sensor(runtime.Compiler()), planning.ActionBinding{Action: action, Child: performing(runtime.Compiler(), "test.finish", func(operation.Request[string]) error {
 				if observed {
 					world.apply(done)
 				}
-				return planning.ActionSucceeded(), nil
-			})}))
-			config := baseConfig(goal, world, binding)
-
-			program := require(planning.Compile[string](runtime.Compiler(), config))
-			output := require(runtime.Run(t.Context(), program, "work"))
+				return nil
+			})})
+			output := require(runtime.Run(t.Context(), require(planning.Compile[string](runtime.Compiler(), config)), "work"))
 			expectedOutcome, expectedAttempt := planning.OutcomeStuck, planning.AttemptUnconfirmed
 			if observed {
 				expectedOutcome, expectedAttempt = planning.OutcomeAchieved, planning.AttemptSucceeded
@@ -88,14 +102,12 @@ func TestPlanningAlreadySatisfiedAndBoundedAttempts(t *testing.T) {
 			if already {
 				world.apply(done)
 			}
-			binding := require(planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: action, Executor: planning.ActionExecutorFunc(func(context.Context, planning.ActionRequest) (planning.ActionResult, error) {
-				return require(planning.ActionFailed("definite refusal")), nil
-			})}))
-			config := baseConfig(goal, world, binding)
+			config := baseConfig(goal, world.sensor(runtime.Compiler()), planning.ActionBinding{Action: action, Child: performing(runtime.Compiler(), "test.finish", func(operation.Request[string]) error {
+				return &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("definite refusal")}
+			})})
 			config.MaxActionAttempts = run.NewQuota(1)
 
-			program := require(planning.Compile[string](runtime.Compiler(), config))
-			output := require(runtime.Run(t.Context(), program, "work"))
+			output := require(runtime.Run(t.Context(), require(planning.Compile[string](runtime.Compiler(), config)), "work"))
 			if already {
 				if output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 0 {
 					t.Fatal(output)
@@ -107,131 +119,24 @@ func TestPlanningAlreadySatisfiedAndBoundedAttempts(t *testing.T) {
 	}
 }
 
-func TestPlanningActionUncertaintyIsNotReexecuted(t *testing.T) {
+// An Action whose child cannot tell whether it ran holds the plan until a Host
+// resolves that child, even across recovery, and is never performed again.
+func TestPlanningWaitsForAnUncertainActionAcrossRecovery(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
 	done, goal, action := domain()
 	world := &observedWorld{}
 	var calls atomic.Int32
-	binding := require(planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: action, Executor: planning.ActionExecutorFunc(func(context.Context, planning.ActionRequest) (planning.ActionResult, error) {
-		calls.Add(1)
-		world.apply(done)
-		return planning.ActionResult{}, errors.New("acknowledgment lost")
-	})}))
-	config := baseConfig(goal, world, binding)
-
-	program := require(planning.Compile[string](runtime.Compiler(), config))
-	handle := require(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
+	compile := func(compiler *run.Compiler) run.Program[string, planning.Output] {
+		return require(planning.Compile[string](compiler, baseConfig(goal, world.sensor(compiler), planning.ActionBinding{Action: action, Child: performing(compiler, "test.finish", func(operation.Request[string]) error {
+			calls.Add(1)
+			world.apply(done)
+			return errors.New("acknowledgment lost")
+		})})))
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	var effect run.EffectID
-	for view, err := range runtime.Watch(ctx, handle.ID()) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		process, _ := view.Process(handle.ID())
-		for _, pending := range process.PendingEffects {
-			if pending.Outcome.Status() == run.SettlementStatusUnknown {
-				effect = pending.Request.ID()
-				if pending.Request.Effect().Policy().Replay != run.ReplayPolicyNever {
-					t.Fatal("uncertain action can replay")
-				}
-			}
-		}
-		if effect.Valid() {
-			break
-		}
-	}
-	if !effect.Valid() {
-		t.Fatal("tree exited before publishing the expected unknown effect")
-	}
-	if err := handle.ResolveUnknownEffect(ctx, effect, require(planning.NewActionSettlement(planning.ActionSucceeded()))); err != nil {
-		t.Fatal(err)
-	}
-	result := require(handle.Await(ctx))
-	output := require(result.Output())
-	if output.Outcome != planning.OutcomeAchieved || calls.Load() != 1 {
-		t.Fatalf("output=%+v calls=%d", output, calls.Load())
-	}
-}
-
-func TestPlanningChildActionUsesExplicitExitAndReobserves(t *testing.T) {
-	store := run.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	done, goal, action := domain()
-	world := &observedWorld{}
-	childStage := require(workflow.Transform("finish", func(value string) (string, error) { return value, nil }))
-	child := require(workflow.Compile[string, string](runtime.Compiler(), workflow.Config{Name: "test.child", Description: "Perform the child action.", Revision: "identity", Stages: []workflow.Stage{childStage}}))
-	binding := require(planning.NewChildBinding(planning.ChildBindingConfig{Action: action, Child: run.ChildBinding{Program: child.Erase()}}))
-	sensor := planning.SensorFunc(func(ctx context.Context, request planning.SenseRequest) (planning.WorldState, error) {
-		world.mu.Lock()
-		if world.observations > 0 {
-			world.state = require(world.state.Apply(done))
-		}
-		world.mu.Unlock()
-		return world.Sense(ctx, request)
-	})
-	program := require(planning.Compile[string](runtime.Compiler(), baseConfig(goal, sensor, binding)))
-	handle := require(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
-	result := require(handle.Await(t.Context()))
-	output := require(result.Output())
-	if output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 1 {
-		t.Fatal(output)
-	}
-	log, _, err := store.Load(t.Context(), handle.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	childStarted := 0
-	for _, entry := range log.Entries {
-		if _, ok := entry.Record.(run.Spawned); ok {
-			childStarted++
-		}
-	}
-	if childStarted != 1 || len(require(log.Inspect()).Processes) != 1 {
-		t.Fatal("child lifecycle not consumed and reaped")
-	}
-}
-
-func TestPlanningRejectsIncompleteExecutorBindingsAndOpaqueIdentity(t *testing.T) {
-	runtime := conformancetest.Runtime(t, run.Config{})
-	_, goal, action := domain()
-	if _, err := planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: action}); !errors.Is(err, planning.ErrInvalidAction) {
-		t.Fatalf("missing executor accepted: %v", err)
-	}
-	binding := require(planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: action, Executor: planning.ActionExecutorFunc(func(context.Context, planning.ActionRequest) (planning.ActionResult, error) {
-		return planning.ActionSucceeded(), nil
-	})}))
-	config := baseConfig(goal, &observedWorld{}, binding)
-	config.Revision = ""
-	if _, err := planning.Compile[string](runtime.Compiler(), config); !errors.Is(err, run.ErrInvalidProgram) {
-		t.Fatalf("opaque configuration without revision: %v", err)
-	}
-}
-
-func TestPlanningActionReplayRetainsItsDeclaredIdentityAcrossRecovery(t *testing.T) {
-	store := run.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	done, goal, action := domain()
-	world := &observedWorld{}
-	requests := make(chan run.EffectID, 2)
-	var calls atomic.Int32
-	binding := require(planning.NewDispatcherBinding(planning.DispatcherBindingConfig{
-		Action: action, Replay: run.ReplayPolicySameIdentity,
-		Executor: planning.ActionExecutorFunc(func(_ context.Context, request planning.ActionRequest) (planning.ActionResult, error) {
-			requests <- request.EffectID
-			if calls.Add(1) == 1 {
-				world.apply(done)
-				return planning.ActionResult{}, errors.New("acknowledgment lost")
-			}
-			return planning.ActionSucceeded(), nil
-		}),
-	}))
-	config := baseConfig(goal, world, binding)
-	program := require(planning.Compile[string](runtime.Compiler(), config))
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	handle := require(runtime.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
+	handle := require(runtime.Start(ctx, compile(runtime.Compiler()), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
 	var unknown run.EffectID
 	for entry, err := range handle.Observe(ctx, 0) {
 		if err != nil {
@@ -242,28 +147,73 @@ func TestPlanningActionReplayRetainsItsDeclaredIdentityAcrossRecovery(t *testing
 			break
 		}
 	}
-	if !unknown.Valid() {
-		t.Fatal("action did not retain its uncertain attempt")
+	if parent, _ := unknown.Process.Parent(); parent != handle.ID() {
+		t.Fatalf("the uncertain call belongs to %v, want the action's child", unknown.Process)
 	}
 	if err := runtime.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
 	replacement := conformancetest.Runtime(t, run.Config{Store: store})
-	recoveredProgram := require(planning.Compile[string](replacement.Compiler(), config))
-	recovered := require(replacement.Recover(ctx, recoveredProgram, handle.ID()))
-	if err := recovered.ReplayUnknownEffect(ctx, unknown); err != nil {
+	recovered := require(replacement.Recover(ctx, compile(replacement.Compiler()), handle.ID()))
+	if err := recovered.ReplayUnknownEffect(ctx, unknown); !errors.Is(err, run.ErrEffectReplayForbidden) {
+		t.Fatalf("uncertain action can replay: %v", err)
+	}
+	performed := require(run.NewSettlement(run.SettlementStatusSucceeded, require(run.EncodePayload(struct{}{}))))
+	if err := recovered.ResolveUnknownEffect(ctx, unknown, performed); err != nil {
 		t.Fatal(err)
 	}
-	result := require(recovered.Await(ctx))
-	output := require(result.Output())
-	if output.Outcome != planning.OutcomeAchieved || calls.Load() != 2 || <-requests != unknown || <-requests != unknown {
-		t.Fatalf("same-identity recovery changed the attempt: output=%+v calls=%d", output, calls.Load())
+	output := require(require(recovered.Await(ctx)).Output())
+	if output.Outcome != planning.OutcomeAchieved || calls.Load() != 1 {
+		t.Fatalf("output=%+v calls=%d", output, calls.Load())
 	}
-	never := require(planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: action, Executor: planning.ActionExecutorFunc(func(context.Context, planning.ActionRequest) (planning.ActionResult, error) {
-		return planning.ActionSucceeded(), nil
-	})}))
-	config.Actions = []planning.ActionBinding{never}
-	if changed := require(planning.Compile[string](replacement.Compiler(), config)); changed.ProgramRef() == program.ProgramRef() {
-		t.Fatal("replay authority was omitted from the program identity")
+}
+
+func TestPlanningReapsEveryChildItStarts(t *testing.T) {
+	store := run.NewMemoryStore()
+	runtime := conformancetest.Runtime(t, run.Config{Store: store})
+	done, goal, action := domain()
+	world := &observedWorld{}
+	config := baseConfig(goal, world.sensor(runtime.Compiler()), planning.ActionBinding{Action: action, Child: performing(runtime.Compiler(), "test.finish", func(operation.Request[string]) error {
+		world.apply(done)
+		return nil
+	})})
+	handle := require(runtime.Start(t.Context(), require(planning.Compile[string](runtime.Compiler(), config)), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
+	if output := require(require(handle.Await(t.Context())).Output()); output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 1 {
+		t.Fatal(output)
+	}
+	log := require(runtime.History(t.Context(), handle.ID()))
+	started := 0
+	for _, entry := range log.Entries {
+		if _, ok := entry.Record.(run.Spawned); ok {
+			started++
+		}
+	}
+	if started != 3 || len(require(log.Inspect()).Processes) != 1 {
+		t.Fatalf("started %d children, want two observations and one action, all reaped", started)
+	}
+}
+
+func TestPlanningCancellationDrainsItsSensor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	runtime := conformancetest.Runtime(t, run.Config{})
+	_, goal, _ := domain()
+	entered := make(chan struct{})
+	sensor := require(operation.Compile(runtime.Compiler(), operation.Config[string, planning.WorldState]{
+		Name: "test.sensor", Description: "Observe the world.", Safety: operation.ReadOnly,
+		Perform: func(ctx context.Context, _ operation.Request[string]) (planning.WorldState, error) {
+			close(entered)
+			<-ctx.Done()
+			return planning.WorldState{}, ctx.Err()
+		},
+	}))
+	program := require(planning.Compile[string](runtime.Compiler(), baseConfig(goal, run.ChildBinding{Program: sensor.Erase()})))
+	handle := require(runtime.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "observe"}))
+	<-entered
+	if err := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: "cancel the planning process"}); err != nil {
+		t.Fatal(err)
+	}
+	if status := require(handle.Await(ctx)).Termination().Status(); status != run.StatusCanceled {
+		t.Fatalf("cancellation became unresolved or failed: %s", status)
 	}
 }

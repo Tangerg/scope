@@ -43,7 +43,7 @@ const (
 	// AttemptSucceeded means execution succeeded and reobservation established
 	// every predicted effect.
 	AttemptSucceeded AttemptStatus = "succeeded"
-	// AttemptFailed means the dispatcher or child Process definitely failed.
+	// AttemptFailed means the Action's child ended without completing.
 	AttemptFailed AttemptStatus = "failed"
 	// AttemptUnconfirmed means execution reported success but reobservation did
 	// not establish every predicted effect.

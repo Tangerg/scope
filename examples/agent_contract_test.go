@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/coordination"
 	"github.com/Tangerg/scope/agent/interaction"
+	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/planning"
 	"github.com/Tangerg/scope/agent/planning/goap"
 	"github.com/Tangerg/scope/agent/run"
@@ -110,13 +111,17 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			} else {
 				done := contractValue(planning.NewCondition("world.done", planning.TruthTrue))
 				action := contractValue(planning.NewAction(planning.ActionConfig{Name: "action.delegate", Description: "Run the composite delegate.", Effects: []planning.Condition{done}}))
-				binding := contractValue(planning.NewChildBinding(planning.ChildBindingConfig{Action: action, Child: run.ChildBinding{Program: delegate.Erase(), Budget: delegateBudget}}))
-				program = contractValue(planning.Compile[struct{}](compiler, planning.Config{Name: "contract.parent", Description: "Sense only after child quiescence.", Goal: contractValue(planning.NewGoal(planning.GoalConfig{Name: "goal.done", Description: "Complete the task.", Conditions: []planning.Condition{done}})), Actions: []planning.ActionBinding{binding}, Planner: goap.New(goap.Config{}), MaxActionAttempts: run.NewQuota(2), Revision: "sense-after-child", Sensor: planning.SensorFunc(func(context.Context, planning.SenseRequest) (planning.WorldState, error) {
-					if rootCalls.Add(1) > 1 {
-						return planning.NewWorldState(done)
-					}
-					return planning.NewWorldState()
-				})})).Erase()
+				sensor := contractValue(operation.Compile(compiler, operation.Config[struct{}, planning.WorldState]{
+					Name: "contract.sensor", Description: "Report completion after the first observation.", Safety: operation.ReadOnly,
+					Perform: func(context.Context, operation.Request[struct{}]) (planning.WorldState, error) {
+						if rootCalls.Add(1) > 1 {
+							return planning.NewWorldState(done)
+						}
+						return planning.NewWorldState()
+					},
+				}))
+				binding := planning.ActionBinding{Action: action, Child: run.ChildBinding{Program: delegate.Erase(), Budget: delegateBudget}}
+				program = contractValue(planning.Compile[struct{}](compiler, planning.Config{Name: "contract.parent", Description: "Sense only after child quiescence.", Goal: contractValue(planning.NewGoal(planning.GoalConfig{Name: "goal.done", Description: "Complete the task.", Conditions: []planning.Condition{done}})), Actions: []planning.ActionBinding{binding}, Planner: goap.New(goap.Config{}), MaxActionAttempts: run.NewQuota(2), Revision: "sense-after-child", Sensor: run.ChildBinding{Program: sensor.Erase()}})).Erase()
 				input = contractValue(run.EncodePayload(struct{}{}))
 			}
 			resolver.programs = []run.Program[run.Payload, run.Payload]{gate.Erase(), loser.Erase()}

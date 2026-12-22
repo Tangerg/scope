@@ -5,12 +5,12 @@ import (
 	"context"
 	startrand "crypto/rand"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"sync"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/interaction"
+	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/planning"
 	"github.com/Tangerg/scope/agent/planning/goap"
 	agentrun "github.com/Tangerg/scope/agent/run"
@@ -162,17 +162,14 @@ func assertPlanningDelegateTree(
 	if err != nil || !found {
 		t.Fatal(err)
 	}
-	starts, planningChildren := 0, 0
+	planningChildren := 0
 	for _, entry := range log.Entries {
-		if started, ok := entry.Start(); ok {
-			starts++
-			if started.Program == planningRef {
-				planningChildren++
-			}
+		if started, ok := entry.Start(); ok && started.Program == planningRef {
+			planningChildren++
 		}
 	}
-	if starts != 3 || planningChildren != 2 {
-		t.Fatalf("started=%d planning children=%d", starts, planningChildren)
+	if planningChildren != 2 {
+		t.Fatalf("planning children=%d, want one per task", planningChildren)
 	}
 }
 
@@ -190,13 +187,9 @@ func (p *planningTaskState) CompletedCount() int {
 	return len(p.completed)
 }
 
-func (p *planningTaskState) sense(_ context.Context, request planning.SenseRequest) (planning.WorldState, error) {
-	task, err := request.Input.Decode[workerTask]()
-	if err != nil {
-		return planning.WorldState{}, err
-	}
+func (p *planningTaskState) sense(_ context.Context, request operation.Request[workerTask]) (planning.WorldState, error) {
 	p.mu.Lock()
-	done := p.completed[task.ID]
+	done := p.completed[request.Input.ID]
 	p.mu.Unlock()
 	if done {
 		return planning.NewWorldState(p.complete)
@@ -204,18 +197,11 @@ func (p *planningTaskState) sense(_ context.Context, request planning.SenseReque
 	return planning.NewWorldState(p.incomplete)
 }
 
-func (p *planningTaskState) review(_ context.Context, request planning.ActionRequest) (planning.ActionResult, error) {
-	if request.ActionName != "review" {
-		return planning.ActionResult{}, errors.New("unexpected planning action")
-	}
-	task, err := request.Input.Decode[workerTask]()
-	if err != nil {
-		return planning.ActionResult{}, err
-	}
+func (p *planningTaskState) review(_ context.Context, request operation.Request[workerTask]) (struct{}, error) {
 	p.mu.Lock()
-	p.completed[task.ID] = true
+	p.completed[request.Input.ID] = true
 	p.mu.Unlock()
-	return planning.ActionSucceeded(), nil
+	return struct{}{}, nil
 }
 
 func newPlanningWorker(t *testing.T, compiler *agentrun.Compiler) (agentrun.Program[agentrun.Payload, agentrun.Payload], *planningTaskState) {
@@ -236,7 +222,16 @@ func newPlanningWorker(t *testing.T, compiler *agentrun.Compiler) (agentrun.Prog
 		t.Fatal(err)
 	}
 	state := &planningTaskState{incomplete: incomplete, complete: complete, completed: make(map[string]bool)}
-	binding, err := planning.NewDispatcherBinding(planning.DispatcherBindingConfig{Action: action, Executor: planning.ActionExecutorFunc(state.review)})
+	sensor, err := operation.Compile(compiler, operation.Config[workerTask, planning.WorldState]{
+		Name: "example.orchestrator_workers.review_status", Description: "Observe whether a review task is complete.",
+		Perform: state.sense, Safety: operation.ReadOnly,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := operation.Compile(compiler, operation.Config[workerTask, struct{}]{
+		Name: "example.orchestrator_workers.review", Description: "Review one task.", Perform: state.review,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,8 +244,9 @@ func newPlanningWorker(t *testing.T, compiler *agentrun.Compiler) (agentrun.Prog
 	}
 	program, err := planning.Compile[workerTask](compiler, planning.Config{
 		Name: "example.orchestrator_workers.planning_worker", Description: "Use GOAP to complete one model-selected review task.",
-		Revision: "planning-review-v1", Goal: goal, Actions: []planning.ActionBinding{binding}, Planner: goap.New(goap.Config{}),
-		MaxActionAttempts: agentrun.NewQuota(1), Sensor: planning.SensorFunc(state.sense),
+		Revision: "planning-review-v1", Goal: goal, Planner: goap.New(goap.Config{}),
+		Actions:           []planning.ActionBinding{{Action: action, Child: agentrun.ChildBinding{Program: review.Erase(), Budget: operation.Budget()}}},
+		MaxActionAttempts: agentrun.NewQuota(1), Sensor: agentrun.ChildBinding{Program: sensor.Erase(), Budget: operation.Budget()},
 	})
 	if err != nil {
 		t.Fatal(err)
