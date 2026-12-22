@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
+	"slices"
 
 	"github.com/go-resty/resty/v2"
 
@@ -17,6 +17,10 @@ import (
 )
 
 const (
+	// BFL polls and delivers on regional hosts under its own domain, and also
+	// delivers from its storage account.
+	providerDomain        = "bfl.ai"
+	defaultOutputOrigin   = "https://bfldeliveryprod.blob.core.windows.net"
 	defaultMaxOutputBytes = 32 << 20
 	headerAPIKey          = "x-key"
 	headerContentType     = "Content-Type"
@@ -33,16 +37,27 @@ func (a apiConfig) validate() error {
 	if a.APIKey == "" {
 		return errors.New("blackforestlabs: APIKey is required")
 	}
-	return nil
+	_, err := a.outputs()
+	return err
+}
+
+// outputs authorizes finished files. The API origin is not part of it: API
+// authority does not grant delivery authority.
+func (a apiConfig) outputs() (httpguard.Namespace, error) {
+	origins, err := httpguard.ParseOrigins(slices.Concat(a.OutputOrigins, []string{defaultOutputOrigin}))
+	if err != nil {
+		return httpguard.Namespace{}, fmt.Errorf("blackforestlabs: OutputOrigins: %w", err)
+	}
+	return httpguard.Namespace{Origins: origins, Domain: providerDomain}, nil
 }
 
 type api struct {
 	http     *resty.Client
 	download *resty.Client
-	polling  pollingURLPolicy
-	outputs  outputURLPolicy
-	client   http.Client
-	apiKey   string
+	// polling holds the origins that may receive the API key.
+	polling httpguard.Namespace
+	client  http.Client
+	apiKey  string
 }
 
 func newAPI(ctx context.Context, config apiConfig) (*api, error) {
@@ -50,19 +65,18 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	parsedBaseURL, err := httpguard.ParseBaseURL(baseURL)
+	endpoint, err := httpguard.ParseBaseURL(baseURL)
 	if err != nil {
-		return nil, fmt.Errorf("blackforestlabs: invalid BaseURL: %w", err)
+		return nil, fmt.Errorf("blackforestlabs: BaseURL: %w", err)
 	}
-	origin, err := httpguard.NewOrigin(parsedBaseURL)
-	if err != nil {
-		return nil, fmt.Errorf("blackforestlabs: invalid BaseURL: %w", err)
-	}
-	outputs, err := newOutputURLPolicy(config.OutputOrigins)
+	outputs, err := config.outputs()
 	if err != nil {
 		return nil, err
 	}
-	adapter := &api{polling: pollingURLPolicy{configuredOrigin: origin}, outputs: outputs, apiKey: config.APIKey}
+	adapter := &api{
+		polling: httpguard.Namespace{Origins: httpguard.Origins{endpoint.Origin()}, Domain: providerDomain},
+		apiKey:  config.APIKey,
+	}
 	if config.HTTPClient != nil {
 		adapter.client = *config.HTTPClient
 	}
@@ -70,7 +84,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	if err != nil {
 		return nil, err
 	}
-	downloads, err := outputs.client(&adapter.client)
+	downloads, err := httpguard.NewDeliveryClient(httpguard.DeliveryConfig{HTTPClient: &adapter.client, Destination: outputs, CredentialHeaders: []string{headerAPIKey}})
 	if err != nil {
 		return nil, err
 	}
@@ -186,12 +200,15 @@ func (a *api) generate(ctx context.Context, model string, req generateRequest) (
 // getResult fetches the current task state through the exact polling URL
 // returned by the generation endpoint.
 func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, error) {
-	endpoint, err := a.polling.parse(pollingURL)
+	endpoint, err := httpguard.ParseEndpoint(pollingURL)
 	if err != nil {
 		return nil, fmt.Errorf("blackforestlabs: invalid polling URL: %w", err)
 	}
+	if !a.polling.Contains(endpoint.Origin()) {
+		return nil, fmt.Errorf("blackforestlabs: polling URL: %w: %s", httpguard.ErrOriginNotAllowed, endpoint.Origin())
+	}
 	// The polling URL names a resource; only its origin binds the client.
-	client, err := a.credentialedClient(ctx, (&url.URL{Scheme: endpoint.Scheme, Host: endpoint.Host}).String())
+	client, err := a.credentialedClient(ctx, endpoint.Origin().String())
 	if err != nil {
 		return nil, err
 	}
@@ -202,14 +219,10 @@ func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, er
 	return out, nil
 }
 
-// downloadOutput retrieves a short-lived BFL delivery URL without forwarding
-// the x-key credential to the delivery host.
+// downloadOutput retrieves a short-lived BFL delivery URL. The delivery client
+// authorizes the URL and never forwards a credential to it.
 func (a *api) downloadOutput(ctx context.Context, outputURL string) ([]byte, string, error) {
-	endpoint, err := a.outputs.parse(outputURL)
-	if err != nil {
-		return nil, "", fmt.Errorf("blackforestlabs: invalid output URL: %w", err)
-	}
-	body, header, err := restapi.Read(a.download.R().SetContext(ctx), http.MethodGet, endpoint.String(), defaultMaxOutputBytes)
+	body, header, err := restapi.Read(a.download.R().SetContext(ctx), http.MethodGet, outputURL, defaultMaxOutputBytes)
 	if err != nil {
 		return nil, "", fmt.Errorf("blackforestlabs: download output: %w", err)
 	}

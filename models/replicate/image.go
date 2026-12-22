@@ -3,12 +3,14 @@ package replicate
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
@@ -71,61 +73,46 @@ const (
 	FileOutputURIList FileOutputKind = "uri_list"
 )
 
-// imageURLs extracts every hosted image URL from a Replicate prediction.
-func (f FileOutputKind) imageURLs(out any) ([]string, error) {
-	if out == nil {
-		return nil, errors.New("replicate: image output is null")
+// urls reads the file URLs of one prediction output.
+func (f FileOutputKind) urls(output json.RawMessage) ([]string, error) {
+	var urls []string
+	var err error
+	if f == FileOutputURI {
+		urls = make([]string, 1)
+		err = jsonv2.Unmarshal(output, &urls[0])
+	} else {
+		err = jsonv2.Unmarshal(output, &urls)
 	}
-	switch f {
-	case FileOutputURI:
-		value, ok := out.(string)
-		if !ok || value == "" {
-			return nil, fmt.Errorf("replicate: image output must be a non-empty URI, got %T", out)
-		}
-		return []string{value}, nil
-	case FileOutputURIList:
-		values, ok := out.([]any)
-		if !ok || len(values) == 0 {
-			return nil, fmt.Errorf("replicate: image output must be a non-empty URI array, got %T", out)
-		}
-		urls := make([]string, len(values))
-		for index, value := range values {
-			url, ok := value.(string)
-			if !ok || url == "" {
-				return nil, fmt.Errorf("replicate: image output[%d] must be a non-empty URI, got %T", index, value)
-			}
-			urls[index] = url
-		}
-		return urls, nil
-	default:
-		return nil, fmt.Errorf("replicate: unsupported image output schema %q", f)
+	if err != nil {
+		return nil, fmt.Errorf("output is not a %s: %w", f, err)
 	}
+	if len(urls) == 0 || slices.Contains(urls, "") {
+		return nil, fmt.Errorf("output %s names no file or an empty URL", f)
+	}
+	return urls, nil
 }
 
-func (f FileOutputKind) audioURL(out any) (string, error) {
-	if out == nil {
-		return "", errors.New("replicate: speech output is null")
+func (f FileOutputKind) validate() error {
+	if f != FileOutputURI && f != FileOutputURIList {
+		return fmt.Errorf("OutputKind must be %q or %q", FileOutputURI, FileOutputURIList)
 	}
-	switch f {
-	case FileOutputURI:
-		value, ok := out.(string)
-		if !ok || value == "" {
-			return "", fmt.Errorf("replicate: speech output must be a non-empty URI, got %T", out)
+	return nil
+}
+
+// validateInputKeys refuses a schema that would write two Core values to one
+// input key. An empty key declares that the model has no such input.
+func validateInputKeys(keys ...string) error {
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if key == "" {
+			continue
 		}
-		return value, nil
-	case FileOutputURIList:
-		values, ok := out.([]any)
-		if !ok || len(values) != 1 {
-			return "", fmt.Errorf("replicate: speech output must be a one-element URI array, got %T", out)
+		if _, duplicate := seen[key]; duplicate {
+			return fmt.Errorf("maps multiple fields to input key %q", key)
 		}
-		value, ok := values[0].(string)
-		if !ok || value == "" {
-			return "", fmt.Errorf("replicate: speech output[0] must be a non-empty URI, got %T", values[0])
-		}
-		return value, nil
-	default:
-		return "", fmt.Errorf("replicate: unsupported speech output schema %q", f)
+		seen[key] = struct{}{}
 	}
+	return nil
 }
 
 // ImageInputSchema explicitly binds provider-neutral image fields to one
@@ -152,8 +139,8 @@ func (i ImageInputSchema) Validate() error {
 	if i.PromptKey == "" {
 		return errors.New("replicate: ImageInputSchema.PromptKey is required")
 	}
-	if i.OutputKind != FileOutputURI && i.OutputKind != FileOutputURIList {
-		return fmt.Errorf("replicate: ImageInputSchema.OutputKind must be %q or %q", FileOutputURI, FileOutputURIList)
+	if err := i.OutputKind.validate(); err != nil {
+		return fmt.Errorf("replicate: ImageInputSchema.%w", err)
 	}
 	if i.OutputFormatKey == "" && len(i.OutputFormats) > 0 {
 		return errors.New("replicate: ImageInputSchema.OutputFormats requires OutputFormatKey")
@@ -168,16 +155,8 @@ func (i ImageInputSchema) Validate() error {
 			return fmt.Errorf("replicate: ImageInputSchema.OutputFormats contains invalid mapping %q -> %q", mimeType, value)
 		}
 	}
-	keys := []string{i.PromptKey, i.NegativePromptKey, i.WidthKey, i.HeightKey, i.SeedKey, i.OutputFormatKey}
-	seen := make(map[string]struct{}, len(keys))
-	for _, key := range keys {
-		if key == "" {
-			continue
-		}
-		if _, duplicate := seen[key]; duplicate {
-			return fmt.Errorf("replicate: ImageInputSchema maps multiple fields to input key %q", key)
-		}
-		seen[key] = struct{}{}
+	if err := validateInputKeys(i.PromptKey, i.NegativePromptKey, i.WidthKey, i.HeightKey, i.SeedKey, i.OutputFormatKey); err != nil {
+		return fmt.Errorf("replicate: ImageInputSchema %w", err)
 	}
 	return nil
 }
@@ -263,6 +242,7 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 		predictions: predictionRunner{
 			api:             api,
 			polling:         config.Polling.Or(invocation.Polling{Interval: DefaultPollInterval, Timeout: DefaultImagePollTimeout}),
+			output:          config.InputSchema.OutputKind,
 			invalidResponse: image.ErrInvalidResponse,
 		},
 		inputSchema:    config.InputSchema.Clone(),
@@ -302,7 +282,7 @@ func (i *ImageModel) prepareRequest(req *image.Request) (image.Options, *predict
 }
 
 func (i *ImageModel) response(ctx context.Context, effectiveOptions image.Options, final *predictionResponse) (*image.Response, error) {
-	urls, err := i.inputSchema.OutputKind.imageURLs(final.Output)
+	urls, err := i.predictions.outputURLs(final)
 	if err != nil {
 		return nil, err
 	}
@@ -312,14 +292,11 @@ func (i *ImageModel) response(ctx context.Context, effectiveOptions image.Option
 		return nil, err
 	}
 
-	meta := &image.ResponseMetadata{}
-	if final.CreatedAt != "" {
-		createdAt, err := time.Parse(time.RFC3339Nano, final.CreatedAt)
-		if err != nil {
-			return nil, fmt.Errorf("replicate: invalid prediction created_at %q: %w", final.CreatedAt, err)
-		}
-		meta.CreatedAt = createdAt.UTC()
+	createdAt, err := final.createdAt()
+	if err != nil {
+		return nil, fmt.Errorf("%w: replicate: %w", image.ErrInvalidResponse, err)
 	}
+	meta := &image.ResponseMetadata{CreatedAt: createdAt}
 	if err := meta.Extra.Set(ImageResponseExtensionKey, final); err != nil {
 		return nil, err
 	}
@@ -339,7 +316,7 @@ func (i *ImageModel) downloadOutputs(ctx context.Context, urls []string, fallbac
 }
 
 func (i *ImageModel) downloadOutput(ctx context.Context, outputURL, fallbackMIMEType string) (*image.Output, error) {
-	data, contentType, err := i.predictions.api.downloadOutput(ctx, outputURL)
+	data, contentType, err := i.predictions.download(ctx, outputURL)
 	if err != nil {
 		return nil, err
 	}

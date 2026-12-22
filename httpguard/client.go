@@ -29,10 +29,6 @@ func New(_ context.Context, config Config) (*http.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("httpguard: invalid API endpoint: %w", err)
 	}
-	origin, err := NewOrigin(endpoint)
-	if err != nil {
-		return nil, fmt.Errorf("httpguard: invalid API endpoint: %w", err)
-	}
 	owned := copyClient(config.HTTPClient)
 	if config.HTTPClient == nil && config.ResponseHeaderTimeout > 0 {
 		if standard, ok := http.DefaultTransport.(*http.Transport); ok {
@@ -41,6 +37,6 @@ func New(_ context.Context, config Config) (*http.Client, error) {
 			owned.Transport = transport
 		}
 	}
-	restriction{allowed: Origins{origin}, rejectRedirects: config.RejectRedirects}.apply(owned)
+	restriction{allowed: Origins{endpoint.Origin()}, rejectRedirects: config.RejectRedirects}.apply(owned)
 	return owned, nil
 }

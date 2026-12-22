@@ -54,10 +54,11 @@ func normalizeBaseURL(baseURL string) (string, error) {
 	if baseURL == "" {
 		return "", errors.New("azureopenai: BaseURL is required")
 	}
-	parsed, err := httpguard.ParseBaseURL(baseURL)
+	endpoint, err := httpguard.ParseBaseURL(baseURL)
 	if err != nil {
 		return "", fmt.Errorf("azureopenai: BaseURL: %w", err)
 	}
+	parsed := endpoint.URL()
 	if !strings.HasSuffix(parsed.Path, "/openai/v1") && !strings.HasSuffix(parsed.Path, "/openai/v1/") {
 		return "", errors.New("azureopenai: BaseURL must end with /openai/v1/")
 	}

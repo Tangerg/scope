@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
@@ -75,19 +74,11 @@ func (s SpeechInputSchema) Validate() error {
 	if s.VoiceRequired && s.VoiceKey == "" {
 		return errors.New("replicate: SpeechInputSchema.VoiceRequired requires VoiceKey")
 	}
-	if s.OutputKind != FileOutputURI && s.OutputKind != FileOutputURIList {
-		return fmt.Errorf("replicate: SpeechInputSchema.OutputKind must be %q or %q", FileOutputURI, FileOutputURIList)
+	if err := s.OutputKind.validate(); err != nil {
+		return fmt.Errorf("replicate: SpeechInputSchema.%w", err)
 	}
-	keys := []string{s.TextKey, s.VoiceKey, s.SpeedKey}
-	seen := make(map[string]struct{}, len(keys))
-	for _, key := range keys {
-		if key == "" {
-			continue
-		}
-		if _, duplicate := seen[key]; duplicate {
-			return fmt.Errorf("replicate: SpeechInputSchema maps multiple fields to input key %q", key)
-		}
-		seen[key] = struct{}{}
+	if err := validateInputKeys(s.TextKey, s.VoiceKey, s.SpeedKey); err != nil {
+		return fmt.Errorf("replicate: SpeechInputSchema %w", err)
 	}
 	return nil
 }
@@ -154,6 +145,7 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 		predictions: predictionRunner{
 			api:             api,
 			polling:         config.Polling.Or(invocation.Polling{Interval: DefaultPollInterval, Timeout: DefaultSpeechPollTimeout}),
+			output:          config.InputSchema.OutputKind,
 			invalidResponse: speech.ErrInvalidResponse,
 		},
 		inputSchema:    config.InputSchema,
@@ -196,12 +188,15 @@ func (s *SpeechModel) prepareRequest(req *speech.Request) (speech.Options, *pred
 }
 
 func (s *SpeechModel) response(ctx context.Context, effectiveOptions speech.Options, final *predictionResponse) (*speech.Response, error) {
-	url, err := s.inputSchema.OutputKind.audioURL(final.Output)
+	urls, err := s.predictions.outputURLs(final)
 	if err != nil {
 		return nil, err
 	}
+	if len(urls) != 1 {
+		return nil, fmt.Errorf("%w: replicate: speech output names %d files", speech.ErrInvalidResponse, len(urls))
+	}
 
-	audio, contentType, err := s.predictions.api.downloadOutput(ctx, url)
+	audio, contentType, err := s.predictions.download(ctx, urls[0])
 	if err != nil {
 		return nil, err
 	}
@@ -211,14 +206,11 @@ func (s *SpeechModel) response(ctx context.Context, effectiveOptions speech.Opti
 		return nil, err
 	}
 
-	meta := &speech.ResponseMetadata{Model: effectiveOptions.Model}
-	if final.CreatedAt != "" {
-		createdAt, err := time.Parse(time.RFC3339Nano, final.CreatedAt)
-		if err != nil {
-			return nil, fmt.Errorf("replicate: invalid prediction created_at %q: %w", final.CreatedAt, err)
-		}
-		meta.CreatedAt = createdAt.UTC()
+	createdAt, err := final.createdAt()
+	if err != nil {
+		return nil, fmt.Errorf("%w: replicate: %w", speech.ErrInvalidResponse, err)
 	}
+	meta := &speech.ResponseMetadata{Model: effectiveOptions.Model, CreatedAt: createdAt}
 	if err := meta.Extra.Set(SpeechResponseExtensionKey, final); err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/httpguard"
@@ -102,6 +103,57 @@ func TestParseBaseURLAdmitsAnEndpointAndItsBasePath(t *testing.T) {
 		if _, err := httpguard.ParseBaseURL(raw); (err == nil) != valid {
 			t.Errorf("ParseBaseURL(%q) error = %v, want valid %t", raw, err, valid)
 		}
+	}
+}
+
+func TestNamespaceHoldsItsOriginsAndDomain(t *testing.T) {
+	origins, err := httpguard.ParseOrigins([]string{"http://localhost:9123", "https://files.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []struct {
+		raw     string
+		allowed bool
+	}{
+		{"http://localhost:9123/file", true},
+		{"https://FILES.example:443/file", true},
+		{"https://provider.test/file", true},
+		{"https://eu1.provider.test/file", true},
+		{"https://A.B.provider.test/file", true},
+		{"http://localhost:9124/file", false},
+		{"http://eu1.provider.test/file", false},
+		{"https://eu1.provider.test:8443/file", false},
+		{"https://evilprovider.test/file", false},
+		{"https://provider.test.evil/file", false},
+		{"https://provider.test./file", false},
+		{"https://user@eu1.provider.test/file", false},
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, sample.raw, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		namespace := httpguard.Namespace{Origins: origins, Domain: "provider.test"}
+		if err := namespace.ValidateRequest(request); (err == nil) != sample.allowed || err != nil && !errors.Is(err, httpguard.ErrOriginNotAllowed) {
+			t.Errorf("%s: %v, want allowed %t", sample.raw, err, sample.allowed)
+		}
+		if sample.allowed {
+			request.Host = "eu2.provider.test"
+			if err := namespace.ValidateRequest(request); !errors.Is(err, httpguard.ErrOriginNotAllowed) {
+				t.Errorf("%s: a different authority on the wire returned %v", sample.raw, err)
+			}
+		}
+	}
+	for _, raw := range []string{"https://provider.test", "https://any.host."} {
+		origin, err := httpguard.ParseOrigin(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (httpguard.Namespace{}).Contains(origin) || (httpguard.Namespace{}).Contains(httpguard.Origin{}) {
+			t.Errorf("an empty namespace holds %s", origin)
+		}
+	}
+	if _, err := httpguard.ParseOrigins([]string{"https://files.example", "https://files.example/path"}); err == nil || !strings.Contains(err.Error(), "origin 1") {
+		t.Fatalf("a resource among origins returned %v", err)
 	}
 }
 

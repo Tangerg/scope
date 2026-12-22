@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"time"
 
 	"github.com/go-resty/resty/v2"
 
@@ -36,13 +37,12 @@ func (a apiConfig) validate() error {
 type api struct {
 	http     *resty.Client
 	download *resty.Client
-	policy   outputPolicy
-	apiKey   string
 }
 
 type predictionRunner struct {
 	api             *api
 	polling         invocation.Polling
+	output          FileOutputKind
 	invalidResponse error
 }
 
@@ -87,6 +87,28 @@ func (p predictionRunner) poll(ctx context.Context, submitted *predictionRespons
 	})
 }
 
+// outputURLs returns the files a finished prediction names.
+func (p predictionRunner) outputURLs(response *predictionResponse) ([]string, error) {
+	urls, err := p.output.urls(response.Output)
+	if err != nil {
+		return nil, fmt.Errorf("%w: replicate: %w", p.invalidResponse, err)
+	}
+	return urls, nil
+}
+
+// download returns one output file and its declared content type. The delivery
+// client authorizes the URL and decides whether the token may follow it.
+func (p predictionRunner) download(ctx context.Context, outputURL string) ([]byte, string, error) {
+	body, header, err := restapi.Read(p.api.download.R().SetContext(ctx), http.MethodGet, outputURL, defaultMaxOutputBytes)
+	if err != nil {
+		return nil, "", fmt.Errorf("replicate: download output: %w", err)
+	}
+	if len(body) == 0 {
+		return nil, "", fmt.Errorf("%w: replicate: downloaded output is empty", p.invalidResponse)
+	}
+	return body, header.Get(headerContentType), nil
+}
+
 func predictionTerminal(response *predictionResponse) (bool, error) {
 	switch response.Status {
 	case predictionStatusSucceeded, predictionStatusFailed, predictionStatusCanceled, predictionStatusAborted:
@@ -107,23 +129,24 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	if err != nil {
 		return nil, fmt.Errorf("replicate: HTTP client: %w", err)
 	}
-	parsedBaseURL, err := httpguard.ParseBaseURL(baseURL)
+	endpoint, err := httpguard.ParseBaseURL(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("replicate: BaseURL: %w", err)
 	}
-	client.SetAuthToken(config.APIKey)
-	origin, err := httpguard.NewOrigin(parsedBaseURL)
-	if err != nil {
-		return nil, fmt.Errorf("replicate: output origin: %w", err)
-	}
-	adapter := &api{http: client, policy: outputPolicy{apiOrigin: origin}, apiKey: config.APIKey}
-	// Only the API origin, which serves its own files, keeps the credentials.
-	downloads, err := httpguard.NewDeliveryClient(httpguard.DeliveryConfig{HTTPClient: config.HTTPClient, Destination: adapter.policy, CredentialOrigin: origin})
+	origin := endpoint.Origin()
+	downloads, err := httpguard.NewDeliveryClient(httpguard.DeliveryConfig{
+		HTTPClient:  config.HTTPClient,
+		Destination: httpguard.Namespace{Origins: httpguard.Origins{origin}, Domain: deliveryDomain},
+		// The API serves its own files, so only its origin keeps the token.
+		CredentialOrigin: origin,
+	})
 	if err != nil {
 		return nil, err
 	}
-	adapter.download = resty.NewWithClient(downloads)
-	return adapter, nil
+	return &api{
+		http:     client.SetAuthToken(config.APIKey),
+		download: resty.NewWithClient(downloads).SetAuthToken(config.APIKey),
+	}, nil
 }
 
 type predictionRequest struct {
@@ -199,16 +222,15 @@ const (
 	predictionStatusAborted predictionStatus = "aborted"
 )
 
-// PredictionResponse mirrors Replicate's prediction-job document. Output is
-// model-specific: image models usually return []string (URLs) or a single
-// string (URL); text models return []string (token chunks) or string.
+// predictionResponse mirrors Replicate's prediction-job document. The bound
+// [FileOutputKind] reads Output, whose shape each model version declares.
 type predictionResponse struct {
 	ID          string                     `json:"id"`
 	Model       string                     `json:"model,omitempty"`
 	Version     string                     `json:"version,omitempty"`
 	Status      predictionStatus           `json:"status"`
 	Input       map[string]json.RawMessage `json:"input,omitzero"`
-	Output      any                        `json:"output,omitzero"`
+	Output      json.RawMessage            `json:"output,omitzero"`
 	Error       string                     `json:"error,omitempty"`
 	Logs        string                     `json:"logs,omitempty"`
 	CreatedAt   string                     `json:"created_at,omitempty"`
@@ -227,35 +249,24 @@ type predictionResponse struct {
 	} `json:"metrics"`
 }
 
+// createdAt returns the zero time for a prediction that reports none.
+func (p *predictionResponse) createdAt() (time.Time, error) {
+	if p.CreatedAt == "" {
+		return time.Time{}, nil
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, p.CreatedAt)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("prediction created_at: %w", err)
+	}
+	return createdAt.UTC(), nil
+}
+
 func (a *api) createPrediction(ctx context.Context, request *predictionRequest, invalid error) (*predictionResponse, error) {
 	out, _, err := restapi.Exchange[predictionResponse](a.http.R().SetContext(ctx).SetBody(request), http.MethodPost, pathPredictions, invalid)
 	if err != nil {
 		return nil, fmt.Errorf("replicate: submit failed: %w", err)
 	}
 	return out, nil
-}
-
-func (a *api) downloadOutput(ctx context.Context, rawURL string) ([]byte, string, error) {
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return nil, "", fmt.Errorf("replicate: parse output URL: %w", err)
-	}
-	origin, err := a.policy.originFor(parsed)
-	if err != nil {
-		return nil, "", err
-	}
-	request := a.download.R().SetContext(ctx)
-	if origin == a.policy.apiOrigin {
-		request.SetAuthToken(a.apiKey)
-	}
-	body, header, err := restapi.Read(request, http.MethodGet, rawURL, defaultMaxOutputBytes)
-	if err != nil {
-		return nil, "", fmt.Errorf("replicate: download output: %w", err)
-	}
-	if len(body) == 0 {
-		return nil, "", errors.New("replicate: downloaded output is empty")
-	}
-	return body, header.Get(headerContentType), nil
 }
 
 func (a *api) getPrediction(ctx context.Context, id string, invalid error) (*predictionResponse, error) {

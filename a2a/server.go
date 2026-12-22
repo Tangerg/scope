@@ -195,10 +195,11 @@ func serverRPCPath(card *sdka2a.AgentCard) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalidRPCInterface, err)
 	}
-	if endpoint.Path == "" || endpoint.Path == a2asrv.WellKnownAgentCardPath {
+	path := endpoint.URL().Path
+	if path == "" || path == a2asrv.WellKnownAgentCardPath {
 		return "", fmt.Errorf("%w: URL requires a distinct RPC path", ErrInvalidRPCInterface)
 	}
-	return endpoint.Path, nil
+	return path, nil
 }
 
 func servedRPCInterface(card *sdka2a.AgentCard) (*sdka2a.AgentInterface, error) {

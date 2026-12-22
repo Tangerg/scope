@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"time"
 
 	corechat "github.com/Tangerg/scope/core/chat"
@@ -67,20 +66,20 @@ func validateBinding(provider string, config apiConfig) error {
 // admit is the one validation of the binding settings. Construction applies it
 // to build the SDK options from its results, so Validate and construction can
 // never disagree.
-func (a apiConfig) admit() (*url.URL, http.Header, error) {
+func (a apiConfig) admit() (httpguard.Endpoint, http.Header, error) {
 	if a.APIKey == "" {
-		return nil, nil, errors.New("openai: APIKey is required")
+		return httpguard.Endpoint{}, nil, errors.New("openai: APIKey is required")
 	}
 	if a.MaxRetries != nil && *a.MaxRetries < 0 {
-		return nil, nil, errors.New("openai: MaxRetries must not be negative")
+		return httpguard.Endpoint{}, nil, errors.New("openai: MaxRetries must not be negative")
 	}
 	endpoint, err := httpguard.ParseBaseURL(cmp.Or(a.BaseURL, defaultAPIBaseURL))
 	if err != nil {
-		return nil, nil, fmt.Errorf("openai: BaseURL: %w", err)
+		return httpguard.Endpoint{}, nil, fmt.Errorf("openai: BaseURL: %w", err)
 	}
 	headers, err := httpguard.CallerHeaders(a.Headers)
 	if err != nil {
-		return nil, nil, fmt.Errorf("openai: Headers: %w", err)
+		return httpguard.Endpoint{}, nil, fmt.Errorf("openai: Headers: %w", err)
 	}
 	return endpoint, headers, nil
 }
@@ -97,7 +96,7 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 	}
 	options := []option.RequestOption{option.WithAPIKey(a.APIKey)}
 	options = append(options, option.WithBaseURL(baseURL), option.WithHTTPClient(client))
-	if endpoint.Scheme == "http" {
+	if !endpoint.Secure() {
 		// The SDK admits only a direct loopback connection for an explicit HTTP endpoint.
 		options = append(options, option.WithUnsafeAllowHTTP())
 	}

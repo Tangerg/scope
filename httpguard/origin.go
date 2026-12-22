@@ -66,18 +66,31 @@ func ParseOrigin(raw string) (Origin, error) {
 	return endpoint.Origin(), nil
 }
 
+// ParseOrigins admits a configured set of origins, each as [ParseOrigin] does.
+func ParseOrigins(raw []string) (Origins, error) {
+	origins := make(Origins, len(raw))
+	for index, value := range raw {
+		origin, err := ParseOrigin(value)
+		if err != nil {
+			return nil, fmt.Errorf("origin %d: %w", index, err)
+		}
+		origins[index] = origin
+	}
+	return origins, nil
+}
+
 // ParseBaseURL admits a configured API base URL: an endpoint with an optional
 // base path. A query or fragment cannot prefix the resource paths appended to
 // it.
-func ParseBaseURL(raw string) (*url.URL, error) {
+func ParseBaseURL(raw string) (Endpoint, error) {
 	endpoint, err := ParseEndpoint(raw)
 	if err != nil {
-		return nil, fmt.Errorf("base URL must be an absolute HTTP(S) URL: %w", err)
+		return Endpoint{}, fmt.Errorf("base URL must be an absolute HTTP(S) URL: %w", err)
 	}
 	if endpoint.HasQuery() || endpoint.HasFragment() {
-		return nil, errors.New("base URL must not contain a query or fragment")
+		return Endpoint{}, errors.New("base URL must not contain a query or fragment")
 	}
-	return endpoint.URL(), nil
+	return endpoint, nil
 }
 
 // Endpoint is an admitted absolute HTTP(S) URL. User information would carry
@@ -240,8 +253,8 @@ func (o Origin) unauthorized() error {
 }
 
 // Destination authorizes the target of one request, including the authority
-// written to the wire. Origins is the fixed-set Destination; a provider whose
-// output hosts follow a rule supplies its own.
+// written to the wire. [Origins] is a fixed set, and a [Namespace] adds the hosts
+// a provider creates under its own domain.
 type Destination interface {
 	ValidateRequest(request *http.Request) error
 }
@@ -253,6 +266,34 @@ type Origins []Origin
 // ValidateRequest returns ErrOriginNotAllowed unless both the request URL and
 // the authority written to the wire are origins in the set.
 func (o Origins) ValidateRequest(request *http.Request) error {
+	return authorize(request, func(origin Origin) bool { return slices.Contains(o, origin) })
+}
+
+// Namespace is a set of origins together with every host under one DNS domain,
+// reached over HTTPS on the standard port. Domain is lowercase; an empty one
+// adds no host.
+type Namespace struct {
+	Origins Origins
+	Domain  string
+}
+
+// Contains reports whether origin belongs to the namespace.
+func (n Namespace) Contains(origin Origin) bool {
+	if slices.Contains(n.Origins, origin) {
+		return true
+	}
+	subdomain, under := strings.CutSuffix(origin.host, n.Domain)
+	return under && n.Domain != "" && (subdomain == "" || strings.HasSuffix(subdomain, ".")) &&
+		origin.scheme == schemeHTTPS && origin.port == portHTTPS
+}
+
+// ValidateRequest returns ErrOriginNotAllowed unless both the request URL and
+// the authority written to the wire belong to the namespace as one origin.
+func (n Namespace) ValidateRequest(request *http.Request) error {
+	return authorize(request, n.Contains)
+}
+
+func authorize(request *http.Request, allowed func(Origin) bool) error {
 	if request == nil {
 		return fmt.Errorf("%w: request is nil", ErrOriginNotAllowed)
 	}
@@ -260,7 +301,7 @@ func (o Origins) ValidateRequest(request *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrOriginNotAllowed, err)
 	}
-	if !slices.Contains(o, destination) {
+	if !allowed(destination) {
 		return destination.unauthorized()
 	}
 	if request.Host != "" && request.Host != request.URL.Host {

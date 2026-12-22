@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type downloadTransport struct {
@@ -56,8 +58,8 @@ func TestOutputDownloadChecksEveryOrigin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, _, err := adapter.downloadOutput(t.Context(), test.start)
-			if (err != nil) != test.wantError {
+			data, _, err := (predictionRunner{api: adapter}).download(t.Context(), test.start)
+			if (err != nil) != test.wantError || test.wantError && !errors.Is(err, httpguard.ErrOriginNotAllowed) {
 				t.Fatalf("data=%q error=%v", data, err)
 			}
 			if !reflect.DeepEqual(transport.requests, test.requests) || !reflect.DeepEqual(transport.authorization, test.authorization) {
@@ -75,7 +77,7 @@ func TestOutputDownloadRetainsBorrowedClientPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = adapter.downloadOutput(t.Context(), "https://api.replicate.com/start"); !errors.Is(err, policyErr) {
+	if _, _, err = (predictionRunner{api: adapter}).download(t.Context(), "https://api.replicate.com/start"); !errors.Is(err, policyErr) {
 		t.Fatalf("error=%v", err)
 	}
 	if calls != 1 {

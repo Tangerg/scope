@@ -29,8 +29,6 @@ import (
 const (
 	defaultHTTPTimeout = 30 * time.Second
 	restAPIVersion     = "v1"
-	// The REST endpoint's scheme also selects TLS for the gRPC connection.
-	schemeHTTPS = "https"
 )
 
 // Client binds all REST operations to one origin and gRPC calls to one configured server.
@@ -51,13 +49,14 @@ type ClientConfig struct {
 }
 
 func NewClient(ctx context.Context, c ClientConfig) (*Client, error) {
-	if _, err := httpguard.ParseOrigin(c.BaseURL); err != nil {
-		return nil, fmt.Errorf("weaviate: endpoint must be an HTTP(S) origin: %w", err)
-	}
-	u, err := httpguard.ParseBaseURL(c.BaseURL)
+	endpoint, err := httpguard.ParseBaseURL(c.BaseURL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("weaviate: endpoint: %w", err)
 	}
+	if !endpoint.IsOrigin() {
+		return nil, errors.New("weaviate: endpoint must not contain a path")
+	}
+	u := endpoint.URL()
 	grpcHost, grpcPort, err := net.SplitHostPort(c.GRPCAddress)
 	if err != nil || grpcHost == "" || grpcPort == "" || strings.ContainsAny(grpcHost, "/?#@") {
 		return nil, errors.New("weaviate: gRPC address requires a host and port")
@@ -77,8 +76,9 @@ func NewClient(ctx context.Context, c ClientConfig) (*Client, error) {
 	if err = client.readJSON(ctx, u.JoinPath(restAPIVersion, "meta"), &meta); err != nil {
 		return nil, fmt.Errorf("weaviate: read server metadata: %w", err)
 	}
+	// The REST endpoint's scheme also selects TLS for the gRPC connection.
 	secure := insecure.NewCredentials()
-	if u.Scheme == schemeHTTPS {
+	if endpoint.Secure() {
 		secure = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
 	}
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(secure), grpc.WithDisableRetry(), grpc.WithDisableServiceConfig()}

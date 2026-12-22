@@ -13,6 +13,6 @@
 // the status is "starting" or "processing", validate the output against the
 // schema, and copy output files before Replicate deletes them. Any other status,
 // including "aborted", ends the call with the provider's verdict. Downloads
-// accept only the endpoint origin and HTTPS replicate.delivery hosts and carry no
-// credentials.
+// accept only the endpoint origin and HTTPS replicate.delivery hosts, and only the
+// endpoint origin, which serves its own files, receives the API token.
 package replicate
