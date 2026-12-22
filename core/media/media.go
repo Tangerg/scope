@@ -247,6 +247,8 @@ func (m *Media) RequireMIME() error {
 	return nil
 }
 
+// Bytes returns the inline payload itself, not a copy. Encoding a request reads
+// it once per media, so a caller that needs to change it must clone it first.
 func (m *Media) Bytes() ([]byte, error) {
 	if m == nil {
 		return nil, ErrNilMedia
@@ -257,7 +259,7 @@ func (m *Media) Bytes() ([]byte, error) {
 	if err := m.Validate(); err != nil {
 		return nil, err
 	}
-	return slices.Clone(m.Source.Bytes), nil
+	return m.Source.Bytes, nil
 }
 
 func (m *Media) URI() (string, error) {

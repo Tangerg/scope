@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-func TestNewBytesCopiesInputAndOutput(t *testing.T) {
+func TestNewBytesDetachesFromItsInput(t *testing.T) {
 	input := []byte("payload")
 	m, err := media.NewBytes("application/octet-stream", input)
 	if err != nil {
@@ -24,13 +24,8 @@ func TestNewBytesCopiesInputAndOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got[0] = 'Y'
-	second, err := m.Bytes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(second) != "payload" {
-		t.Fatalf("stored bytes = %q, want payload", second)
+	if string(got) != "payload" {
+		t.Fatalf("stored bytes = %q, want payload", got)
 	}
 }
 

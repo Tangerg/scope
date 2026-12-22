@@ -181,7 +181,7 @@ func imageInteractionContentFromMedia(value *media.Media) (imageInteractionConte
 	content := imageInteractionContent{Type: imageInteractionType, MIMEType: string(mediaType)}
 	switch value.Source.Kind {
 	case media.SourceBytes:
-		content.Data = slices.Clone(value.Source.Bytes)
+		content.Data = value.Source.Bytes
 	case media.SourceURI:
 		content.URI = value.Source.URI
 	default:
