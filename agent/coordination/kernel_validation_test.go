@@ -186,7 +186,7 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 		t.Fatal("competition restored candidates without obligations", err)
 	}
 	rejection := child.Rejected(run.NewFailureClassification(run.FailureKindContract, "test.rejected").Failure("start refused"))
-	open, exited := child.Open(run.ProcessID{}), child.Exited(ended(1))
+	open, exited := child.Unbound(), child.Exited(ended(1))
 	for _, sample := range []struct {
 		name    string
 		state   firstSuccessState
@@ -304,7 +304,7 @@ func TestCompetitionAcceptsOnlyItsOpenCandidates(t *testing.T) {
 	b.Key = must(run.ParseChildKey("b"))
 	input := must(run.EncodePayload([]run.ChildSpec{a, b}))
 	processA := must(turn(1).Process.Child(a.Key))
-	state := must(run.NewExecutionState(firstSuccessStateKind, firstSuccessState{Calls: child.NewGroup(child.Exited(ended("done")), child.Open(run.ProcessID{}))}))
+	state := must(run.NewExecutionState(firstSuccessStateKind, firstSuccessState{Calls: child.NewGroup(child.Exited(ended("done")), child.Unbound())}))
 	for name, message := range map[string]run.Message{
 		"a second exit":       run.Exit{Child: processA, Termination: ended("again")},
 		"another parent":      run.Exit{Child: must(run.ParseProcessID("another/b")), Termination: ended("done")},

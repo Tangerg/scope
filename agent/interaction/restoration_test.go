@@ -356,7 +356,7 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 	definition := must(newDefinition(Config{Name: "test.restore.children", Description: "Bind restored obligations to their declared calls.", Delegates: []Delegate{delegate}}))
 	firstCall := chat.ToolCall{ID: "first", Name: "worker", Arguments: `{"value":1}`}
 	secondCall := chat.ToolCall{ID: "second", Name: "worker", Arguments: `{"value":2}`}
-	open := child.Open(run.ProcessID{})
+	open := child.Unbound()
 	base := func() executionRecord {
 		return recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(firstCall, secondCall), Delegates: child.NewGroup(open, open),

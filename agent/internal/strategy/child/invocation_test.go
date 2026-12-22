@@ -77,7 +77,7 @@ func TestSnapshotNeedsOnlyTheStrategyKeyToNameAnOpenChild(t *testing.T) {
 	if err := restored.Restore(point, workerKey); err != nil || restored != Open(worker) {
 		t.Fatalf("restored = %+v, %v", restored, err)
 	}
-	restored = Invocation{current: openChild{}}
+	restored = Unbound()
 	outstanding := runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, parent, run.EffectPosition{Step: 1})
 	if err := restored.Restore(outstanding, workerKey); err == nil {
 		t.Fatal("a lone child was restored beside another outstanding Effect")
@@ -106,7 +106,7 @@ func TestInvocationDecodingIsStrictAndAtomic(t *testing.T) {
 			t.Fatalf("invalid obligation %s changed the open child: %v", raw, err)
 		}
 	}
-	for _, invalid := range []Invocation{{}, Open(parent), Exited(run.Termination{}), Rejected(run.Failure{})} {
+	for _, invalid := range []Invocation{{}, Open(parent), Open(run.ProcessID{}), Exited(run.Termination{}), Rejected(run.Failure{})} {
 		if _, err := jsonv2.Marshal(invalid); err == nil || invalid.Valid() {
 			t.Fatalf("invalid obligation was encoded: %+v", invalid)
 		}

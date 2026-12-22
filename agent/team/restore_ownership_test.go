@@ -17,7 +17,7 @@ func TestTeamRestoreMatchesControlsToTheirOutstandingEffects(t *testing.T) {
 	worker := config.Workers[0].Program.Descriptor().Name()
 	root := testTurn(2).Process
 	stop, again := testTurn(2).EffectID(0).Position(), testTurn(2).EffectID(1).Position()
-	open := child.Open(run.ProcessID{})
+	open := child.Unbound()
 	rejected := child.Rejected(run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused"))
 	old := request("historical", worker, "old")
 	control := Control{Task: old.Key, CancelReason: "stop task"}

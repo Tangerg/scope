@@ -98,10 +98,10 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 	input := must(run.EncodePayload("task"))
 	name := config.Actions[0].Action.Name()
 	acting := func() executionState {
-		return executionState{WorldState: validationWorld(t), Action: name, Child: child.Open(run.ProcessID{})}
+		return executionState{WorldState: validationWorld(t), Action: name, Child: child.Unbound()}
 	}
 	process := validationTurn(2).Process
-	for _, awaiting := range []executionState{acting(), {WorldState: validationWorld(t), Sensing: true, Child: child.Open(run.ProcessID{})}} {
+	for _, awaiting := range []executionState{acting(), {WorldState: validationWorld(t), Sensing: true, Child: child.Unbound()}} {
 		snapshot := must(awaiting.snapshot())
 		restored := must(definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, process)))
 		if owned := restored.(*execution).state.Child.Process(); owned != must(process.Child(must(awaiting.childKey()))) {
@@ -165,7 +165,7 @@ func TestPlanningAcceptsOnlyTheChildItAwaits(t *testing.T) {
 	definition := must(validationDefinition(validationConfig(t)))
 	input := must(run.EncodePayload("task"))
 	for _, sensing := range []bool{false, true} {
-		state := executionState{WorldState: validationWorld(t), Action: "action.finish", Sensing: sensing, Child: child.Open(run.ProcessID{})}
+		state := executionState{WorldState: validationWorld(t), Action: "action.finish", Sensing: sensing, Child: child.Unbound()}
 		parent := validationTurn(2).Process
 		point := runtest.RestorePoint(input, must(state.snapshot()), parent)
 		later := state
@@ -230,7 +230,7 @@ func TestPlanningCompletionUsesTheObservationThatEndedSearch(t *testing.T) {
 				return Plan{}, false, nil
 			})
 			definition := must(validationDefinition(config))
-			state := executionState{Sensing: true, Child: child.Open(run.ProcessID{})}
+			state := executionState{Sensing: true, Child: child.Unbound()}
 			observed := validationWorld(t)
 			if test.confirm {
 				state.Action = config.Actions[0].Action.Name()

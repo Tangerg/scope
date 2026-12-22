@@ -14,8 +14,8 @@ func FuzzPlanningRestoreRoundTrip(f *testing.F) {
 	definition := must(validationDefinition(config))
 	input := must(run.EncodePayload("task"))
 	seeds := []executionState{
-		{WorldState: validationWorld(f), Sensing: true, Child: child.Open(run.ProcessID{})},
-		{WorldState: validationWorld(f), Action: config.Actions[0].Action.Name(), Child: child.Open(run.ProcessID{})},
+		{WorldState: validationWorld(f), Sensing: true, Child: child.Unbound()},
+		{WorldState: validationWorld(f), Action: config.Actions[0].Action.Name(), Child: child.Unbound()},
 	}
 	states := make([]run.RestorePoint, len(seeds))
 	for index, seed := range seeds {

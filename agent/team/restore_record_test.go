@@ -18,7 +18,7 @@ func openTaskRecord(t testing.TB) (run.Definition, run.ExecutionState) {
 	worker := config.Workers[0].Program.Descriptor().Name()
 	state := executionState{
 		WorkingState: input("working"), TurnNumber: 1, ReportedEnds: new(uint64(0)),
-		Tasks: []taskState{{Request: request("first", worker, "a"), Invocation: child.Open(run.ProcessID{})}},
+		Tasks: []taskState{{Request: request("first", worker, "a"), Invocation: child.Unbound()}},
 	}
 	return definition, must(run.NewExecutionState(executionStateKind, state))
 }

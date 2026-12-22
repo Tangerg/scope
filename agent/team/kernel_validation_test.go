@@ -92,14 +92,14 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		{"working state schema", func(s *executionState) { s.WorkingState = input(42) }},
 		{"turn bound", func(s *executionState) { s.TurnNumber = 3 }},
 		{"concurrent task bound", func(s *executionState) {
-			s.Tasks = append(s.Tasks, taskState{Request: request("second", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(run.ProcessID{})})
+			s.Tasks = append(s.Tasks, taskState{Request: request("second", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Unbound()})
 		}},
 		{"control bound", func(s *executionState) { s.Controls = append(s.Controls, s.Controls[0]) }},
 		{"completed coordinator", func(s *executionState) {
 			s.Coordinator = child.Exited(completed(Decision{State: input("working"), Output: input("done")}))
 		}},
 		{"coordinator with state and controls", func(s *executionState) {
-			s.Coordinator = child.Open(run.ProcessID{})
+			s.Coordinator = child.Unbound()
 			s.ReportedEnds = new(uint64(0))
 		}},
 		{"reserved task key", func(s *executionState) { s.Tasks[0].Request.Key = must(turnKey(1)) }},
@@ -139,7 +139,7 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 func restoredCoordinator(t testing.TB, definition run.Definition, tasks []taskState) *execution {
 	t.Helper()
 	state := executionState{
-		TurnNumber: 2, Tasks: tasks, Coordinator: child.Open(run.ProcessID{}),
+		TurnNumber: 2, Tasks: tasks, Coordinator: child.Unbound(),
 	}
 	state.ReportedEnds = new(state.progress().ended)
 	restored, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), must(run.NewExecutionState(executionStateKind, state)), testTurn(1).Process))
@@ -335,7 +335,7 @@ func TestTeamRestoredBoundsDoNotAdmitAnotherTurn(t *testing.T) {
 			process := testTurn(1).Process
 			state := must(run.NewExecutionState(executionStateKind, executionState{
 				WorkingState: input("working"), TurnNumber: test.number, ReportedEnds: new(uint64(0)),
-				Tasks: []taskState{{Request: request("last", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(run.ProcessID{})}},
+				Tasks: []taskState{{Request: request("last", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Unbound()}},
 			}))
 			execution := must(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), state, process)))
 			exit := run.Exit{Child: must(process.Child(must(run.ParseChildKey("last")))), Termination: completed("done")}

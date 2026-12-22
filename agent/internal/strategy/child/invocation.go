@@ -1,5 +1,3 @@
-// Package child tracks the children a Strategy starts and how each one answers:
-// with its exit, or with the rejection of its start.
 package child
 
 import (
@@ -23,10 +21,9 @@ var errInvalidObligation = errors.New("child: invalid obligation")
 
 type obligation interface{ valid() bool }
 
-// openChild is a child that has yet to answer. A snapshot stores only that it
-// is open: the kernel owns its request and parent, the strategy owns its key. A
-// decoded one has no id until Bind supplies them.
 type openChild struct{ id run.ProcessID }
+
+type unboundChild struct{}
 
 const openToken = "open"
 
@@ -47,8 +44,10 @@ type invocationWire struct {
 
 func (o openChild) valid() bool {
 	_, child := o.id.Parent()
-	return child || o.id == run.ProcessID{}
+	return child
 }
+
+func (unboundChild) valid() bool { return true }
 
 func (e *Exit) valid() bool      { return e.Termination.Valid() }
 func (r *Rejection) valid() bool { return r.Failure.Valid() }
@@ -67,6 +66,8 @@ func Start(parent run.ProcessID, spec run.ChildSpec) (Invocation, run.Effect, er
 }
 
 func Open(id run.ProcessID) Invocation { return Invocation{current: openChild{id: id}} }
+
+func Unbound() Invocation { return Invocation{current: unboundChild{}} }
 
 func Exited(termination run.Termination) Invocation {
 	return Invocation{current: &Exit{Termination: termination}}
@@ -105,7 +106,7 @@ func (i Invocation) MarshalJSONTo(encoder *jsontext.Encoder) error {
 		return errInvalidObligation
 	}
 	switch current := i.current.(type) {
-	case openChild:
+	case openChild, unboundChild:
 		return encoder.WriteToken(jsontext.String(openToken))
 	default:
 		return jsoncodec.Encode(encoder, &current)
@@ -121,7 +122,7 @@ func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 		if token.String() != openToken {
 			return errInvalidObligation
 		}
-		i.current = openChild{}
+		*i = Unbound()
 		return nil
 	}
 	wire, err := jsoncodec.Decode[invocationWire](decoder)
@@ -220,7 +221,6 @@ func (i Invocation) Outcome(controlled run.FailureClassification, subject string
 	return run.Payload{}, controlled.Failure(Diagnostic(subject, termination))
 }
 
-// Diagnostic states how subject terminated without completing.
 func Diagnostic(subject string, termination run.Termination) string {
 	diagnostic := subject + " ended with " + termination.Status().String() + " (" + termination.Cause().String() + ")"
 	if reason := termination.Reason(); reason != "" {

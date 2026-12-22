@@ -70,7 +70,7 @@ func TestGroupRoutesEachAnswerOnceAcrossRestore(t *testing.T) {
 }
 
 func BenchmarkGroupSnapshot(b *testing.B) {
-	group := NewGroup(slices.Repeat([]Invocation{Open(run.ProcessID{})}, 128)...)
+	group := NewGroup(slices.Repeat([]Invocation{Unbound()}, 128)...)
 	wire := must(jsonv2.Marshal(group))
 	b.Run("encode", func(b *testing.B) {
 		b.ReportAllocs()

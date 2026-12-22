@@ -117,7 +117,7 @@ func TestRestoreAdmitsOnlyAStateSomeStepYields(t *testing.T) {
 	maps := mustDefinition(t, "test.maps", mapped("first"), mapped("next"))
 	calls := mustDefinition(t, "test.calls", call, choose, loop)
 
-	open := child.Open(run.ProcessID{})
+	open := child.Unbound()
 	done, misshapen := child.Exited(mustTermination(t, `{"output":1}`)), child.Exited(mustTermination(t, `{"output":"bad"}`))
 	failed := child.Exited(mustTermination(t, `{"failure":{"kind":"external","code":"test.child.failed","message":"child failed"}}`))
 	canceled := child.Exited(mustTermination(t, `{"cause":"parent_cancellation","reason":"parent stopped"}`))

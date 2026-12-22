@@ -28,7 +28,7 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 				}
 			})
 			b.Run("validate", func(b *testing.B) {
-				calls := child.NewGroup(slices.Repeat([]child.Invocation{child.Open(run.ProcessID{})}, size)...)
+				calls := child.NewGroup(slices.Repeat([]child.Invocation{child.Unbound()}, size)...)
 				state := firstSuccessState{candidates: candidates, Calls: calls}
 				point := runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, turn(1).Process)
 				b.ReportAllocs()

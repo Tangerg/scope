@@ -19,7 +19,7 @@ func callRecord(t testing.TB) (*definition, executionState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := executionState{Children: child.NewGroup(child.Open(run.ProcessID{}))}
+	state := executionState{Children: child.NewGroup(child.Unbound())}
 	return mustDefinition(t, "test.call", stage), state
 }
 

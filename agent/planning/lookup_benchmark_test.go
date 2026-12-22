@@ -44,7 +44,7 @@ func BenchmarkActionHistory(b *testing.B) {
 				b.Fatal(err)
 			}
 			captured := executionState{
-				Attempts: attempts, Sensing: true, Child: child.Open(run.ProcessID{}),
+				Attempts: attempts, Sensing: true, Child: child.Unbound(),
 			}
 			point := runtest.RestorePoint(must(run.EncodePayload("work")), must(captured.snapshot()), validationTurn(1).Process)
 			b.ReportAllocs()
