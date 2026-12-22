@@ -2,13 +2,15 @@ package elastic
 
 import (
 	"encoding/json/jsontext"
+	"errors"
 
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 // Engine is what distinguishes one Elastic-protocol search engine: how it
 // declares an embedding field and which settings can change stored facts or
-// results. Store owns the record layout, namespace and result window.
+// results. Store owns the record layout, namespace, ingest path and result
+// window.
 type Engine interface {
 	// Name prefixes errors that only this engine's index can produce.
 	Name() string
@@ -24,11 +26,12 @@ type Engine interface {
 type Schema interface {
 	// Dimensions is the width of every vector the index holds.
 	Dimensions() int
-	// ValidateIndexedVector checks a vector the index stores or returns.
+	// ValidateIndexedVector checks what the engine refuses in a finite vector of
+	// this width that the index stores or returns.
 	ValidateIndexedVector(vector []float32) error
-	// ValidateQueryVector checks a vector the index searches with.
+	// ValidateQueryVector checks the same for a vector the index searches with.
 	ValidateQueryVector(vector []float32) error
-	// Score projects a native score into Core's normalized score.
+	// Score projects a nonnegative native score into Core's normalized score.
 	Score(raw float64) (vectorstore.Score, error)
 	// CheckFilteredSearch reports why the index cannot restrict nearest
 	// neighbors to a candidate set, before any native request.
@@ -39,10 +42,36 @@ type Schema interface {
 	SearchSyntax(neighbors *Neighbors) (jsontext.Value, error)
 }
 
-// Neighbors asks for the K records nearest to Vector, restricted to IDs when
-// IDs is not nil.
+// Neighbors asks for the K records nearest to Vector, restricted to Filter when
+// it is set.
 type Neighbors struct {
 	Vector []float32
 	K      int
-	IDs    []string
+	Filter *IDFilter
+}
+
+// IDFilter is the ids query both engines accept as a nearest-neighbor filter.
+type IDFilter struct {
+	IDs struct {
+		Values []string `json:"values"`
+	} `json:"ids"`
+}
+
+func newIDFilter(ids []string) *IDFilter {
+	filter := new(IDFilter)
+	filter.IDs.Values = ids
+	return filter
+}
+
+// InnerProductScore inverts the scale Lucene applies to a maximum inner product
+// so that a native score is never negative.
+func InnerProductScore(raw float64) (vectorstore.Score, error) {
+	if raw == 0 {
+		return 0, errors.New("elastic: native inner product score is zero")
+	}
+	product := raw - 1
+	if raw < 1 {
+		product = 1 - 1/raw
+	}
+	return vectorstore.ScoreFromInnerProduct(product), nil
 }

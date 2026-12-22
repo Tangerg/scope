@@ -6,7 +6,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"math"
 
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -17,12 +16,9 @@ const (
 	knnSetting                   = "index.knn"
 	derivedSourceSetting         = "index.derived_source.enabled"
 	knnDerivedSourceSetting      = "index.knn.derived_source.enabled"
-	defaultPipelineSetting       = "index.default_pipeline"
-	finalPipelineSetting         = "index.final_pipeline"
 	searchDefaultPipelineSetting = "index.search.default_pipeline"
 	settingEnabled               = "true"
 	settingDisabled              = "false"
-	pipelineNone                 = "_none"
 
 	fieldTypeKNNVector        = "knn_vector"
 	vectorElementFloat        = "float"
@@ -56,10 +52,10 @@ const nativeMaximumFP16Magnitude float32 = 65504
 
 type engine struct{}
 
-func (engine) Name() string { return "opensearch" }
+func (engine) Name() string { return Provider }
 
 func (engine) SettingNames() []string {
-	return []string{knnSetting, derivedSourceSetting, knnDerivedSourceSetting, defaultPipelineSetting, finalPipelineSetting, searchDefaultPipelineSetting}
+	return []string{knnSetting, derivedSourceSetting, knnDerivedSourceSetting, searchDefaultPipelineSetting}
 }
 
 func (engine) Admit(embedding jsontext.Value, settings elastic.IndexSettings) (elastic.Schema, error) {
@@ -90,10 +86,8 @@ func (engine) Admit(embedding jsontext.Value, settings elastic.IndexSettings) (e
 			return nil, fmt.Errorf("%w: derived source must be disabled", elastic.ErrIncompatibleIndex)
 		}
 	}
-	for _, name := range []string{defaultPipelineSetting, finalPipelineSetting, searchDefaultPipelineSetting} {
-		if settings.Value(name) != pipelineNone {
-			return nil, fmt.Errorf("%w: native pipeline can change document facts or results", elastic.ErrIncompatibleIndex)
-		}
+	if value := settings.Value(searchDefaultPipelineSetting); value != elastic.PipelineNone {
+		return nil, fmt.Errorf("%w: search pipeline %q can change results", elastic.ErrIncompatibleIndex, value)
 	}
 	return schema, nil
 }
@@ -184,12 +178,6 @@ func (n nativeSchema) ValidateIndexedVector(vector []float32) error {
 }
 
 func (n nativeSchema) ValidateQueryVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return err
-	}
-	if len(vector) != n.dimensions {
-		return fmt.Errorf("opensearch: vector dimension %d differs from native dimension %d", len(vector), n.dimensions)
-	}
 	if n.similarity == simCosine {
 		return corevector.Coordinates[float32](vector).ValidateDirection()
 	}
@@ -197,18 +185,8 @@ func (n nativeSchema) ValidateQueryVector(vector []float32) error {
 }
 
 func (n nativeSchema) Score(raw float64) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 0 {
-		return 0, errors.New("opensearch: native score is invalid")
-	}
 	if n.similarity == simInnerProduct {
-		if raw == 0 {
-			return 0, errors.New("opensearch: native inner product score is zero")
-		}
-		product := raw - 1
-		if raw < 1 {
-			product = 1 - 1/raw
-		}
-		return vectorstore.ScoreFromInnerProduct(product), nil
+		return elastic.InnerProductScore(raw)
 	}
 	if n.similarity != simCosine && raw > 1 {
 		return 0, errors.New("opensearch: native distance score exceeds its metric range")
@@ -228,10 +206,7 @@ func (n nativeSchema) CheckFilteredSearch() error {
 func (nativeSchema) SearchSyntax(neighbors *elastic.Neighbors) (jsontext.Value, error) {
 	syntax := searchSyntax{Source: true}
 	if neighbors != nil {
-		knn := &nearestNeighborQuery{Vector: neighbors.Vector, K: neighbors.K}
-		if neighbors.IDs != nil {
-			knn.Filter = &idsQueryClause{IDs: idsQuery{Values: neighbors.IDs}}
-		}
+		knn := &nearestNeighborQuery{Vector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}
 		syntax.Query = &knnQuery{KNN: map[string]*nearestNeighborQuery{elastic.EmbeddingField: knn}}
 	}
 	return jsonv2.Marshal(syntax)
@@ -247,15 +222,7 @@ type knnQuery struct {
 }
 
 type nearestNeighborQuery struct {
-	Vector []float32       `json:"vector"`
-	K      int             `json:"k"`
-	Filter *idsQueryClause `json:"filter,omitzero"`
-}
-
-type idsQueryClause struct {
-	IDs idsQuery `json:"ids"`
-}
-
-type idsQuery struct {
-	Values []string `json:"values"`
+	Vector []float32         `json:"vector"`
+	K      int               `json:"k"`
+	Filter *elastic.IDFilter `json:"filter,omitzero"`
 }

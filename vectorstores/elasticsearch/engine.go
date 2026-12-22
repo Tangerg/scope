@@ -13,17 +13,11 @@ import (
 	"github.com/elastic/go-elasticsearch/v9/typedapi/types/enums/fieldtype"
 	"github.com/elastic/go-elasticsearch/v9/typedapi/types/enums/sourcemode"
 
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 )
 
-const (
-	sourceModeSetting      = "index.mapping.source.mode"
-	defaultPipelineSetting = "index.default_pipeline"
-	finalPipelineSetting   = "index.final_pipeline"
-	pipelineNone           = "_none"
-)
+const sourceModeSetting = "index.mapping.source.mode"
 
 // Elasticsearch 8.19 validates FLOAT32 squared magnitude with this tolerance.
 const nativeUnitMagnitudeTolerance = float32(1e-3)
@@ -42,11 +36,9 @@ const (
 
 type engine struct{}
 
-func (engine) Name() string { return "elasticsearch" }
+func (engine) Name() string { return Provider }
 
-func (engine) SettingNames() []string {
-	return []string{sourceModeSetting, defaultPipelineSetting, finalPipelineSetting}
-}
+func (engine) SettingNames() []string { return []string{sourceModeSetting} }
 
 func (engine) Admit(embedding jsontext.Value, settings elastic.IndexSettings) (elastic.Schema, error) {
 	var vector mappedVector
@@ -64,11 +56,6 @@ func (engine) Admit(embedding jsontext.Value, settings elastic.IndexSettings) (e
 	}
 	if !strings.EqualFold(settings.Value(sourceModeSetting), sourcemode.Stored.String()) {
 		return nil, fmt.Errorf("%w: source mode must be stored", elastic.ErrIncompatibleIndex)
-	}
-	for _, name := range []string{defaultPipelineSetting, finalPipelineSetting} {
-		if value := settings.Value(name); value != pipelineNone {
-			return nil, fmt.Errorf("%w: native ingest pipeline %q can change document facts", elastic.ErrIncompatibleIndex, value)
-		}
 	}
 	return schema, nil
 }
@@ -93,12 +80,6 @@ func (n nativeSchema) ValidateIndexedVector(vector []float32) error { return n.v
 func (n nativeSchema) ValidateQueryVector(vector []float32) error { return n.validateVector(vector) }
 
 func (n nativeSchema) validateVector(vector []float32) error {
-	if err := corevector.Coordinates[float32](vector).Validate(); err != nil {
-		return err
-	}
-	if len(vector) != n.dimensions {
-		return fmt.Errorf("elasticsearch: vector dimension %d differs from native dimension %d", len(vector), n.dimensions)
-	}
 	var magnitude float32
 	for _, value := range vector {
 		term := float32(value * value)
@@ -117,18 +98,8 @@ func (n nativeSchema) validateVector(vector []float32) error {
 }
 
 func (n nativeSchema) Score(raw float64) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 0 {
-		return 0, errors.New("elasticsearch: native score is invalid")
-	}
 	if n.similarity == simMaxInnerProduct {
-		if raw == 0 {
-			return 0, errors.New("elasticsearch: native inner product score is zero")
-		}
-		product := raw - 1
-		if raw < 1 {
-			product = 1 - 1/raw
-		}
-		return vectorstore.ScoreFromInnerProduct(product), nil
+		return elastic.InnerProductScore(raw)
 	}
 	maximum := float64(1)
 	if n.similarity == simCosine || n.similarity == simDotProduct {
@@ -145,10 +116,7 @@ func (nativeSchema) CheckFilteredSearch() error { return nil }
 func (nativeSchema) SearchSyntax(neighbors *elastic.Neighbors) (jsontext.Value, error) {
 	syntax := searchSyntax{}
 	if neighbors != nil {
-		syntax.KNN = &nearestNeighborQuery{Field: elastic.EmbeddingField, QueryVector: neighbors.Vector, K: neighbors.K}
-		if neighbors.IDs != nil {
-			syntax.KNN.Filter = &idsQueryClause{IDs: idsQuery{Values: neighbors.IDs}}
-		}
+		syntax.KNN = &nearestNeighborQuery{Field: elastic.EmbeddingField, QueryVector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}
 	}
 	return jsonv2.Marshal(syntax)
 }
@@ -165,16 +133,8 @@ type sourceProjection struct {
 }
 
 type nearestNeighborQuery struct {
-	Field       string          `json:"field"`
-	QueryVector []float32       `json:"query_vector"`
-	K           int             `json:"k"`
-	Filter      *idsQueryClause `json:"filter,omitzero"`
-}
-
-type idsQueryClause struct {
-	IDs idsQuery `json:"ids"`
-}
-
-type idsQuery struct {
-	Values []string `json:"values"`
+	Field       string            `json:"field"`
+	QueryVector []float32         `json:"query_vector"`
+	K           int               `json:"k"`
+	Filter      *elastic.IDFilter `json:"filter,omitzero"`
 }

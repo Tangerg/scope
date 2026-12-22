@@ -69,7 +69,7 @@ func newNativeIndex(t *testing.T) *nativeIndex {
 		Embedding: fixtureField{Type: "knn_vector", Dimensions: 2, Method: &nativeMethod{Name: "hnsw", Engine: engineLucene, SpaceType: string(simCosine)}},
 		Defaults: map[string]string{
 			knnSetting: settingEnabled, derivedSourceSetting: "false", knnDerivedSourceSetting: "false",
-			searchDefaultPipelineSetting: pipelineNone, defaultPipelineSetting: pipelineNone, finalPipelineSetting: pipelineNone,
+			searchDefaultPipelineSetting: elastic.PipelineNone,
 		},
 		Neighbors: nativeNeighbors,
 		Respond:   nativeHealthResponse,
@@ -203,7 +203,7 @@ func TestEngineAdmitsEverySpaceTypeAndRefusesForeignPolicy(t *testing.T) {
 			}
 		})
 	}
-	for _, fault := range []string{"byte vectors", "no dimension", "native kNN disabled", "derived source", "vector source derived", "pipeline", "search pipeline", "missing engine", "trained model", "unsupported engine space"} {
+	for _, fault := range []string{"byte vectors", "no dimension", "native kNN disabled", "derived source", "vector source derived", "search pipeline", "missing engine", "trained model", "unsupported engine space"} {
 		t.Run(fault, func(t *testing.T) {
 			index := newNativeIndex(t)
 			switch fault {
@@ -217,8 +217,6 @@ func TestEngineAdmitsEverySpaceTypeAndRefusesForeignPolicy(t *testing.T) {
 				index.Settings.Settings[derivedSourceSetting] = "true"
 			case "vector source derived":
 				index.Settings.Settings[knnDerivedSourceSetting] = "true"
-			case "pipeline":
-				index.Settings.Settings[finalPipelineSetting] = "rewrite"
 			case "search pipeline":
 				index.Settings.Settings[searchDefaultPipelineSetting] = "rewrite"
 			case "missing engine":

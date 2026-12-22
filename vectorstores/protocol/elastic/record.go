@@ -49,6 +49,9 @@ func decodeRecord(hit Hit, schema Schema) (*document.Document, error) {
 	if err := jsonv2.Unmarshal(hit.Source, &record, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, err
 	}
+	if err := vectorstore.RequireWidth(record.Embedding, schema.Dimensions()); err != nil {
+		return nil, err
+	}
 	if err := schema.ValidateIndexedVector(record.Embedding); err != nil {
 		return nil, err
 	}
@@ -148,6 +151,17 @@ type IndexSettings struct {
 
 func (i IndexSettings) Value(name string) string { return cmp.Or(i.Settings[name], i.Defaults[name]) }
 
+// admitIngestPath refuses an ingest pipeline, which could rewrite a record
+// between the request and its stored _source.
+func (i IndexSettings) admitIngestPath() error {
+	for _, name := range []string{defaultPipelineSetting, finalPipelineSetting} {
+		if value := i.Value(name); value != PipelineNone {
+			return fmt.Errorf("%w: ingest pipeline %q can change document facts", ErrIncompatibleIndex, value)
+		}
+	}
+	return nil
+}
+
 func settingNames(names []string) string {
-	return strings.Join(append([]string{maxResultWindowSetting}, names...), ",")
+	return strings.Join(append([]string{maxResultWindowSetting, defaultPipelineSetting, finalPipelineSetting}, names...), ",")
 }

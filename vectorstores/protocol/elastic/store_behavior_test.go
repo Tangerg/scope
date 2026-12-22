@@ -18,7 +18,6 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -64,19 +63,12 @@ type behaviorSchema struct{ dimensions int }
 
 func (b behaviorSchema) Dimensions() int { return b.dimensions }
 
-func (b behaviorSchema) ValidateIndexedVector(vector []float32) error {
-	return b.ValidateQueryVector(vector)
-}
+func (behaviorSchema) ValidateIndexedVector([]float32) error { return nil }
 
-func (b behaviorSchema) ValidateQueryVector(vector []float32) error {
-	if len(vector) != b.dimensions {
-		return errors.New("behavior: dimension mismatch")
-	}
-	return corevector.Coordinates[float32](vector).Validate()
-}
+func (behaviorSchema) ValidateQueryVector([]float32) error { return nil }
 
 func (behaviorSchema) Score(raw float64) (vectorstore.Score, error) {
-	if raw < 0 || raw > 1 {
+	if raw > 1 {
 		return 0, fmt.Errorf("behavior: score %g is outside [0, 1]", raw)
 	}
 	return vectorstore.ScoreFromValue(raw), nil
@@ -92,15 +84,15 @@ type behaviorSyntax struct {
 // behaviorKNN omits an unrestricted candidate set, as real engines omit their
 // ID filter, so an empty set still restricts the search to nothing.
 type behaviorKNN struct {
-	Vector []float32 `json:"vector"`
-	K      int       `json:"k"`
-	IDs    []string  `json:"ids,omitzero"`
+	Vector []float32         `json:"vector"`
+	K      int               `json:"k"`
+	Filter *elastic.IDFilter `json:"filter,omitzero"`
 }
 
 func (behaviorSchema) SearchSyntax(neighbors *elastic.Neighbors) (jsontext.Value, error) {
 	syntax := behaviorSyntax{Source: true}
 	if neighbors != nil {
-		syntax.KNN = &behaviorKNN{Vector: neighbors.Vector, K: neighbors.K, IDs: neighbors.IDs}
+		syntax.KNN = &behaviorKNN{Vector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}
 	}
 	return jsonv2.Marshal(syntax)
 }
@@ -110,7 +102,10 @@ func behaviorNeighbors(body []byte) ([]string, bool, error) {
 	if err := jsonv2.Unmarshal(body, &search); err != nil || search.KNN == nil {
 		return nil, false, err
 	}
-	return search.KNN.IDs, true, nil
+	if search.KNN.Filter == nil {
+		return nil, true, nil
+	}
+	return search.KNN.Filter.IDs.Values, true, nil
 }
 
 func newBehaviorIndex(t *testing.T) *elastictest.Index {
@@ -238,7 +233,7 @@ func TestStoreRejectsLateBatchFailuresWithoutPublication(t *testing.T) {
 }
 
 func TestStoreRefusesAnIncompatibleRecordLayout(t *testing.T) {
-	for _, fault := range []string{"dynamic", "extra property", "routing", "runtime fields", "derived fields", "dynamic templates", "source disabled", "source pruned", "source mode", "metadata indexed", "metadata object", "content keyword", "missing embedding", "foreign space"} {
+	for _, fault := range []string{"dynamic", "extra property", "routing", "runtime fields", "derived fields", "dynamic templates", "source disabled", "source pruned", "source mode", "metadata indexed", "metadata object", "content keyword", "missing embedding", "foreign space", "default pipeline", "final pipeline"} {
 		t.Run(fault, func(t *testing.T) {
 			index := newBehaviorIndex(t)
 			mapping := &index.Mapping
@@ -272,6 +267,10 @@ func TestStoreRefusesAnIncompatibleRecordLayout(t *testing.T) {
 				mapping.Properties["shadow"] = elastictest.Field{Type: "keyword"}
 			case "foreign space":
 				mapping.Meta.Space = "other-v1"
+			case "default pipeline":
+				index.Settings.Settings["index.default_pipeline"] = "rewrite"
+			case "final pipeline":
+				index.Settings.Settings["index.final_pipeline"] = "rewrite"
 			}
 			store, err := behaviorStore(t, index, 0)
 			if store != nil || err == nil {
@@ -323,7 +322,7 @@ func TestStoreRanksFilteredCandidatesByRawScoreAcrossBoundedGroups(t *testing.T)
 }
 
 func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
-	for _, fault := range []string{"timeout", "terminated early", "missing shards", "failed shard", "missing total", "missing hits", "missing source", "missing metadata", "shadow metadata", "missing vector", "null coordinate", "missing tokens", "routing", "wrong index", "repeated ID", "missing score", "bad score", "late corrupt hit"} {
+	for _, fault := range []string{"timeout", "terminated early", "missing shards", "failed shard", "missing total", "missing hits", "missing source", "missing metadata", "shadow metadata", "missing vector", "null coordinate", "vector width", "missing tokens", "routing", "wrong index", "repeated ID", "missing score", "bad score", "negative score", "late corrupt hit"} {
 		t.Run(fault, func(t *testing.T) {
 			index := newBehaviorIndex(t)
 			store := mustBehaviorStore(t, index)
@@ -359,6 +358,8 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 				delete(source, elastic.EmbeddingField)
 			case "null coordinate":
 				source[elastic.EmbeddingField] = json.RawMessage(`[1,null]`)
+			case "vector width":
+				source[elastic.EmbeddingField] = json.RawMessage(`[1,0,0]`)
 			case "missing tokens":
 				hit.SeqNo = nil
 			case "routing":
@@ -369,8 +370,10 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 				hit.Score = nil
 			case "bad score":
 				hit.Score = new(float64(3))
+			case "negative score":
+				hit.Score = new(float64(-0.5))
 			}
-			if strings.Contains(fault, "metadata") || fault == "missing vector" || fault == "null coordinate" {
+			if strings.Contains(fault, "metadata") || strings.Contains(fault, "vector") || fault == "null coordinate" {
 				var err error
 				if hit.Source, err = jsonv2.Marshal(source); err != nil {
 					t.Fatal(err)

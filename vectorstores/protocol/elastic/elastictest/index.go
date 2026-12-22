@@ -114,7 +114,9 @@ type Index struct {
 // NewIndex serves an empty index in space whose record layout Store admits.
 func NewIndex(t testing.TB, space vectorstore.SpaceID, engine Engine) *Index {
 	t.Helper()
-	settings := elastic.IndexSettings{Settings: map[string]string{}, Defaults: map[string]string{"index.max_result_window": "10000"}}
+	settings := elastic.IndexSettings{Settings: map[string]string{}, Defaults: map[string]string{
+		"index.max_result_window": "10000", "index.default_pipeline": elastic.PipelineNone, "index.final_pipeline": elastic.PipelineNone,
+	}}
 	maps.Copy(settings.Defaults, engine.Defaults)
 	index := &Index{
 		Settings: settings,

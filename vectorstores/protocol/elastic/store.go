@@ -25,6 +25,10 @@ import (
 
 const (
 	maxResultWindowSetting = "index.max_result_window"
+	defaultPipelineSetting = "index.default_pipeline"
+	finalPipelineSetting   = "index.final_pipeline"
+	// PipelineNone is the value of a pipeline setting that runs no pipeline.
+	PipelineNone = "_none"
 	// Both engines cap native nearest-neighbor k at this value.
 	nativeMaximumK = 10000
 	// filterBatchSize bounds the candidate IDs of one filtered search.
@@ -83,6 +87,15 @@ type admittedIndex struct {
 	resultWindow int
 }
 
+// narrow converts coordinates to the precision the index holds.
+func (a admittedIndex) narrow(values vector.Coordinates[float64]) (vector.Coordinates[float32], error) {
+	if err := vectorstore.RequireWidth(values, a.schema.Dimensions()); err != nil {
+		return nil, err
+	}
+	narrowed := vector.Coordinates[float32](vector.Float32(values))
+	return narrowed, narrowed.Validate()
+}
+
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
@@ -137,6 +150,9 @@ func (s *Store) admit(ctx context.Context) (admittedIndex, error) {
 	if err = mapping.Mappings.admitRecordLayout(); err != nil {
 		return admittedIndex{}, err
 	}
+	if err = native.admitIngestPath(); err != nil {
+		return admittedIndex{}, err
+	}
 	schema, err := s.config.Engine.Admit(mapping.Mappings.Properties[EmbeddingField], native)
 	if err != nil {
 		return admittedIndex{}, err
@@ -180,9 +196,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := batch.ValidateFor(s.config.Space); err != nil {
 		return err
 	}
-	if err := vectorstore.RequireWidth(batch.Records[0].Values, s.index.schema.Dimensions()); err != nil {
-		return err
-	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -195,8 +208,11 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err := s.checkDocument(doc); err != nil {
 			return err
 		}
-		coords := vector.Float32(r.Values)
-		if err := s.index.schema.ValidateIndexedVector(coords); err != nil {
+		coords, err := s.index.narrow(r.Values)
+		if err != nil {
+			return err
+		}
+		if err = s.index.schema.ValidateIndexedVector(coords); err != nil {
 			return err
 		}
 		facts, err := doc.MarshalStoredMetadata()
@@ -285,14 +301,14 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 			return nil, err
 		}
 	}
-	if err := vectorstore.RequireWidth(request.Values, s.index.schema.Dimensions()); err != nil {
+	query, err := s.index.narrow(request.Values)
+	if err != nil {
 		return nil, err
 	}
-	query := vector.Float32(request.Values)
 	if err := s.index.schema.ValidateQueryVector(query); err != nil {
 		return nil, err
 	}
-	groups := [][]string{nil}
+	groups := []*IDFilter{nil}
 	if !request.Options.Filter.IsZero() {
 		matches, selectErr := s.selectMatches(ctx, request.Options.Filter, *budget)
 		if selectErr != nil {
@@ -301,11 +317,14 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		if len(matches) == 0 {
 			return &vectorstore.SearchResponse{}, nil
 		}
-		groups = slices.Collect(slices.Chunk(slices.Sorted(maps.Keys(matches)), filterBatchSize))
+		groups = nil
+		for ids := range slices.Chunk(slices.Sorted(maps.Keys(matches)), filterBatchSize) {
+			groups = append(groups, newIDFilter(ids))
+		}
 	}
 	var ranked []rankedResult
-	for _, ids := range groups {
-		results, searchErr := s.search(ctx, &Neighbors{Vector: query, K: request.Options.ResultLimit(), IDs: ids})
+	for _, group := range groups {
+		results, searchErr := s.search(ctx, &Neighbors{Vector: query, K: request.Options.ResultLimit(), Filter: group})
 		if searchErr != nil {
 			return nil, searchErr
 		}
@@ -355,8 +374,8 @@ func (s *Store) search(ctx context.Context, neighbors *Neighbors) ([]rankedResul
 		if err != nil {
 			return nil, err
 		}
-		if hit.Score == nil {
-			return nil, s.failure("native hit is missing its score")
+		if hit.Score == nil || *hit.Score < 0 {
+			return nil, s.failure("native hit has no valid score")
 		}
 		score, err := s.index.schema.Score(*hit.Score)
 		if err != nil {

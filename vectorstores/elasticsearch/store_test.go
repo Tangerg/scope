@@ -66,7 +66,7 @@ func newNativeIndex(t *testing.T) *nativeIndex {
 	t.Helper()
 	index := elastictest.NewIndex(t, fixtureSpace, elastictest.Engine{
 		Embedding: fixtureField{Type: "dense_vector", Dimensions: 2, Similarity: "cosine"},
-		Defaults:  map[string]string{sourceModeSetting: "STORED", defaultPipelineSetting: pipelineNone, finalPipelineSetting: pipelineNone},
+		Defaults:  map[string]string{sourceModeSetting: "STORED"},
 		Neighbors: nativeNeighbors,
 		Header:    http.Header{"X-Elastic-Product": {"Elasticsearch"}},
 	})
@@ -172,7 +172,7 @@ func TestEngineAdmitsEverySimilarityAndRefusesForeignPolicy(t *testing.T) {
 			}
 		})
 	}
-	for _, fault := range []string{"byte vectors", "no dimension", "unindexed", "unknown similarity", "pipeline", "source mode"} {
+	for _, fault := range []string{"byte vectors", "no dimension", "unindexed", "unknown similarity", "source mode"} {
 		t.Run(fault, func(t *testing.T) {
 			index := newNativeIndex(t)
 			switch fault {
@@ -184,8 +184,6 @@ func TestEngineAdmitsEverySimilarityAndRefusesForeignPolicy(t *testing.T) {
 				index.setEmbedding(func(field *fixtureField) { field.Index = new(false) })
 			case "unknown similarity":
 				index.setEmbedding(func(field *fixtureField) { field.Similarity = "hamming" })
-			case "pipeline":
-				index.Settings.Settings[finalPipelineSetting] = "rewrite"
 			case "source mode":
 				index.Settings.Settings[sourceModeSetting] = "synthetic"
 			}
