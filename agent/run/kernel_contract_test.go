@@ -131,7 +131,7 @@ func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	var id EffectID
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +189,7 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			id := lifecycleUnknown(t, ctx, handle)
 			correct := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(0))))
-			head := controlValue(handle.Inspect(ctx)).Head
+			head := controlValue(runtime.Inspect(ctx, handle.ID())).Head
 			reply := make(chan error, 1)
 			go func() { reply <- handle.ReplayUnknownEffect(ctx, id) }()
 			select {
@@ -203,7 +203,7 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 			if err := handle.ReplayUnknownEffect(ctx, id); !errors.Is(err, ErrEffectNotPending) {
 				t.Fatalf("second concurrent replay: %v", err)
 			}
-			if got := controlValue(handle.Inspect(ctx)).Head; got != head || calls.Load() != 2 {
+			if got := controlValue(runtime.Inspect(ctx, handle.ID())).Head; got != head || calls.Load() != 2 {
 				t.Fatalf("concurrent commands advanced the log from %d to %d or dispatched again: %d calls", head, got, calls.Load())
 			}
 			if phase == "draining" {
@@ -215,7 +215,7 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 			if err := <-reply; !errors.Is(err, ErrInvalidSettlement) {
 				t.Fatalf("replay accepted a different outcome: %v", err)
 			}
-			view, _ := controlValue(handle.Inspect(ctx)).Process(handle.ID())
+			view, _ := controlValue(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 			if len(view.PendingEffects) != 1 || !view.PendingEffects[0].Outcome.Payload().Equal(controlValue(EncodePayload("still unknown"))) {
 				t.Fatalf("lost original evidence: %+v", view.PendingEffects)
 			}
@@ -342,7 +342,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 	if output, err := result.Output(); err != nil || output != 42 {
 		t.Fatalf("concurrent answer changed the transition: output=%d error=%v", output, err)
 	}
-	view := controlValue(handle.Inspect(ctx))
+	view := controlValue(runtime.Inspect(ctx, handle.ID()))
 	if process, _ := view.Process(handle.ID()); len(process.Waits) != 0 {
 		t.Fatal("the answered wait reopened")
 	}
@@ -350,7 +350,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 
 func waitForKernelStep(t *testing.T, ctx context.Context, handle *Handle[int], step uint64) {
 	t.Helper()
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range handle.runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

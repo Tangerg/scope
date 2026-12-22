@@ -40,7 +40,7 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 		ctx := t.Context()
 		handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
 		<-joining.entered
-		observed := controlValue(handle.Inspect(ctx))
+		observed := controlValue(runtime.Inspect(ctx, handle.ID()))
 		if _, held, err := handle.TryQuiesce(ctx, observed, "joining"); err != nil || held {
 			t.Fatalf("capture crossed unfinished child admission: held=%t err=%v", held, err)
 		}
@@ -49,7 +49,7 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 		if _, held, err := handle.TryQuiesce(ctx, observed, "stale"); err != nil || held {
 			t.Fatalf("stale observation changed the tree: held=%t err=%v", held, err)
 		}
-		parked := controlValue(handle.Inspect(ctx))
+		parked := controlValue(runtime.Inspect(ctx, handle.ID()))
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		if _, _, err := handle.TryQuiesce(canceled, parked, "canceled"); !errors.Is(err, context.Canceled) {

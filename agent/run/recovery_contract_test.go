@@ -76,7 +76,7 @@ func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
 	var pending []EffectID
 	// Settlements may commit while a parent Step still holds up the checkpoint.
 	var checkpointed bool
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +146,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	var cut LSN
 	starts := make(map[ProcessID]LSN)
 	var observedChildren int
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +193,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	if err != nil {
 		t.Fatalf("reaped history required a retired program implementation: %v", err)
 	}
-	inspection := controlValue(recovered.Inspect(ctx))
+	inspection := controlValue(replacement.Inspect(ctx, recovered.ID()))
 	if len(inspection.Processes) != 1 {
 		t.Fatal("recovery resurrected a reaped child")
 	}
@@ -528,7 +528,7 @@ func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 	handle := controlValue(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range original.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

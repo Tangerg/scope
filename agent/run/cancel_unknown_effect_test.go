@@ -228,7 +228,7 @@ func TestExitedProcessAnswersEveryCommandWithProcessFinished(t *testing.T) {
 		t.Fatal(err)
 	}
 	var effect run.EffectID
-	for entry, observeErr := range handle.Observe(ctx, 0) {
+	for entry, observeErr := range runtime.Observe(ctx, handle.ID(), 0) {
 		if observeErr != nil {
 			t.Fatal(observeErr)
 		}

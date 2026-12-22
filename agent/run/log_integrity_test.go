@@ -162,7 +162,7 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 	handle := controlValue(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range original.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

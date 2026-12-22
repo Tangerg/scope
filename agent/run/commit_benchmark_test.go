@@ -71,7 +71,7 @@ func signalCommitFixture(b *testing.B, processes int, pendingMessages uint64) (P
 	waiting := 0
 	ctx, cancel := context.WithTimeout(b.Context(), kernelTestTimeout)
 	defer cancel()
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			b.Fatal(err)
 		}

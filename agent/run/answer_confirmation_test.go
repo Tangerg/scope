@@ -103,7 +103,7 @@ func TestAnswerConfirmsCustomSignalAcrossConsumptionAndExit(t *testing.T) {
 	}
 	confirm := func() {
 		t.Helper()
-		before := controlValue(handle.Inspect(ctx)).Head
+		before := controlValue(runtime.Inspect(ctx, handle.ID())).Head
 		if err := handle.Answer(ctx, key, 42); err != nil {
 			t.Errorf("retry of committed answer: %v", err)
 		}
@@ -114,7 +114,7 @@ func TestAnswerConfirmsCustomSignalAcrossConsumptionAndExit(t *testing.T) {
 		if admitted, err := handle.DeliverSignals(ctx, differentID); err == nil || admitted {
 			t.Error("raw signal delivery confirmed an ID it never admitted")
 		}
-		if after := controlValue(handle.Inspect(ctx)).Head; after != before {
+		if after := controlValue(runtime.Inspect(ctx, handle.ID())).Head; after != before {
 			t.Errorf("confirmation advanced head from %d to %d", before, after)
 		}
 	}

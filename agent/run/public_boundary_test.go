@@ -685,7 +685,7 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store.load, store.read = test.load, test.read
 			reported := 0
-			for entry, observeErr := range handle.Observe(ctx, test.after) {
+			for entry, observeErr := range runtime.Observe(ctx, handle.ID(), test.after) {
 				reported++
 				if entry.LSN != 0 || entry.Epoch != 0 || entry.Record != nil || !errors.Is(observeErr, test.observeErr) {
 					t.Fatalf("invalid source published a committed observation: %+v, %v", entry, observeErr)
@@ -694,7 +694,7 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 			if reported != 1 {
 				t.Fatalf("source failure reported %d times, want once", reported)
 			}
-			if _, inspectErr := handle.Inspect(ctx); !errors.Is(inspectErr, test.inspectErr) {
+			if _, inspectErr := runtime.Inspect(ctx, handle.ID()); !errors.Is(inspectErr, test.inspectErr) {
 				t.Fatalf("inspection concealed source failure: %v", inspectErr)
 			}
 		})
@@ -702,14 +702,14 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 	store.read = nil
 	store.load = nil
 	var cursor LSN
-	for entry, observeErr := range handle.Observe(ctx, 0) {
+	for entry, observeErr := range runtime.Observe(ctx, handle.ID(), 0) {
 		if observeErr != nil {
 			t.Fatal(observeErr)
 		}
 		cursor = entry.LSN
 		break
 	}
-	for entry, observeErr := range handle.Observe(ctx, cursor) {
+	for entry, observeErr := range runtime.Observe(ctx, handle.ID(), cursor) {
 		if observeErr != nil || entry.LSN != cursor+1 {
 			t.Fatalf("resumed cursor repeated or omitted evidence: lsn=%d cursor=%d, %v", entry.LSN, cursor, observeErr)
 		}
@@ -718,13 +718,13 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 	if cursor != log.Head() {
 		t.Fatal("observation ended before the committed terminal head")
 	}
-	for _, observeErr := range handle.Observe(ctx, cursor) {
+	for _, observeErr := range runtime.Observe(ctx, handle.ID(), cursor) {
 		t.Fatalf("terminal cursor produced another event: %v", observeErr)
 	}
 	canceled, stop := context.WithCancel(ctx)
 	stop()
 	reported := 0
-	for entry, observeErr := range handle.Observe(canceled, 0) {
+	for entry, observeErr := range runtime.Observe(canceled, handle.ID(), 0) {
 		reported++
 		if entry.Record != nil || !errors.Is(observeErr, context.Canceled) {
 			t.Fatalf("canceled observation published evidence: %+v, %v", entry, observeErr)
@@ -733,7 +733,7 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 	if reported != 1 {
 		t.Fatal("canceled observation did not report its cancellation")
 	}
-	current := controlValue(handle.Inspect(ctx))
+	current := controlValue(runtime.Inspect(ctx, handle.ID()))
 	if current.Head != log.Head() {
 		t.Fatal("read operations advanced committed progress")
 	}
@@ -852,7 +852,7 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 	waitForKernelStep(t, ctx, active, 1)
 	reader := kernelRuntime(t, Config{Store: store})
 	cold := controlValue(reader.Start(ctx, lifecycleEchoProgram(t, reader, "test.public.cancel"), request))
-	before := controlValue(active.Inspect(ctx)).Head
+	before := controlValue(runtime.Inspect(ctx, active.ID())).Head
 	canceled, stop := context.WithCancel(ctx)
 	stop()
 	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("canceled-input")), Payload: controlValue(EncodePayload(42))}))
@@ -886,7 +886,7 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 			}
 		}
 	}
-	if after := controlValue(active.Inspect(ctx)).Head; after != before {
+	if after := controlValue(runtime.Inspect(ctx, active.ID())).Head; after != before {
 		t.Fatalf("rejected commands advanced committed history from %d to %d", before, after)
 	}
 	if err := active.Answer(ctx, kernelWait().Key, 42); err != nil {

@@ -19,11 +19,11 @@ func TestObservationFollowsTakeoverWhileOldWriterIsIdle(t *testing.T) {
 		defer cancel()
 		handle := controlValue(original.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 		waitForKernelStep(t, ctx, handle, 1)
-		head := controlValue(handle.Inspect(ctx)).Head
+		head := controlValue(original.Inspect(ctx, handle.ID())).Head
 		observed := make(chan error, 1)
 		go func() {
 			cursor, exited := head, false
-			for entry, err := range handle.Observe(ctx, head) {
+			for entry, err := range original.Observe(ctx, handle.ID(), head) {
 				if err != nil {
 					observed <- err
 					return
@@ -79,16 +79,16 @@ func TestTerminalRecoveryObservationsStopAtCommittedHead(t *testing.T) {
 			if err := original.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
-			exited := controlValue(handle.Inspect(ctx)).Head
+			exited := controlValue(original.Inspect(ctx, handle.ID())).Head
 			replacement := kernelRuntime(t, Config{Store: store})
 			recovered := controlValue(replacement.Recover(ctx, program, handle.ID()))
-			head := controlValue(recovered.Inspect(ctx)).Head
+			head := controlValue(replacement.Inspect(ctx, recovered.ID())).Head
 			if head != exited+1 || recovered.Epoch() != handle.Epoch()+1 {
 				t.Fatal("recovery did not commit a new writer epoch")
 			}
 			for _, after := range []LSN{0, exited, head} {
 				cursor := after
-				for entry, err := range recovered.Observe(ctx, after) {
+				for entry, err := range replacement.Observe(ctx, recovered.ID(), after) {
 					if err != nil || entry.LSN != cursor+1 {
 						t.Fatalf("observation after %d: entry=%+v error=%v", after, entry, err)
 					}
@@ -126,16 +126,16 @@ func TestTerminalObservationFencesRecoveryAtFirstPull(t *testing.T) {
 			if err := original.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
-			head := controlValue(handle.Inspect(ctx)).Head
+			head := controlValue(original.Inspect(ctx, handle.ID())).Head
 			replacement := kernelRuntime(t, Config{Store: store})
 			var recoveredHead LSN
 			recoverOnce := func() {
 				if recoveredHead == 0 {
 					recovered := controlValue(replacement.Recover(ctx, program, handle.ID()))
-					recoveredHead = controlValue(recovered.Inspect(ctx)).Head
+					recoveredHead = controlValue(replacement.Inspect(ctx, recovered.ID())).Head
 				}
 			}
-			observations := handle.Observe(ctx, 0)
+			observations := original.Observe(ctx, handle.ID(), 0)
 			if test.beforePull {
 				recoverOnce()
 				head = recoveredHead
@@ -194,12 +194,12 @@ func TestActiveObservationDeliversTheWholeTerminalSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			recovered := controlValue(replacement.Recover(ctx, program, handle.ID()))
-			head = controlValue(recovered.Inspect(ctx)).Head
+			head = controlValue(replacement.Inspect(ctx, recovered.ID())).Head
 		}
 		return memory.Read(readContext, root, after)
 	}
 	var cursor LSN
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range original.Observe(ctx, handle.ID(), 0) {
 		if err != nil || entry.LSN != cursor+1 {
 			t.Fatalf("active observation entry=%+v error=%v", entry, err)
 		}
@@ -235,7 +235,7 @@ func TestTerminalObservationRejectsHistoryShorterThanItsConfirmedHead(t *testing
 			}
 		}
 		failures := 0
-		for entry, err := range handle.Observe(ctx, 0) {
+		for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 			if entry.Record != nil || !errors.Is(err, ErrInvalidLog) {
 				t.Fatalf("truncated history published entry=%+v error=%v", entry, err)
 			}
@@ -257,7 +257,7 @@ func TestObservationCancellationStopsBufferedDelivery(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	entries, failures := 0, 0
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			if !errors.Is(err, context.Canceled) || entry.Record != nil {
 				t.Fatalf("cancellation returned entry=%+v error=%v", entry, err)
@@ -293,12 +293,11 @@ func TestObservationCancellationAtAnEmptyTailDoesNotStopTheWriter(t *testing.T) 
 				request := StartRequest[int]{ID: hostStartID()}
 				owned := controlValue(writer.Start(t.Context(), program, request))
 				waitForKernelStep(t, t.Context(), owned, 1)
-				observer := owned
+				reader := writer
 				if !test.local {
-					reader := kernelRuntime(t, Config{Store: store})
-					observer = controlValue(reader.Start(t.Context(), program, request))
+					reader = kernelRuntime(t, Config{Store: store})
 				}
-				head := controlValue(owned.Inspect(t.Context())).Head
+				head := controlValue(writer.Inspect(t.Context(), owned.ID())).Head
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				store.read = func(readContext context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
@@ -312,7 +311,7 @@ func TestObservationCancellationAtAnEmptyTailDoesNotStopTheWriter(t *testing.T) 
 					}
 				}
 				failures := 0
-				for entry, err := range observer.Observe(ctx, head) {
+				for entry, err := range reader.Observe(ctx, owned.ID(), head) {
 					if entry.Record != nil || entry.LSN != 0 || !errors.Is(err, context.Canceled) {
 						t.Fatalf("empty-tail cancellation returned entry=%+v error=%v", entry, err)
 					}
@@ -322,7 +321,7 @@ func TestObservationCancellationAtAnEmptyTailDoesNotStopTheWriter(t *testing.T) 
 					t.Fatalf("empty-tail cancellation reported %d failures, want one", failures)
 				}
 				store.read = nil
-				if current := controlValue(owned.Inspect(t.Context())); current.Head != head {
+				if current := controlValue(writer.Inspect(t.Context(), owned.ID())); current.Head != head {
 					t.Fatal("canceling observation changed committed progress")
 				}
 				if err := owned.Answer(t.Context(), kernelWait().Key, 42); err != nil {
@@ -348,13 +347,13 @@ func TestObservationPropagatesHistoryFailureAfterConfirmingHead(t *testing.T) {
 	if err := runtime.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	head := controlValue(handle.Inspect(t.Context())).Head
+	head := controlValue(runtime.Inspect(t.Context(), handle.ID())).Head
 	cause := errors.New("committed history is unavailable")
 	store.read = func(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {
 		return func(yield func(Entry, error) bool) { yield(Entry{}, cause) }
 	}
 	failures := 0
-	for entry, err := range handle.Observe(t.Context(), 0) {
+	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
 		if entry.Record != nil || entry.LSN != 0 || !errors.Is(err, cause) {
 			t.Fatalf("history failure returned entry=%+v error=%v", entry, err)
 		}
@@ -365,7 +364,7 @@ func TestObservationPropagatesHistoryFailureAfterConfirmingHead(t *testing.T) {
 	}
 	store.read = nil
 	var cursor LSN
-	for entry, err := range handle.Observe(t.Context(), 0) {
+	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -430,7 +429,7 @@ func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
 	program := lifecycleEchoProgram(t, runtime, "test.walk_answers")
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	var cut LSN
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -667,7 +666,7 @@ func TestFoldAdvancesAGrowingLogToTheSameInspection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, lifecycleEchoProgram(t, runtime, "test.fold"), StartRequest[int]{ID: hostStartID()}))
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -737,7 +736,7 @@ func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
 	childID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
 	var leafHandle *Handle[Payload]
 	for leafHandle == nil {
-		view := controlValue(handle.Inspect(ctx))
+		view := controlValue(runtime.Inspect(ctx, handle.ID()))
 		if process, found := view.Process(childID); found && len(process.Waits) == 1 && len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == SettlementStatusUnknown {
 			leafHandle, _ = runtime.Process(childID)
 		}

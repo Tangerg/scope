@@ -36,7 +36,7 @@ func ExampleObserver_Consume() {
 	if _, awaitErr := handle.Await(ctx); awaitErr != nil {
 		panic(awaitErr)
 	}
-	cursor, err := observer.Consume(ctx, handle, 0)
+	cursor, err := observer.Consume(ctx, runtime, handle.ID(), 0)
 	if err != nil {
 		panic(err)
 	}

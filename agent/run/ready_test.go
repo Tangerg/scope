@@ -96,7 +96,7 @@ func TestCancellationWaitsForTheOnlyRunningStepAndDiscardsItsLateResult(t *testi
 		}
 		<-canceled
 		synctest.Wait()
-		if root := controlValue(handle.Inspect(ctx)).Processes[0]; root.Status != StatusDraining || root.Usage != (Usage{}) {
+		if root := controlValue(runtime.Inspect(ctx, handle.ID())).Processes[0]; root.Status != StatusDraining || root.Usage != (Usage{}) {
 			t.Fatalf("running step was committed or abandoned: %+v", root)
 		}
 		finish()

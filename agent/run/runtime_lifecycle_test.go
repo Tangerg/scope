@@ -45,7 +45,7 @@ func lifecycleCallProgram(t testing.TB, runtime *Runtime, policy EffectPolicy, d
 
 func lifecycleUnknown(t *testing.T, ctx context.Context, handle *Handle[int]) EffectID {
 	t.Helper()
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range handle.runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 	if result.Termination().Status() != StatusKilled || result.Termination().Reason() != "kill requested" || calls.Load() != 1 {
 		t.Fatalf("kill waited on or replaced its uncertain work: %+v calls=%d", result.Termination(), calls.Load())
 	}
-	process, found := controlValue(handle.Inspect(ctx)).Process(handle.ID())
+	process, found := controlValue(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 	if !found || process.Status != StatusKilled || len(process.PendingEffects) != 1 || process.PendingEffects[0].Request.ID() != effect || process.PendingEffects[0].Outcome.Status() != SettlementStatusUnknown {
 		t.Fatalf("exit discarded the unknown outcome: %+v", process)
 	}
@@ -412,12 +412,12 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 	if err := handle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
 		t.Fatalf("changed terminal answer was accepted: %v", err)
 	}
-	before := controlValue(handle.Inspect(ctx)).Head
+	before := controlValue(runtime.Inspect(ctx, handle.ID())).Head
 	fresh := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("new-after-exit")), Payload: controlValue(EncodePayload(1))}))
 	if accepted, err := handle.DeliverSignals(ctx, signal, fresh); err == nil || accepted {
 		t.Fatalf("partial terminal batch admitted a new signal: accepted=%t error=%v", accepted, err)
 	}
-	if after := controlValue(handle.Inspect(ctx)).Head; after != before {
+	if after := controlValue(runtime.Inspect(ctx, handle.ID())).Head; after != before {
 		t.Fatal("terminal retry advanced the durable log")
 	}
 	if err := runtime.ReleaseTree(ctx, handle.ID()); err != nil {
@@ -440,7 +440,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	defer cancel()
 	childID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
 	var childStarted, childAnswered, childExited LSN
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -658,7 +658,7 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	before := controlValue(handle.Inspect(ctx)).Head
+	before := controlValue(runtime.Inspect(ctx, handle.ID())).Head
 	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, cause) {
 		t.Fatalf("failed acknowledgment lost its storage cause: %v", err)
 	}
@@ -671,7 +671,7 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, cause) || !errors.Is(err, ErrProcessNotActive) || !errors.As(err, &runtimeErr) {
 		t.Fatalf("stopped writer retry hid its admission failure: %v", err)
 	}
-	if after := controlValue(handle.Inspect(ctx)).Head; after != before || runtimeErr.After() != before {
+	if after := controlValue(runtime.Inspect(ctx, handle.ID())).Head; after != before || runtimeErr.After() != before {
 		t.Fatalf("failed admission advanced durable history: before=%d after=%d diagnostic=%d", before, after, runtimeErr.After())
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
@@ -841,7 +841,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	child := controlValue(owned.ID().Child(controlValue(ParseChildKey("child-0"))))
-	for entry, err := range owned.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, owned.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -885,7 +885,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 				if output, err := runtime.Run(ctx, program, 0); err != nil || output != 1 {
 					t.Fatalf("unauthorized operation=%d %v", output, err)
 				}
-				view := controlValue(owned.Inspect(ctx))
+				view := controlValue(runtime.Inspect(ctx, owned.ID()))
 				process, exists := view.Process(child)
 				if !exists || process.Status != StatusWaiting || process.Usage.AcceptedMessages != 0 {
 					t.Fatalf("foreign operation changed owned child: %+v", process)
@@ -960,7 +960,7 @@ func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	before := controlValue(handle.Inspect(ctx)).Head
+	before := controlValue(runtime.Inspect(ctx, handle.ID())).Head
 	for _, test := range []struct {
 		name  string
 		apply func() error
@@ -985,7 +985,7 @@ func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 			if err := test.apply(); err == nil {
 				t.Fatal("invalid answer admitted")
 			}
-			view := controlValue(handle.Inspect(ctx))
+			view := controlValue(runtime.Inspect(ctx, handle.ID()))
 			process, _ := view.Process(handle.ID())
 			if view.Head != before || len(process.Waits) != 1 || process.Usage.AcceptedMessages != 0 {
 				t.Fatal("invalid answer consumed the outstanding wait")
@@ -1030,7 +1030,7 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "stop during replay"}); err != nil {
 		t.Fatal(err)
 	}
-	process, found := controlValue(handle.Inspect(ctx)).Process(handle.ID())
+	process, found := controlValue(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 	if !found || process.Status != StatusDraining {
 		t.Fatalf("process exited while its replay was in flight: %+v", process)
 	}
@@ -1106,7 +1106,7 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
 	senderID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-1"))))
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

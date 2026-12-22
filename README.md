@@ -23,7 +23,7 @@ Each capability has one owning package and one public representation. Scope avoi
 | Numeric vector coordinates | `vector.Coordinates` from `core/vector`; `vectorstore.Narrow` for a store's native 32-bit coordinates | [Coordinate invariants](core/vector/doc.go) |
 | Embedded indexing and retrieval | `index.Writer.Write`, `vector.Encoder` from `rag/vector`; `vectorstore.Batch`, `vectorstore.Query` | [Native and hosted backends](vectorstores/README.md) |
 | Revision-bound RAG citations | Named ETL input, shared query encoding and prompt-admitted evidence | [Offline citation example](examples/rag/citations/main.go) |
-| External input and observation | `Handle.Inspect`, `Handle.Answer`, `Handle.Observe` | [Typed programs](agent/interaction/doc.go) |
+| External input and observation | `Handle.Answer`, `Runtime.Inspect`, `Runtime.Observe` | [Typed programs](agent/interaction/doc.go) |
 
 Start with ordinary calls when you only need model I/O. Managed execution records progress in an append-only log; `MemoryStore` keeps it only for the instance's lifetime, and durable storage and business transactions stay with the Host.
 

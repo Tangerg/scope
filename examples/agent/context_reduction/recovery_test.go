@@ -199,7 +199,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := restored.Inspect(ctx)
+	view, err := replacement.Inspect(ctx, restored.ID())
 	if err != nil {
 		t.Fatal(err)
 	}

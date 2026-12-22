@@ -55,9 +55,9 @@ func contractToolCall(name, arguments string) *chat.Response {
 	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: name, Arguments: arguments}))), FinishReason: chat.FinishReasonToolCalls}
 }
 
-func awaitContractRecord[O any](t *testing.T, ctx context.Context, handle *run.Handle[O], matches func(run.Record) bool) run.Entry {
+func awaitContractRecord(t *testing.T, ctx context.Context, runtime *run.Runtime, root run.ProcessID, matches func(run.Record) bool) run.Entry {
 	t.Helper()
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,15 +126,15 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			}
 			resolver.programs = []run.Program[run.Payload, run.Payload]{gate.Erase(), loser.Erase()}
 			handle := contractValue(runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input}))
-			unknown := awaitContractRecord(t, ctx, handle, func(record run.Record) bool {
+			unknown := awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
 				settled, ok := record.(run.EffectSettled)
 				return ok && settled.Outcome.Status() == run.SettlementStatusUnknown
 			}).Record.(run.EffectSettled)
-			awaitContractRecord(t, ctx, handle, func(record run.Record) bool {
+			awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
 				step, ok := record.(run.Stepped)
 				return ok && len(step.Transition.Waits()) > 0
 			})
-			view := contractValue(handle.Inspect(ctx))
+			view := contractValue(runtime.Inspect(ctx, handle.ID()))
 			for _, process := range view.Processes {
 				if process.Program == gate.ProgramRef() {
 					owner, ok := runtime.Process(process.ID)
@@ -146,7 +146,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 					}
 				}
 			}
-			awaitContractRecord(t, ctx, handle, func(record run.Record) bool {
+			awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
 				control, ok := record.(run.ChildCanceled)
 				return ok && control.Process == unknown.ID.Process
 			})

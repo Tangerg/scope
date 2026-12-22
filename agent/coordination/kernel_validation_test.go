@@ -123,7 +123,7 @@ func TestDeadlineReplaysAnInterruptedWait(t *testing.T) {
 		}
 		replacement := conformancetest.Runtime(t, run.Config{Store: store})
 		recovered := require(replacement.Recover(t.Context(), require(CompileDeadline(replacement.Compiler(), config)), handle.ID()))
-		process, _ := require(recovered.Inspect(t.Context())).Process(handle.ID())
+		process, _ := require(replacement.Inspect(t.Context(), recovered.ID())).Process(handle.ID())
 		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
 			t.Fatalf("local writer shutdown settled the wait: %+v", process.PendingEffects)
 		}

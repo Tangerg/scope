@@ -60,7 +60,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 		peer.await(t, ctx, expertCanceled)
-		awaitUnknown(t, ctx, root)
+		awaitUnknown(t, ctx, runtime, root.ID())
 		if _, err := root.Await(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +78,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		program := peerProgram(t, ctx, runtime.Compiler(), peer, true, expertDisconnectQuery)
 		root := startManagedBriefing(t, ctx, runtime, program)
 		peer.await(t, ctx, expertStarted)
-		awaitUnknown(t, ctx, root)
+		awaitUnknown(t, ctx, runtime, root.ID())
 		if result, err := peer.command.Wait(); err != nil || result.ExitCode != expertExitCode {
 			t.Fatalf("expert exit=%+v error=%v", result, err)
 		}
@@ -169,9 +169,9 @@ func startManagedBriefing(t *testing.T, ctx context.Context, runtime *agentrun.R
 	return root
 }
 
-func awaitUnknown(t *testing.T, ctx context.Context, root *agentrun.Handle[interaction.Output]) {
+func awaitUnknown(t *testing.T, ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID) {
 	t.Helper()
-	for entry, err := range root.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

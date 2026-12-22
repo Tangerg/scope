@@ -28,7 +28,7 @@ func checkStartRetry(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRecoveryWait(t, first)
+	waitForRecoveryWait(t, original, first.ID())
 	before := loadStoreLog(t, store, first.ID())
 	replacement, sameProgram := recoveryRuntime(t, store, definition, nil)
 	retry, err := replacement.Start(t.Context(), sameProgram, request)
@@ -65,7 +65,7 @@ func checkSignalReceiptRecovery(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRecoveryWait(t, handle)
+	waitForRecoveryWait(t, original, handle.ID())
 	if pauseErr := handle.Pause(t.Context(), "hold the answer for recovery"); pauseErr != nil {
 		t.Fatal(pauseErr)
 	}
@@ -263,7 +263,7 @@ func checkUnresolvedCancellation(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForUnknownSettlement(t, handle)
+	waitForUnknownSettlement(t, runtime, handle.ID())
 	if cancelErr := handle.Cancel(t.Context(), run.Cancellation{Target: handle.ID(), Reason: "stop with the external outcome unknown"}); cancelErr != nil {
 		t.Fatal(cancelErr)
 	}
@@ -272,7 +272,7 @@ func checkUnresolvedCancellation(t *testing.T, store run.Store) {
 		t.Fatalf("cancellation status=%s calls=%d error=%v", result.Termination().Status(), len(dispatcher.Requests()), err)
 	}
 	requireUnknownBeforeExit(t, loadStoreLog(t, store, handle.ID()))
-	inspection, err := handle.Inspect(t.Context())
+	inspection, err := runtime.Inspect(t.Context(), handle.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func checkCheckpointWait(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inspection, err := restored.Inspect(t.Context())
+	inspection, err := replacement.Inspect(t.Context(), restored.ID())
 	if err != nil {
 		t.Fatal(err)
 	}

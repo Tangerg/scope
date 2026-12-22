@@ -381,6 +381,51 @@ func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeSta
 	return nil
 }
 
+// Observe yields root's committed history after the given LSN, across writers
+// and recovery. A terminal tree may acquire later writer epochs without another
+// Exit, so the first pull fixes its committed head as this observation's
+// endpoint; further recovery cannot extend it. An active observation ends after
+// the snapshot containing the root's exit. Local commits wake readers; other
+// writers are polled, with each read starting after the last delivered position.
+func (r *Runtime) Observe(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
+	return func(yield func(Entry, error) bool) {
+		through, err := r.terminalHead(ctx, root, after)
+		if err != nil {
+			yield(Entry{}, err)
+			return
+		}
+		for entries, err := range r.follow(ctx, root, after, through) {
+			if err != nil {
+				yield(Entry{}, err)
+				return
+			}
+			for _, entry := range entries {
+				if err := ctx.Err(); err != nil {
+					yield(Entry{}, err)
+					return
+				}
+				if !yield(entry, nil) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func (r *Runtime) terminalHead(ctx context.Context, root ProcessID, position LSN) (LSN, error) {
+	state, err := r.committed(ctx, root)
+	if err != nil {
+		return 0, err
+	}
+	if position > state.head {
+		return 0, ErrCommitConflict
+	}
+	if state.rootProcess.exited() {
+		return state.head, nil
+	}
+	return 0, nil
+}
+
 func (r *Runtime) Close(ctx context.Context) error {
 	if r == nil {
 		return ErrInvalidConfig

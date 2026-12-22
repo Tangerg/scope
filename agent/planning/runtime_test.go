@@ -138,7 +138,7 @@ func TestPlanningWaitsForAnUncertainActionAcrossRecovery(t *testing.T) {
 	defer cancel()
 	handle := require(runtime.Start(ctx, compile(runtime.Compiler()), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
 	var unknown run.EffectID
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -33,7 +33,7 @@ func TestTreeUsageIncludesReapedChildren(t *testing.T) {
 	if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	inspection, err := handle.Inspect(t.Context())
+	inspection, err := runtime.Inspect(t.Context(), handle.ID())
 	if err != nil {
 		t.Fatal(err)
 	}

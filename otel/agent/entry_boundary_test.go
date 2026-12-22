@@ -23,7 +23,7 @@ func TestObservationRejectsInvalidRecordsBeforeProjection(t *testing.T) {
 			harness := newObserverHarness(t)
 			const after run.LSN = 7
 			entry := run.Entry{LSN: after + 1, Epoch: 1, Record: record}
-			cursor, observeErr := harness.observer.Consume(t.Context(), recordedSource{root, []run.Entry{entry}}, after)
+			cursor, observeErr := harness.observer.Consume(t.Context(), recordedSource{entry}, root, after)
 			if cursor != after || !errors.Is(observeErr, run.ErrInvalidLog) {
 				t.Errorf("invalid record advanced the cursor: cursor=%d error=%v", cursor, observeErr)
 			}
@@ -34,7 +34,7 @@ func TestObservationRejectsInvalidRecordsBeforeProjection(t *testing.T) {
 
 func TestObservationRejectsForeignTreeFactsBeforeProjection(t *testing.T) {
 	fixture := newObserverHarness(t)
-	handle, store := observedExecution(t, fixture)
+	_, handle, store := observedExecution(t, fixture)
 	log, _, err := store.Load(t.Context(), handle.ID())
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestObservationRejectsForeignTreeFactsBeforeProjection(t *testing.T) {
 			harness := newObserverHarness(t)
 			const after run.LSN = 7
 			entry := run.Entry{LSN: after + 1, Epoch: 1, Record: record}
-			cursor, observeErr := harness.observer.Consume(t.Context(), recordedSource{root, []run.Entry{entry}}, after)
+			cursor, observeErr := harness.observer.Consume(t.Context(), recordedSource{entry}, root, after)
 			if cursor != after || !errors.Is(observeErr, run.ErrInvalidLog) {
 				t.Errorf("foreign fact advanced the cursor: cursor=%d error=%v", cursor, observeErr)
 			}

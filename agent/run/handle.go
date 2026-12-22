@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"slices"
 	"time"
 )
@@ -40,10 +39,6 @@ func (h *Handle[O]) Writes(head TreeInspection) bool {
 	default:
 		return true
 	}
-}
-
-func (h *Handle[O]) Inspect(ctx context.Context) (TreeInspection, error) {
-	return h.runtime.Inspect(ctx, h.id.Root())
 }
 
 // DeliverSignals admits signals to this process as one batch. It reports true
@@ -272,51 +267,6 @@ func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
 		return false
 	})
 	return result, err
-}
-
-// Observe yields committed history after the given LSN and remains valid
-// across recovery. A terminal tree may acquire later writer epochs without
-// another Exit, so the first pull fixes its committed head as this
-// observation's endpoint; further recovery cannot extend it. An active observation ends after the snapshot
-// containing the root's exit. Local commits wake readers; other writers are
-// polled, with each read starting after the last delivered position.
-func (h *Handle[O]) Observe(ctx context.Context, after LSN) iter.Seq2[Entry, error] {
-	return func(yield func(Entry, error) bool) {
-		through, err := h.terminalHead(ctx, after)
-		if err != nil {
-			yield(Entry{}, err)
-			return
-		}
-		for entries, err := range h.runtime.follow(ctx, h.id.Root(), after, through) {
-			if err != nil {
-				yield(Entry{}, err)
-				return
-			}
-			for _, entry := range entries {
-				if err := ctx.Err(); err != nil {
-					yield(Entry{}, err)
-					return
-				}
-				if !yield(entry, nil) {
-					return
-				}
-			}
-		}
-	}
-}
-
-func (h *Handle[O]) terminalHead(ctx context.Context, position LSN) (LSN, error) {
-	state, err := h.runtime.committed(ctx, h.id.Root())
-	if err != nil {
-		return 0, err
-	}
-	if position > state.head {
-		return 0, ErrCommitConflict
-	}
-	if state.rootProcess.exited() {
-		return state.head, nil
-	}
-	return 0, nil
 }
 
 func (h *Handle[O]) request(ctx context.Context, process ProcessID, operation command) (commandResponse, error) {

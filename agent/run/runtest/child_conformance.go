@@ -113,7 +113,7 @@ func checkReapRecovery(t *testing.T, store run.Store) {
 	if _, awaitErr := recovered.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	inspection, err := recovered.Inspect(t.Context())
+	inspection, err := recoveredRuntime.Inspect(t.Context(), recovered.ID())
 	if err != nil {
 		t.Fatal(err)
 	}

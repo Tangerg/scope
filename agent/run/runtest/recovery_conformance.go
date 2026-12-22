@@ -146,10 +146,10 @@ func assertCutHead(t *testing.T, log run.Log, batch run.Batch, cut appendCut) {
 	}
 }
 
-func resolveRetainedUnknown(t *testing.T, recovered *run.Handle[run.Payload], root run.ProcessID) {
+func resolveRetainedUnknown(t *testing.T, runtime *run.Runtime, recovered *run.Handle[run.Payload], root run.ProcessID) {
 	t.Helper()
-	waitForUnknownSettlement(t, recovered)
-	inspection, err := recovered.Inspect(t.Context())
+	waitForUnknownSettlement(t, runtime, recovered.ID())
+	inspection, err := runtime.Inspect(t.Context(), recovered.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func recoverAfterCut(t *testing.T, store run.Store, definition *recoveryDefiniti
 		t.Fatal(err)
 	}
 	if crash.leavesUnknown() {
-		resolveRetainedUnknown(t, recovered, root)
+		resolveRetainedUnknown(t, recoveredRuntime, recovered, root)
 	}
 	result, err := recovered.Await(t.Context())
 	if err != nil || result.Termination().Status() != run.StatusCompleted {
@@ -288,9 +288,9 @@ func checkObservationRecovery(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRecoveryWait(t, handle)
+	waitForRecoveryWait(t, original, handle.ID())
 	before := loadStoreLog(t, store, handle.ID())
-	prefix := collectObserved(t, handle, 0, before.Head())
+	prefix := collectObserved(t, original, handle.ID(), 0, before.Head())
 	assertStoreEntries(t, prefix, before.Entries)
 	if closeErr := original.Close(t.Context()); closeErr != nil {
 		t.Fatal(closeErr)
@@ -307,7 +307,7 @@ func checkObservationRecovery(t *testing.T, store run.Store) {
 		t.Fatal(err)
 	}
 	after := loadStoreLog(t, store, handle.ID())
-	suffix := collectObserved(t, recovered, before.Head(), after.Head())
+	suffix := collectObserved(t, recoveredRuntime, recovered.ID(), before.Head(), after.Head())
 	assertStoreEntries(t, suffix, after.Entries[len(before.Entries):])
 }
 
@@ -318,7 +318,7 @@ func checkLocalWait(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRecoveryWait(t, handle)
+	waitForRecoveryWait(t, runtime, handle.ID())
 	if answerErr := handle.Answer(t.Context(), conformanceWaitKey(t), "answer"); answerErr != nil {
 		t.Fatal(answerErr)
 	}
@@ -364,28 +364,28 @@ func checkNondeterministicReplay(t *testing.T, store run.Store) {
 	}
 }
 
-func waitForUnknownSettlement(t *testing.T, handle *run.Handle[run.Payload]) {
+func waitForUnknownSettlement(t *testing.T, runtime *run.Runtime, root run.ProcessID) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		settled, ok := entry.Record.(run.EffectSettled)
-		if ok && settled.ID.Process == handle.ID() && settled.Outcome.Status() == run.SettlementStatusUnknown {
+		if ok && settled.ID.Process == root && settled.Outcome.Status() == run.SettlementStatusUnknown {
 			return
 		}
 	}
 	t.Fatal("unacknowledged effect did not receive a durable unknown outcome")
 }
 
-func collectObserved(t *testing.T, handle *run.Handle[run.Payload], after, through run.LSN) []run.Entry {
+func collectObserved(t *testing.T, runtime *run.Runtime, root run.ProcessID, after, through run.LSN) []run.Entry {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
 	var entries []run.Entry
-	for entry, err := range handle.Observe(ctx, after) {
+	for entry, err := range runtime.Observe(ctx, root, after) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,15 +397,15 @@ func collectObserved(t *testing.T, handle *run.Handle[run.Payload], after, throu
 	return entries
 }
 
-func waitForRecoveryWait(t *testing.T, handle *run.Handle[run.Payload]) {
+func waitForRecoveryWait(t *testing.T, runtime *run.Runtime, root run.ProcessID) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range runtime.Observe(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if step, ok := entry.Record.(run.Stepped); ok && step.Process == handle.ID() && len(step.Transition.Waits()) == 1 {
+		if step, ok := entry.Record.(run.Stepped); ok && step.Process == root && len(step.Transition.Waits()) == 1 {
 			return
 		}
 	}

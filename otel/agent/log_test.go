@@ -104,7 +104,7 @@ func (t testDispatcher) Dispatch(context.Context, run.EffectRequest, run.DeltaEm
 	return run.NewSettlement(run.SettlementStatusSucceeded, result)
 }
 
-func startObservedExecution(t *testing.T, h observerHarness, next run.Dispatcher) (*run.Handle[string], *run.MemoryStore) {
+func startObservedExecution(t *testing.T, h observerHarness, next run.Dispatcher) (*run.Runtime, *run.Handle[string], *run.MemoryStore) {
 	t.Helper()
 	store := run.NewMemoryStore()
 	runtime, err := run.New(t.Context(), run.Config{
@@ -135,11 +135,11 @@ func startObservedExecution(t *testing.T, h observerHarness, next run.Dispatcher
 	if err != nil {
 		t.Fatal(err)
 	}
-	return handle, store
+	return runtime, handle, store
 }
 
-func observedExecution(t *testing.T, h observerHarness) (*run.Handle[string], *run.MemoryStore) {
-	handle, store := startObservedExecution(t, h, testDispatcher{})
+func observedExecution(t *testing.T, h observerHarness) (*run.Runtime, *run.Handle[string], *run.MemoryStore) {
+	runtime, handle, store := startObservedExecution(t, h, testDispatcher{})
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -147,13 +147,13 @@ func observedExecution(t *testing.T, h observerHarness) (*run.Handle[string], *r
 	if err != nil || result.Termination().Status() != run.StatusCompleted {
 		t.Fatal(result, err)
 	}
-	return handle, store
+	return runtime, handle, store
 }
 
 func TestCommittedLogProjectsDurableLifecycleAndRedactsPayloads(t *testing.T) {
 	h := newObserverHarness(t)
-	handle, store := observedExecution(t, h)
-	cursor, err := h.observer.Consume(t.Context(), handle, 0)
+	runtime, handle, store := observedExecution(t, h)
+	cursor, err := h.observer.Consume(t.Context(), runtime, handle.ID(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,16 +213,11 @@ func TestCommittedLogProjectsDurableLifecycleAndRedactsPayloads(t *testing.T) {
 	}
 }
 
-type recordedSource struct {
-	root    run.ProcessID
-	entries []run.Entry
-}
+type recordedSource []run.Entry
 
-func (r recordedSource) ID() run.ProcessID { return r.root }
-
-func (r recordedSource) Observe(_ context.Context, after run.LSN) iter.Seq2[run.Entry, error] {
+func (r recordedSource) Observe(_ context.Context, _ run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
 	return func(yield func(run.Entry, error) bool) {
-		for _, entry := range r.entries {
+		for _, entry := range r {
 			if entry.LSN > after && !yield(entry, nil) {
 				return
 			}
@@ -232,7 +227,7 @@ func (r recordedSource) Observe(_ context.Context, after run.LSN) iter.Seq2[run.
 
 func TestObservationCursorResumesWithoutRepeatingRecords(t *testing.T) {
 	h := newObserverHarness(t)
-	handle, store := observedExecution(t, h)
+	_, handle, store := observedExecution(t, h)
 	log, _, err := store.Load(t.Context(), handle.ID())
 	if err != nil {
 		t.Fatal(err)
@@ -247,12 +242,12 @@ func TestObservationCursorResumesWithoutRepeatingRecords(t *testing.T) {
 	if cut == 0 {
 		t.Fatal("no Step declared an Effect")
 	}
-	after, err := h.observer.Consume(t.Context(), recordedSource{log.Root, log.Entries[:cut]}, 0)
+	after, err := h.observer.Consume(t.Context(), recordedSource(log.Entries[:cut]), log.Root, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	firstSpans := len(h.spans.Ended())
-	resumed, err := h.observer.Consume(t.Context(), recordedSource{log.Root, log.Entries}, after)
+	resumed, err := h.observer.Consume(t.Context(), recordedSource(log.Entries), log.Root, after)
 	if err != nil || resumed != log.Head() {
 		t.Fatal(resumed, err)
 	}
@@ -264,37 +259,32 @@ func TestObservationCursorResumesWithoutRepeatingRecords(t *testing.T) {
 func TestObservationRejectsNoncontiguousPositions(t *testing.T) {
 	h := newObserverHarness(t)
 	root, _ := run.ParseProcessID("root")
-	cursor, err := h.observer.Consume(t.Context(), recordedSource{root, []run.Entry{{LSN: 2, Epoch: 1, Record: run.Activated{}}}}, 0)
+	cursor, err := h.observer.Consume(t.Context(), recordedSource{{LSN: 2, Epoch: 1, Record: run.Activated{}}}, root, 0)
 	if cursor != 0 || !errors.Is(err, agentotel.ErrObservationSequence) {
 		t.Fatal(cursor, err)
 	}
 }
 
-type blockedSource struct {
-	root    run.ProcessID
-	entered chan struct{}
-}
+type blockedSource chan struct{}
 
-func (b blockedSource) ID() run.ProcessID { return b.root }
-
-func (b blockedSource) Observe(ctx context.Context, _ run.LSN) iter.Seq2[run.Entry, error] {
-	return func(yield func(run.Entry, error) bool) { close(b.entered); <-ctx.Done(); yield(run.Entry{}, ctx.Err()) }
+func (b blockedSource) Observe(ctx context.Context, _ run.ProcessID, _ run.LSN) iter.Seq2[run.Entry, error] {
+	return func(yield func(run.Entry, error) bool) { close(b); <-ctx.Done(); yield(run.Entry{}, ctx.Err()) }
 }
 
 func TestCloseCancelsAndJoinsReaders(t *testing.T) {
 	h := newObserverHarness(t)
 	root, _ := run.ParseProcessID("root")
-	source := blockedSource{root, make(chan struct{})}
+	source := make(blockedSource)
 	done := make(chan error, 1)
-	go func() { _, err := h.observer.Consume(t.Context(), source, 0); done <- err }()
-	<-source.entered
+	go func() { _, err := h.observer.Consume(t.Context(), source, root, 0); done <- err }()
+	<-source
 	if err := h.observer.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err := h.observer.Consume(t.Context(), recordedSource{root: root}, 0); !errors.Is(err, agentotel.ErrObservationClosed) {
+	if _, err := h.observer.Consume(t.Context(), recordedSource{}, root, 0); !errors.Is(err, agentotel.ErrObservationClosed) {
 		t.Fatal(err)
 	}
 }

@@ -153,7 +153,7 @@ func TestDispatchMiddlewareOutcomesAreAdmittedLikeADispatchers(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			lifecycleUnknown(t, ctx, handle)
-			process, found := controlValue(handle.Inspect(ctx)).Process(handle.ID())
+			process, found := controlValue(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 			if !found || len(process.PendingEffects) != 1 || calls.Load() != 0 {
 				t.Fatalf("middleware outcome was not left Unknown: %+v calls=%d", process, calls.Load())
 			}

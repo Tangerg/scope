@@ -101,7 +101,7 @@ func TestDispatchDefectsRemainUncertainUntilExplicitResolution(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			id := lifecycleUnknown(t, ctx, handle)
-			inspection := controlValue(handle.Inspect(ctx))
+			inspection := controlValue(runtime.Inspect(ctx, handle.ID()))
 			process, found := inspection.Process(handle.ID())
 			if !found || process.Status.Terminal() || len(process.PendingEffects) != 1 || process.Usage.AcceptedMessages != 0 {
 				t.Fatalf("uncertain dispatch invented a completion: %+v", process)
@@ -264,7 +264,7 @@ func TestWriterFailureJoinsOtherDispatchesWithoutInventingTheirOutcomes(t *testi
 	replacement := kernelRuntime(t, Config{Store: store})
 	recovered := controlValue(replacement.Recover(ctx, program, handle.ID()))
 	unknown := 0
-	for entry, err := range recovered.Observe(ctx, log.Head()) {
+	for entry, err := range replacement.Observe(ctx, recovered.ID(), log.Head()) {
 		if err != nil {
 			t.Fatal(err)
 		}

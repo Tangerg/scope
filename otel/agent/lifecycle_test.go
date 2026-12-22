@@ -19,9 +19,9 @@ import (
 func TestUnknownResolutionEndsOneLogicalEffectSpan(t *testing.T) {
 	h := newObserverHarness(t)
 	cause := errors.New("secret dispatch acknowledgment lost")
-	handle, _ := startObservedExecution(t, h, testDispatcher{err: cause})
+	runtime, handle, _ := startObservedExecution(t, h, testDispatcher{err: cause})
 	var unknown run.EffectSettled
-	for entry, err := range handle.Observe(t.Context(), 0) {
+	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +47,7 @@ func TestUnknownResolutionEndsOneLogicalEffectSpan(t *testing.T) {
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.observer.Consume(t.Context(), handle, 0); err != nil {
+	if _, err := h.observer.Consume(t.Context(), runtime, handle.ID(), 0); err != nil {
 		t.Fatal(err)
 	}
 	effects, uncertainties := 0, 0
@@ -75,9 +75,9 @@ func TestUnknownResolutionEndsOneLogicalEffectSpan(t *testing.T) {
 
 func TestExitEndsTheSpanOfAnEffectThatStayedUnknown(t *testing.T) {
 	h := newObserverHarness(t)
-	handle, _ := startObservedExecution(t, h, testDispatcher{err: errors.New("secret dispatch acknowledgment lost")})
+	runtime, handle, _ := startObservedExecution(t, h, testDispatcher{err: errors.New("secret dispatch acknowledgment lost")})
 	var unknown run.EffectSettled
-	for entry, err := range handle.Observe(t.Context(), 0) {
+	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,7 +92,7 @@ func TestExitEndsTheSpanOfAnEffectThatStayedUnknown(t *testing.T) {
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.observer.Consume(t.Context(), handle, 0); err != nil {
+	if _, err := h.observer.Consume(t.Context(), runtime, handle.ID(), 0); err != nil {
 		t.Fatal(err)
 	}
 	var effect, process sdktrace.ReadOnlySpan
@@ -145,7 +145,7 @@ func TestChildWaitProjectsParentageAndEveryMessageVariant(t *testing.T) {
 	}
 	var owner run.ProcessID
 	var wait run.WaitKey
-	for entry, err := range handle.Observe(t.Context(), 0) {
+	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +164,7 @@ func TestChildWaitProjectsParentageAndEveryMessageVariant(t *testing.T) {
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.observer.Consume(t.Context(), handle, 0); err != nil {
+	if _, err := h.observer.Consume(t.Context(), runtime, handle.ID(), 0); err != nil {
 		t.Fatal(err)
 	}
 	spans := h.spans.Ended()
@@ -226,7 +226,7 @@ func TestExecutionFailureProjectsOnlyItsStableClassification(t *testing.T) {
 	if err != nil || result.Termination().Status() != run.StatusFailed {
 		t.Fatal(result, err)
 	}
-	if _, err := h.observer.Consume(t.Context(), handle, 0); err != nil {
+	if _, err := h.observer.Consume(t.Context(), runtime, handle.ID(), 0); err != nil {
 		t.Fatal(err)
 	}
 	found := false

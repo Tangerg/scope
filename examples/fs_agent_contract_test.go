@@ -73,7 +73,7 @@ func TestFilesystemEditOutcomeThroughInteraction(t *testing.T) {
 			input := interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("edit"))}}
 			process := contractValue(runtime.Start(ctx, root, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "test", Key: startrand.Text()}, Input: input}))
 			if unknown {
-				committed := awaitContractRecord(t, ctx, process, func(record run.Record) bool {
+				committed := awaitContractRecord(t, ctx, runtime, process.ID(), func(record run.Record) bool {
 					settled, ok := record.(run.EffectSettled)
 					return ok && settled.Outcome.Status() == run.SettlementStatusUnknown
 				}).Record.(run.EffectSettled)
@@ -81,7 +81,7 @@ func TestFilesystemEditOutcomeThroughInteraction(t *testing.T) {
 					t.Fatal(err)
 				}
 				contractValue(process.Await(ctx))
-				view := contractValue(process.Inspect(ctx))
+				view := contractValue(runtime.Inspect(ctx, process.ID()))
 				owner, ok := view.Process(process.ID())
 				if !ok || len(owner.PendingEffects) != 1 || owner.PendingEffects[0].Request.ID() != committed.ID || owner.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
 					t.Fatal("cancel hid unknown filesystem work")
@@ -96,7 +96,7 @@ func TestFilesystemEditOutcomeThroughInteraction(t *testing.T) {
 				t.Fatalf("status=%s calls=%d", result.Termination().Status(), calls.Load())
 			}
 			if !unknown {
-				for _, owner := range contractValue(process.Inspect(ctx)).Processes {
+				for _, owner := range contractValue(runtime.Inspect(ctx, process.ID())).Processes {
 					if len(owner.PendingEffects) != 0 {
 						t.Fatal("terminal tree retained unresolved effects")
 					}

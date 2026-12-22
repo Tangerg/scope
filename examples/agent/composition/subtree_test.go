@@ -72,7 +72,7 @@ func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 	if output.Local != "RECOVER" || output.Model != "reconciled" || calls.Load() != 1 {
 		t.Fatalf("output=%+v calls=%d", output, calls.Load())
 	}
-	view := compositionValue(recovered.Inspect(t.Context()))
+	view := compositionValue(recoveredRuntime.Inspect(t.Context(), recovered.ID()))
 	if len(view.Processes) != 1 {
 		t.Fatal("completed children retained active state")
 	}

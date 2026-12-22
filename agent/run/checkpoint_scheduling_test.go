@@ -148,7 +148,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 					t.Fatalf("started %d fast Steps while a due checkpoint waited for its running sibling", got)
 				}
 				fastID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-1"))))
-				inspection := controlValue(handle.Inspect(ctx))
+				inspection := controlValue(runtime.Inspect(ctx, handle.ID()))
 				fastProcess, found := inspection.Process(fastID)
 				if !found || fastProcess.Usage != (Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 1}) || len(fastProcess.PendingEffects) != 0 {
 					t.Fatalf("checkpoint barrier blocked effect settlement: %+v", fastProcess)

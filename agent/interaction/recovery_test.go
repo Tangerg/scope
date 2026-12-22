@@ -201,7 +201,7 @@ func TestToolInputWaitRecoversWithoutRepeatingItsEffect(t *testing.T) {
 	}
 	restoredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
 	restored := mustValue(restoredRuntime.Recover(t.Context(), program, handle.ID()))
-	view := mustValue(restored.Inspect(t.Context()))
+	view := mustValue(restoredRuntime.Inspect(t.Context(), restored.ID()))
 	process, _ := view.Process(handle.ID())
 	if len(process.Waits) != 1 || process.Waits[0].Key != wait.WaitKey() || calls.Load() != 1 {
 		t.Fatal("recovery repeated the question effect or changed its identity")

@@ -33,10 +33,10 @@ func start[I, O any](t *testing.T, runtime *run.Runtime, program run.Program[I, 
 }
 
 // pendingUnknown waits for the tree to go idle and reports its only Unknown.
-func pendingUnknown[O any](t *testing.T, handle *run.Handle[O]) (run.EffectID, bool) {
+func pendingUnknown(t *testing.T, runtime *run.Runtime, root run.ProcessID) (run.EffectID, bool) {
 	t.Helper()
 	synctest.Wait()
-	process, _ := require(handle.Inspect(t.Context())).Process(handle.ID())
+	process, _ := require(runtime.Inspect(t.Context(), root)).Process(root)
 	for _, pending := range process.PendingEffects {
 		if pending.Outcome.Status() == run.SettlementStatusUnknown {
 			return pending.Request.ID(), true
@@ -105,7 +105,7 @@ func TestSafetyDecidesWhatAnErrorProves(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				runtime := conformancetest.Runtime(t, run.Config{})
 				handle := start(t, runtime, compile(runtime, test.safety, func(context.Context, operation.Request[int]) (int, error) { return 0, test.err }), 1)
-				if _, unknown := pendingUnknown(t, handle); unknown != (test.code == "") {
+				if _, unknown := pendingUnknown(t, runtime, handle.ID()); unknown != (test.code == "") {
 					t.Fatalf("unknown = %t", unknown)
 				}
 				if test.code == "" {
@@ -132,7 +132,7 @@ func TestOnlyARepeatableCallReplaysUnderItsIdentity(t *testing.T) {
 				}
 				return "accepted", nil
 			}), "order")
-			effect, _ := pendingUnknown(t, handle)
+			effect, _ := pendingUnknown(t, runtime, handle.ID())
 			err := handle.ReplayUnknownEffect(t.Context(), effect)
 			if safety == operation.AtMostOnce {
 				if !errors.Is(err, run.ErrEffectReplayForbidden) || len(attempts) != 1 {
@@ -163,7 +163,7 @@ func TestOutputContractHoldsForCallsAndHostResolutions(t *testing.T) {
 		handle := start(t, runtime, compile(runtime, operation.AtMostOnce, func(context.Context, operation.Request[int]) (level, error) {
 			return "undeclared", nil
 		}), 1)
-		effect, unknown := pendingUnknown(t, handle)
+		effect, unknown := pendingUnknown(t, runtime, handle.ID())
 		if !unknown {
 			t.Fatal("an executed call with an invalid output became a definite outcome")
 		}
@@ -218,7 +218,7 @@ func TestStoppedWriterSettlesOnlyWhatTheCallEstablished(t *testing.T) {
 				}
 				replacement := conformancetest.Runtime(t, run.Config{Store: store})
 				recovered := require(replacement.Recover(t.Context(), compile(replacement, operation.ReadOnly, read), handle.ID()))
-				effect, unknown := pendingUnknown(t, recovered)
+				effect, unknown := pendingUnknown(t, replacement, recovered.ID())
 				if unknown != test.repeated {
 					t.Fatalf("unknown = %t", unknown)
 				}
@@ -253,7 +253,7 @@ func TestCancelingAReadLeavesNothingUnknown(t *testing.T) {
 		if status := require(handle.Await(t.Context())).Termination().Status(); status != run.StatusCanceled {
 			t.Fatalf("status = %s", status)
 		}
-		if _, unknown := pendingUnknown(t, handle); unknown {
+		if _, unknown := pendingUnknown(t, runtime, handle.ID()); unknown {
 			t.Fatal("a canceled read left an outcome to reconcile")
 		}
 	})

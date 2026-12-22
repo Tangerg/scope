@@ -63,12 +63,12 @@ func TestExternalSignalCannotConsumeAReservedCompletionSlot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	view := controlValue(handle.Inspect(ctx))
+	view := controlValue(runtime.Inspect(ctx, handle.ID()))
 	before := view.Head
 	if accepted, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("extra")), Payload: controlValue(EncodePayload(2))}))); accepted || !errors.Is(err, ErrResourceLimitExceeded) {
 		t.Fatalf("reserved slot was stolen: accepted=%t error=%v", accepted, err)
 	}
-	if after := controlValue(handle.Inspect(ctx)); after.Head != before {
+	if after := controlValue(runtime.Inspect(ctx, handle.ID())); after.Head != before {
 		t.Fatal("rejected input advanced the durable log")
 	}
 	close(release)

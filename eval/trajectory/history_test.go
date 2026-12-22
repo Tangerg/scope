@@ -34,7 +34,7 @@ func TestHistoryRetainsTerminalRecoveryActivations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head, err := recovered.Inspect(t.Context())
+	head, err := replacement.Inspect(t.Context(), recovered.ID())
 	if err != nil || log.Head() != head.Head || !after.HistoryComplete() {
 		t.Fatalf("terminal recovery was not fully captured: log=%d head=%d complete=%t error=%v", log.Head(), head.Head, after.HistoryComplete(), err)
 	}

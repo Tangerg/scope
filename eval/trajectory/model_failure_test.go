@@ -203,7 +203,7 @@ func TestUnknownResolutionAndRecoveryRetainOneLogicalCallAndWholeHistory(t *test
 		t.Fatalf("history starts=%d settlements=%d epoch=%d", starts, settlements, full.Epoch())
 	}
 	cursor := oldLog.Head()
-	for entry, err := range handle.Observe(t.Context(), cursor) {
+	for entry, err := range runtime.Observe(t.Context(), handle.ID(), cursor) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -328,7 +328,7 @@ func TestNonExecutionCannotEraseWorkObservedBeforeResolution(t *testing.T) {
 			})
 			handle, runtime, _ := startInteraction(t, model, nil, run.NewMemoryStore())
 			pending := awaitUnknown(t, runtime, handle.ID())
-			before, inspectErr := handle.Inspect(t.Context())
+			before, inspectErr := runtime.Inspect(t.Context(), handle.ID())
 			if inspectErr != nil {
 				t.Fatal(inspectErr)
 			}
@@ -341,7 +341,7 @@ func TestNonExecutionCannotEraseWorkObservedBeforeResolution(t *testing.T) {
 				if !errors.Is(resolutionErr, interaction.ErrInvalidProtocol) {
 					t.Fatalf("contradictory resolution: %v", resolutionErr)
 				}
-				if after, err := handle.Inspect(t.Context()); err != nil || before.Head != after.Head {
+				if after, err := runtime.Inspect(t.Context(), handle.ID()); err != nil || before.Head != after.Head {
 					t.Fatalf("rejected resolution changed history: %d -> %d, %v", before.Head, after.Head, err)
 				}
 				if err := handle.ResolveUnknownEffect(t.Context(), pending.Request.ID(), investigatedFailure(t, interaction.FailureModelFailed)); err != nil {

@@ -42,11 +42,11 @@ type ObserverConfig struct {
 	MeterProvider  metric.MeterProvider
 }
 
-// LogSource deliberately exposes no control method: telemetry cannot advance
-// a Process, acknowledge an Effect, or acquire a writer epoch.
+// LogSource is the one read a [run.Runtime] offers an Observer. It exposes no
+// control: telemetry cannot advance a Process, acknowledge an Effect, or acquire
+// a writer epoch.
 type LogSource interface {
-	ID() run.ProcessID
-	Observe(context.Context, run.LSN) iter.Seq2[run.Entry, error]
+	Observe(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error]
 }
 
 type Observer struct {
@@ -65,15 +65,13 @@ func NewObserver(config ObserverConfig) (*Observer, error) {
 	return &Observer{tracer: instrument.TracerProvider(config.TracerProvider).Tracer(instrumentationName), instruments: instruments, readers: make(map[*logProjection]context.CancelFunc)}, nil
 }
 
-// Consume returns the last fully projected LSN, including on cancellation.
+// Consume projects the entries of root's tree after the given LSN, whichever
+// Runtime writes them. It returns the last fully projected LSN, including on
+// cancellation.
 // A resumed reader records only new facts; missing historical span starts are
 // not fabricated. The caller persists the cursor and owns reader scheduling.
-func (o *Observer) Consume(ctx context.Context, source LogSource, after run.LSN) (run.LSN, error) {
-	if o == nil || o.tracer == nil || lo.IsNil(source) {
-		return after, ErrInvalidConfig
-	}
-	root := source.ID()
-	if !root.IsRoot() {
+func (o *Observer) Consume(ctx context.Context, source LogSource, root run.ProcessID, after run.LSN) (run.LSN, error) {
+	if o == nil || o.tracer == nil || lo.IsNil(source) || !root.IsRoot() {
 		return after, ErrInvalidConfig
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -94,7 +92,7 @@ func (o *Observer) Consume(ctx context.Context, source LogSource, after run.LSN)
 		close(projection.done)
 		o.mu.Unlock()
 	}()
-	for entry, err := range source.Observe(ctx, after) {
+	for entry, err := range source.Observe(ctx, root, after) {
 		if err != nil {
 			return after, err
 		}

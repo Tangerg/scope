@@ -32,7 +32,7 @@ func TestReapedUnknownKeepsEvidenceWithoutDeltaStream(t *testing.T) {
 	if err := ch.Kill(ctx, "stop"); err != nil {
 		t.Fatal(err)
 	}
-	for entry, err := range handle.Observe(ctx, 0) {
+	for entry, err := range rt.Observe(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +40,7 @@ func TestReapedUnknownKeepsEvidenceWithoutDeltaStream(t *testing.T) {
 			break
 		}
 	}
-	root := controlValue(handle.Inspect(ctx)).Processes[0]
+	root := controlValue(rt.Inspect(ctx, handle.ID())).Processes[0]
 	if len(root.ReapedUnknown) != 1 || root.ReapedUnknown[0].Request.ID() != id {
 		t.Fatal("lost unknown outcome")
 	}

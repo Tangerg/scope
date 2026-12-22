@@ -273,7 +273,7 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	if result.Termination().Status() != StatusCompleted || calls.Load() != 0 {
 		t.Fatalf("recovered parent=%s, repeated child dispatches=%d", result.Termination().Status(), calls.Load())
 	}
-	final := controlValue(handle.Inspect(ctx))
+	final := controlValue(runtime.Inspect(ctx, handle.ID()))
 	parent, ok := final.Process(root)
 	if !ok || len(parent.ReapedUnknown) != 1 || parent.ReapedUnknown[0].Request.ID() != (EffectID{Process: child, Step: 1}) {
 		t.Fatalf("lost the interrupted child effect: %+v", parent.ReapedUnknown)

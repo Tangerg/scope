@@ -31,11 +31,11 @@ func TestFailedSettlementProjectsCanonicalClassificationWithoutDiagnostic(t *tes
 		t.Fatal(err)
 	}
 	h := newObserverHarness(t)
-	handle, _ := startObservedExecution(t, h, failedEffectDispatcher{outcome: outcome})
+	runtime, handle, _ := startObservedExecution(t, h, failedEffectDispatcher{outcome: outcome})
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.observer.Consume(t.Context(), handle, 0); err != nil {
+	if _, err := h.observer.Consume(t.Context(), runtime, handle.ID(), 0); err != nil {
 		t.Fatal(err)
 	}
 	found := false
