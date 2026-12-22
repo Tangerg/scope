@@ -3,7 +3,9 @@ package fs
 import (
 	"context"
 	"fmt"
-	"strconv"
+	"regexp"
+	"regexp/syntax"
+	"slices"
 
 	"github.com/Tangerg/scope/tools/internal/toolinput"
 
@@ -16,16 +18,15 @@ import (
 
 const grepToolName = "grep"
 
-// GrepRequest patterns use ripgrep syntax. Matches stay within a single line
-// unless Multiline is set.
+// GrepRequest patterns use the RE2 syntax of [regexp/syntax] and anchor to
+// lines. Matches stay within a single line unless Multiline is set.
 type GrepRequest struct {
-	Pattern  string `json:"pattern" jsonschema_description:"Regular expression in ripgrep syntax."`
+	Pattern  string `json:"pattern" jsonschema_description:"Regular expression in RE2 syntax. ^ and $ anchor lines."`
 	Path     string `json:"path,omitempty" jsonschema_description:"File or directory to search. Defaults to the workspace root."`
-	FileGlob string `json:"file_glob,omitempty" jsonschema_description:"Optional file filter glob, such as **/*.go."`
-	FileType string `json:"file_type,omitempty" jsonschema_description:"Optional ripgrep file type, such as go, ts, or rust."`
+	FileGlob string `json:"file_glob,omitempty" jsonschema_description:"Optional file filter glob, such as **/*.go or *.{ts,tsx}."`
 
 	IgnoreCase bool `json:"ignore_case,omitzero" jsonschema_description:"Case-insensitive search. Default false."`
-	Multiline  bool `json:"multiline,omitzero" jsonschema_description:"Allow patterns to span line breaks. Default false. Requires ripgrep."`
+	Multiline  bool `json:"multiline,omitzero" jsonschema_description:"Allow patterns to span line breaks. Default false."`
 
 	BeforeContextLines int `json:"before_context_lines,omitzero" jsonschema_description:"Lines to include before each match. Defaults to 0."`
 	AfterContextLines  int `json:"after_context_lines,omitzero" jsonschema_description:"Lines to include after each match. Defaults to 0."`
@@ -43,7 +44,10 @@ func (g GrepRequest) inputError() error {
 	if _, err := g.resultLimit(); err != nil {
 		return err
 	}
-	_, err := g.OutputMode.Normalize()
+	if _, err := g.OutputMode.Normalize(); err != nil {
+		return err
+	}
+	_, err := g.expression()
 	return err
 }
 
@@ -68,23 +72,74 @@ func (g GrepRequest) resultLimit() (int, error) {
 	return limit, nil
 }
 
-func (g GrepRequest) ripgrepArguments(mode GrepOutputMode) []string {
-	args := []string{"--json", "--no-config", "--no-follow"}
-	if mode == GrepOutputContent {
-		if g.BeforeContextLines > 0 {
-			args = append(args, "--before-context", strconv.Itoa(g.BeforeContextLines))
-		}
-		if g.AfterContextLines > 0 {
-			args = append(args, "--after-context", strconv.Itoa(g.AfterContextLines))
-		}
-	}
+func (g GrepRequest) expression() (*regexp.Regexp, error) {
+	flags := syntax.PerlX | syntax.UnicodeGroups
 	if g.IgnoreCase {
-		args = append(args, "--ignore-case")
+		flags |= syntax.FoldCase
 	}
 	if g.Multiline {
-		args = append(args, "--multiline", "--multiline-dotall")
+		flags |= syntax.ClassNL | syntax.DotNL
 	}
-	return append(args, "--regexp", g.Pattern, "--", "-")
+	tree, err := syntax.Parse(g.Pattern, flags)
+	if err != nil {
+		return nil, invalidInputf("invalid pattern: %v", err)
+	}
+	if err = g.anchorToLines(tree); err != nil {
+		return nil, err
+	}
+	expression, err := regexp.Compile(tree.String())
+	if err != nil {
+		return nil, invalidInputf("invalid pattern: %v", err)
+	}
+	return expression, nil
+}
+
+// A search resumes at a line start, where a text anchor would match again, so
+// every anchor belongs to a line. Without Multiline no node may consume a line
+// break, which keeps each match inside one line however the pattern is written.
+func (g GrepRequest) anchorToLines(node *syntax.Regexp) error {
+	switch node.Op {
+	case syntax.OpBeginText:
+		node.Op = syntax.OpBeginLine
+	case syntax.OpEndText:
+		node.Op = syntax.OpEndLine
+	case syntax.OpAnyChar:
+		if !g.Multiline {
+			node.Op = syntax.OpAnyCharNotNL
+		}
+	case syntax.OpCharClass:
+		if !g.Multiline {
+			node.Rune = withoutLineBreak(node.Rune)
+		}
+	case syntax.OpLiteral:
+		if !g.Multiline && slices.Contains(node.Rune, '\n') {
+			return invalidInputf("pattern contains a line break; set multiline to match across lines")
+		}
+	}
+	for _, child := range node.Sub {
+		if err := g.anchorToLines(child); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func withoutLineBreak(ranges []rune) []rune {
+	kept := make([]rune, 0, len(ranges)+2)
+	for bounds := range slices.Chunk(ranges, 2) {
+		low, high := bounds[0], bounds[1]
+		if low > '\n' || high < '\n' {
+			kept = append(kept, low, high)
+			continue
+		}
+		if low < '\n' {
+			kept = append(kept, low, '\n'-1)
+		}
+		if high > '\n' {
+			kept = append(kept, '\n'+1, high)
+		}
+	}
+	return kept
 }
 
 // Exactly one of Lines, Files, or Counts is populated according to OutputMode.
@@ -93,6 +148,8 @@ type GrepResponse struct {
 	Files     []string        `json:"files,omitempty"`
 	Counts    []GrepFileCount `json:"counts,omitempty"`
 	Truncated bool            `json:"truncated,omitzero"`
+	// SkippedFiles names text files too large to search, whose matches are unknown.
+	SkippedFiles []string `json:"skipped_files,omitempty"`
 }
 
 func NewGrepTool(executor Grepper) (toolcontract.Tool, error) {
@@ -103,7 +160,7 @@ func NewGrepTool(executor Grepper) (toolcontract.Tool, error) {
 		toolcontract.FuncConfig{
 			Effect: toolcontract.EffectSafe,
 			Name:   grepToolName,
-			Description: fmt.Sprintf("Search file contents with a ripgrep regular expression. Use this instead of running grep or rg through shell. "+
+			Description: fmt.Sprintf("Search file contents with a regular expression in RE2 syntax. Binary files never match. Use this instead of running grep or rg through shell. "+
 				"Set output_mode=files_with_matches when only file paths are needed; use count for per-file match counts. "+
 				"Set multiline=true only for patterns that span line breaks. Omit max_results to use the default limit of %d entries.", defaultGrepMaxResults),
 		},

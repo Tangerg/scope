@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	slashpath "path"
 	"path/filepath"
 	"sync"
@@ -32,9 +31,9 @@ const (
 // interpretation, so process environment changes cannot retarget a tool input.
 //
 //   - Glob uses the doublestar matcher and never follows directory symlinks.
-//   - Grep streams files opened through os.Root to ripgrep. It skips hidden
-//     entries and symlinks, uses doublestar path filters, and does not consult
-//     ignore files. Missing rg returns [ErrRipgrepUnavailable].
+//   - Grep matches the text Read would report. It skips hidden entries,
+//     symlinks and binary files, uses doublestar path filters, and does not
+//     consult ignore files. Text files over 32 MiB are named, not searched.
 //   - Mutations serialize within this executor and pin parent directories.
 //     Directory aliases are supported; leaf symlinks are rejected.
 //   - Read normalizes CRLF to LF and strips a UTF-8 BOM; Write and Edit
@@ -263,14 +262,6 @@ func (l *LocalExecutor) Edit(ctx context.Context, in EditRequest) (_ EditRespons
 }
 
 func (l *LocalExecutor) Grep(ctx context.Context, in GrepRequest) (_ GrepResponse, err error) {
-	maxResults, err := in.resultLimit()
-	if err != nil {
-		return GrepResponse{}, err
-	}
-	mode, err := in.OutputMode.Normalize()
-	if err != nil {
-		return GrepResponse{}, fmt.Errorf("fs.LocalExecutor.Grep: %w", err)
-	}
 	base, err := l.authorize(in.Path, true)
 	if err != nil {
 		return GrepResponse{}, err
@@ -282,6 +273,10 @@ func (l *LocalExecutor) Grep(ctx context.Context, in GrepRequest) (_ GrepRespons
 	defer func() {
 		err = errors.Join(err, root.Close())
 	}()
+	search, err := newGrepSearch(ctx, root, in)
+	if err != nil {
+		return GrepResponse{}, err
+	}
 	info, err := root.Stat(base)
 	if err != nil {
 		return GrepResponse{}, err
@@ -289,18 +284,10 @@ func (l *LocalExecutor) Grep(ctx context.Context, in GrepRequest) (_ GrepRespons
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return GrepResponse{}, fmt.Errorf("fs.LocalExecutor.Grep: %s: unsupported file mode %s", in.Path, info.Mode().Type())
 	}
-	executable, err := exec.LookPath(ripgrepExecutable)
-	if err != nil {
-		return GrepResponse{}, fmt.Errorf("fs.LocalExecutor.Grep: %w: %w", ErrRipgrepUnavailable, err)
-	}
-	search, err := newGrepSearch(ctx, root, executable, in, newRipgrepDecoder(mode, maxResults, grepOutputBudget))
-	if err != nil {
+	if err = errors.Join(search.run(base, info.IsDir()), ctx.Err()); err != nil {
 		return GrepResponse{}, fmt.Errorf("fs.LocalExecutor.Grep: %w", err)
 	}
-	if err = search.run(base, info.IsDir()); err != nil {
-		return GrepResponse{}, fmt.Errorf("fs.LocalExecutor.Grep: %w", err)
-	}
-	return search.decoder.response, nil
+	return search.response, nil
 }
 
 func (l *LocalExecutor) Glob(ctx context.Context, in GlobRequest) (_ GlobResponse, err error) {

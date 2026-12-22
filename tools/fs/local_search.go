@@ -18,10 +18,6 @@ const (
 	defaultGlobMaxResults = 100
 	maximumSearchResults  = 1000
 	maximumContextLines   = 20
-	// grepOutputBudget caps the raw ripgrep JSON one search collects, so an
-	// oversized match line cannot be decoded and accumulated whole. Charging wire
-	// bytes also accounts for JSON-escape inflation.
-	grepOutputBudget = 1 << 20
 )
 
 func searchResultLimit(requested, fallback int) (int, error) {

@@ -3,7 +3,6 @@ package fs
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,13 +12,6 @@ import (
 
 	"github.com/Tangerg/scope/tools/content"
 )
-
-func skipWithoutRipgrep(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("rg"); err != nil {
-		t.Skip("ripgrep not available")
-	}
-}
 
 func writeTemp(t *testing.T, dir, name, text string) string {
 	t.Helper()
@@ -438,7 +430,6 @@ func TestGrepOutputModeOwnsDefaultAndValidation(t *testing.T) {
 }
 
 func TestLocalExecutor_Grep_FilesWithMatches(t *testing.T) {
-	skipWithoutRipgrep(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "a.txt", "foo\n")
 	writeTemp(t, dir, "b.txt", "foo\nfoo\n")
@@ -459,7 +450,6 @@ func TestLocalExecutor_Grep_FilesWithMatches(t *testing.T) {
 }
 
 func TestLocalExecutor_Grep_Count(t *testing.T) {
-	skipWithoutRipgrep(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "a.txt", "foo\nbar\nfoo\n")
 	writeTemp(t, dir, "b.txt", "foo\n")
@@ -482,7 +472,6 @@ func TestLocalExecutor_Grep_Count(t *testing.T) {
 }
 
 func TestLocalExecutor_Grep_BoundsOversizeLine(t *testing.T) {
-	skipWithoutRipgrep(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "big.txt", "needle"+strings.Repeat("x", 2<<20)+"\n")
 	writeTemp(t, dir, "small.txt", "needle\n")
@@ -512,7 +501,6 @@ func TestLocalExecutor_Grep_InvalidMode(t *testing.T) {
 }
 
 func TestLocalExecutor_Grep_AsymmetricContext(t *testing.T) {
-	skipWithoutRipgrep(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "context.txt", "before two\nbefore one\nmatch\nafter one\nafter two\n")
 	executor := mustLocalExecutor(t, dir)
@@ -556,7 +544,6 @@ func TestLocalExecutor_Grep_AsymmetricContext(t *testing.T) {
 }
 
 func TestLocalExecutor_Grep_ReturnsStructuredContext(t *testing.T) {
-	skipWithoutRipgrep(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "with:colon.txt", "before\nmatch here\nafter\n")
 	out, err := mustLocalExecutor(t, dir).Grep(t.Context(), GrepRequest{
@@ -579,16 +566,7 @@ func TestLocalExecutor_Grep_ReturnsStructuredContext(t *testing.T) {
 	}
 }
 
-func TestLocalExecutor_GrepRequiresRipgrep(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	_, err := mustLocalExecutor(t, t.TempDir()).Grep(t.Context(), GrepRequest{Pattern: "match"})
-	if !errors.Is(err, ErrRipgrepUnavailable) {
-		t.Fatalf("Grep error = %v, want ErrRipgrepUnavailable", err)
-	}
-}
-
 func TestGrepRejectsInvalidFileGlobIndependentlyOfDirectoryContents(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
 	for _, contents := range []string{"empty", "file", "directory"} {
 		t.Run(contents, func(t *testing.T) {
 			root := t.TempDir()

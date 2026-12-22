@@ -190,7 +190,6 @@ func TestLocalExecutorRejectsSymlinkEscapes(t *testing.T) {
 }
 
 func TestLocalExecutorSearchSubtreeKeepsWorkspaceRelativePaths(t *testing.T) {
-	skipWithoutRipgrep(t)
 	rootPath := t.TempDir()
 	writeTemp(t, rootPath, "src/one.txt", "needle\n")
 	writeTemp(t, rootPath, "src/nested/two.txt", "needle\n")

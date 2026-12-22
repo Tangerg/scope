@@ -46,9 +46,6 @@ jobs:
             **/go.sum
       - name: Install check tools
         run: scripts/install-check-tools.sh
-      - name: Install ripgrep
-        if: matrix.module == 'tools'
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Checks
         env:
           MODULE: ${{ matrix.module }}
@@ -73,9 +70,7 @@ jobs:
             go.work.sum
             **/go.sum
       - name: Install check tools
-        run: |
-          brew install ripgrep
-          scripts/install-check-tools.sh
+        run: scripts/install-check-tools.sh
       - name: Process, filesystem, and shell contracts
         env:
           MODULE: tools

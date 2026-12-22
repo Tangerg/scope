@@ -230,7 +230,6 @@ func TestApplyPatchTool_HappyPath(t *testing.T) {
 }
 
 func TestGrepTool_ContentMode(t *testing.T) {
-	skipWithoutRipgrep(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "a.txt", "foo bar\n")
 	output, err := invokeTestTool(t.Context(), mustGrepTool(t, mustLocalExecutor(t, dir)), `{"pattern":"foo"}`)
@@ -247,7 +246,6 @@ func TestGrepTool_ContentMode(t *testing.T) {
 }
 
 func TestGrepTool_FilesWithMatchesMode(t *testing.T) {
-	skipWithoutRipgrep(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "a.txt", "foo\n")
 	writeTemp(t, dir, "b.txt", "bar\n")

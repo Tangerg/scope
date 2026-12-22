@@ -3,72 +3,96 @@ package fs
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"math"
+	"iter"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
+	"regexp"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/Tangerg/scope/tools/content"
+	"github.com/Tangerg/scope/tools/internal/contextreader"
 )
-
-type ripgrepEventType string
 
 const (
-	ripgrepExecutable                         = "rg"
-	ripgrepNoMatchesExitCode                  = 1
-	ripgrepEventBegin        ripgrepEventType = "begin"
-	ripgrepEventMatch        ripgrepEventType = "match"
-	ripgrepEventContext      ripgrepEventType = "context"
-	ripgrepEventEnd          ripgrepEventType = "end"
-	ripgrepEventSummary      ripgrepEventType = "summary"
+	// Matching holds one whole file in memory, so its size is bounded.
+	maximumGrepFileBytes = 32 << 20
+	// grepOutputBudget caps the line bytes one search returns, so an oversized
+	// line cannot fill the response.
+	grepOutputBudget = 1 << 20
+	// Files are searched a batch at a time. A batch bounds the work discarded
+	// once a response is full.
+	grepBatchFiles = 128
 )
 
+// grepSearch accumulates one bounded response. Files are matched concurrently
+// and admitted in walk order, so the response never depends on scheduling.
 type grepSearch struct {
-	ctx        context.Context
-	root       *os.Root
-	executable string
-	args       []string
-	filter     grepFileFilter
-	decoder    *ripgrepDecoder
+	ctx           context.Context
+	root          *os.Root
+	expression    *regexp.Regexp
+	glob          string
+	mode          GrepOutputMode
+	before, after int
+	limit         int
+	budget        int
+	response      GrepResponse
 }
 
-func newGrepSearch(ctx context.Context, root *os.Root, executable string, in GrepRequest, decoder *ripgrepDecoder) (grepSearch, error) {
-	filter, err := newGrepFileFilter(ctx, executable, in)
+func newGrepSearch(ctx context.Context, root *os.Root, in GrepRequest) (*grepSearch, error) {
+	limit, err := in.resultLimit()
 	if err != nil {
-		return grepSearch{}, err
+		return nil, err
 	}
-	args := in.ripgrepArguments(decoder.mode)
-	// An empty run rejects an invalid pattern even when no file is selected.
-	if err := runRipgrep(ctx, executable, args, strings.NewReader(""), newRipgrepDecoder(decoder.mode, 1, grepOutputBudget)); err != nil {
-		return grepSearch{}, err
+	mode, err := in.OutputMode.Normalize()
+	if err != nil {
+		return nil, err
 	}
-	return grepSearch{ctx: ctx, root: root, executable: executable, args: args, filter: filter, decoder: decoder}, nil
+	expression, err := in.expression()
+	if err != nil {
+		return nil, err
+	}
+	return &grepSearch{
+		ctx: ctx, root: root, expression: expression, glob: in.FileGlob, mode: mode,
+		before: in.BeforeContextLines, after: in.AfterContextLines, limit: limit, budget: grepOutputBudget,
+	}, nil
 }
 
-func (g grepSearch) run(base string, directory bool) error {
-	if !directory {
-		return g.file(base)
+func (g *grepSearch) run(base string, directory bool) error {
+	if directory {
+		return g.directory(filepath.ToSlash(base))
 	}
-	walkRoot := filepath.ToSlash(base)
-	return fs.WalkDir(globFilesystem{FS: g.root.FS(), ctx: g.ctx}, walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
+	path := filepath.ToSlash(base)
+	admitted, err := g.selects(path)
+	if err != nil || !admitted {
+		return err
+	}
+	found := g.file(path)
+	if found.err != nil {
+		return found.err
+	}
+	g.admit(path, found)
+	return nil
+}
+
+func (g *grepSearch) directory(base string) error {
+	batch := make([]string, 0, grepBatchFiles)
+	err := fs.WalkDir(globFilesystem{FS: g.root.FS(), ctx: g.ctx}, base, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if err := g.ctx.Err(); err != nil {
 			return err
 		}
-		if path != walkRoot && strings.HasPrefix(entry.Name(), ".") {
+		if path != base && strings.HasPrefix(entry.Name(), ".") {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -77,308 +101,215 @@ func (g grepSearch) run(base string, directory bool) error {
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		if err := g.file(filepath.FromSlash(path)); err != nil {
+		if admitted, err := g.selects(path); err != nil || !admitted {
 			return err
 		}
-		// Files are visited once, so a truncated response can admit nothing more.
-		if g.decoder.response.Truncated {
-			return fs.SkipAll
-		}
-		return nil
-	})
-}
-
-func (g grepSearch) file(path string) (err error) {
-	admitted, err := g.filter.admits(path)
-	if err != nil || !admitted {
-		return err
-	}
-	file, _, err := openRegularRootFile(g.ctx, g.root, path)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	g.decoder.sourcePath = filepath.ToSlash(path)
-	return runRipgrep(g.ctx, g.executable, g.args, file, g.decoder)
-}
-
-// runRipgrep feeds input to one ripgrep process and decodes its events into
-// decoder. Files arrive on stdin because only os.Root may resolve their paths.
-func runRipgrep(ctx context.Context, executable string, args []string, input io.Reader, decoder *ripgrepDecoder) (err error) {
-	defer func() {
-		if contextErr := ctx.Err(); contextErr != nil {
-			if !errors.Is(err, contextErr) {
-				err = errors.Join(err, contextErr)
-			}
-			if cause := context.Cause(ctx); !errors.Is(err, cause) {
-				err = errors.Join(err, cause)
-			}
-		}
-	}()
-	command := exec.CommandContext(ctx, executable, args...)
-	command.Stdin = input
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("open ripgrep output: %w", err)
-	}
-	if err := command.Start(); err != nil {
-		return fmt.Errorf("start ripgrep: %w", err)
-	}
-	if err := decoder.decode(stdout); err != nil {
-		// The decode error is the result; killing and reaping are cleanup.
-		_ = command.Process.Kill()
-		_ = command.Wait()
-		if errors.Is(err, errGrepOutputBudget) {
+		batch = append(batch, path)
+		if len(batch) < grepBatchFiles {
 			return nil
 		}
+		err := g.files(batch)
+		batch = batch[:0]
+		if err == nil && g.response.Truncated {
+			return fs.SkipAll
+		}
+		return err
+	})
+	if err != nil {
 		return err
 	}
-	waitErr := command.Wait()
-	if waitErr == nil {
-		return nil
-	}
-	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok && exitErr.ExitCode() == ripgrepNoMatchesExitCode {
-		return nil
-	}
-	if message := strings.TrimSpace(stderr.String()); message != "" {
-		return fmt.Errorf("%w: %s", waitErr, message)
-	}
-	return waitErr
+	return g.files(batch)
 }
 
-// grepFileFilter applies Glob and FileType before a file reaches ripgrep,
-// which sees only stdin and so cannot apply its own path filters.
-type grepFileFilter struct {
-	glob  string
-	types []string
-}
-
-func newGrepFileFilter(ctx context.Context, executable string, in GrepRequest) (grepFileFilter, error) {
-	filter := grepFileFilter{glob: in.FileGlob}
-	if in.FileType == "" {
-		return filter, nil
-	}
-	data, err := exec.CommandContext(ctx, executable, "--no-config", "--type-list").Output()
-	if err != nil {
-		return grepFileFilter{}, fmt.Errorf("read ripgrep file types: %w", err)
-	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if patterns, found := strings.CutPrefix(line, in.FileType+": "); found {
-			filter.types = strings.Split(patterns, ", ")
-			return filter, nil
-		}
-	}
-	return grepFileFilter{}, fmt.Errorf("fs.Grep: unknown file type %q", in.FileType)
-}
-
-// A glob without a separator matches the file name, as in ripgrep; otherwise
-// it matches the root-relative path.
-func (g grepFileFilter) admits(path string) (bool, error) {
-	if g.glob != "" {
-		candidate := filepath.ToSlash(path)
-		if !strings.Contains(g.glob, "/") {
-			candidate = filepath.Base(path)
-		}
-		matched, err := doublestar.Match(g.glob, candidate)
-		if err != nil || !matched {
-			return false, err
-		}
-	}
-	if len(g.types) == 0 {
-		return true, nil
-	}
-	name := filepath.Base(path)
-	return slices.ContainsFunc(g.types, func(pattern string) bool {
-		matched, _ := doublestar.Match(pattern, name)
-		return matched
-	}), nil
-}
-
-type ripgrepText struct {
-	Text  *string `json:"text"`
-	Bytes *string `json:"bytes"`
-}
-
-func (r ripgrepText) decode() (string, error) {
-	if r.Text != nil && r.Bytes != nil {
-		return "", errors.New("ripgrep text contains both text and bytes")
-	}
-	if r.Text != nil {
-		return *r.Text, nil
-	}
-	if r.Bytes == nil {
-		return "", errors.New("ripgrep text has no representation")
-	}
-	decoded, err := base64.StdEncoding.DecodeString(*r.Bytes)
-	if err != nil {
-		return "", fmt.Errorf("decode ripgrep bytes: %w", err)
-	}
-	return string(decoded), nil
-}
-
-type ripgrepEvent struct {
-	Type ripgrepEventType `json:"type"`
-	Data ripgrepEventData `json:"data"`
-}
-
-type ripgrepEventData struct {
-	Lines      ripgrepText `json:"lines"`
-	LineNumber uint64      `json:"line_number"`
-}
-
-func (r ripgrepEventData) line() (int, error) {
-	if r.LineNumber == 0 || r.LineNumber > uint64(math.MaxInt) {
-		return 0, fmt.Errorf("ripgrep event contains invalid line number %d", r.LineNumber)
-	}
-	return int(r.LineNumber), nil
-}
-
-var errGrepOutputBudget = errors.New("fs.Grep: output byte budget exceeded")
-
-// ripgrepDecoder accumulates one bounded response across per-file ripgrep runs.
-// ripgrep names stdin rather than the file, so sourcePath attributes each run's
-// events to the root-relative path being searched.
-type ripgrepDecoder struct {
-	sourcePath string
-	mode       GrepOutputMode
-	maxResults int
-	remaining  int
-	response   GrepResponse
-	files      map[string]int
-}
-
-func newRipgrepDecoder(mode GrepOutputMode, maxResults, outputBudget int) *ripgrepDecoder {
-	return &ripgrepDecoder{mode: mode, maxResults: maxResults, remaining: outputBudget, files: make(map[string]int)}
-}
-
-func (r *ripgrepDecoder) decode(reader io.Reader) error {
-	decoder := jsontext.NewDecoder(&budgetReader{reader: reader, decoder: r})
-	for {
-		var event ripgrepEvent
-		if err := jsonv2.UnmarshalDecode(decoder, &event); err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
+func (g *grepSearch) files(paths []string) error {
+	found := make([]fileMatches, len(paths))
+	var claimed atomic.Int64
+	var workers sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(paths)) {
+		workers.Go(func() {
+			for {
+				index := int(claimed.Add(1)) - 1
+				if index >= len(paths) {
+					return
+				}
+				found[index] = g.file(paths[index])
 			}
-			if errors.Is(err, errGrepOutputBudget) {
-				r.response.Truncated = true
-				return err
-			}
-			return fmt.Errorf("decode ripgrep event: %w", err)
+		})
+	}
+	workers.Wait()
+	for index, path := range paths {
+		if g.response.Truncated {
+			return nil
 		}
-		if err := r.accept(event); err != nil {
+		switch err := found[index].err; {
+		case err == nil:
+			g.admit(path, found[index])
+		case errors.Is(err, ErrBinaryFile):
+		case errors.Is(err, ErrFileTooLarge):
+			g.response.SkippedFiles = append(g.response.SkippedFiles, path)
+		default:
 			return err
 		}
 	}
-}
-
-// budgetReader trips the decode once a search has read its byte budget, so a
-// pathological match line stops mid-event instead of being materialized whole.
-type budgetReader struct {
-	reader  io.Reader
-	decoder *ripgrepDecoder
-}
-
-func (b *budgetReader) Read(p []byte) (int, error) {
-	if b.decoder.remaining <= 0 {
-		var probe [1]byte
-		n, err := b.reader.Read(probe[:])
-		if n > 0 {
-			return 0, errGrepOutputBudget
-		}
-		return 0, err
-	}
-	if len(p) > b.decoder.remaining {
-		p = p[:b.decoder.remaining]
-	}
-	n, err := b.reader.Read(p)
-	b.decoder.remaining -= n
-	return n, err
-}
-
-func (r *ripgrepDecoder) accept(event ripgrepEvent) error {
-	switch event.Type {
-	case ripgrepEventBegin, ripgrepEventEnd, ripgrepEventSummary:
-		return nil
-	case ripgrepEventMatch, ripgrepEventContext:
-		return r.acceptLine(event)
-	default:
-		return fmt.Errorf("unsupported ripgrep event type %q", event.Type)
-	}
-}
-
-func (r *ripgrepDecoder) acceptLine(event ripgrepEvent) error {
-	if r.sourcePath == "" {
-		return errors.New("ripgrep reported a line without a source file")
-	}
-	line, err := event.Data.line()
-	if err != nil {
-		return err
-	}
-	match := event.Type == ripgrepEventMatch
-	switch r.mode {
-	case GrepOutputFilesWithMatches:
-		if match {
-			r.addFile(r.sourcePath)
-		}
-		return nil
-	case GrepOutputCount:
-		if match {
-			r.addCount(r.sourcePath)
-		}
-		return nil
-	}
-
-	text, err := event.Data.Lines.decode()
-	if err != nil {
-		return fmt.Errorf("decode ripgrep line: %w", err)
-	}
-	kind := GrepLineContext
-	if match {
-		kind = GrepLineMatch
-	}
-	if line, terminated := strings.CutSuffix(text, "\n"); terminated {
-		text = strings.TrimSuffix(line, "\r")
-	}
-	r.addLine(GrepLine{
-		Path:    r.sourcePath,
-		Line:    line,
-		Content: content.New([]byte(text)),
-		Kind:    kind,
-	})
 	return nil
 }
 
-func (r *ripgrepDecoder) addLine(line GrepLine) {
-	if len(r.response.Lines) < r.maxResults {
-		r.response.Lines = append(r.response.Lines, line)
-		return
+// A glob without a separator matches the file name; otherwise it matches the
+// root-relative path.
+func (g *grepSearch) selects(path string) (bool, error) {
+	if g.glob == "" {
+		return true, nil
 	}
-	r.response.Truncated = true
+	if !strings.Contains(g.glob, "/") {
+		path = path[strings.LastIndexByte(path, '/')+1:]
+	}
+	return doublestar.Match(g.glob, path)
 }
 
-func (r *ripgrepDecoder) addFile(path string) {
-	if _, exists := r.files[path]; exists {
-		return
-	}
-	if len(r.response.Files) >= r.maxResults {
-		r.response.Truncated = true
-		return
-	}
-	r.files[path] = len(r.response.Files)
-	r.response.Files = append(r.response.Files, path)
+type fileMatches struct {
+	count int
+	lines []matchedLine
+	err   error
 }
 
-func (r *ripgrepDecoder) addCount(path string) {
-	if index, exists := r.files[path]; exists {
-		r.response.Counts[index].Count++
+type matchedLine struct {
+	number int
+	text   string
+	kind   GrepLineKind
+}
+
+func (g *grepSearch) file(path string) fileMatches {
+	text, err := g.read(path)
+	if err != nil {
+		return fileMatches{err: err}
+	}
+	if g.mode == GrepOutputContent {
+		lines := g.lines(text)
+		return fileMatches{count: len(lines), lines: lines}
+	}
+	var found fileMatches
+	for range g.matches(text) {
+		found.count++
+		if g.mode == GrepOutputFilesWithMatches {
+			break
+		}
+	}
+	return found
+}
+
+// Matching sees the text Read reports, so a pattern written against that text
+// also finds it in files that use CRLF or a BOM.
+func (g *grepSearch) read(path string) (_ string, err error) {
+	file, info, err := openListedRootFile(g.ctx, g.root, filepath.FromSlash(path))
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	var data bytes.Buffer
+	data.Grow(int(min(info.Size(), maximumGrepFileBytes)) + bytes.MinRead)
+	if _, err = data.ReadFrom(io.LimitReader(contextreader.New(g.ctx, file), maximumGrepFileBytes+1)); err != nil {
+		return "", err
+	}
+	if bytes.IndexByte(data.Bytes(), 0) >= 0 {
+		return "", fmt.Errorf("%w: %s", ErrBinaryFile, path)
+	}
+	if data.Len() > maximumGrepFileBytes {
+		return "", fmt.Errorf("%w: %s exceeds %d bytes", ErrFileTooLarge, path, maximumGrepFileBytes)
+	}
+	text, _, _ := normalizeText(data.Bytes())
+	return text, nil
+}
+
+// matches yields the range of the lines each match covers, without the final
+// line break. Several matches on one line yield it once.
+func (g *grepSearch) matches(text string) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		for start := 0; start < len(text); {
+			match := g.expression.FindStringIndex(text[start:])
+			if match == nil {
+				return
+			}
+			from, to := start+match[0], start+match[1]
+			// A final line break ends the last line; no empty line follows it.
+			if from == len(text) && text[from-1] == '\n' {
+				return
+			}
+			if to > from {
+				to--
+			}
+			from = strings.LastIndexByte(text[:from], '\n') + 1
+			if end := strings.IndexByte(text[to:], '\n'); end >= 0 {
+				to += end
+			} else {
+				to = len(text)
+			}
+			if !yield(from, to) {
+				return
+			}
+			start = to + 1
+		}
+	}
+}
+
+// lines collects matches with their context and stops once it holds more than
+// any response admits, which is what proves the response truncated.
+func (g *grepSearch) lines(text string) []matchedLine {
+	var found []matchedLine
+	var source []string
+	size, offset, line, reported := 0, 0, 0, 0
+	report := func(number int, text string, kind GrepLineKind) {
+		found = append(found, matchedLine{number: number + 1, text: text, kind: kind})
+		size += len(text)
+	}
+	surround := func(from, to int) {
+		for ; from < to; from++ {
+			report(from, source[from], GrepLineContext)
+			reported = from + 1
+		}
+	}
+	for from, to := range g.matches(text) {
+		line += strings.Count(text[offset:from], "\n")
+		offset = from
+		if source == nil {
+			source = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+		} else {
+			surround(reported, min(reported+g.after, line))
+		}
+		surround(max(reported, line-g.before), line)
+		report(line, text[from:to], GrepLineMatch)
+		reported = line + 1 + strings.Count(text[from:to], "\n")
+		if len(found) > g.limit || size > grepOutputBudget {
+			return found
+		}
+	}
+	if source != nil {
+		surround(reported, min(reported+g.after, len(source)))
+	}
+	return found
+}
+
+func (g *grepSearch) admit(path string, found fileMatches) {
+	if found.count == 0 {
 		return
 	}
-	if len(r.response.Counts) >= r.maxResults {
-		r.response.Truncated = true
-		return
+	switch g.mode {
+	case GrepOutputFilesWithMatches:
+		if g.response.Truncated = len(g.response.Files) == g.limit; !g.response.Truncated {
+			g.response.Files = append(g.response.Files, path)
+		}
+	case GrepOutputCount:
+		if g.response.Truncated = len(g.response.Counts) == g.limit; !g.response.Truncated {
+			g.response.Counts = append(g.response.Counts, GrepFileCount{Path: path, Count: found.count})
+		}
+	default:
+		for _, line := range found.lines {
+			if g.response.Truncated = len(g.response.Lines) == g.limit || len(line.text) > g.budget; g.response.Truncated {
+				return
+			}
+			g.budget -= len(line.text)
+			g.response.Lines = append(g.response.Lines, GrepLine{
+				Path: path, Line: line.number, Content: content.New([]byte(line.text)), Kind: line.kind,
+			})
+		}
 	}
-	r.files[path] = len(r.response.Counts)
-	r.response.Counts = append(r.response.Counts, GrepFileCount{Path: path, Count: 1})
 }

@@ -6,13 +6,12 @@ import (
 )
 
 var (
-	ErrNilExecutor        = errors.New("fs: executor must not be nil")
-	ErrInvalidRoot        = errors.New("fs: executor root is invalid")
-	ErrEmptyPath          = errors.New("fs: path must not be empty")
-	ErrInvalidInput       = errors.New("fs: operation input is invalid")
-	ErrPathOutsideRoot    = errors.New("fs: path is outside the executor root")
-	ErrEmptyPattern       = errors.New("fs: pattern must not be empty")
-	ErrRipgrepUnavailable = errors.New("fs: ripgrep is unavailable")
+	ErrNilExecutor     = errors.New("fs: executor must not be nil")
+	ErrInvalidRoot     = errors.New("fs: executor root is invalid")
+	ErrEmptyPath       = errors.New("fs: path must not be empty")
+	ErrInvalidInput    = errors.New("fs: operation input is invalid")
+	ErrPathOutsideRoot = errors.New("fs: path is outside the executor root")
+	ErrEmptyPattern    = errors.New("fs: pattern must not be empty")
 
 	// ErrMutationRejected proves that a write, edit, or patch stopped before
 	// changing any file or directory. Backends must not return it after commit

@@ -11,7 +11,6 @@
 # Required tools:
 #   go             — the version in go.work
 #   golangci-lint, govulncheck — scripts/install-check-tools.sh
-#   rg             — required by tools filesystem contracts
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
