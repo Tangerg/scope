@@ -245,7 +245,7 @@ func (e *execution) finishOrRetry(
 	return e.requestModel(turn, consumedMessages, nil)
 }
 
-// advanceRound opens the round's next batch in the Step that settled the
+// advanceRound opens the round's next window in the Step that settled the
 // previous one, so only a round with calls in flight outlives a Step.
 func (e *execution) advanceRound(ctx context.Context, turn run.Turn, round *toolCallRound, consumedMessages uint32) (run.Transition, error) {
 	if len(round.Results) == len(round.calls) {
@@ -256,8 +256,15 @@ func (e *execution) advanceRound(ctx context.Context, turn run.Turn, round *tool
 	if err != nil {
 		return run.Transition{}, err
 	}
-	round.Batch = callBatch{window: window}
 	e.state.ToolRound = round
+	if window[0].child != nil {
+		effects, err := round.startDelegates(ctx, turn.Process, window)
+		if err != nil {
+			return run.Transition{}, err
+		}
+		return run.Yield(consumedMessages, effects)
+	}
+	round.Batch = callBatch{window: window}
 	return e.scheduleCalls(ctx, turn, consumedMessages, nil)
 }
 
@@ -331,7 +338,8 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 		if err = ctx.Err(); err != nil {
 			return run.Transition{}, err
 		}
-		effect, declareErr := calls[len(batch.Invocations)].effect(e.definition.tools)
+		call := toolDispatchRequest{Call: *calls[len(batch.Invocations)].ToolCall}
+		effect, declareErr := call.effect(e.definition.tools)
 		if declareErr != nil {
 			return run.Transition{}, declareErr
 		}
@@ -347,7 +355,8 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 }
 
 func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	batch := &e.state.ToolRound.Batch
+	round := e.state.ToolRound
+	batch := &round.Batch
 	var effects []run.Effect
 	for offset, message := range turn.Messages.All {
 		switch value := message.(type) {
@@ -362,17 +371,9 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 			if failure.Valid() {
 				return run.Fail(uint32(offset+1), failure)
 			}
-		case run.Exit:
-			result, err := delegateCallResult(value.Termination)
-			if err != nil {
-				return run.Transition{}, err
-			}
-			if err = batch.report(turn.Process, value.Child, result); err != nil {
-				return run.Transition{}, err
-			}
-		case run.Rejection:
-			if err := batch.report(turn.Process, value.Child, rejectedDelegateStartResult(value.Failure)); err != nil {
-				return run.Transition{}, err
+		case run.Exit, run.Rejection:
+			if round.Delegates.Accept(message) < 0 {
+				return run.Transition{}, ErrInvalidProtocol
 			}
 		case run.Signal:
 			if !value.Wait().Valid() {
@@ -390,5 +391,20 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 			return run.Transition{}, ErrInvalidProtocol
 		}
 	}
-	return e.scheduleCalls(ctx, turn, uint32(turn.Messages.Len()), effects)
+	consumed := uint32(turn.Messages.Len())
+	if round.Delegates.Len() > 0 {
+		return e.followDelegates(ctx, turn, consumed)
+	}
+	return e.scheduleCalls(ctx, turn, consumed, effects)
+}
+
+func (e *execution) followDelegates(ctx context.Context, turn run.Turn, consumed uint32) (run.Transition, error) {
+	round := e.state.ToolRound
+	if round.Delegates.Open() > 0 {
+		return run.Yield(consumed, nil)
+	}
+	if err := round.finishDelegates(); err != nil {
+		return run.Transition{}, err
+	}
+	return e.advanceRound(ctx, turn, round, consumed)
 }

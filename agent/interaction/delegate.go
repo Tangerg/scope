@@ -64,30 +64,26 @@ func (d Delegate) validateResultOutput(output toolcontract.Output) error {
 	return err
 }
 
-// delegateCallResult is the result a terminated delegated child gives its call.
-func delegateCallResult(termination run.Termination) (toolCallResult, error) {
-	if termination.Status() != run.StatusCompleted {
-		return failedCallResult(delegateDiagnostic(child.Ended("child", termination))), nil
+// delegateResult is the result a delegated child gives its call by how it
+// ended, or by the refusal to start it.
+func delegateResult(delegated child.Invocation) (toolCallResult, error) {
+	if refusal := delegated.Rejection(); refusal.Valid() {
+		return rejectedCallResult(delegateDiagnostic("child start failed: " + refusal.String())), nil
 	}
-	// A validated Completed termination always carries Output.
-	output, _ := termination.Output()
-	toolOutput, err := toolcontract.NewJSONOutput(output.JSON())
+	termination := delegated.Termination()
+	output, completed := termination.Output()
+	if !completed {
+		return failedCallResult(toolcontract.NewTextOutput(delegateDiagnostic(child.Ended("child", termination)))), nil
+	}
+	result, err := toolcontract.NewJSONOutput(output.JSON())
 	if err != nil {
 		return toolCallResult{}, fmt.Errorf("%w: encode Delegate Tool output: %w", ErrInvalidExecutionState, err)
 	}
-	return succeededCallResult(toolOutput), nil
+	return succeededCallResult(result), nil
 }
 
-func delegateDiagnostic(diagnostic string) toolcontract.Output {
-	return toolcontract.NewTextOutput("delegated worker " + run.NormalizeDiagnostic(diagnostic))
-}
-
-// rejectedDelegateStartResult is shared by live execution and ProjectHistory so
-// both report the same model-visible refusal.
-func rejectedDelegateStartResult(failure run.Failure) toolCallResult {
-	result := failedCallResult(delegateDiagnostic("child start failed: " + failure.String()))
-	result.Disposition = ResultRejected
-	return result
+func delegateDiagnostic(diagnostic string) string {
+	return "delegated worker " + run.NormalizeDiagnostic(diagnostic)
 }
 
 func (d Delegate) childSpec(sequence uint64, call chat.ToolCall) (run.ChildSpec, error) {

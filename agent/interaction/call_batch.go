@@ -3,11 +3,11 @@ package interaction
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/Tangerg/scope/agent/run"
 )
 
+// callBatch runs one window of tool calls that may overlap.
 type callBatch struct {
 	// Only calls that have acquired an Effect own recovery state. The window
 	// is a view of the immutable proposal, rebuilt once when opening or restoring.
@@ -15,117 +15,62 @@ type callBatch struct {
 	window      []proposedCall
 }
 
-// A window holds either tool calls or delegate calls, never both.
-func (c callBatch) delegated() bool { return c.window[0].child != nil }
+func (c callBatch) limit(d *definition) int { return min(len(c.window), d.maxConcurrentToolCalls) }
 
-func (c callBatch) limit(d *definition) int {
-	if c.delegated() {
-		return len(c.window)
+// inPlace reports whether the call at index holds a reference scheduling could
+// have given it. The first Step fills the available slots in proposal order,
+// and later Steps fill freed ones in increasing order.
+func (c callBatch) inPlace(index, limit int) bool {
+	reference := c.Invocations[index].reference
+	if index < limit {
+		return reference.Step == c.Invocations[0].reference.Step && uint64(reference.Index) == uint64(index)
 	}
-	return min(len(c.window), d.maxConcurrentToolCalls)
+	return uint64(reference.Index) < uint64(limit) && c.Invocations[index-1].reference.Compare(reference) < 0
 }
 
-// The first Step fills the available slots in proposal order. Later Steps
-// can mix continuations with new declarations, still in increasing order.
-func (c callBatch) declared(position run.EffectPosition) (int, bool) {
-	if position.Step == c.Invocations[0].reference.Step {
-		index := int(position.Index)
-		return index, uint64(position.Index) < uint64(len(c.Invocations)) && c.Invocations[index].reference == position
-	}
-	return slices.BinarySearchFunc(c.Invocations, position, func(invocation callInvocation, target run.EffectPosition) int {
-		return invocation.reference.Compare(target)
-	})
-}
-
-// pending finds the tool call that awaits the settlement of position.
-func (c callBatch) pending(position run.EffectPosition) (int, bool) {
-	if c.delegated() {
-		return 0, false
-	}
-	if index, found := c.declared(position); found {
-		return index, c.Invocations[index].progress == nil
-	}
-	for index, invocation := range c.Invocations {
-		if resumed, ok := invocation.progress.(resumedCall); ok && resumed.position == position {
-			return index, true
-		}
-	}
-	return 0, false
-}
-
-// A continuation follows its own reference. It can collide only with another
-// continuation or a later reference. Only the former need separate storage.
+// validate proves that scheduling could have left this batch at point, and that
+// every outstanding Effect is awaited by exactly one of its calls.
 func (c callBatch) validate(ctx context.Context, definition *definition, point run.RestorePoint) error {
-	count, started := len(c.window), len(c.Invocations)
-	limit := c.limit(definition)
-	if started < limit || started > count {
+	limit, started := c.limit(definition), len(c.Invocations)
+	if started == 0 || started < limit || started > len(c.window) {
 		return ErrInvalidExecutionState
 	}
-	first := c.Invocations[0].reference
-	active, outstanding := started, 0
-	var continuations map[run.EffectPosition]bool
+	// A call owns its reference and the continuation that replaced it. The value
+	// tells which of them still awaits a settlement.
+	owned := make(map[run.EffectPosition]bool, started)
+	active, outstanding := 0, 0
 	for index, invocation := range c.Invocations {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		id := invocation.reference
-		if index < limit {
-			if id.Step != first.Step || uint64(id.Index) != uint64(index) {
-				return ErrInvalidExecutionState
-			}
-		} else if uint64(id.Index) >= uint64(limit) || c.Invocations[index-1].reference.Compare(id) >= 0 {
+		if !c.inPlace(index, limit) {
 			return ErrInvalidExecutionState
 		}
-		if _, claimed := continuations[id]; claimed {
-			return ErrInvalidExecutionState
+		if err := invocation.validate(definition, c.window[index].Name, limit); err != nil {
+			return fmt.Errorf("%w: call %d: %w", ErrInvalidExecutionState, index, err)
 		}
-		call := c.window[index]
-		var continued run.EffectPosition
-		var pending bool
-		switch progress := invocation.progress.(type) {
-		case nil:
-			if call.child == nil {
-				outstanding++
-			}
-		case *toolCallResult:
-			active--
-			if err := definition.validateCallResult(call.Name, *progress, ""); err != nil {
-				return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
-			}
-		case resumedCall:
-			if call.child != nil {
-				return ErrInvalidExecutionState
-			}
-			continued, pending = progress.position, true
+		if !invocation.done() {
+			active++
+		}
+		awaited := invocation.awaited()
+		if awaited.Valid() {
 			outstanding++
-		case *inputWait:
-			if call.child != nil || !progress.Request.Valid() {
-				return ErrInvalidExecutionState
-			}
-			continued = progress.Continuation
 		}
-		if continued.Valid() {
-			if _, claimed := continuations[continued]; claimed || continued.Step <= id.Step || uint64(continued.Index) >= uint64(limit) {
+		for _, position := range [...]run.EffectPosition{invocation.reference, invocation.continuation()} {
+			if _, taken := owned[position]; taken {
 				return ErrInvalidExecutionState
 			}
-			if continuations == nil {
-				continuations = make(map[run.EffectPosition]bool)
+			if position.Valid() {
+				owned[position] = position == awaited
 			}
-			continuations[continued] = pending
 		}
 	}
-	if active == 0 || active > limit || started < count && active < limit {
+	if active == 0 || active > limit || started < len(c.window) && active < limit {
 		return ErrInvalidExecutionState
 	}
-	// The kernel supplies each pending or delivered-but-unconsumed Effect
-	// exactly once, and none for a delegated child. Match by position,
-	// independently of delivery order.
 	for id := range point.Effects {
-		position := id.Position()
-		if !continuations[position] {
-			if _, awaited := c.pending(position); !awaited {
-				return ErrInvalidExecutionState
-			}
+		if !owned[id.Position()] {
+			return ErrInvalidExecutionState
 		}
 		outstanding--
 	}
@@ -153,27 +98,15 @@ func (c callBatch) obligations() (int, []run.Wait, error) {
 	return active, waits, nil
 }
 
+// settle gives a settlement to the one call that awaits it.
 func (c callBatch) settle(completion run.Completion, d *definition) (run.Failure, error) {
-	index, found := c.pending(completion.Effect.Position())
-	if !found {
-		return run.Failure{}, ErrInvalidProtocol
-	}
-	return c.Invocations[index].settle(*c.window[index].ToolCall, completion, d)
-}
-
-// report answers the open delegate call that started child under parent.
-func (c callBatch) report(parent, child run.ProcessID, result toolCallResult) error {
-	owner, _ := child.Parent()
-	key, _ := child.Key()
+	settled := completion.Effect.Position()
 	for index := range c.Invocations {
-		spec := c.window[index].child
-		if spec == nil || owner != parent || spec.Key != key || c.Invocations[index].progress != nil {
-			continue
+		if invocation := &c.Invocations[index]; invocation.awaited() == settled {
+			return invocation.settle(*c.window[index].ToolCall, completion, d)
 		}
-		c.Invocations[index].progress = &result
-		return nil
 	}
-	return ErrInvalidProtocol
+	return run.Failure{}, ErrInvalidProtocol
 }
 
 func (c callBatch) answer(signal run.Signal, next run.EffectID, tools toolManifest) (run.Effect, error) {

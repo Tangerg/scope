@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
@@ -326,8 +327,8 @@ func TestDelegateCallsAcceptOnlyTheirOwnOpenChildren(t *testing.T) {
 	named := func(parent run.ProcessID, call chat.ToolCall) run.ProcessID {
 		return mustValue(parent.Child(mustValue(DelegateChildKey(1, call))))
 	}
-	rejection := func(child run.ProcessID) run.Rejection {
-		return run.Rejection{Child: child, Failure: run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")}
+	rejection := func(id run.ProcessID) run.Rejection {
+		return run.Rejection{Child: id, Failure: run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")}
 	}
 	answered := rejection(named(started.Process, first))
 	for name, message := range map[string]run.Message{
@@ -355,46 +356,42 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 	definition := mustValue(newDefinition(Config{Name: "test.restore.children", Description: "Bind restored obligations to their declared calls.", Delegates: []Delegate{delegate}}))
 	firstCall := chat.ToolCall{ID: "first", Name: "worker", Arguments: `{"value":1}`}
 	secondCall := chat.ToolCall{ID: "second", Name: "worker", Arguments: `{"value":2}`}
-	firstRef, secondRef := testTurn(3).EffectID(0), testTurn(3).EffectID(1)
+	open := child.Open(run.ProcessID{})
 	base := func() executionRecord {
 		return recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: &toolCallRound{
-			Response: callResponse(firstCall, secondCall), Batch: callBatch{Invocations: []callInvocation{
-				{reference: firstRef.Position()},
-				{reference: secondRef.Position()},
-			}},
+			Response: callResponse(firstCall, secondCall), Delegates: child.NewGroup(open, open),
 		}})
 	}
 	if _, err := definition.Restore(t.Context(), recordPoint(base())); err != nil {
 		t.Fatal("valid open delegation was rejected", err)
 	}
-	if _, err := definition.Restore(t.Context(), recordPoint(base(), firstRef.Position())); !errors.Is(err, ErrInvalidExecutionState) {
+	start := testTurn(3).EffectID(0).Position()
+	if _, err := definition.Restore(t.Context(), recordPoint(base(), start)); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("a delegate call owned an outstanding Effect", err)
 	}
+	var wrongShape run.Termination
+	if err := jsonv2.Unmarshal([]byte(`{"output":"wrong child shape"}`), &wrongShape); err != nil {
+		t.Fatal(err)
+	}
+	refused := child.Rejected(run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused"))
 	for _, row := range []struct {
 		name   string
-		change func(*executionRecord)
+		change func(*toolCallRound)
 	}{
-		{"missing sibling from the declared launch", func(state *executionRecord) {
-			state.ToolRound.Batch.Invocations = state.ToolRound.Batch.Invocations[:1]
+		{"missing sibling from the declared launch", func(round *toolCallRound) { round.Delegates = child.NewGroup(open) }},
+		{"a child no call declared", func(round *toolCallRound) { round.Delegates = child.NewGroup(open, open, open) }},
+		{"every child answered", func(round *toolCallRound) { round.Delegates = child.NewGroup(refused, refused) }},
+		{"output violates the child contract", func(round *toolCallRound) { round.Delegates = child.NewGroup(child.Exited(wrongShape), open) }},
+		{"a Tool dispatch beside the children", func(round *toolCallRound) {
+			round.Batch = callBatch{Invocations: []callInvocation{{reference: start}}}
 		}},
-		{"tool continuation for delegate", func(state *executionRecord) {
-			state.ToolRound.Batch.Invocations[0].progress = resumedCall{position: testTurn(4).EffectID(0).Position()}
-		}},
-		{"child start index differs from call slot", func(state *executionRecord) {
-			changed := testTurn(3).EffectID(2)
-			state.ToolRound.Batch.Invocations[0] = callInvocation{reference: changed.Position()}
-		}},
-		{"spawns claim separate steps", func(state *executionRecord) {
-			changed := testTurn(4).EffectID(1)
-			state.ToolRound.Batch.Invocations[1] = callInvocation{reference: changed.Position()}
-		}},
-		{"successful result violates child output", func(state *executionRecord) {
-			state.ToolRound.Batch.Invocations[0] = callInvocation{reference: firstRef.Position(), progress: &toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: []byte(`"wrong child shape"`)}}}
+		{"a Tool dispatch instead of the children", func(round *toolCallRound) {
+			round.Batch, round.Delegates = callBatch{Invocations: []callInvocation{{reference: start}}}, child.Group{}
 		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			state := base()
-			row.change(&state)
+			row.change(state.ToolRound)
 			if _, err := definition.Restore(t.Context(), recordPoint(state)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored delegation acquired another call's ownership", err)
 			}

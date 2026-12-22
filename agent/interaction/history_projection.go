@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -85,28 +86,8 @@ func (h *HistoryProjection) ToolAttribution(effect run.EffectID) (ToolAttributio
 	if !ok {
 		return ToolAttribution{}, false
 	}
-	return ToolAttribution{
-		reference: call.reference(), modelEffect: call.round.model,
-		modelCallSequence: call.round.sequence, toolCallIndex: call.index, toolCall: call.toolCall(),
-	}, true
+	return call.attribution(), true
 }
-
-// ToolAttribution identifies the model call proposal a Tool Effect executes.
-type ToolAttribution struct {
-	reference         run.EffectID
-	modelEffect       run.EffectID
-	modelCallSequence uint64
-	toolCallIndex     uint32
-	toolCall          chat.ToolCall
-}
-
-// Reference is the Effect that first dispatched the call; a continuation of
-// the call shares it.
-func (t ToolAttribution) Reference() run.EffectID     { return t.reference }
-func (t ToolAttribution) ModelEffectID() run.EffectID { return t.modelEffect }
-func (t ToolAttribution) ModelCallSequence() uint64   { return t.modelCallSequence }
-func (t ToolAttribution) ToolCallIndex() uint32       { return t.toolCallIndex }
-func (t ToolAttribution) ToolCall() chat.ToolCall     { return t.toolCall }
 
 // projectedCall addresses one proposed call. Every continuation Effect of the
 // call resolves to the same address.
@@ -115,9 +96,24 @@ type projectedCall struct {
 	index uint32
 }
 
-func (p projectedCall) reference() run.EffectID       { return p.round.calls[p.index].reference }
-func (p projectedCall) toolCall() chat.ToolCall       { return p.round.calls[p.index].ToolCall }
 func (p projectedCall) settle(result *toolCallResult) { p.round.calls[p.index].result = result }
+
+// answer settles a delegated call as the live execution does.
+func (p projectedCall) answer(delegated child.Invocation) error {
+	result, err := delegateResult(delegated)
+	if err == nil {
+		p.settle(&result)
+	}
+	return err
+}
+
+func (p projectedCall) attribution() ToolAttribution {
+	call := p.round.calls[p.index]
+	return ToolAttribution{
+		reference: call.reference, modelEffect: p.round.model,
+		modelCallSequence: p.round.sequence, toolCallIndex: p.index, toolCall: call.ToolCall,
+	}
+}
 
 type historyFold struct {
 	interactions []run.ProgramRef
@@ -138,7 +134,7 @@ func (h *historyFold) apply(entry run.Entry, consumed run.Inbox) error {
 		delete(h.starts, id)
 		if call, found := h.view.calls[id]; found {
 			h.delegates[record.Process] = call
-			h.view.delegates = append(h.view.delegates, DelegateAttribution{reference: id, modelCallSequence: call.round.sequence, toolCallIndex: call.index, toolCall: call.toolCall(), processID: record.Process})
+			h.view.delegates = append(h.view.delegates, DelegateAttribution{ToolAttribution: call.attribution(), processID: record.Process})
 		}
 		return h.started(record.Process, record.Program, input)
 	case run.Stepped:
@@ -246,7 +242,7 @@ func (h *historyFold) settled(settled run.EffectSettled) error {
 	if _, start := h.starts[settled.ID]; start {
 		delete(h.starts, settled.ID)
 		if failure, failed := settled.Outcome.Failure(); called && failed {
-			call.settle(new(rejectedDelegateStartResult(failure)))
+			return call.answer(child.Rejected(failure))
 		}
 		return nil
 	}
@@ -285,12 +281,7 @@ func (h *historyFold) exited(exited run.Exited) error {
 		return nil
 	}
 	delete(h.delegates, exited.Process)
-	result, err := delegateCallResult(exited.Termination)
-	if err != nil {
-		return err
-	}
-	call.settle(&result)
-	return nil
+	return call.answer(child.Exited(exited.Termination))
 }
 
 // recordedProcess folds one Interaction into the conversation its log

@@ -11,13 +11,56 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// The reference alone awaits the answer to the original request: a tool's
-// settlement, or a delegated child's end. Progress replaces that obligation,
-// never the reference used to resume the call. All positions are relative to
-// the enclosing process.
+// The reference alone awaits the settlement of the original request. Progress
+// replaces that obligation, never the reference used to resume the call. All
+// positions are relative to the enclosing process.
 type callInvocation struct {
 	reference run.EffectPosition
 	progress  callProgress
+}
+
+// awaited is the Effect whose settlement advances the call, or zero when none
+// does: the call has its result or needs an answer first.
+func (c *callInvocation) awaited() run.EffectPosition {
+	if c.progress == nil {
+		return c.reference
+	}
+	if resumed, ok := c.progress.(resumedCall); ok {
+		return resumed.position
+	}
+	return run.EffectPosition{}
+}
+
+// continuation is the latest Effect that resumed the call, if any did.
+func (c *callInvocation) continuation() run.EffectPosition {
+	switch progress := c.progress.(type) {
+	case resumedCall:
+		return progress.position
+	case *inputWait:
+		return progress.Continuation
+	default:
+		return run.EffectPosition{}
+	}
+}
+
+func (c *callInvocation) done() bool {
+	_, done := c.progress.(*toolCallResult)
+	return done
+}
+
+func (c *callInvocation) validate(definition *definition, name string, limit int) error {
+	if continued := c.continuation(); continued.Valid() && (continued.Step <= c.reference.Step || uint64(continued.Index) >= uint64(limit)) {
+		return ErrInvalidProtocol
+	}
+	switch progress := c.progress.(type) {
+	case *toolCallResult:
+		return definition.validateCallResult(name, *progress, "")
+	case *inputWait:
+		if !progress.Request.Valid() {
+			return tool.ErrInvalidInputRequest
+		}
+	}
+	return nil
 }
 
 type callProgress interface{ callProgress() }
