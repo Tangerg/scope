@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/session
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.81.0
-	github.com/Tangerg/scope/jsonschema v0.81.0
+	github.com/Tangerg/scope/core v0.82.0
+	github.com/Tangerg/scope/jsonschema v0.82.0
 	github.com/samber/lo v1.53.0
 )
 
