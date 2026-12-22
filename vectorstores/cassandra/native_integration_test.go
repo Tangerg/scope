@@ -299,7 +299,7 @@ func TestNativeCASPreservesConcurrentReplacement(t *testing.T) {
 	}
 }
 
-func TestNativeScanScoresOnlyMatchingRows(t *testing.T) {
+func TestNativeScanScoresRowsInOneStatement(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
 	nativeIndex(t, store,
@@ -307,10 +307,10 @@ func TestNativeScanScoresOnlyMatchingRows(t *testing.T) {
 		&document.Document{ID: "other-a", Text: "far"},
 		&document.Document{ID: "other-b", Text: "query"},
 	)
-	calls := 0
+	var scans []string
 	f.beforeQuery = func(statement string, _ []any) {
-		if strings.HasPrefix(statement, "SELECT similarity_") {
-			calls++
+		if strings.Contains(statement, " FROM "+f.table()) && strings.HasPrefix(statement, "SELECT ") {
+			scans = append(scans, statement)
 		}
 	}
 	predicate := filter.EQ("tag", "selected")
@@ -319,43 +319,18 @@ func TestNativeScanScoresOnlyMatchingRows(t *testing.T) {
 	if first, ok := response.First(); err != nil || !ok || len(response.Results) != 1 || first.Document.ID != "match" {
 		t.Fatalf("scan response=%v error=%v", response, err)
 	}
-	if calls != 2 {
-		t.Errorf("expected the query's admission and one native score, got %d similarity calls", calls)
+	if len(scans) != 1 || !strings.Contains(scans[0], "similarity_cosine(") {
+		t.Errorf("query scanned with %q", scans)
 	}
-	calls = 0
+	scans = nil
 	if err := store.DeleteMatching(t.Context(), predicate, fixtureBudget); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 0 {
-		t.Errorf("predicate deletion made %d similarity calls", calls)
+	if len(scans) != 1 || strings.Contains(scans[0], "similarity_") || strings.Contains(scans[0], "embedding") {
+		t.Errorf("predicate deletion scanned with %q", scans)
 	}
 	if remaining := f.ids(t); len(remaining) != 2 || slices.Contains(remaining, "match") {
 		t.Fatalf("predicate deletion left %v", remaining)
-	}
-}
-
-func TestNativeSearchUsesCapturedVectorsAndMetadata(t *testing.T) {
-	f := newNativeFixture(t)
-	store := f.store(t, SimilarityCosine)
-	nativeIndex(t, store, &document.Document{ID: "same", Text: "query", Metadata: modeltest.Metadata(t, map[string]string{"value": "before"})})
-	// The scan captures the row before scoring. Replace the source after the
-	// iterator has read it, at the final scalar similarity call.
-	f.beforeQuery = func(statement string, values []any) {
-		if strings.HasPrefix(statement, "SELECT similarity_") && !slices.Equal(values[0].([]float32), values[1].([]float32)) {
-			f.beforeQuery = nil
-			if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "same", Text: "far", Metadata: modeltest.Metadata(t, map[string]string{"value": "after"})}})); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	query := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("big query")}
-	response, err := store.QueryByScan(t.Context(), query, fixtureBudget)
-	if first, ok := response.First(); err != nil || !ok || first.Document.Text != "query" || first.Score != 1 || string(first.Document.Metadata.Raw("value")) != `"before"` {
-		t.Fatalf("captured: %v %v", response, err)
-	}
-	response, err = store.QueryByScan(t.Context(), query, fixtureBudget)
-	if first, ok := response.First(); err != nil || !ok || first.Score != .5 || first.Document.Text != "far" {
-		t.Fatalf("current response=%v err=%v", response, err)
 	}
 }
 

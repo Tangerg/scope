@@ -313,11 +313,7 @@ func TestNativeStrictStoredSchema(t *testing.T) {
 	store := f.store(t, SimilarityCosine)
 	for _, mutation := range []string{
 		"SET n.`metadata.value` = 'old' REMOVE n.metadata",
-		"SET n.foreign = true",
 		"SET n.metadata = '{\"value\":1,\"value\":2}'",
-		"SET n.embedding = [0.0,0.0]",
-		"SET n.embedding = [1,0]",
-		"REMOVE n.text",
 	} {
 		t.Run(mutation, func(t *testing.T) {
 			f.clear(t)
@@ -367,37 +363,6 @@ func TestNativeIndexRollsBackLateConstraintFailure(t *testing.T) {
 	}
 }
 
-func TestNativeSearchUsesCapturedDocumentAndVector(t *testing.T) {
-	f := newNativeFixture(t)
-	store := f.store(t, SimilarityCosine)
-	nativeIndex(t, store, &document.Document{ID: "captured", Text: "query", Metadata: modeltest.Metadata(t, map[string]string{"value": "before"})})
-	meter, err := fixtureBudget.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer meter.Close()
-	value, err := store.transact(t.Context(), native.AccessModeRead, func(tx native.ManagedTransaction) (any, error) {
-		return store.selectNodes(t.Context(), tx, filter.Predicate{}, false, meter, 1001)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	node := value.([]*storedNode)[0]
-	if _, err = f.query(t.Context(), "MATCH (n:"+quoteIdentifier(f.label)+") SET n.text = 'far', n.embedding = [0.0,1.0], n.metadata = $after", map[string]any{"after": `{"value":"after"}`}); err != nil {
-		t.Fatal(err)
-	}
-	scored, err := store.transact(t.Context(), native.AccessModeRead, func(tx native.ManagedTransaction) (any, error) {
-		return store.scoreVectors(t.Context(), tx, [][]float64{node.vector}, []float64{1, 0})
-	})
-	if err != nil || scored.([]vectorstore.Score)[0] != 1 || node.document.Text != "query" || string(node.document.Metadata.Raw("value")) != `"before"` {
-		t.Fatal("captured source changed", err)
-	}
-	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")}, fixtureBudget)
-	if first, ok := response.First(); err != nil || !ok || first.Score != 0.5 || first.Document.Text != "far" {
-		t.Fatalf("current result=%v err=%v", response, err)
-	}
-}
-
 func TestNativeDeletePreflightRetainsNodeLock(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
@@ -413,12 +378,12 @@ func TestNativeDeletePreflightRetainsNodeLock(t *testing.T) {
 				return nil, err
 			}
 			defer meter.Close()
-			nodes, err := store.selectNodes(t.Context(), tx, filter.Predicate{}, true, meter, 1001)
+			handles, err := store.lockedMatches(tx, meter, filter.Predicate{}, 1001)
 			if err != nil {
 				return nil, err
 			}
-			if len(nodes) != 1 {
-				return nil, fmt.Errorf("got %d locked nodes", len(nodes))
+			if len(handles) != 1 {
+				return nil, fmt.Errorf("got %d locked nodes", len(handles))
 			}
 			close(selected)
 			select {

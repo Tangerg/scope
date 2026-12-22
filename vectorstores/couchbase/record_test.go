@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
-	"slices"
 	"strings"
 	"testing"
 
@@ -36,15 +35,15 @@ func TestStoredRecordRoundTrip(t *testing.T) {
 		if err != nil || encoded != string(want) {
 			t.Fatalf("encoded fact changed: %s, %v", encoded, err)
 		}
-		row, err := jsonv2.Marshal(struct {
-			ID     string          `json:"id"`
-			CAS    uint64          `json:"cas"`
-			Record json.RawMessage `json:"record"`
-		}{"id\x00 ", 1791183817835020288, body})
+		raw, err := jsonv2.Marshal(scannedRow{ID: "id\x00 ", Metadata: encoded, Content: "text", CAS: 1791183817835020288})
 		if err != nil {
 			t.Fatal(err)
 		}
-		candidate, err := decodeStoredRow(row, vectorPolicy{dimensions: 2, similarity: SimilarityCosine})
+		row, err := decodeScannedRow(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := row.document()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -52,26 +51,25 @@ func TestStoredRecordRoundTrip(t *testing.T) {
 		if err := jsonv2.Unmarshal(want, &projected); err != nil {
 			t.Fatal(err)
 		}
-		if candidate.document.ID != "id\x00 " || candidate.document.Text != "text" || uint64(candidate.cas) != 1791183817835020288 || !slices.Equal(candidate.embedding, []float64{1, 0}) || !candidate.document.Metadata.Equal(projected) {
-			t.Fatalf("projection changed: %+v", candidate)
+		if doc.ID != "id\x00 " || doc.Text != "text" || row.CAS != 1791183817835020288 || !doc.Metadata.Equal(projected) {
+			t.Fatalf("projection changed: %+v, CAS %d", doc, row.CAS)
 		}
 	}
 }
 
 func TestStoredRecordRejectsInvalidAndObsoleteFormats(t *testing.T) {
 	for _, raw := range []string{
-		`null`, `{}`, `{"id":"key","cas":1,"record":{"id":"other","content":"text","metadata":"{}","embedding":[1,0]}}`,
-		`{"id":"key","cas":1,"record":{"content":"text","metadata":{},"embedding":[1,0]}}`,
-		`{"id":"key","cas":1,"record":{"content":"text","metadata":"not JSON","embedding":[1,0]}}`,
-		`{"id":"key","cas":0,"record":{"content":"text","metadata":"{}","embedding":[1,0]}}`,
-		`{"id":"","cas":1,"record":{"content":"text","metadata":"{}","embedding":[1,0]}}`,
-		`{"id":"key","cas":1,"record":{"content":"","metadata":"{}","embedding":[1,0]}}`,
-		`{"id":"key","cas":1,"record":{"content":"text","metadata":"{}","embedding":[]}}`,
-		`{"id":"key","cas":1,"record":{"content":"text","metadata":"{}","embedding":[null,0]}}`,
-		`{"id":"key","cas":1,"record":{"content":"text","metadata":"{}","embedding":[1e400,0]}}`,
-		`{"id":"key","cas":1,"record":{"content":"text","embedding":[1,0]}}`,
+		`null`, `{}`,
+		`{"id":"key","content":"text","metadata":{},"distance":0}`,
+		`{"id":"key","content":"text","metadata":"not JSON","distance":0}`,
+		`{"id":"key","content":"text","distance":0}`,
+		`{"id":"key","content":"text","metadata":"{}","distance":0,"embedding":[1,0]}`,
 	} {
-		if _, err := decodeStoredRow([]byte(raw), vectorPolicy{dimensions: 2, similarity: SimilarityCosine}); err == nil {
+		row, err := decodeScannedRow([]byte(raw))
+		if err == nil {
+			_, err = row.document()
+		}
+		if err == nil {
 			t.Fatalf("accepted invalid record %s", raw)
 		}
 	}

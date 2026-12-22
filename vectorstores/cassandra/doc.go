@@ -8,8 +8,10 @@
 // rejects a table whose comment does not declare this protocol. Upsert inserts or
 // replaces each row conditionally and never retries a row deleted in between.
 //
-// The table has no vector index. QueryByScan and DeleteMatching charge each row's
-// ID, content, metadata JSON, and float32 vector, with no collection snapshot.
-// Conditional deletion compares the captured columns, so it cannot delete a
-// replacement. DeleteIDs succeeds for missing IDs.
+// The table has no vector index. QueryByScan has Cassandra score every row in the
+// scanning statement and charges each row's ID, metadata JSON, and content;
+// DeleteMatching reads and charges only IDs and metadata. Neither has a
+// collection snapshot. Conditional deletion compares the metadata the predicate
+// evaluated, so it cannot delete a row whose metadata was since replaced.
+// DeleteIDs succeeds for missing IDs.
 package cassandra

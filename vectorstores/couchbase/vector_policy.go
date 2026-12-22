@@ -38,17 +38,14 @@ type vectorPolicy struct {
 	similarity Similarity
 }
 
-func (v vectorPolicy) validate(values []float64) error {
-	if len(values) != v.dimensions {
-		return fmt.Errorf("couchbase: %w: expected %d coordinates, got %d", vectorstore.ErrInvalidRequest, v.dimensions, len(values))
-	}
-	if err := corevector.Coordinates[float64](values).Validate(); err != nil {
-		return fmt.Errorf("couchbase: %w: %w", vectorstore.ErrInvalidRequest, err)
+// admit rejects request coordinates VECTOR_DISTANCE would answer with NULL.
+func (v vectorPolicy) admit(values corevector.Coordinates[float64]) error {
+	if err := vectorstore.RequireWidth(values, v.dimensions); err != nil {
+		return err
 	}
 	var squaredNorm float64
 	for index, value := range values {
-		// VECTOR_DISTANCE retains float64 arithmetic but returns NULL for
-		// coordinates outside the native float32 range.
+		// The function computes in float64 yet accepts only the float32 range.
 		if value < -math.MaxFloat32 || value > math.MaxFloat32 {
 			return fmt.Errorf("couchbase: %w: coordinate %d is outside the native float32 range", vectorstore.ErrInvalidRequest, index)
 		}

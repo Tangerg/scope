@@ -2,10 +2,7 @@ package couchbase
 
 import (
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
-
-	"github.com/couchbase/gocb/v2"
 
 	"github.com/Tangerg/scope/core/document"
 	corevector "github.com/Tangerg/scope/core/vector"
@@ -20,30 +17,35 @@ type storedDocument struct {
 	Embedding corevector.Coordinates[float64] `json:"embedding"`
 }
 
-type storedRow struct {
-	ID     string         `json:"id"`
-	CAS    uint64         `json:"cas"`
-	Record storedDocument `json:"record"`
-}
-
-type storedCandidate struct {
-	document  *document.Document
-	embedding []float64
-	cas       gocb.Cas
-}
-
-type vectorProjection struct {
-	Position  int       `json:"position"`
-	Embedding []float64 `json:"embedding"`
-}
-
-type distanceRow struct {
-	Position *int     `json:"position"`
+// scannedRow is one row of a scan. Only a query selects the content and the
+// distance, which is NULL when a document holds no comparable embedding; only a
+// deletion selects the CAS.
+type scannedRow struct {
+	ID       string   `json:"id"`
+	Metadata string   `json:"metadata"`
+	Content  string   `json:"content"`
 	Distance *float64 `json:"distance"`
+	CAS      uint64   `json:"cas"`
 }
 
-func encodeStoredDocument(doc *document.Document, vector []float64, policy vectorPolicy) ([]byte, error) {
-	if err := policy.validate(vector); err != nil {
+func decodeScannedRow(raw []byte) (scannedRow, error) {
+	var row scannedRow
+	if err := jsonv2.Unmarshal(raw, &row, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return scannedRow{}, fmt.Errorf("couchbase: decode scanned row: %w", err)
+	}
+	return row, nil
+}
+
+func (s scannedRow) document() (*document.Document, error) {
+	doc := &document.Document{ID: s.ID, Text: s.Content}
+	if err := doc.UnmarshalStoredMetadata([]byte(s.Metadata)); err != nil {
+		return nil, fmt.Errorf("couchbase: decode metadata of %s: %w", s.ID, err)
+	}
+	return doc, nil
+}
+
+func encodeStoredDocument(doc *document.Document, vector corevector.Coordinates[float64], policy vectorPolicy) ([]byte, error) {
+	if err := policy.admit(vector); err != nil {
 		return nil, err
 	}
 	encoded, err := doc.MarshalStoredMetadata()
@@ -60,29 +62,4 @@ func encodeStoredDocument(doc *document.Document, vector []float64, policy vecto
 		return nil, fmt.Errorf("couchbase: %w: encoded document requires %d bytes; native value limit is %d", vectorstore.ErrInvalidDocument, len(payload), maximumDocumentBytes)
 	}
 	return payload, nil
-}
-
-func decodeStoredRow(raw []byte, policy vectorPolicy) (storedCandidate, error) {
-	var row storedRow
-	if err := jsonv2.Unmarshal(raw, &row, jsonv2.RejectUnknownMembers(true)); err != nil {
-		if errors.Is(err, corevector.ErrInvalidCoordinates) {
-			err = fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
-		}
-		return storedCandidate{}, fmt.Errorf("couchbase: decode stored record: %w", err)
-	}
-	if row.CAS == 0 {
-		return storedCandidate{}, errors.New("couchbase: stored record has no CAS")
-	}
-	doc := new(document.Document)
-	if err := doc.UnmarshalStoredMetadata([]byte(row.Record.Metadata)); err != nil {
-		return storedCandidate{}, fmt.Errorf("couchbase: decode metadata of %s: %w", row.ID, err)
-	}
-	doc.ID, doc.Text = row.ID, row.Record.Content
-	if err := vectorstore.ValidateDocument(doc); err != nil {
-		return storedCandidate{}, fmt.Errorf("couchbase: invalid stored document: %w", err)
-	}
-	if err := policy.validate(row.Record.Embedding); err != nil {
-		return storedCandidate{}, fmt.Errorf("couchbase: invalid stored embedding for %q: %w", row.ID, err)
-	}
-	return storedCandidate{document: doc, embedding: row.Record.Embedding, cas: gocb.Cas(row.CAS)}, nil
 }

@@ -4,15 +4,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"unicode/utf8"
 
 	"github.com/couchbase/gocb/v2"
 
+	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -24,7 +23,6 @@ const (
 	DefaultScopeName = "_default"
 
 	DefaultSimilarity         = SimilarityDotProduct
-	rankingBatchSize          = 512
 	maximumCollectionKeyBytes = 246
 )
 
@@ -124,9 +122,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := batch.ValidateFor(s.space); err != nil {
 		return err
 	}
-	if err := vectorstore.RequireWidth(batch.Records[0].Values, s.vectors.dimensions); err != nil {
-		return err
-	}
 	payloads := make([][]byte, 0, len(batch.Records))
 	ids := make([]string, 0, len(batch.Records))
 	for _, r := range batch.Records {
@@ -163,10 +158,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, fmt.Errorf("couchbase.Store.QueryByScan: %w", err)
 	}
-	if err := vectorstore.RequireWidth(request.Values, s.vectors.dimensions); err != nil {
-		return nil, err
-	}
-	if err := s.vectors.validate(request.Values); err != nil {
+	if err := s.vectors.admit(request.Values); err != nil {
 		return nil, err
 	}
 	meter, err := budget.Begin(ctx)
@@ -174,16 +166,19 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		return nil, err
 	}
 	defer meter.Close()
-	ctx = meter.Context()
-	candidates, err := s.selectDocuments(ctx, request.Options.Filter, meter, budget.MaxRecords+1)
+	ranking := vectorstore.NewRanking(request.Options)
+	// The server measures each document in the statement that reads it, so its
+	// vector is never read back and every returned fact shares one version.
+	columns := fmt.Sprintf("c.content, VECTOR_DISTANCE(c.embedding, $%s, %q) AS distance", vectorParam, s.vectors.similarity)
+	params := map[string]any{vectorParam: request.Values, readLimitParam: budget.MaxRecords + 1}
+	err = s.scan(meter, columns, params, request.Options.Filter, func(row scannedRow, doc *document.Document) error {
+		if row.Distance == nil {
+			return fmt.Errorf("couchbase: document %q has no distance to the query", row.ID)
+		}
+		return ranking.Add(doc, s.vectors.similarity.score(*row.Distance))
+	})
 	if err != nil {
 		return nil, err
-	}
-	ranking := vectorstore.NewRanking(request.Options)
-	for batch := range slices.Chunk(candidates, rankingBatchSize) {
-		if err := s.rankBatch(ctx, ranking, request.Values, batch); err != nil {
-			return nil, err
-		}
 	}
 	return ranking.Response()
 }
@@ -191,56 +186,35 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 // The named parameters of the statements below; each statement refers to one
 // as "$" followed by its name.
 const (
-	candidatesParam = "candidates"
-	vectorParam     = "vector"
-	readLimitParam  = "readLimit"
+	vectorParam    = "vector"
+	readLimitParam = "readLimit"
 )
 
-// rankBatch has the server measure each candidate's distance to the query.
-func (s *Store) rankBatch(ctx context.Context, ranking *vectorstore.Ranking, query []float64, batch []storedCandidate) error {
-	projections := make([]vectorProjection, len(batch))
-	for i, candidate := range batch {
-		projections[i] = vectorProjection{Position: i, Embedding: candidate.embedding}
-	}
-	statement := fmt.Sprintf("SELECT c.position, VECTOR_DISTANCE(c.embedding, $%s, %q) AS distance FROM $%s AS c", vectorParam, s.vectors.similarity, candidatesParam)
-	return s.runStatement(ctx, statement, map[string]any{candidatesParam: projections, vectorParam: query}, func(raw json.RawMessage) error {
-		var row distanceRow
-		if err := jsonv2.Unmarshal(raw, &row, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return fmt.Errorf("couchbase: decode distance: %w", err)
-		}
-		if row.Position == nil || row.Distance == nil {
-			return errors.New("couchbase: incomplete native distance result")
-		}
-		return ranking.Add(batch[*row.Position].document, s.vectors.similarity.score(*row.Distance))
-	})
-}
-
-// selectDocuments captures each complete KV record once. Filtering, ranking and
-// returned content use that same projection even if another writer replaces it.
-func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter, readLimit int) ([]storedCandidate, error) {
-	var candidates []storedCandidate
-	err := s.runStatement(ctx, "SELECT META(c).id AS id, META(c).cas AS cas, c AS record FROM "+s.keyspace+" AS c LIMIT $"+readLimitParam, map[string]any{readLimitParam: readLimit}, func(raw json.RawMessage) error {
+// scan visits every document the predicate matches. Each row carries the key and
+// the metadata the predicate reads, besides the caller's columns.
+func (s *Store) scan(meter *vectorstore.ScanMeter, columns string, params map[string]any, predicate filter.Predicate, visit func(scannedRow, *document.Document) error) error {
+	statement := fmt.Sprintf("SELECT META(c).id AS id, c.metadata, %s FROM %s AS c LIMIT $%s", columns, s.keyspace, readLimitParam)
+	return s.runStatement(meter.Context(), statement, params, func(raw json.RawMessage) error {
 		if err := meter.Charge(int64(len(raw))); err != nil {
 			return err
 		}
-		candidate, err := decodeStoredRow(raw, s.vectors)
+		row, err := decodeScannedRow(raw)
 		if err != nil {
 			return err
 		}
-		match, err := filter.Match(predicate, candidate.document.Metadata)
+		doc, err := row.document()
 		if err != nil {
-			return fmt.Errorf("couchbase: evaluate filter for %s: %w", candidate.document.ID, err)
+			return err
+		}
+		match, err := filter.Match(predicate, doc.Metadata)
+		if err != nil {
+			return fmt.Errorf("couchbase: evaluate filter for %s: %w", row.ID, err)
 		}
 		if !match {
 			return nil
 		}
-		candidates = append(candidates, candidate)
-		return nil
+		return visit(row, doc)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return candidates, nil
 }
 
 func (s *Store) runStatement(ctx context.Context, stmt string, params map[string]any, row func(json.RawMessage) error) (err error) {
@@ -284,16 +258,24 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	candidates, err := s.selectDocuments(ctx, predicate, meter, budget.MaxRecords+1)
+	var matches []scannedRow
+	err = s.scan(meter, "META(c).cas AS cas", map[string]any{readLimitParam: budget.MaxRecords + 1}, predicate, func(row scannedRow, _ *document.Document) error {
+		// The SDK removes unconditionally when it is given no CAS.
+		if row.CAS == 0 {
+			return fmt.Errorf("couchbase: document %q has no CAS", row.ID)
+		}
+		matches = append(matches, row)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	for _, candidate := range candidates {
-		if _, err := s.collection.Remove(candidate.document.ID, &gocb.RemoveOptions{Context: ctx, Cas: candidate.cas}); err != nil {
+	for _, row := range matches {
+		if _, err := s.collection.Remove(row.ID, &gocb.RemoveOptions{Context: ctx, Cas: gocb.Cas(row.CAS)}); err != nil {
 			if errors.Is(err, gocb.ErrDocumentNotFound) {
 				continue
 			}
-			return fmt.Errorf("couchbase: remove evaluated version of %s: %w", candidate.document.ID, errors.Join(err, ctx.Err()))
+			return fmt.Errorf("couchbase: remove evaluated version of %s: %w", row.ID, errors.Join(err, ctx.Err()))
 		}
 	}
 	return nil

@@ -21,7 +21,7 @@ func TestStoredRecordPreservesCoreFacts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc, err := decodeStoredRecord(record)
+		doc, err := scannedRow{id: record.id, content: record.content, metadata: record.metadata}.document()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -32,10 +32,9 @@ func TestStoredRecordPreservesCoreFacts(t *testing.T) {
 }
 
 func TestStoredRecordRejectsMalformedData(t *testing.T) {
-	cases := []storedRecord{{id: "id", content: "content", metadata: "", vector: []float32{1, 0}}, {id: "id", content: "content", metadata: `{"a":1,"a":2}`, vector: []float32{1, 0}}, {id: "id", content: "content", metadata: `[]`, vector: []float32{1, 0}}}
-	for i, record := range cases {
-		if _, err := decodeStoredRecord(record); err == nil {
-			t.Fatalf("accepted malformed record %d", i)
+	for _, metadata := range []string{"", `{"a":1,"a":2}`, `[]`} {
+		if _, err := (scannedRow{id: "id", content: "content", metadata: metadata}).document(); err == nil {
+			t.Fatalf("accepted malformed metadata %q", metadata)
 		}
 	}
 	if _, err := encodeStoredRecord(&document.Document{ID: "id", Text: "content", Metadata: modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})}, []float32{1, 0}); err == nil {

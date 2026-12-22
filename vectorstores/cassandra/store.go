@@ -26,6 +26,8 @@ const (
 	DefaultEmbeddingColumn  = "embedding"
 	DefaultSimilarity       = SimilarityCosine
 	paxosTableBindingPrefix = "scope_cassandra_paxos:"
+	// scanPageRows bounds how far one native page reads past the scan budget.
+	scanPageRows = 128
 )
 
 // Session supplies native queries. The host owns the Apache driver's session.
@@ -137,7 +139,7 @@ var (
 
 // Store uses Core JSON and filter semantics, native vector codecs and scalar
 // similarities, and one Paxos protocol for every document mutation. Conditional
-// deletion protects the exact rows observed by a scan.
+// deletion removes a row only while it holds the metadata a scan evaluated.
 type Store struct {
 	session         Session
 	fullTable       string
@@ -246,8 +248,7 @@ func (s *Store) verifyPrimaryKey(ctx context.Context, keyspace, table string) (e
 	return nil
 }
 
-// storedRecord is the captured native row, including the exact metadata string
-// used by CAS. Re-encoding that string would change the conditional write token.
+// storedRecord is one row as Upsert writes it.
 type storedRecord struct {
 	id       string
 	content  string
@@ -263,18 +264,23 @@ func encodeStoredRecord(doc *document.Document, vector []float32) (storedRecord,
 	return storedRecord{id: doc.ID, content: doc.Text, metadata: string(encoded), vector: vector}, nil
 }
 
-func decodeStoredRecord(record storedRecord) (*document.Document, error) {
-	doc := new(document.Document)
-	if err := doc.UnmarshalStoredMetadata([]byte(record.metadata)); err != nil {
-		return nil, fmt.Errorf("cassandra: decode metadata for %q: %w", record.id, err)
-	}
-	doc.ID, doc.Text = record.id, record.content
-	return doc, nil
+// scannedRow is one row as a scan reads it. Deletion compares metadata with the
+// stored column, so it stays the exact string and is never re-encoded.
+type scannedRow struct {
+	id       string
+	metadata string
+	// Only a query selects the content and the similarity, which is null for a
+	// row that has no embedding.
+	content    string
+	similarity *float32
 }
 
-type storedCandidate struct {
-	record   storedRecord
-	document *document.Document
+func (r scannedRow) document() (*document.Document, error) {
+	doc := &document.Document{ID: r.id, Text: r.content}
+	if err := doc.UnmarshalStoredMetadata([]byte(r.metadata)); err != nil {
+		return nil, fmt.Errorf("cassandra: decode metadata for %q: %w", r.id, err)
+	}
+	return doc, nil
 }
 
 func (s *Store) nativeSimilarity(ctx context.Context, left, right []float32) (float64, error) {
@@ -357,38 +363,41 @@ func (s *Store) applyConditional(ctx context.Context, statement string, values .
 	return s.session.Query(statement, values...).Consistency(gocql.Quorum).SerialConsistency(gocql.Serial).DefaultTimestamp(false).MapScanCASContext(ctx, map[string]any{})
 }
 
-func (s *Store) selectCandidates(meter *vectorstore.ScanMeter, predicate filter.Predicate) (selected []storedCandidate, err error) {
-	ctx := meter.Context()
-	query := fmt.Sprintf("SELECT %s,%s,%s,%s FROM %s", quoteIdentifier(s.idColumn), quoteIdentifier(s.contentColumn), quoteIdentifier(s.metadataColumn), quoteIdentifier(s.embeddingColumn), s.fullTable)
-	iter := s.session.Query(query).Consistency(gocql.Quorum).PageSize(1).IterContext(ctx)
-	defer func() {
-		err = errors.Join(err, iter.Close())
+// scan visits every row the predicate matches. A query has Cassandra measure
+// each row against it in the same statement, so no vector is ever read back and
+// every returned fact belongs to one version of its row.
+func (s *Store) scan(meter *vectorstore.ScanMeter, predicate filter.Predicate, query []float32, visit func(scannedRow, *document.Document) error) (err error) {
+	var row scannedRow
+	columns := quoteIdentifier(s.idColumn) + "," + quoteIdentifier(s.metadataColumn)
+	destinations := []any{&row.id, &row.metadata}
+	var values []any
+	if query != nil {
+		columns += fmt.Sprintf(",%s,similarity_%s(%s,(vector<float,%d>)?)", quoteIdentifier(s.contentColumn), s.similarity, quoteIdentifier(s.embeddingColumn), s.dimensions)
+		destinations = append(destinations, &row.content, &row.similarity)
+		values = append(values, query)
+	}
+	iter := s.session.Query("SELECT "+columns+" FROM "+s.fullTable, values...).Consistency(gocql.Quorum).PageSize(scanPageRows).IterContext(meter.Context())
+	defer func() { err = errors.Join(err, iter.Close()) }()
+	for iter.Scan(destinations...) {
+		if err := meter.Charge(int64(len(row.id)) + int64(len(row.metadata)) + int64(len(row.content))); err != nil {
+			return err
+		}
+		doc, err := row.document()
 		if err != nil {
-			selected = nil
+			return err
 		}
-	}()
-	for {
-		var record storedRecord
-		if !iter.Scan(&record.id, &record.content, &record.metadata, &record.vector) {
-			break
-		}
-		if err := meter.Charge(int64(len(record.id)) + int64(len(record.content)) + int64(len(record.metadata)) + 4*int64(len(record.vector))); err != nil {
-			return nil, err
-		}
-		doc, decodeErr := decodeStoredRecord(record)
-		if decodeErr != nil {
-			return nil, decodeErr
-		}
-		match, matchErr := filter.Match(predicate, doc.Metadata)
-		if matchErr != nil {
-			return nil, fmt.Errorf("cassandra: filter document %q: %w", doc.ID, matchErr)
+		match, err := filter.Match(predicate, doc.Metadata)
+		if err != nil {
+			return fmt.Errorf("cassandra: filter document %q: %w", row.id, err)
 		}
 		if !match {
 			continue
 		}
-		selected = append(selected, storedCandidate{record: record, document: doc})
+		if err := visit(row, doc); err != nil {
+			return err
+		}
 	}
-	return selected, nil
+	return nil
 }
 
 func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
@@ -407,23 +416,18 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		return nil, err
 	}
 	defer meter.Close()
-	ctx = meter.Context()
-	if err = s.validateNativeVector(ctx, queryVector); err != nil {
-		return nil, err
-	}
-	candidates, err := s.selectCandidates(meter, request.Options.Filter)
-	if err != nil {
+	if err = s.validateNativeVector(meter.Context(), queryVector); err != nil {
 		return nil, err
 	}
 	ranking := vectorstore.NewRanking(request.Options)
-	for _, candidate := range candidates {
-		raw, scoreErr := s.nativeSimilarity(ctx, candidate.record.vector, queryVector)
-		if scoreErr != nil {
-			return nil, scoreErr
+	err = s.scan(meter, request.Options.Filter, queryVector, func(row scannedRow, doc *document.Document) error {
+		if row.similarity == nil {
+			return fmt.Errorf("cassandra: document %q has no embedding", row.id)
 		}
-		if err := ranking.Add(candidate.document, s.similarity.score(raw)); err != nil {
-			return nil, err
-		}
+		return ranking.Add(doc, s.similarity.score(float64(*row.similarity)))
+	})
+	if err != nil {
+		return nil, err
 	}
 	return ranking.Response()
 }
@@ -438,19 +442,23 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	candidates, err := s.selectCandidates(meter, predicate)
+	// The whole table must pass the predicate's evaluation before any deletion.
+	var matches []scannedRow
+	err = s.scan(meter, predicate, nil, func(row scannedRow, _ *document.Document) error {
+		matches = append(matches, row)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	query := fmt.Sprintf("DELETE FROM %s WHERE %s=? IF %s=? AND %s=? AND %s=?", s.fullTable, quoteIdentifier(s.idColumn), quoteIdentifier(s.contentColumn), quoteIdentifier(s.metadataColumn), quoteIdentifier(s.embeddingColumn))
-	for _, candidate := range candidates {
-		record := candidate.record
-		applied, casErr := s.applyConditional(ctx, query, record.id, record.content, record.metadata, record.vector)
+	query := fmt.Sprintf("DELETE FROM %s WHERE %s=? IF %s=?", s.fullTable, quoteIdentifier(s.idColumn), quoteIdentifier(s.metadataColumn))
+	for _, row := range matches {
+		applied, casErr := s.applyConditional(ctx, query, row.id, row.metadata)
 		if casErr != nil {
-			return fmt.Errorf("cassandra: delete %q: %w", record.id, casErr)
+			return fmt.Errorf("cassandra: delete %q: %w", row.id, casErr)
 		}
 		if !applied {
-			return fmt.Errorf("cassandra: document %q changed during filter deletion", record.id)
+			return fmt.Errorf("cassandra: document %q changed during filter deletion", row.id)
 		}
 	}
 	return nil

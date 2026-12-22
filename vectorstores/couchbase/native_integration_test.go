@@ -166,7 +166,7 @@ func TestNativeDistancesAndFilteredTopK(t *testing.T) {
 				wantFar = 1 / (1 + math.Sqrt(2))
 			}
 			if metric == storecouchbase.SimilarityDotProduct {
-				wantNear = 1 / (1 + math.Exp(-1))
+				wantNear = 0.75
 			}
 			if math.Abs(response.Results[0].Score.Float64()-wantNear) > 1e-6 || math.Abs(response.Results[1].Score.Float64()-wantFar) > 1e-6 {
 				t.Fatal("distance scores differ")
@@ -451,7 +451,7 @@ func TestNativeCASProtectsConcurrentReplacement(t *testing.T) {
 	}
 }
 
-func TestNativeRankingSpansAllBatches(t *testing.T) {
+func TestNativeRankingSpansTheWholeCollection(t *testing.T) {
 	f := newNativeFixture(t)
 	s := f.newStore(t)
 	docs := make([]*document.Document, 1030)
@@ -465,7 +465,7 @@ func TestNativeRankingSpansAllBatches(t *testing.T) {
 	for _, limit := range []int{1, len(docs)} {
 		response, err := s.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("near"), Options: vectorstore.SearchOptions{TopK: limit}}, fixtureBudget)
 		if err != nil || len(response.Results) != limit || response.Results[0].Document.ID != docs[len(docs)-1].ID || response.Results[0].Score != 1 {
-			t.Fatalf("ranking across native batches: %+v, %v", response, err)
+			t.Fatalf("ranking: %+v, %v", response, err)
 		}
 	}
 }
