@@ -68,7 +68,7 @@ func liveVisibility(ctx context.Context, store *Store, count int) error {
 	if err != nil {
 		return err
 	}
-	defer meter.Close()
+	defer func() { _ = meter.End(nil) }()
 	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 	ticker := time.NewTicker(50 * time.Millisecond)

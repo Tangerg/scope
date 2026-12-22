@@ -423,32 +423,26 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 
 // Scan reads by increasing native key. MaxBytes counts the key, content and
 // metadata JSON of every row read, even of rows the predicate rejects. Index changes between requests are visible; this is not a snapshot.
-func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
-	if err := request.Validate(); err != nil {
+func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []*document.Document, err error) {
+	if err = request.Validate(); err != nil {
 		return nil, err
 	}
 	meter, err := request.Budget.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	var found []*document.Document
-	count := 0
 	last := ""
 	for {
-		if err := ctx.Err(); err != nil {
-			return nil, errors.Join(err, context.Cause(ctx))
-		}
-		// One row past the grant proves that the source exceeds it.
-		limit := min(maximumResultsPerPage, request.Budget.MaxRecords-count+1)
-		body := searchRequest{Select: s.selectedFields(), Top: limit, OrderBy: s.idField + " asc"}
+		body := searchRequest{Select: s.selectedFields(), Top: min(maximumResultsPerPage, meter.ReadLimit()), OrderBy: s.idField + " asc"}
 		if last != "" {
 			body.Filter = s.idField + " gt '" + last + "'"
 		}
 		rows, err := s.searchDocuments(ctx, body)
 		if err != nil {
-			return nil, errors.Join(err, context.Cause(ctx))
+			return nil, err
 		}
 		if len(rows) == 0 {
 			break
@@ -456,7 +450,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 		if err := meter.ChargePage(len(rows), 0); err != nil {
 			return nil, err
 		}
-		count += len(rows)
 		for _, row := range rows {
 			record, err := s.readRecord(row)
 			if err != nil {
@@ -485,9 +478,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 				found = append(found, doc)
 			}
 		}
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, errors.Join(err, context.Cause(ctx))
 	}
 	return found, nil
 }

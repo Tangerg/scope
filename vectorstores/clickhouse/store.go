@@ -598,7 +598,7 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (foun
 	if err != nil {
 		return nil, err
 	}
-	defer m.Close()
+	defer func() { err = m.End(err) }()
 	tx, err := newNativeTransaction(m.Context(), s.db)
 	if err != nil {
 		return nil, err
@@ -638,7 +638,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	if err != nil {
 		return err
 	}
-	defer m.Close()
+	defer func() { err = m.End(err) }()
 	tx, err := newNativeTransaction(m.Context(), s.db)
 	if err != nil {
 		return err

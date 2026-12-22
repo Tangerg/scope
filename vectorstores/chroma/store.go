@@ -285,21 +285,19 @@ func nativeFailure(ctx context.Context, operation string, err error) error {
 // Counted bytes are ID, document text and stored Core metadata JSON. The SDK has
 // already materialized the current page: the byte budget is not a transport
 // frame limit. Offset pagination is not a snapshot.
-func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
-	if err := request.Validate(); err != nil {
+func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []*document.Document, err error) {
+	if err = request.Validate(); err != nil {
 		return nil, err
 	}
 	meter, err := request.Budget.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	var found []*document.Document
 	for offset := 0; ; {
-		// One record past the grant proves that the source exceeds it.
-		limit := min(pageSize, request.Budget.MaxRecords-offset+1)
-		page, err := s.scanPage(ctx, offset, limit)
+		page, err := s.scanPage(ctx, offset, min(pageSize, meter.ReadLimit()))
 		if err != nil {
 			return nil, err
 		}
@@ -331,19 +329,13 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 		offset += len(page)
 	}
 	slices.SortFunc(found, func(a, b *document.Document) int { return strings.Compare(a.ID, b.ID) })
-	if err := ctx.Err(); err != nil {
-		return nil, errors.Join(err, context.Cause(ctx))
-	}
 	return found, nil
 }
 
 func (s *Store) scanPage(ctx context.Context, offset, limit int) ([]storedRecord, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, errors.Join(err, context.Cause(ctx))
-	}
 	page, err := s.collection.Get(ctx, v2.WithOffset(offset), v2.WithLimit(limit), v2.WithInclude(v2.IncludeDocuments, v2.IncludeMetadatas))
 	if err != nil {
-		return nil, errors.Join(nativeFailure(ctx, "scan records", err), context.Cause(ctx))
+		return nil, nativeFailure(ctx, "scan records", err)
 	}
 	ids, texts, facts := page.GetIDs(), page.GetDocuments(), page.GetMetadatas()
 	if len(texts) != len(ids) || len(facts) != len(ids) {

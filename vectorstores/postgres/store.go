@@ -346,8 +346,12 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (resu
 	if err = request.Validate(); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, request.Budget.Timeout)
-	defer cancel()
+	meter, err := request.Budget.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = meter.End(err) }()
+	ctx = meter.Context()
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, err

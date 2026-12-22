@@ -41,11 +41,9 @@ func (c *client) read(ctx context.Context, call call) ([]byte, error) {
 	return c.exchange(ctx, call, nil)
 }
 
-// readPage reads one page of a scan and charges its bytes to the meter. A host
-// transport may report an elapsed grant as a bare deadline, so its cause is added.
+// readPage reads one page of a scan and charges its bytes to the meter.
 func (c *client) readPage(meter *vectorstore.ScanMeter, call call) ([]byte, error) {
-	raw, err := c.exchange(meter.Context(), call, meter)
-	return raw, errors.Join(err, context.Cause(meter.Context()))
+	return c.exchange(meter.Context(), call, meter)
 }
 
 func (c *client) exchange(ctx context.Context, call call, meter *vectorstore.ScanMeter) (raw []byte, err error) {

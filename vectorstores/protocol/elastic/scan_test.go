@@ -27,7 +27,7 @@ func selectFixture(t *testing.T, store *Store, budget vectorstore.ScanBudget, pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer meter.Close()
+	defer func() { _ = meter.End(nil) }()
 	return store.selectMatches(meter, predicate)
 }
 

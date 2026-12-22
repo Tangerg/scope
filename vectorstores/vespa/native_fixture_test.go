@@ -44,7 +44,7 @@ func fixtureMeter(t *testing.T, ctx context.Context) *vectorstore.ScanMeter {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(m.Close)
+	t.Cleanup(func() { _ = m.End(nil) })
 	return m
 }
 

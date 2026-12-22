@@ -377,7 +377,7 @@ func TestNativeDeletePreflightRetainsNodeLock(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			defer meter.Close()
+			defer func() { _ = meter.End(nil) }()
 			handles, err := store.lockedMatches(tx, meter, filter.Predicate{}, 1001)
 			if err != nil {
 				return nil, err

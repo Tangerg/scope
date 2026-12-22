@@ -139,19 +139,18 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 
 // Scan evaluates predicate over pages the caller is authorized to enumerate.
 // MaxBytes counts each vector's key, content and metadata JSON; service pagination provides no snapshot isolation. No partial result is returned.
-func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
-	if err := request.Validate(); err != nil {
+func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []*document.Document, err error) {
+	if err = request.Validate(); err != nil {
 		return nil, err
 	}
 	meter, err := request.Budget.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	var docs []*document.Document
-	// One record past the grant proves that the source exceeds it.
-	pages := awss3.NewListVectorsPaginator(s.client, &awss3.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, request.Budget.MaxRecords+1))), ReturnMetadata: true})
+	pages := awss3.NewListVectorsPaginator(s.client, &awss3.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, meter.ReadLimit()))), ReturnMetadata: true})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {

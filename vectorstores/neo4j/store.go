@@ -392,25 +392,25 @@ func (s *Store) scan(tx neo4j.ManagedTransaction, meter *vectorstore.ScanMeter, 
 	return result.Err()
 }
 
-func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := request.ValidateFor(s.space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
+	if err = request.ValidateFor(s.space); err != nil {
 		return nil, fmt.Errorf("neo4j: search: %w", err)
 	}
-	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+	if err = request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
-	if err := vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
+	if err = vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
 		return nil, err
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	statement := s.scanStatement("", fmt.Sprintf("stored.%s AS %s, vector.similarity.%s(stored.%s, $%s) AS %s",
 		quoteIdentifier(s.textProperty), textColumn, s.similarity, quoteIdentifier(s.embeddingProperty), queryParam, scoreColumn))
-	params := map[string]any{queryParam: []float64(request.Values), readLimitParam: budget.MaxRecords + 1}
+	params := map[string]any{queryParam: []float64(request.Values), readLimitParam: meter.ReadLimit()}
 	response, err := s.transact(ctx, neo4j.AccessModeRead, func(tx neo4j.ManagedTransaction) (any, error) {
 		// An empty label measures nothing, yet must not accept an invalid query.
 		if invalid := s.requireNativeVector(ctx, tx, request.Values); invalid != nil {
@@ -458,18 +458,18 @@ func (s *Store) lockedMatches(tx neo4j.ManagedTransaction, meter *vectorstore.Sc
 
 // DeleteMatching validates the entire observed collection before any deletion.
 // Node write locks prevent an observed match being replaced before deletion.
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if err := predicate.Validate(); err != nil {
+func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
+	if err = predicate.Validate(); err != nil {
 		return fmt.Errorf("neo4j: delete: %w", err)
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	_, err = s.transact(ctx, neo4j.AccessModeWrite, func(tx neo4j.ManagedTransaction) (any, error) {
-		handles, scanErr := s.lockedMatches(tx, meter, predicate, budget.MaxRecords+1)
+		handles, scanErr := s.lockedMatches(tx, meter, predicate, meter.ReadLimit())
 		if scanErr != nil {
 			return nil, scanErr
 		}

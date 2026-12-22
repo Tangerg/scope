@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -65,15 +66,15 @@ func (f *filterCollection) Aggregate(_ context.Context, value any, _ ...options.
 		}
 		return mongo.NewCursorFromDocuments(rows, f.enumerationErr, nil)
 	}
+	if f.beforeQuery != nil {
+		f.beforeQuery()
+		f.beforeQuery = nil
+	}
 	if f.queryErr != nil {
 		return nil, f.queryErr
 	}
 	if len(pipeline) != 2 || pipeline[0][0].Key != "$vectorSearch" || pipeline[1][0].Key != "$project" {
 		return nil, errors.New("query must preserve all returned hits before Core MinScore")
-	}
-	if f.beforeQuery != nil {
-		f.beforeQuery()
-		f.beforeQuery = nil
 	}
 	query := pipeline[0][0].Value.(bson.M)
 	var ids []string
@@ -366,4 +367,18 @@ func TestScanRejectsUnpaidNonmatchesBeforePublication(t *testing.T) {
 			t.Fatalf("deleted=%v err=%v", collection.deleted, err)
 		}
 	}
+}
+
+func TestElapsedGrantIsTheScanBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text"}})
+		budget := fixtureBudget()
+		collection.beforeQuery = func() { time.Sleep(2 * budget.Timeout) }
+		collection.queryErr = context.DeadlineExceeded
+		query := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: filter.IsNull("k")}}
+		response, err := store.QueryByScan(t.Context(), query, budget)
+		if response != nil || !errors.Is(err, vectorstore.ErrScanBudget) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("query past the grant = %v, %v", response, err)
+		}
+	})
 }

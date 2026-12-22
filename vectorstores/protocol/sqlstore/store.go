@@ -363,7 +363,7 @@ func (s *Store) scan(ctx context.Context, budget vectorstore.ScanBudget, isolati
 	if err != nil {
 		return err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	tx, err := s.db.BeginTx(ctx, isolation.Options)
 	if err != nil {

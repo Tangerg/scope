@@ -51,7 +51,7 @@ func (s ScanBudget) Validate() error {
 }
 
 // ScanMeter tracks the host's remaining grant for one scan, including across
-// concurrent native readers. The owner must Close it to release its deadline.
+// concurrent native readers. The scan that began it must End it.
 // Charge records one observed source record; adapters must bound native pages
 // separately when their protocol can fetch more than one record at a time.
 type ScanMeter struct {
@@ -62,9 +62,7 @@ type ScanMeter struct {
 	bytes   int64
 }
 
-// Begin starts a fresh meter and deadline; it does not modify the grant. The
-// deadline's cause is ErrScanBudget, so an elapsed grant is distinguishable
-// from the caller's own deadline through context.Cause.
+// Begin starts a fresh meter and deadline; it does not modify the grant.
 func (s ScanBudget) Begin(ctx context.Context) (*ScanMeter, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
@@ -77,7 +75,23 @@ func (s ScanBudget) Begin(ctx context.Context) (*ScanMeter, error) {
 }
 
 func (s *ScanMeter) Context() context.Context { return s.ctx }
-func (s *ScanMeter) Close()                   { s.cancel() }
+
+// End releases the deadline and decides how the scan ended. A failure after the
+// grant elapsed is ErrScanBudget whatever a driver made of the expired context,
+// so the host can tell its grant from its own deadline. A scan that completed
+// stays complete.
+func (s *ScanMeter) End(err error) error {
+	elapsed := errors.Is(context.Cause(s.ctx), ErrScanBudget)
+	s.cancel()
+	if err == nil || !elapsed || errors.Is(err, ErrScanBudget) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrScanBudget, err)
+}
+
+// ReadLimit is the most records a native read may request: one past the
+// remaining grant, so a source that exceeds the grant is refused, not truncated.
+func (s *ScanMeter) ReadLimit() int { s.mu.Lock(); defer s.mu.Unlock(); return s.records + 1 }
 
 // Charge checks the deadline and atomically charges one record and its native
 // bytes before decoding, filtering or retaining it. No partial debit occurs.

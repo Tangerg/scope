@@ -151,26 +151,26 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return nil
 }
 
-func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := request.ValidateFor(s.space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
+	if err = request.ValidateFor(s.space); err != nil {
 		return nil, fmt.Errorf("couchbase.Store.QueryByScan: %w", err)
 	}
-	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+	if err = request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, fmt.Errorf("couchbase.Store.QueryByScan: %w", err)
 	}
-	if err := s.vectors.admit(request.Values); err != nil {
+	if err = s.vectors.admit(request.Values); err != nil {
 		return nil, err
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ranking := vectorstore.NewRanking(request.Options)
 	// The server measures each document in the statement that reads it, so its
 	// vector is never read back and every returned fact shares one version.
 	columns := fmt.Sprintf("c.content, VECTOR_DISTANCE(c.embedding, $%s, %q) AS distance", vectorParam, s.vectors.similarity)
-	params := map[string]any{vectorParam: request.Values, readLimitParam: budget.MaxRecords + 1}
+	params := map[string]any{vectorParam: request.Values, readLimitParam: meter.ReadLimit()}
 	err = s.scan(meter, columns, params, request.Options.Filter, func(row scannedRow, doc *document.Document) error {
 		if row.Distance == nil {
 			return fmt.Errorf("couchbase: document %q has no distance to the query", row.ID)
@@ -248,18 +248,18 @@ func (s *Store) runStatement(ctx context.Context, stmt string, params map[string
 
 // DeleteMatching preflights the entire collection before the first mutation. CAS
 // prevents deletion of a replacement that was never evaluated by Core.
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if err := predicate.Validate(); err != nil {
+func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
+	if err = predicate.Validate(); err != nil {
 		return fmt.Errorf("couchbase.Store.DeleteMatching: %w", err)
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	var matches []scannedRow
-	err = s.scan(meter, "META(c).cas AS cas", map[string]any{readLimitParam: budget.MaxRecords + 1}, predicate, func(row scannedRow, _ *document.Document) error {
+	err = s.scan(meter, "META(c).cas AS cas", map[string]any{readLimitParam: meter.ReadLimit()}, predicate, func(row scannedRow, _ *document.Document) error {
 		// The SDK removes unconditionally when it is given no CAS.
 		if row.CAS == 0 {
 			return fmt.Errorf("couchbase: document %q has no CAS", row.ID)

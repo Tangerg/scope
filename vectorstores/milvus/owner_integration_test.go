@@ -113,7 +113,7 @@ func TestLiveFilterConformance(t *testing.T) {
 				if meterErr != nil {
 					return nil, meterErr
 				}
-				defer meter.Close()
+				defer func() { _ = meter.End(nil) }()
 				remaining, err := store.matchingIDs(ctx, filter.Predicate{}, meter)
 				if err != nil {
 					return nil, err

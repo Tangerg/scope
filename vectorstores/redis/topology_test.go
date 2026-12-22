@@ -84,7 +84,7 @@ func TestDecoratedClusterPreservesCompleteScan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer meter.Close()
+			defer func() { _ = meter.End(nil) }()
 			grant := scanGrant{meter: meter, grant: budget}
 			selected, err := grant.selectRecords(t.Context(), store, filter.IsNull("absent"))
 			if err != nil {

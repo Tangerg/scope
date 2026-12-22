@@ -195,21 +195,21 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	return s.rank(ctx, q, nil)
 }
 
-func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, b vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := q.ValidateFor(s.space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, b vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
+	if err = q.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
 	if q.Options.Filter.IsZero() {
 		return nil, filter.ErrMissingPredicate
 	}
-	if err := q.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+	if err = q.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
 	meter, err := b.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	return s.rank(meter.Context(), q, &scanGrant{meter: meter, grant: b})
 }
 
@@ -333,15 +333,15 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	return nil
 }
 
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, b vectorstore.ScanBudget) error {
-	if err := predicate.Validate(); err != nil {
+func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, b vectorstore.ScanBudget) (err error) {
+	if err = predicate.Validate(); err != nil {
 		return err
 	}
 	meter, err := b.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	records, err := (&scanGrant{meter: meter, grant: b}).selectRecords(ctx, s, predicate)
 	if err != nil {

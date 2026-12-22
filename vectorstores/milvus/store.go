@@ -193,21 +193,21 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	return s.rank(ctx, q, nil)
 }
 
-func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := q.ValidateFor(s.space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
+	if err = q.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
 	if q.Options.Filter.IsZero() {
 		return nil, filter.ErrMissingPredicate
 	}
-	if err := admitOptions(q.Options); err != nil {
+	if err = admitOptions(q.Options); err != nil {
 		return nil, err
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	return s.rank(meter.Context(), q, meter)
 }
 

@@ -400,11 +400,11 @@ func (s *Store) scan(meter *vectorstore.ScanMeter, predicate filter.Predicate, q
 	return nil
 }
 
-func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := request.ValidateFor(s.space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
+	if err = request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+	if err = request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
 	queryVector, err := vectorstore.Narrow(request.Values, s.dimensions)
@@ -415,7 +415,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	if err = s.validateNativeVector(meter.Context(), queryVector); err != nil {
 		return nil, err
 	}
@@ -432,15 +432,15 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	return ranking.Response()
 }
 
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if err := predicate.Validate(); err != nil {
+func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
+	if err = predicate.Validate(); err != nil {
 		return err
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	// The whole table must pass the predicate's evaluation before any deletion.
 	var matches []scannedRow

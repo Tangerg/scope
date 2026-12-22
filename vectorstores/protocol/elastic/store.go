@@ -259,17 +259,17 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 
 // QueryByScan interprets the filter over a budgeted scroll of the whole index,
 // then ranks only the selected records.
-func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := q.ValidateFor(s.config.Space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
+	if err = q.ValidateFor(s.config.Space); err != nil {
 		return nil, err
 	}
 	if q.Options.Filter.IsZero() {
 		return nil, filter.ErrMissingPredicate
 	}
-	if err := s.admitOptions(q.Options); err != nil {
+	if err = s.admitOptions(q.Options); err != nil {
 		return nil, err
 	}
-	if err := s.index.schema.CheckFilteredSearch(); err != nil {
+	if err = s.index.schema.CheckFilteredSearch(); err != nil {
 		return nil, err
 	}
 	vector, err := s.index.queryVector(q.Values)
@@ -280,7 +280,7 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	if err != nil {
 		return nil, err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	matches, err := s.selectMatches(meter, q.Options.Filter)
 	if err != nil {
 		return nil, err
@@ -377,15 +377,15 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 
 // DeleteMatching completes selection first and deletes each selected record
 // only at the version it was selected at; a conflict is an error.
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if err := predicate.Validate(); err != nil {
+func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
+	if err = predicate.Validate(); err != nil {
 		return err
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	matches, err := s.selectMatches(meter, predicate)
 	if err != nil {
 		return err

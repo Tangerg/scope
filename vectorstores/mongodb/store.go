@@ -171,22 +171,22 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	return s.rank(ctx, q, nil)
 }
 
-func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := q.ValidateFor(s.space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
+	if err = q.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
 	if q.Options.Filter.IsZero() {
 		return nil, filter.ErrMissingPredicate
 	}
-	if err := admitOptions(q.Options); err != nil {
+	if err = admitOptions(q.Options); err != nil {
 		return nil, err
 	}
-	if err := budget.Validate(); err != nil {
+	meter, err := budget.Begin(ctx)
+	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
-	defer cancel()
-	return s.rank(ctx, q, &budget)
+	defer func() { err = meter.End(err) }()
+	return s.rank(meter.Context(), q, &budget)
 }
 
 // rank expects a request its entry point already validated for this store.
@@ -335,15 +335,16 @@ func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) err
 	return nil
 }
 
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if err := budget.Validate(); err != nil {
+func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
+	if err = predicate.Validate(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
-	defer cancel()
-	if err := predicate.Validate(); err != nil {
+	meter, err := budget.Begin(ctx)
+	if err != nil {
 		return err
 	}
+	defer func() { err = meter.End(err) }()
+	ctx = meter.Context()
 	records, err := s.selectDocuments(ctx, predicate, budget)
 	if err != nil {
 		return err

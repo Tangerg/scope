@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -18,7 +19,6 @@ func TestScanMeterNeverGrantsTheSameBytesTwice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer meter.Close()
 	var accepted atomic.Int32
 	var wg sync.WaitGroup
 	for range 15 {
@@ -38,24 +38,63 @@ func TestScanMeterNeverGrantsTheSameBytesTwice(t *testing.T) {
 	if err = meter.Charge(0); err != nil {
 		t.Fatal("rejected bytes consumed remaining record grant", err)
 	}
-	meter.Close()
+	if err = meter.End(nil); err != nil {
+		t.Fatal(err)
+	}
 	if err = meter.Charge(0); err == nil {
-		t.Fatal("closed deadline still allows reads")
+		t.Fatal("ended scan still allows reads")
 	}
 }
 
-func TestScanMeterReportsAnElapsedGrantAsTheBudget(t *testing.T) {
-	meter, err := (vectorstore.ScanBudget{MaxRecords: 1, MaxBytes: 1, Timeout: time.Nanosecond}).Begin(t.Context())
+func TestScanMeterDecidesHowAScanEnded(t *testing.T) {
+	native := errors.New("native: context deadline exceeded")
+	for _, test := range []struct {
+		name     string
+		grant    time.Duration
+		caller   time.Duration
+		cause    error
+		overrun  bool
+		reported bool
+	}{
+		{name: "elapsed grant", grant: time.Second, caller: time.Minute, cause: native, overrun: true, reported: true},
+		{name: "completed after the grant elapsed", grant: time.Second, caller: time.Minute, reported: true},
+		{name: "caller's own deadline", grant: time.Minute, caller: time.Second, cause: native},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), test.caller)
+				defer cancel()
+				meter, err := (vectorstore.ScanBudget{MaxRecords: 1, MaxBytes: 1, Timeout: test.grant}).Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				<-meter.Context().Done()
+				if chargeErr := meter.Charge(0); chargeErr == nil || errors.Is(chargeErr, vectorstore.ErrScanBudget) != test.reported {
+					t.Fatalf("Charge after the deadline = %v", chargeErr)
+				}
+				err = meter.End(test.cause)
+				if !errors.Is(err, test.cause) || errors.Is(err, vectorstore.ErrScanBudget) != test.overrun {
+					t.Fatalf("End = %v, want overrun %t", err, test.overrun)
+				}
+			})
+		})
+	}
+}
+
+func TestScanMeterReadLimitProvesAnExcess(t *testing.T) {
+	meter, err := (vectorstore.ScanBudget{MaxRecords: 3, MaxBytes: 1, Timeout: time.Minute}).Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer meter.Close()
-	<-meter.Context().Done()
-	if err := meter.Charge(0); !errors.Is(err, vectorstore.ErrScanBudget) {
-		t.Fatalf("Charge after the grant elapsed = %v, want ErrScanBudget", err)
+	if err := meter.ChargePage(2, 0); err != nil {
+		t.Fatal(err)
 	}
-	if cause := context.Cause(meter.Context()); !errors.Is(cause, vectorstore.ErrScanBudget) {
-		t.Fatalf("meter cause = %v, want ErrScanBudget", cause)
+	limit := meter.ReadLimit()
+	if limit != 2 {
+		t.Fatalf("read limit with one record left = %d", limit)
+	}
+	if err := meter.End(meter.ChargePage(limit, 0)); !errors.Is(err, vectorstore.ErrScanBudget) {
+		t.Fatalf("a full page past the grant = %v", err)
 	}
 }
 
@@ -64,7 +103,6 @@ func TestScanMeterReaderChargesArrivingBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer meter.Close()
 	if page, readErr := io.ReadAll(meter.Reader(strings.NewReader("123456"))); readErr != nil || string(page) != "123456" {
 		t.Fatalf("page within the grant = %q, %v", page, readErr)
 	}

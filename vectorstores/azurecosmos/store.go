@@ -240,15 +240,15 @@ const (
 
 // scan charges the raw bytes of every item a projection of the partition returns
 // and visits those whose metadata the predicate accepts.
-func (s *Store) scan(ctx context.Context, projection string, request vectorstore.ScanRequest, visit func(projectedItem, *document.Document) error) error {
-	if err := request.Validate(); err != nil {
+func (s *Store) scan(ctx context.Context, projection string, request vectorstore.ScanRequest, visit func(projectedItem, *document.Document) error) (err error) {
+	if err = request.Validate(); err != nil {
 		return err
 	}
 	meter, err := request.Budget.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer meter.Close()
+	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	err = s.query(ctx, "SELECT "+projection+" FROM c", nil, func(raw []byte) error {
 		if chargeErr := meter.Charge(int64(len(raw))); chargeErr != nil {
@@ -268,10 +268,7 @@ func (s *Store) scan(ctx context.Context, projection string, request vectorstore
 		}
 		return visit(item, doc)
 	})
-	if err != nil {
-		return err
-	}
-	return ctx.Err()
+	return err
 }
 
 // Scan evaluates Core metadata predicates after charging every raw Cosmos item.
