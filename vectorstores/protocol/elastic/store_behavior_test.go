@@ -817,27 +817,17 @@ func TestStorePreflightChecksAdmitWhatTheOperationsAccept(t *testing.T) {
 	index := newBehaviorIndex(t)
 	index.Settings.Settings["index.max_result_window"] = "2"
 	store := mustBehaviorStore(t, index)
-	ctx := t.Context()
-	valid := []*document.Document{{ID: "one", Text: "text"}}
-	if err := store.CheckDocuments(ctx, behaviorSpace, valid); err != nil {
+	if store.Space() != behaviorSpace {
+		t.Fatalf("Space = %q, want %q", store.Space(), behaviorSpace)
+	}
+	if err := store.CheckDocument(&document.Document{ID: strings.Repeat("x", 512), Text: "text"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CheckQuery(ctx, behaviorSpace, vectorstore.SearchOptions{TopK: 2}); err != nil {
+	if err := store.CheckDocument(&document.Document{ID: strings.Repeat("x", 513), Text: "text"}); err == nil {
+		t.Fatal("ID above the native limit admitted")
+	}
+	if err := store.CheckOptions(vectorstore.SearchOptions{TopK: 2}); err != nil {
 		t.Fatal(err)
-	}
-	if err := store.CheckDocuments(ctx, "other-v1", valid); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
-		t.Fatalf("foreign space admitted documents: %v", err)
-	}
-	if err := store.CheckQuery(ctx, "other-v1", vectorstore.SearchOptions{}); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
-		t.Fatalf("foreign space admitted a query: %v", err)
-	}
-	for name, docs := range map[string][]*document.Document{
-		"missing ID": {{Text: "text"}},
-		"ID limit":   {{ID: strings.Repeat("x", 513), Text: "text"}},
-	} {
-		if err := store.CheckDocuments(ctx, behaviorSpace, docs); err == nil {
-			t.Fatalf("%s admitted", name)
-		}
 	}
 	for name, test := range map[string]struct {
 		options vectorstore.SearchOptions
@@ -847,17 +837,9 @@ func TestStorePreflightChecksAdmitWhatTheOperationsAccept(t *testing.T) {
 		"filter":       {vectorstore.SearchOptions{TopK: 1, Filter: filter.IsNull("tenant")}, vectorstore.ErrUnsupportedFilter},
 		"above window": {vectorstore.SearchOptions{TopK: 3}, vectorstore.ErrInvalidOptions},
 	} {
-		if err := store.CheckQuery(ctx, behaviorSpace, test.options); err == nil || test.want != nil && !errors.Is(err, test.want) {
-			t.Fatalf("%s: CheckQuery = %v, want %v", name, err, test.want)
+		if err := store.CheckOptions(test.options); err == nil || test.want != nil && !errors.Is(err, test.want) {
+			t.Fatalf("%s: CheckOptions = %v, want %v", name, err, test.want)
 		}
-	}
-	canceled, cancel := context.WithCancel(ctx)
-	cancel()
-	if err := store.CheckDocuments(canceled, behaviorSpace, valid); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled preflight = %v", err)
-	}
-	if err := store.CheckQuery(canceled, behaviorSpace, vectorstore.SearchOptions{}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled preflight = %v", err)
 	}
 }
 

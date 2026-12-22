@@ -78,20 +78,10 @@ func (s *Store) readSchema(ctx context.Context) (nativeSchema, error) {
 	return schema, nil
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		if doc.Media != nil {
-			return vectorstore.ErrInvalidDocument
-		}
-	}
-	return nil
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+// CheckDocument has no native limit to add to the Core document rules.
+func (s *Store) CheckDocument(*document.Document) error { return nil }
 
 func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
 	if err := b.ValidateFor(s.space); err != nil {
@@ -127,9 +117,6 @@ func (s *Store) hashRecords(records []vectorstore.Record) ([]string, []hashRecor
 	rows := make([]hashRecord, len(records))
 	for i, r := range records {
 		doc := r.Document
-		if doc.Media != nil {
-			return nil, nil, vectorstore.ErrInvalidDocument
-		}
 		facts, err := doc.MarshalStoredMetadata()
 		if err != nil {
 			return nil, nil, err
@@ -191,24 +178,19 @@ func (s *Store) queryPrefix(p filter.Predicate) (string, error) {
 	return "(@" + termsField + ":{" + hex.EncodeToString([]byte(t)) + "})", nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := space.Require(s.space); err != nil {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	if err := options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
-		return err
-	}
-	if _, err := s.queryPrefix(opts.Filter); err != nil {
-		return err
-	}
-	return nil
+	_, err := s.queryPrefix(options.Filter)
+	return err
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if err := q.ValidateFor(s.space); err != nil {
+		return nil, err
+	}
+	if err := s.CheckOptions(q.Options); err != nil {
 		return nil, err
 	}
 	return s.rank(ctx, q, nil)
@@ -221,6 +203,9 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, b vectors
 	if q.Options.Filter.IsZero() {
 		return nil, filter.ErrMissingPredicate
 	}
+	if err := q.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+		return nil, err
+	}
 	meter, err := b.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -232,9 +217,6 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, b vectors
 // rank expects a request its entry point already validated for this store.
 func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scanGrant) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
 	query, err := s.schema.vector(request.Values)

@@ -143,9 +143,6 @@ func TestQueryAdmissionRejectsBeforeNativePolicyReads(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			store, native := fixtureStore(t)
-			if err := store.CheckQuery(t.Context(), sample.space, sample.options); !errors.Is(err, sample.want) {
-				t.Fatalf("preflight: %v", err)
-			}
 			request := &vectorstore.Query{Space: sample.space, Values: []float64{1, 0}, Options: sample.options}
 			if sample.options.Mode == vectorstore.SearchModeHybrid {
 				request.LexicalText = "query"

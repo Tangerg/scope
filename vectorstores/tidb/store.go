@@ -387,31 +387,13 @@ AND v.COLUMN_NAME = ? AND c.COLUMN_NAME = ?`
 	return nativeBinding{dimensions: dim, contentBytes: contentBytes}, nil
 }
 
-func (s *Store) checkDocument(d *document.Document) error {
-	if len(d.ID) > documentIDBytes || d.Media != nil {
-		return fmt.Errorf("%w: unsupported document identity or media", vectorstore.ErrInvalidDocument)
-	}
-	return nil
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := space.Require(s.space); err != nil {
-		return err
+func (s *Store) CheckDocument(doc *document.Document) error {
+	if len(doc.ID) > documentIDBytes {
+		return fmt.Errorf("%w: document ID exceeds %d bytes", vectorstore.ErrInvalidDocument, documentIDBytes)
 	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, d := range docs {
-		if err := s.checkDocument(d); err != nil {
-			return err
-		}
-	}
-	for _, d := range docs {
-		if err := s.binding.checkContent(d.Text); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.binding.checkContent(doc.Text)
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -420,10 +402,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 
 func (s *Store) encodeRecord(_ context.Context, record vectorstore.Record) (sqlstore.Values, error) {
 	doc := record.Document
-	if err := s.checkDocument(doc); err != nil {
-		return sqlstore.Values{}, err
-	}
-	if err := s.binding.checkContent(doc.Text); err != nil {
+	if err := s.CheckDocument(doc); err != nil {
 		return sqlstore.Values{}, err
 	}
 	metaJSON, err := doc.MarshalStoredMetadata()
@@ -448,28 +427,19 @@ func (s *Store) upsertStatement() string {
 	)
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
-		return err
-	}
-	if !opts.Filter.IsZero() {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	if !options.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	return nil
+	return options.RequireMode(vectorstore.SearchModeSemantic)
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if err := q.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if !q.Options.Filter.IsZero() {
-		return nil, vectorstore.ErrUnsupportedFilter
+	if err := s.CheckOptions(q.Options); err != nil {
+		return nil, err
 	}
 	return s.rank(ctx, q, nil)
 }

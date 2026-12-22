@@ -25,9 +25,6 @@ func TestSpaceFilterAndScanBudget(t *testing.T) {
 		{testSpace, vectorstore.SearchOptions{Filter: filter.EQ("nonmatch", 1)}, vectorstore.ErrUnsupportedFilter},
 		{testSpace, vectorstore.SearchOptions{TopK: maximumResultsPerPage + 1}, vectorstore.ErrInvalidOptions},
 	} {
-		if err := s.CheckQuery(t.Context(), test.space, test.options); !errors.Is(err, test.want) {
-			t.Fatalf("query preflight = %v, want %v", err, test.want)
-		}
 		q := &vectorstore.Query{Space: test.space, Values: []float64{1, 0}, Options: test.options}
 		if found, err := s.Query(t.Context(), q); found != nil || !errors.Is(err, test.want) {
 			t.Fatalf("query=%v, err=%v", found, err)

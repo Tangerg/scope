@@ -65,7 +65,7 @@ type predicateRewriter struct {
 	onAdmission bool
 }
 
-func (p *predicateRewriter) CheckQuery(_ context.Context, _ vectorstore.SpaceID, options vectorstore.SearchOptions) error {
+func (p *predicateRewriter) CheckOptions(options vectorstore.SearchOptions) error {
 	if p.onAdmission {
 		return options.Filter.UnmarshalText([]byte("tenant == 'blue'"))
 	}
@@ -106,7 +106,7 @@ func TestRetrieverKeepsGrantedFilterThroughEncoding(t *testing.T) {
 		policy = filter.EQ("tenant", "blue")
 		return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{1}}}, nil)
 	})}
-	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: "v1", Documents: binding, Queries: binding})
+	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: demoSpace, Documents: binding, Queries: binding})
 	if err != nil {
 		t.Fatal(err)
 	}

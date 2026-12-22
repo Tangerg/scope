@@ -187,6 +187,6 @@ func TestVectorStoreRetrieverPreservesInvalidOptions(t *testing.T) {
 	}
 }
 
-func (fakeVectorSearcher) CheckQuery(context.Context, vectorstore.SpaceID, vectorstore.SearchOptions) error {
-	return nil
-}
+func (fakeVectorSearcher) Space() vectorstore.SpaceID { return demoSpace }
+
+func (fakeVectorSearcher) CheckOptions(vectorstore.SearchOptions) error { return nil }

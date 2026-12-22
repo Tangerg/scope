@@ -31,9 +31,6 @@ var denseTensorType = regexp.MustCompile(`^tensor<float>\([A-Za-z_][A-Za-z0-9_]*
 
 func encodeRecord(record vectorstore.Record, width int) (nativeRecord, error) {
 	doc := record.Document
-	if doc.Media != nil {
-		return nativeRecord{}, vectorstore.ErrInvalidDocument
-	}
 	if err := validateText(doc.ID); err != nil {
 		return nativeRecord{}, err
 	}

@@ -230,9 +230,6 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) error {
 	vectors := make([][]float64, 0, len(request.Records))
 	ids := make([]string, 0, len(request.Records))
 	for _, r := range request.Records {
-		if r.Document.Media != nil {
-			return vectorstore.ErrInvalidDocument
-		}
 		props, err := s.documentProperties(r.Document, r.Values)
 		if err != nil {
 			return err

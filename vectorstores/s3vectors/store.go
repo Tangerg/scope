@@ -93,24 +93,11 @@ func (s *Store) readSchema(ctx context.Context) (indexSchema, error) {
 	return newIndexSchema(output.Index, s.space)
 }
 
-// CheckDocuments verifies metadata budgets, media support and the physical
-// index binding before a composition requests remote embeddings.
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if _, err := encodeDocument(doc); err != nil {
-			return err
-		}
-	}
-	return nil
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+func (s *Store) CheckDocument(doc *document.Document) error {
+	_, err := encodeDocument(doc)
+	return err
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -221,9 +208,9 @@ type rankedResult struct {
 	result   vectorstore.SearchResult
 }
 
-// admitOptions holds validated options to what one native QueryVectors call
+// CheckOptions holds validated options to what one native QueryVectors call
 // can answer; it carries no metadata predicate.
-func admitOptions(opts vectorstore.SearchOptions) error {
+func (s *Store) CheckOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
@@ -236,19 +223,6 @@ func admitOptions(opts vectorstore.SearchOptions) error {
 	return nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	if err := admitOptions(opts); err != nil {
-		return err
-	}
-	return nil
-}
-
 func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -256,7 +230,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err := admitOptions(request.Options); err != nil {
+	if err := s.CheckOptions(request.Options); err != nil {
 		return nil, err
 	}
 	query, err := s.schema.narrow(request.Values)

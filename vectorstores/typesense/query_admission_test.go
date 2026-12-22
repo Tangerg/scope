@@ -1,6 +1,7 @@
 package typesense
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -38,5 +39,18 @@ func TestFilteredScanValidatesVectorBeforeEnumeration(t *testing.T) {
 				t.Fatalf("responses=%d queries=%d", fixture.responses.Load()-before, len(fixture.queries))
 			}
 		})
+	}
+}
+
+func TestScanWithoutPredicateIsNotANativeQuery(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	store := fixture.store()
+	before := fixture.responses.Load()
+	response, err := store.QueryByScan(t.Context(), fixtureQuery("query", vectorstore.SearchOptions{}), fixtureBudget())
+	if !errors.Is(err, filter.ErrMissingPredicate) || response != nil {
+		t.Fatalf("scan without a predicate = %v, %v", response, err)
+	}
+	if got := fixture.responses.Load() - before; got != 0 {
+		t.Fatalf("responses=%d", got)
 	}
 }

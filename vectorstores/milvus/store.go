@@ -113,19 +113,11 @@ func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate,
 	}
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		if _, err := encodeDocumentMetadata(doc, s.policy); err != nil {
-			return err
-		}
-	}
-	return nil
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+func (s *Store) CheckDocument(doc *document.Document) error {
+	_, err := encodeDocumentMetadata(doc, s.policy)
+	return err
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -168,20 +160,11 @@ func checkUpsertReceipt(receipt milvusclient.UpsertResult, ids []string) error {
 	return nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	if err := admitOptions(opts); err != nil {
-		return err
-	}
-	if !opts.Filter.IsZero() {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	if !options.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	return nil
+	return admitOptions(options)
 }
 
 // admitOptions holds validated options to what one native search can answer.
@@ -193,10 +176,25 @@ func admitOptions(opts vectorstore.SearchOptions) error {
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
+	if err := q.ValidateFor(s.space); err != nil {
+		return nil, err
+	}
+	if err := s.CheckOptions(q.Options); err != nil {
+		return nil, err
+	}
 	return s.rank(ctx, q, nil)
 }
 
 func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
+	if err := q.ValidateFor(s.space); err != nil {
+		return nil, err
+	}
+	if q.Options.Filter.IsZero() {
+		return nil, filter.ErrMissingPredicate
+	}
+	if err := admitOptions(q.Options); err != nil {
+		return nil, err
+	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -208,15 +206,6 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vectorstore.ScanMeter) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	if err := request.ValidateFor(s.space); err != nil {
-		return nil, err
-	}
-	if err := admitOptions(request.Options); err != nil {
-		return nil, err
-	}
-	if meter == nil && !request.Options.Filter.IsZero() {
-		return nil, vectorstore.ErrUnsupportedFilter
 	}
 	query, err := s.policy.vector(request.Values)
 	if err != nil {

@@ -14,7 +14,6 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 
-	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -65,7 +64,7 @@ func TestNativeFilterConformance(t *testing.T) {
 }
 
 func TestIndexPreparesEveryRecordBeforePublishing(t *testing.T) {
-	for _, failure := range []string{"later dimension", "FLOAT32 overflow", "later ID", "later metadata", "later media", "later request budget"} {
+	for _, failure := range []string{"later dimension", "FLOAT32 overflow", "later ID", "later metadata", "later request budget"} {
 		t.Run(failure, func(t *testing.T) {
 			store, native := fixtureStore(t)
 			batch := fixtureBatch([]*document.Document{{ID: "one", Text: "first"}, {ID: "two", Text: "last"}})
@@ -81,12 +80,6 @@ func TestIndexPreparesEveryRecordBeforePublishing(t *testing.T) {
 				r.Document.Metadata = modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})
 			case "later request budget":
 				r.Document.Text = strings.Repeat("x", 2_000_000)
-			case "later media":
-				var err error
-				r.Document.Media, err = media.NewBytes("image/png", []byte{1})
-				if err != nil {
-					t.Fatal(err)
-				}
 			}
 			if err := store.Upsert(t.Context(), batch); err == nil || len(native.upserts) != 0 {
 				t.Fatalf("invalid record published: %v, %v", native.upserts, err)

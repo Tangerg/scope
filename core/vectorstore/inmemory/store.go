@@ -73,17 +73,10 @@ func (s *Store) Len() int {
 	return len(s.records)
 }
 
-// CheckDocuments rejects an invalid space or document set before an index
-// writer spends an embedding call. The memory store supports complete media.
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	return vectorstore.ValidateDocuments(docs)
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+// CheckDocument has no native limit to add to the Core document rules.
+func (s *Store) CheckDocument(*document.Document) error { return nil }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := batch.ValidateFor(s.space); err != nil {
@@ -111,19 +104,8 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return nil
 }
 
-const searchMode = vectorstore.SearchModeSemantic
-
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	return opts.RequireMode(searchMode)
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	return options.RequireMode(vectorstore.SearchModeSemantic)
 }
 
 func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -134,7 +116,7 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
 	options := req.Options
-	if err := options.RequireMode(searchMode); err != nil {
+	if err := s.CheckOptions(options); err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
 	if err := vectorstore.RequireWidth(req.Values, s.dimensions); err != nil {

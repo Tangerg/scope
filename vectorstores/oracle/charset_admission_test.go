@@ -90,7 +90,7 @@ func TestContentBindingAcceptsUnicode(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := []*document.Document{{ID: "one", Text: "证据 😀"}}
-	if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); err != nil {
+	if err := store.CheckDocument(docs[0]); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil || len(statement.ids) != 1 {

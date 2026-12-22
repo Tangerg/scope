@@ -1,6 +1,7 @@
 package milvus
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/milvus-io/milvus/client/v3/entity"
@@ -38,5 +39,19 @@ func TestFilteredScanValidatesVectorBeforeEnumeration(t *testing.T) {
 				t.Fatalf("scans=%d searches=%d", service.queries, service.searches)
 			}
 		})
+	}
+}
+
+func TestScanWithoutPredicateIsNotANativeQuery(t *testing.T) {
+	store, service := nativeStore(t, entity.COSINE)
+	request := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q")}
+	response, err := store.QueryByScan(t.Context(), request, fixtureBudget())
+	if !errors.Is(err, filter.ErrMissingPredicate) || response != nil {
+		t.Fatalf("scan without a predicate = %v, %v", response, err)
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.queries != 0 || service.searches != 0 {
+		t.Fatalf("scans=%d searches=%d", service.queries, service.searches)
 	}
 }

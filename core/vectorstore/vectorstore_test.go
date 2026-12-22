@@ -10,17 +10,21 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-func TestSearchResultRequiresCompleteIndexedDocument(t *testing.T) {
+func TestStoredDocumentsCarryNoMedia(t *testing.T) {
 	image, err := media.NewURI("image/png", "https://example.test/a.png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mediaOnly := &document.Document{ID: "doc-1", Media: image}
-	if err := vectorstore.ValidateDocuments([]*document.Document{mediaOnly}); err != nil {
-		t.Fatal(err)
+	illustrated := &document.Document{ID: "doc-1", Text: "caption", Media: image}
+	if err := vectorstore.ValidateDocuments([]*document.Document{illustrated}); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+		t.Fatalf("ValidateDocuments = %v", err)
 	}
-	if _, err := vectorstore.NewSearchResult(mediaOnly, 0.8); err != nil {
-		t.Fatalf("media-only result with prepared coordinates: %v", err)
+	batch := &vectorstore.Batch{Space: "fixture", Records: []vectorstore.Record{{Document: illustrated, Values: []float64{1}}}}
+	if err := batch.ValidateFor("fixture"); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+		t.Fatalf("Batch.ValidateFor = %v", err)
+	}
+	if _, err := vectorstore.NewSearchResult(illustrated, 0.8); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+		t.Fatalf("NewSearchResult = %v", err)
 	}
 }
 

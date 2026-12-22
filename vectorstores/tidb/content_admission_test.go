@@ -38,7 +38,7 @@ func TestContentAdmissionUsesNativeByteCapacity(t *testing.T) {
 			})
 			store := catalogStore(t, db)
 			docs := []*document.Document{{ID: "first", Text: "valid"}, {ID: "last", Text: test.text}}
-			admissionErr := store.CheckDocuments(t.Context(), fixtureSpace, docs)
+			admissionErr := store.CheckDocument(docs[1])
 			writeErr := store.Upsert(t.Context(), fixtureBatch(docs))
 			if test.accepted {
 				if admissionErr != nil || writeErr != nil || len(statement.ids) != len(docs) {

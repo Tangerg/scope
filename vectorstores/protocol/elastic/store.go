@@ -167,30 +167,9 @@ func (s *Store) admit(ctx context.Context) (admittedIndex, error) {
 	return admittedIndex{schema: schema, resultWindow: min(limit, nativeMaximumK)}, nil
 }
 
-func (s *Store) checkDocument(d *document.Document) error {
-	if d.Media != nil {
-		return vectorstore.ErrInvalidDocument
-	}
-	return DocumentID(d.ID).Validate()
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.config.Space }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.config.Space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, d := range docs {
-		if err := s.checkDocument(d); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+func (s *Store) CheckDocument(doc *document.Document) error { return DocumentID(doc.ID).Validate() }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := batch.ValidateFor(s.config.Space); err != nil {
@@ -205,7 +184,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	}
 	for _, r := range batch.Records {
 		doc := r.Document
-		if err := s.checkDocument(doc); err != nil {
+		if err := s.CheckDocument(doc); err != nil {
 			return err
 		}
 		coords, err := s.index.narrow(r.Values)
@@ -226,23 +205,11 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return plan.Publish(ctx, s.client)
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.config.Space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	if err := s.admitOptions(opts); err != nil {
-		return err
-	}
-	if !opts.Filter.IsZero() {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	if !options.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	return nil
+	return s.admitOptions(options)
 }
 
 // admitOptions holds validated options to what one native kNN search can answer.
@@ -259,8 +226,8 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	if err := q.ValidateFor(s.config.Space); err != nil {
 		return nil, err
 	}
-	if !q.Options.Filter.IsZero() {
-		return nil, vectorstore.ErrUnsupportedFilter
+	if err := s.CheckOptions(q.Options); err != nil {
+		return nil, err
 	}
 	return s.rank(ctx, q, nil)
 }
@@ -273,6 +240,9 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	}
 	if q.Options.Filter.IsZero() {
 		return nil, filter.ErrMissingPredicate
+	}
+	if err := s.admitOptions(q.Options); err != nil {
+		return nil, err
 	}
 	if err := budget.Validate(); err != nil {
 		return nil, err
@@ -291,9 +261,6 @@ type rankedResult struct {
 
 func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := s.admitOptions(request.Options); err != nil {
 		return nil, err
 	}
 	if !request.Options.Filter.IsZero() {

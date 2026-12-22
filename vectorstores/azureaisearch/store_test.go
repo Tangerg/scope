@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -150,16 +149,13 @@ func TestSearchCurrentRecordsAndRawRanking(t *testing.T) {
 }
 
 func TestIndexPreparesEveryBatchBeforeFirstWrite(t *testing.T) {
-	for _, test := range []string{"wrong width", "narrowing overflow", "invalid ID", "media"} {
+	for _, test := range []string{"wrong width", "narrowing overflow", "invalid ID"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			store := fixture.store()
 			docs := []*document.Document{{ID: "one", Text: "good"}, {ID: "two", Text: "bad"}}
 			if test == "invalid ID" {
 				docs[1].ID = "two' injected"
-			}
-			if test == "media" {
-				docs[1].Media = &media.Media{MIME: "text/plain", Source: media.Source{Kind: media.SourceBytes, Bytes: []byte("media")}}
 			}
 			batch := testBatch(docs)
 			switch test {

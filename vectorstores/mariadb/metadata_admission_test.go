@@ -113,7 +113,7 @@ func TestMetadataAdmissionChecksFinalEncodedBytesBeforeAnyWrite(t *testing.T) {
 			}
 			docs := []*document.Document{{ID: "first", Text: "valid"}, {ID: "last", Text: "text", Metadata: facts}}
 			store := catalogStore(t, db)
-			admissionErr := store.CheckDocuments(t.Context(), fixtureSpace, docs)
+			admissionErr := store.CheckDocument(docs[1])
 			writeErr := store.Upsert(t.Context(), fixtureBatch(docs))
 			if test.accepted {
 				if admissionErr != nil || writeErr != nil || len(statement.ids) != 2 {

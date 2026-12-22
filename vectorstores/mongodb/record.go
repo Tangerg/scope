@@ -215,9 +215,6 @@ func (n nativeSchema) validateStoredVector(array bson.RawArray) error {
 }
 
 func encodeRecord(doc *document.Document) (bson.M, error) {
-	if doc.Media != nil {
-		return nil, vectorstore.ErrInvalidDocument
-	}
 	facts, err := doc.MarshalStoredMetadata()
 	if err != nil {
 		return nil, err

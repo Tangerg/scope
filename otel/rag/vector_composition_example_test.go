@@ -20,8 +20,9 @@ import (
 )
 
 type vectorAdmission interface {
-	CheckDocuments(context.Context, vectorstore.SpaceID, []*document.Document) error
-	CheckQuery(context.Context, vectorstore.SpaceID, vectorstore.SearchOptions) error
+	Space() vectorstore.SpaceID
+	CheckDocument(*document.Document) error
+	CheckOptions(vectorstore.SearchOptions) error
 }
 
 // Admission and the observed operations share the same store; embedding the
@@ -98,24 +99,16 @@ func Example_vectorStoreComposition() {
 	fmt.Println("document:", candidates[0].Document.ID)
 
 	wrongSpace := encoderFor("other-space")
-	rejectedWriter, err := index.NewWriter(index.WriterConfig{Destination: observed, Encoder: wrongSpace})
-	if err != nil {
-		panic(err)
-	}
-	rejectedRetriever, err := vector.NewRetriever(vector.RetrieverConfig{Encoder: wrongSpace, VectorStore: observed})
-	if err != nil {
-		panic(err)
-	}
-	writeErr := rejectedWriter.Write(ctx, docs)
-	_, queryErr := rejectedRetriever.Retrieve(ctx, query)
-	fmt.Println("admission rejected:", errors.Is(writeErr, vectorstore.ErrIncompatibleSpace), errors.Is(queryErr, vectorstore.ErrIncompatibleSpace))
+	_, writerErr := index.NewWriter(index.WriterConfig{Destination: observed, Encoder: wrongSpace})
+	_, retrieverErr := vector.NewRetriever(vector.RetrieverConfig{Encoder: wrongSpace, VectorStore: observed})
+	fmt.Println("foreign space refused:", errors.Is(writerErr, vectorstore.ErrIncompatibleSpace), errors.Is(retrieverErr, vectorstore.ErrIncompatibleSpace))
 	fmt.Println("embedding calls:", embeddingCalls)
 	for _, span := range spans.Ended() {
 		fmt.Println("span:", span.Name())
 	}
 	// Output:
 	// document: guide
-	// admission rejected: true true
+	// foreign space refused: true true
 	// embedding calls: 2
 	// span: upsert
 	// span: query

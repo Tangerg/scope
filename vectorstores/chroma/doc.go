@@ -7,7 +7,7 @@
 // until then, before handing over a freshly resolved collection. The handle's
 // metadata is not a live schema lock, so reopen after administrative changes.
 // Each document keeps its ID, text, and exact metadata JSON in one
-// scope_metadata string; media is unsupported.
+// scope_metadata string.
 //
 // Query is native ANN only and supports no metadata filter. Scan pages through Get
 // and is not consistent with concurrent writes, so quiesce writers when

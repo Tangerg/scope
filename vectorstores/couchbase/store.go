@@ -131,9 +131,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	ids := make([]string, 0, len(batch.Records))
 	for _, r := range batch.Records {
 		d := r.Document
-		if d.Media != nil {
-			return vectorstore.ErrInvalidDocument
-		}
 		if err := validateKey(d.ID); err != nil {
 			return err
 		}

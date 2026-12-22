@@ -229,23 +229,10 @@ func (s *Store) create(ctx context.Context, dimensions int) error {
 	return nil
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, d := range docs {
-		if d.Media != nil {
-			return vectorstore.ErrInvalidDocument
-		}
-	}
-	return nil
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+// CheckDocument has no native limit to add to the Core document rules.
+func (s *Store) CheckDocument(*document.Document) error { return nil }
 
 func (s *Store) narrow(values []float64) ([]float32, error) {
 	if err := vectorstore.RequireWidth(values, s.dimensions); err != nil {
@@ -280,9 +267,6 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) (err err
 	rows := make([]insertRecord, len(request.Records))
 	ids := make([]string, len(rows))
 	for i, r := range request.Records {
-		if r.Document.Media != nil {
-			return vectorstore.ErrInvalidDocument
-		}
 		v, narrowErr := s.narrow(r.Values)
 		if narrowErr != nil {
 			return narrowErr
@@ -341,20 +325,7 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) (err err
 	return nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	return admitOptions(opts)
-}
-
-func admitOptions(opts vectorstore.SearchOptions) error {
+func (s *Store) CheckOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
@@ -371,7 +342,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	if err = request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err = admitOptions(request.Options); err != nil {
+	if err = s.CheckOptions(request.Options); err != nil {
 		return nil, err
 	}
 	vector, err := s.narrow(request.Values)

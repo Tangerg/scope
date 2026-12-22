@@ -16,11 +16,14 @@ import (
 	"github.com/Tangerg/scope/rag/vector"
 )
 
-// Destination checks provider-specific input constraints before model I/O. Upsert
-// must still validate the current collection and the returned coordinates.
+// Destination names its vector space and its native document limits, so a
+// document it cannot store fails before model I/O.
 type Destination interface {
 	vectorstore.Upserter
-	CheckDocuments(context.Context, vectorstore.SpaceID, []*document.Document) error
+	Space() vectorstore.SpaceID
+	// CheckDocument receives a document that already satisfies
+	// [vectorstore.ValidateDocument] and must not modify it.
+	CheckDocument(*document.Document) error
 }
 
 type WriterConfig struct {
@@ -36,7 +39,7 @@ func NewWriter(config WriterConfig) (*Writer, error) {
 	if lo.IsNil(config.Destination) || config.Encoder == nil {
 		return nil, errors.New("rag/index: destination and encoder are required")
 	}
-	if err := config.Encoder.Space().Validate(); err != nil {
+	if err := config.Encoder.Space().Require(config.Destination.Space()); err != nil {
 		return nil, err
 	}
 	if config.Formatter != nil && lo.IsNil(config.Formatter) {
@@ -67,18 +70,13 @@ func (w *Writer) Prepare(ctx context.Context, documents []*document.Document) (*
 	}
 	docs := make([]*document.Document, len(documents))
 	for i, doc := range documents {
-		if sourceErr := doc.Provenance.RequireRevision(); sourceErr != nil {
-			return nil, fmt.Errorf("rag/index: document %d: %w", i, sourceErr)
+		if err := doc.Provenance.RequireRevision(); err != nil {
+			return nil, fmt.Errorf("rag/index: document %d: %w", i, err)
+		}
+		if err := w.config.Destination.CheckDocument(doc); err != nil {
+			return nil, fmt.Errorf("rag/index: document %d: %w", i, err)
 		}
 		docs[i] = doc.Clone()
-	}
-	// Admission inspects a projection; it does not own the records subsequently encoded.
-	admission := make([]*document.Document, len(docs))
-	for i, doc := range docs {
-		admission[i] = doc.Clone()
-	}
-	if err := w.config.Destination.CheckDocuments(ctx, w.config.Encoder.Space(), admission); err != nil {
-		return nil, err
 	}
 	var err error
 	texts := make([]string, len(docs))

@@ -126,9 +126,6 @@ func (n nativeSchema) decode(id *qdrantclient.PointId, payload map[string]*qdran
 }
 
 func encodeRecord(doc *document.Document) (*qdrantclient.PointStruct, error) {
-	if doc.Media != nil {
-		return nil, vectorstore.ErrInvalidDocument
-	}
 	id, err := parsePointID(doc.ID)
 	if err != nil {
 		return nil, err

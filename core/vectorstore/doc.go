@@ -5,5 +5,7 @@
 // Unsupported native predicates must fail without enumerating source documents.
 // [ScanBudget] grants an explicit, finite exception on backends that support it.
 // Scan enumerates documents under [ScanRequest]; QueryByScan ranks a [Query]
-// under an explicit [ScanBudget]. Consumers declare the narrow capability they use.
+// under an explicit [ScanBudget]. A store that also implements [Querier] refuses
+// a QueryByScan without a predicate, because Query already answers it. Consumers
+// declare the narrow capability they use.
 package vectorstore

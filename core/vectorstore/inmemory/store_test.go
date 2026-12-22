@@ -541,12 +541,12 @@ func TestStoreBindsSpaceAndDimensionsEvenAfterClear(t *testing.T) {
 	}
 }
 
-func TestQueryPreflightRejectsWrongSpaceAndHybridBeforeEncoding(t *testing.T) {
+func TestStoreStatesItsSpaceAndSearchModes(t *testing.T) {
 	s := newStore(t)
-	if err := s.CheckQuery(t.Context(), "different", vectorstore.SearchOptions{}); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
-		t.Fatal(err)
+	if s.Space() != testSpace {
+		t.Fatalf("Space = %q, want %q", s.Space(), testSpace)
 	}
-	if err := s.CheckQuery(t.Context(), testSpace, vectorstore.SearchOptions{Mode: vectorstore.SearchModeHybrid}); err == nil {
-		t.Fatal("advertised unsupported hybrid search")
+	if err := s.CheckOptions(vectorstore.SearchOptions{Mode: vectorstore.SearchModeHybrid}); !errors.Is(err, vectorstore.ErrUnsupportedSearchMode) {
+		t.Fatalf("CheckOptions(hybrid) = %v", err)
 	}
 }

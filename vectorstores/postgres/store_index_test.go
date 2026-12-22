@@ -5,22 +5,13 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/postgres"
 )
 
-func TestIndexRejectsMediaInLaterBatchBeforeEmbedding(t *testing.T) {
-	content, err := media.NewBytes("image/png", []byte("image"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	docs := []*document.Document{
-		{ID: "text", Text: "text-only document"},
-		{ID: "mixed", Text: "caption", Media: content},
-	}
+func TestDocumentsHoldNoNULText(t *testing.T) {
 	store := new(postgres.Store)
-	if indexErr := store.CheckDocuments(t.Context(), "test", docs); !errors.Is(indexErr, vectorstore.ErrInvalidDocument) {
-		t.Fatalf("Index = %v", indexErr)
+	if err := store.CheckDocument(&document.Document{ID: "nul", Text: "before\x00after"}); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+		t.Fatalf("CheckDocument = %v", err)
 	}
 }

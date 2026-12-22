@@ -9,8 +9,7 @@
 // dynamic:strict with complete stored _source, and binds
 // _meta.scope_vector_space to the Host's encoder space. Aliases, required
 // routing, runtime or derived fields, and dynamic templates are incompatible. A
-// record's native _id, at most 512 UTF-8 bytes, is its only identity. Media is
-// unsupported.
+// record's native _id, at most 512 UTF-8 bytes, is its only identity.
 //
 // Every mutation is admitted completely before the first NDJSON group is sent;
 // MaxBulkBytes bounds each group, including action framing. Query sends only

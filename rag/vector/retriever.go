@@ -15,10 +15,14 @@ import (
 	"github.com/Tangerg/scope/rag"
 )
 
-// Source admits the requested space and search policy before encoding the query.
+// Source names its vector space and its native search limits, so a search it
+// cannot answer fails before the query is encoded.
 type Source interface {
 	corevs.Querier
-	CheckQuery(context.Context, corevs.SpaceID, corevs.SearchOptions) error
+	Space() corevs.SpaceID
+	// CheckOptions receives options that already satisfy
+	// [corevs.SearchOptions.Validate].
+	CheckOptions(corevs.SearchOptions) error
 }
 
 type RetrieverConfig struct {
@@ -62,7 +66,10 @@ func NewRetriever(config RetrieverConfig) (*Retriever, error) {
 	if err := options.Validate(); err != nil {
 		return nil, fmt.Errorf("rag: vector-store search options: %w", err)
 	}
-	if err := config.Encoder.Space().Validate(); err != nil {
+	if err := config.VectorStore.CheckOptions(options); err != nil {
+		return nil, err
+	}
+	if err := config.Encoder.Space().Require(config.VectorStore.Space()); err != nil {
 		return nil, err
 	}
 	return &Retriever{vectorStore: config.VectorStore, encoder: config.Encoder, options: options, filterFunc: config.FilterFunc}, nil
@@ -89,9 +96,9 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 		if err := options.Validate(); err != nil {
 			return nil, err
 		}
-	}
-	if checkQueryErr := r.vectorStore.CheckQuery(ctx, r.encoder.Space(), options); checkQueryErr != nil {
-		return nil, checkQueryErr
+		if err := r.vectorStore.CheckOptions(options); err != nil {
+			return nil, err
+		}
 	}
 	request, err := r.encoder.EncodeQuery(ctx, query.Text(), options)
 	if err != nil {

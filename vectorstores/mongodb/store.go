@@ -56,22 +56,11 @@ func (s *Store) readSchema(ctx context.Context) (schema nativeSchema, err error)
 	return schema, err
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, d := range docs {
-		if _, err := encodeRecord(d); err != nil {
-			return err
-		}
-	}
-	return nil
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+func (s *Store) CheckDocument(doc *document.Document) error {
+	_, err := encodeRecord(doc)
+	return err
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -161,26 +150,22 @@ func (s *Store) nativeTerm(p filter.Predicate) (string, error) {
 	return keyword.EqualString(p)
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := space.Require(s.space); err != nil {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	if err := admitOptions(options); err != nil {
 		return err
 	}
-	if err := opts.Validate(); err != nil {
-		return err
+	if options.Filter.IsZero() {
+		return nil
 	}
-	if err := admitOptions(opts); err != nil {
-		return err
-	}
-	if !opts.Filter.IsZero() {
-		if _, err := s.nativeTerm(opts.Filter); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := s.nativeTerm(options.Filter)
+	return err
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if err := q.ValidateFor(s.space); err != nil {
+		return nil, err
+	}
+	if err := s.CheckOptions(q.Options); err != nil {
 		return nil, err
 	}
 	return s.rank(ctx, q, nil)
@@ -193,6 +178,9 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	if q.Options.Filter.IsZero() {
 		return nil, filter.ErrMissingPredicate
 	}
+	if err := admitOptions(q.Options); err != nil {
+		return nil, err
+	}
 	if err := budget.Validate(); err != nil {
 		return nil, err
 	}
@@ -204,9 +192,6 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 // rank expects a request its entry point already validated for this store.
 func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := admitOptions(request.Options); err != nil {
 		return nil, err
 	}
 	candidates := s.searchCandidates(request.Options.ResultLimit())

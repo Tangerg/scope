@@ -15,9 +15,9 @@ import (
 
 type duplicateSource struct{}
 
-func (duplicateSource) CheckQuery(context.Context, vectorstore.SpaceID, vectorstore.SearchOptions) error {
-	return nil
-}
+func (duplicateSource) Space() vectorstore.SpaceID { return "audit-space" }
+
+func (duplicateSource) CheckOptions(vectorstore.SearchOptions) error { return nil }
 
 func (duplicateSource) Query(context.Context, *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	return duplicateResponse(), nil

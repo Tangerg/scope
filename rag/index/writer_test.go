@@ -44,12 +44,17 @@ func (c *counter) CountText(_ context.Context, s string) (int, error) {
 
 type sink struct {
 	space    vectorstore.SpaceID
+	refused  string
 	received *vectorstore.Batch
 }
 
-func (s *sink) CheckDocuments(_ context.Context, space vectorstore.SpaceID, _ []*document.Document) error {
-	if space != s.space {
-		return vectorstore.ErrIncompatibleSpace
+var errRefusedDocument = errors.New("native limit")
+
+func (s *sink) Space() vectorstore.SpaceID { return s.space }
+
+func (s *sink) CheckDocument(doc *document.Document) error {
+	if doc.ID == s.refused {
+		return errRefusedDocument
 	}
 	return nil
 }
@@ -131,9 +136,12 @@ func TestPreparationAndEncoderPurpose(t *testing.T) {
 		t.Fatalf("later embedding failure published a prefix: %v", err)
 	}
 	m.texts = nil
-	out.space = "different"
-	if err := writer.Write(ctx, docs); !errors.Is(err, vectorstore.ErrIncompatibleSpace) || len(m.texts) != 0 {
-		t.Fatalf("wrong space reached paid model: calls=%q err=%v", m.texts, err)
+	out.refused = docs[1].ID
+	if err := writer.Write(ctx, docs); !errors.Is(err, errRefusedDocument) || len(m.texts) != 0 {
+		t.Fatalf("refused document reached paid model: calls=%q err=%v", m.texts, err)
+	}
+	if _, err := index.NewWriter(index.WriterConfig{Destination: &sink{space: "different"}, Encoder: e}); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
+		t.Fatalf("writer joined an encoder to a foreign space: %v", err)
 	}
 }
 

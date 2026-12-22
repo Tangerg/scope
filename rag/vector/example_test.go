@@ -42,16 +42,18 @@ func ExampleRetrieverConfig_filterFunc() {
 	// Output: tenant == 'acme'
 }
 
-func (filterPrinter) CheckQuery(context.Context, corevs.SpaceID, corevs.SearchOptions) error {
-	return nil
-}
+func (filterPrinter) Space() corevs.SpaceID { return demoSpace }
+
+func (filterPrinter) CheckOptions(corevs.SearchOptions) error { return nil }
+
+const demoSpace corevs.SpaceID = "example-v1"
 
 func demoEncoder() *ragvectorstore.Encoder {
 	model := embedding.ModelFunc(func(_ context.Context, request *embedding.Request) (*embedding.Response, error) {
 		return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{1, 0}}}, nil)
 	})
 	binding := embeddingclient.Config{Model: model}
-	encoder, err := ragvectorstore.NewEncoder(ragvectorstore.EncoderConfig{Space: "example-v1", Documents: binding, Queries: binding})
+	encoder, err := ragvectorstore.NewEncoder(ragvectorstore.EncoderConfig{Space: demoSpace, Documents: binding, Queries: binding})
 	if err != nil {
 		panic(err)
 	}

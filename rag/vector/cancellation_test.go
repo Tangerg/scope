@@ -60,6 +60,6 @@ func TestRetrieverHonorsCancellationBeforeAndAfterDependencies(t *testing.T) {
 	}
 }
 
-func (searcherFunc) CheckQuery(context.Context, vectorstore.SpaceID, vectorstore.SearchOptions) error {
-	return nil
-}
+func (searcherFunc) Space() vectorstore.SpaceID { return demoSpace }
+
+func (searcherFunc) CheckOptions(vectorstore.SearchOptions) error { return nil }

@@ -60,22 +60,11 @@ func (s *Store) readSchema(ctx context.Context) (nativeSchema, error) {
 	return schema, err
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, d := range docs {
-		if _, err := encodeRecord(d); err != nil {
-			return err
-		}
-	}
-	return nil
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+func (s *Store) CheckDocument(doc *document.Document) error {
+	_, err := encodeRecord(doc)
+	return err
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -115,23 +104,12 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := ctx.Err(); err != nil {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	if err := options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
-		return err
-	}
-	if _, err := nativeFilter(opts.Filter); err != nil {
-		return err
-	}
-	return nil
+	_, err := nativeFilter(options.Filter)
+	return err
 }
 
 func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {

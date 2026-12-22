@@ -173,9 +173,6 @@ func encodeRecord(doc *document.Document) (*pineconesdk.Vector, error) {
 	if err := validateNativeIdentifier(doc.ID, false); err != nil {
 		return nil, err
 	}
-	if doc.Media != nil {
-		return nil, vectorstore.ErrInvalidDocument
-	}
 	facts, err := doc.MarshalStoredMetadata()
 	if err != nil {
 		return nil, err

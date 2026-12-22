@@ -55,22 +55,11 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	return &Store{index: index, space: config.Space, schema: schema}, nil
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		if _, err := encodeRecord(doc); err != nil {
-			return err
-		}
-	}
-	return nil
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+func (s *Store) CheckDocument(doc *document.Document) error {
+	_, err := encodeRecord(doc)
+	return err
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -119,17 +108,8 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	_, err := admitQuery(opts)
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	_, err := admitQuery(options)
 	return err
 }
 

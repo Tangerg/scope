@@ -6,9 +6,9 @@
 // The table is an unpartitioned ReplacingMergeTree ordered only by ID, with three
 // String columns, an Array(Float32) embedding, and vec_len and vec_finite
 // constraints; vec_len owns the width. Metadata is one exact Core JSON string.
-// Media is unsupported. The adapter relies on native experimental transactions,
-// which require Keeper, and every concurrent reader and writer must use
-// transactions to share its snapshot guarantees.
+// The adapter relies on native experimental transactions, which require Keeper,
+// and every concurrent reader and writer must use transactions to share its
+// snapshot guarantees.
 //
 // Upsert sends one synchronous INSERT with implicit_transaction, so a rejected
 // batch publishes no rows and a lost acknowledgment leaves every ID unconfirmed;

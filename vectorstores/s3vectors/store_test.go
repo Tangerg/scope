@@ -22,7 +22,6 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 
-	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -317,7 +316,7 @@ func TestIndexRoundTripsOnlyCoreMetadataAndReplacesRecords(t *testing.T) {
 }
 
 func TestUpsertPreflightsEveryRecordBeforeAnyWrite(t *testing.T) {
-	for _, test := range []string{"dimension", "overflow", "underflow", "metadata", "media"} {
+	for _, test := range []string{"dimension", "overflow", "underflow", "metadata"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			store := fixture.store()
@@ -332,8 +331,6 @@ func TestUpsertPreflightsEveryRecordBeforeAnyWrite(t *testing.T) {
 				rec.Values = []float64{1e-100, 0}
 			case "metadata":
 				rec.Document.Text = strings.Repeat("x", maxMetadataBytes)
-			case "media":
-				rec.Document.Media = &media.Media{MIME: "image/png", Source: media.Source{Kind: media.SourceBytes, Bytes: []byte{1}}}
 			}
 			if err := store.Upsert(t.Context(), b); err == nil || len(fixture.putCounts) != 0 {
 				t.Fatalf("late invalid record published: %v %v", err, fixture.putCounts)

@@ -23,9 +23,6 @@ type rankedDocument struct {
 }
 
 func encodeDocumentMetadata(doc *document.Document, policy nativePolicy) (string, error) {
-	if doc.Media != nil {
-		return "", vectorstore.ErrInvalidDocument
-	}
 	if len(doc.ID) > policy.idBytes {
 		return "", ErrDocumentIDTooLong
 	}

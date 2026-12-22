@@ -7,7 +7,6 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	corevector "github.com/Tangerg/scope/core/vector"
-	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 type storedRecord struct {
@@ -33,9 +32,6 @@ func decodeKey(key string) (string, error) {
 }
 
 func encodeDocument(doc *document.Document) (storedRecord, error) {
-	if doc.Media != nil {
-		return storedRecord{}, vectorstore.ErrInvalidDocument
-	}
 	key, err := encodeKey(doc.ID)
 	if err != nil {
 		return storedRecord{}, err

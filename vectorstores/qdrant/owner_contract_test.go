@@ -177,9 +177,6 @@ func TestNativeFilterNeverScrolls(t *testing.T) {
 func TestReservedStorageFieldRejectsEntireBatchBeforePublication(t *testing.T) {
 	store, fixture := qdrantFilterStore(t, nil)
 	docs := []*document.Document{{ID: "1", Text: "valid"}, {ID: "2", Text: "forged", Metadata: modeltest.Metadata(t, map[string]any{document.StoredProvenanceKey: nil})}}
-	if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, vectorstore.ErrInvalidDocument) {
-		t.Fatalf("admission accepted a forged source: %v", err)
-	}
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, vectorstore.ErrInvalidDocument) || fixture.upserts != 0 {
 		t.Fatalf("invalid batch produced %d native writes: %v", fixture.upserts, err)
 	}

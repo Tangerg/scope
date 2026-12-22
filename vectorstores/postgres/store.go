@@ -64,27 +64,11 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	return store, nil
 }
 
-func validateText(doc *document.Document) error {
-	if doc.Media != nil || strings.ContainsRune(doc.Text, 0) {
-		return fmt.Errorf("%w: PostgreSQL requires text without NUL and does not support media", vectorstore.ErrInvalidDocument)
-	}
-	return nil
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		if err := validateText(doc); err != nil {
-			return err
-		}
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
+func (s *Store) CheckDocument(doc *document.Document) error {
+	if strings.ContainsRune(doc.Text, 0) {
+		return fmt.Errorf("%w: PostgreSQL text cannot contain NUL", vectorstore.ErrInvalidDocument)
 	}
 	return nil
 }
@@ -102,7 +86,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 	statement := fmt.Sprintf("INSERT INTO %s (id,content,%s,embedding) VALUES ($1::bytea,$2,$3::bytea,$4) ON CONFLICT(id) DO UPDATE SET content=EXCLUDED.content,%s=EXCLUDED.%s,embedding=EXCLUDED.embedding", s.fullTable, s.metadataColumn, s.metadataColumn, s.metadataColumn)
 	for _, record := range batch.Records {
 		doc := record.Document
-		if err = validateText(doc); err != nil {
+		if err = s.CheckDocument(doc); err != nil {
 			return err
 		}
 		facts, metadataErr := doc.MarshalStoredMetadata()
@@ -139,24 +123,9 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 	return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Unconfirmed: ids})
 }
 
-// Metadata is stored as opaque Core JSON bytes. Without an equivalent native
-// predicate, rejecting the request preserves tenant isolation and global top K.
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, options vectorstore.SearchOptions) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := options.Validate(); err != nil {
-		return err
-	}
-	return admitOptions(options)
-}
-
-// admitOptions holds validated options to what one native nearest-neighbor
+// CheckOptions holds validated options to what one native nearest-neighbor
 // statement can answer; it carries no metadata predicate.
-func admitOptions(options vectorstore.SearchOptions) error {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
 	if err := options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
@@ -178,7 +147,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	if err = request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err = admitOptions(request.Options); err != nil {
+	if err = s.CheckOptions(request.Options); err != nil {
 		return nil, err
 	}
 	queryVector, err := s.distanceMetric.Vector(request.Values, s.width)

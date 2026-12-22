@@ -223,26 +223,9 @@ func (s *Store) selectedFields() string {
 	return strings.Join([]string{s.idField, s.contentField, s.embeddingField, s.metadataField}, ",")
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		if doc.Media != nil {
-			return fmt.Errorf("azureaisearch: %w: media unsupported", vectorstore.ErrInvalidDocument)
-		}
-		if err := validateID(doc.ID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+func (s *Store) CheckDocument(doc *document.Document) error { return validateID(doc.ID) }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := ctx.Err(); err != nil {
@@ -254,9 +237,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	actions := make([]indexingAction, 0, len(batch.Records))
 	for _, record := range batch.Records {
 		doc := record.Document
-		if doc.Media != nil {
-			return fmt.Errorf("azureaisearch: %w: media unsupported", vectorstore.ErrInvalidDocument)
-		}
 		if err := validateID(doc.ID); err != nil {
 			return err
 		}
@@ -273,20 +253,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return s.writeActions(ctx, actions)
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	return admitOptions(opts)
-}
-
-func admitOptions(opts vectorstore.SearchOptions) error {
+func (s *Store) CheckOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic, vectorstore.SearchModeHybrid); err != nil {
 		return err
 	}
@@ -311,7 +278,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err := admitOptions(request.Options); err != nil {
+	if err := s.CheckOptions(request.Options); err != nil {
 		return nil, err
 	}
 	queryVector, err := s.coordinates(request.Values)

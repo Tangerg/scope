@@ -3,7 +3,6 @@ package s3vectors
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"unicode/utf8"
 
 	s3vdoc "github.com/aws/aws-sdk-go-v2/service/s3vectors/document"
@@ -29,9 +28,6 @@ func validateKey(id string) error {
 }
 
 func encodeDocument(doc *document.Document) (s3vdoc.Interface, error) {
-	if doc.Media != nil {
-		return nil, fmt.Errorf("s3vectors: %w: media is unsupported", vectorstore.ErrInvalidDocument)
-	}
 	if err := validateKey(doc.ID); err != nil {
 		return nil, err
 	}

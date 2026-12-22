@@ -293,7 +293,7 @@ func TestNativeCapacitiesAndFailuresAreNotOverridden(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := []*document.Document{{ID: "fits", Text: "one"}}
-	if err = store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, ErrDocumentIDTooLong) {
+	if err = store.CheckDocument(docs[0]); !errors.Is(err, ErrDocumentIDTooLong) {
 		t.Fatalf("document preflight missed the bound ID capacity: %v", err)
 	}
 	if err = store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, ErrDocumentIDTooLong) || service.writes != 0 {

@@ -154,22 +154,11 @@ func readNativeResponse(response *http.Response, callErr error, limit int64) (ra
 	return raw, err
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if _, err := encodeDocument(doc); err != nil {
-			return err
-		}
-	}
-	return s.checkBinding(ctx)
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+func (s *Store) CheckDocument(doc *document.Document) error {
+	_, err := encodeDocument(doc)
+	return err
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -249,6 +238,12 @@ func (s *Store) matchingKeys(ctx context.Context, predicate filter.Predicate, me
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
+	if err := q.ValidateFor(s.space); err != nil {
+		return nil, err
+	}
+	if err := s.CheckOptions(q.Options); err != nil {
+		return nil, err
+	}
 	return s.rank(ctx, q, nil)
 }
 
@@ -256,6 +251,15 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 // exact membership. MaxBytes bounds the JSONL source payload, not ANN pages.
 // The collection can change between export and ranking; membership is rechecked.
 func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
+	if err := q.ValidateFor(s.space); err != nil {
+		return nil, err
+	}
+	if q.Options.Filter.IsZero() {
+		return nil, filter.ErrMissingPredicate
+	}
+	if err := admitOptions(q.Options); err != nil {
+		return nil, err
+	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -276,34 +280,16 @@ func admitOptions(opts vectorstore.SearchOptions) error {
 	return nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := opts.Validate(); err != nil {
-		return err
-	}
-	if err := admitOptions(opts); err != nil {
-		return err
-	}
-	if !opts.Filter.IsZero() {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	if !options.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	return s.checkBinding(ctx)
+	return admitOptions(options)
 }
 
 func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vectorstore.ScanMeter) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	if err := request.ValidateFor(s.space); err != nil {
-		return nil, err
-	}
-	if err := admitOptions(request.Options); err != nil {
-		return nil, err
-	}
-	if meter == nil && !request.Options.Filter.IsZero() {
-		return nil, vectorstore.ErrUnsupportedFilter
 	}
 	query, err := s.schema.narrow(request.Values)
 	if err != nil {
@@ -314,10 +300,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 		return nil, err
 	}
 	var keys []string
-	if !request.Options.Filter.IsZero() {
-		if meter == nil {
-			return nil, vectorstore.ErrUnsupportedFilter
-		}
+	if meter != nil {
 		keys, err = s.matchingKeys(ctx, request.Options.Filter, meter)
 		if err != nil {
 			return nil, err

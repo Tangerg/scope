@@ -158,23 +158,10 @@ func (s *Store) coordinates(values []float64) ([]float32, error) {
 	return native, nil
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for i, doc := range docs {
-		if doc.Media != nil {
-			return fmt.Errorf("chroma: %w: documents[%d] contains unsupported media", vectorstore.ErrInvalidDocument, i)
-		}
-	}
-	return nil
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+// CheckDocument has no native limit to add to the Core document rules.
+func (s *Store) CheckDocument(*document.Document) error { return nil }
 
 // Upsert prepares every record before issuing one native RPC. A transport
 // failure does not prove that any individual record was rejected.
@@ -192,9 +179,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	for i, record := range batch.Records {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		if record.Document.Media != nil {
-			return fmt.Errorf("chroma: %w: records[%d] contains unsupported media", vectorstore.ErrInvalidDocument, i)
 		}
 		raw, err := record.Document.MarshalStoredMetadata()
 		if err != nil {
@@ -219,20 +203,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, options vectorstore.SearchOptions) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := options.Validate(); err != nil {
-		return err
-	}
-	return admitOptions(options)
-}
-
-func admitOptions(options vectorstore.SearchOptions) error {
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
 	if err := options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
@@ -262,7 +233,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err := admitOptions(request.Options); err != nil {
+	if err := s.CheckOptions(request.Options); err != nil {
 		return nil, err
 	}
 	vector, err := s.coordinates(request.Values)

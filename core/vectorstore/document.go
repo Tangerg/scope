@@ -9,8 +9,8 @@ import (
 	"github.com/Tangerg/scope/core/document"
 )
 
-// ValidateDocument checks stored identity and content. A prepared vector may describe
-// media without text; individual stores can reject media they cannot preserve.
+// ValidateDocument checks stored identity and content. No store keeps media:
+// index its text and carry a reference to the original in metadata.
 func ValidateDocument(doc *document.Document) error {
 	err := validateStorage(doc)
 	if err == nil {
@@ -27,6 +27,9 @@ func validateStorage(doc *document.Document) error {
 	}
 	if err := requireID(doc.ID); err != nil {
 		return err
+	}
+	if doc.Media != nil {
+		return fmt.Errorf("%w: media is not stored", ErrInvalidDocument)
 	}
 	return document.ValidateStoredMetadata(doc.Metadata)
 }

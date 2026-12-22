@@ -38,14 +38,14 @@ func TestMetadataAdmissionMatchesCompleteSDKMetadata(t *testing.T) {
 				}
 			})
 			docs := []*document.Document{{ID: "document", Text: text}}
-			if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); err != nil {
+			if err := store.CheckDocument(docs[0]); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil || calls != 1 {
 				t.Fatalf("upsert=%v RPCs=%d", err, calls)
 			}
 			docs[0].Text += "x"
-			if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+			if err := store.CheckDocument(docs[0]); !errors.Is(err, vectorstore.ErrInvalidDocument) {
 				t.Fatalf("admission=%v", err)
 			}
 			if err := store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, vectorstore.ErrInvalidDocument) || calls != 1 {
@@ -74,7 +74,7 @@ func TestOversizedLaterMetadataPreventsEveryNativeWrite(t *testing.T) {
 				docs[index] = &document.Document{ID: fmt.Sprintf("doc-%d", index), Text: "valid"}
 			}
 			docs[len(docs)-1] = test.last
-			if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+			if err := store.CheckDocument(test.last); !errors.Is(err, vectorstore.ErrInvalidDocument) {
 				t.Fatalf("admission=%v", err)
 			}
 			if err := store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, vectorstore.ErrInvalidDocument) || len(native.upserts) != 0 {

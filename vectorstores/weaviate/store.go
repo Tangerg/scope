@@ -58,23 +58,9 @@ func (s *Store) readSchema(ctx context.Context) (schema nativeSchema, err error)
 	return schema, err
 }
 
-func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return err
-	}
-	for _, doc := range docs {
-		if doc.Media != nil {
-			return vectorstore.ErrInvalidDocument
-		}
-		if err := validateObjectID(doc.ID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+func (s *Store) Space() vectorstore.SpaceID { return s.space }
+
+func (s *Store) CheckDocument(doc *document.Document) error { return validateObjectID(doc.ID) }
 
 func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
 	if err := b.ValidateFor(s.space); err != nil {
@@ -85,9 +71,6 @@ func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
 	}
 	objects := make([]*pb.BatchObject, len(b.Records))
 	for i, r := range b.Records {
-		if r.Document.Media != nil {
-			return vectorstore.ErrInvalidDocument
-		}
 		obj, err := encodeRecord(r.Document)
 		if err != nil {
 			return err
@@ -163,14 +146,8 @@ func admitQuery(o vectorstore.SearchOptions) (*pb.Filters, error) {
 	return where, nil
 }
 
-func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, o vectorstore.SearchOptions) error {
-	if err := space.Require(s.space); err != nil {
-		return err
-	}
-	if err := o.Validate(); err != nil {
-		return err
-	}
-	_, err := admitQuery(o)
+func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
+	_, err := admitQuery(options)
 	return err
 }
 

@@ -9,7 +9,6 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	corevector "github.com/Tangerg/scope/core/vector"
-	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 const (
@@ -49,9 +48,6 @@ func validateID(id string) error {
 }
 
 func encodeDocument(doc *document.Document, partition string) (itemRecord, error) {
-	if doc.Media != nil {
-		return itemRecord{}, vectorstore.ErrInvalidDocument
-	}
 	if err := validateID(doc.ID); err != nil {
 		return itemRecord{}, err
 	}
