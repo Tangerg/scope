@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metering"
 )
 
 // dispatcher executes the effects emitted by an Interaction Execution. It is
@@ -94,21 +95,22 @@ var errOperandRequired = errors.New("interaction: the effect has no conversation
 func (d *dispatcher) dispatchModel(ctx context.Context, sent *chat.Request, emit run.DeltaEmitter) (run.Settlement, error) {
 	ctx, usage := recordAuxiliary(ctx)
 	response, cause := d.model.respond(ctx, sent.Clone(), emit)
+	observed := observedWork{Response: response, Receipts: usage.receipts()}
 	if response == nil && cause == nil {
 		cause = errors.New("interaction: model outcome unknown: nil response")
 	}
-	receipts := usage.receipts()
-	result, err := d.definition.settleModelResponse(response, cause, receipts)
-	if errors.Is(err, chat.ErrInvalidResponse) {
-		// A rejected generation leaves the call unknown. Middleware receipts
-		// remain evidence even when the response cannot be recorded.
-		cause = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: invalid model response: %w", errors.Join(cause, err))}
-		result, err = d.definition.settleModelResponse(nil, cause, receipts)
+	if response != nil {
+		if err := response.Validate(); err != nil {
+			// A rejected generation leaves the call unknown. Middleware receipts
+			// remain evidence even when the response cannot be recorded.
+			cause = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: invalid model response: %w", errors.Join(cause, err))}
+			observed.Response = nil
+		}
 	}
-	if err != nil {
-		return run.Settlement{}, errors.Join(err, cause)
+	if cause != nil {
+		return d.definition.settleFailure(operationModelCall, cause, observed)
 	}
-	return result, nil
+	return d.definition.settle(resultEnvelope{ModelResult: response, Receipts: observed.Receipts})
 }
 
 func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, offered modelRequest) (run.Settlement, error) {
@@ -119,31 +121,22 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 	preparation := ContextInvocation{Effect: req, offered: &offered, definition: d.definition}
 	ctx = context.WithValue(ctx, invocationKey{}, preparation)
 	prepared, cause := d.contextPreparer.PrepareContext(ctx, preparation)
-	evidence := failureEvidence{Receipts: usage.receipts()}
-	cause = evidence.reconcile(cause)
-	var result run.Settlement
-	var err error
-	if cause == nil {
-		if _, cause = preparation.admit(prepared); cause == nil {
-			if result, cause = d.definition.settlePreparedContext(offered.context.Messages, prepared, evidence.Receipts); cause == nil {
-				return result, nil
-			}
-		}
-		result, err = evidence.settlement(FailureDispatchRejected, cause.Error())
-	} else if invocation.ClassifyFailure(cause) != invocation.FailureUnknown {
-		result, err = evidence.settlement(FailureContextRejected, cause.Error())
-	} else if len(evidence.Receipts) > 0 {
-		result, err = (dispatchUncertainty{Operation: operationPrepare, Diagnostic: run.NormalizeDiagnostic(cause.Error()), Receipts: evidence.Receipts}).settlement()
-	} else {
-		return run.Settlement{}, cause
+	observed := observedWork{Receipts: usage.receipts()}
+	if cause != nil {
+		return d.definition.settleFailure(operationPrepare, cause, observed)
 	}
-	if err == nil {
-		err = d.definition.validateSettlementSize(operationPrepare, result)
-	}
+	settled, err := d.settlePrepared(preparation, prepared, observed.Receipts)
 	if err != nil {
-		return run.Settlement{}, errors.Join(err, cause)
+		return d.definition.settleFailureAs(operationPrepare, FailureDispatchRejected, err, observed)
 	}
-	return result, nil
+	return settled, nil
+}
+
+func (d *dispatcher) settlePrepared(preparation ContextInvocation, prepared PreparedContext, receipts []metering.Receipt) (run.Settlement, error) {
+	if _, err := preparation.admit(prepared); err != nil {
+		return run.Settlement{}, err
+	}
+	return d.definition.settlePreparedContext(preparation.offered.context.Messages, prepared, receipts)
 }
 
 var _ run.Dispatcher = (*dispatcher)(nil)

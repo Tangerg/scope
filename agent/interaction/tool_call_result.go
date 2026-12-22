@@ -96,3 +96,34 @@ func (t toolCallResult) validate() error {
 	}
 	return nil
 }
+
+// toolDispatchResult is the result of one tool call Effect: the answer to the
+// call, or the input the Tool asks for before it can answer.
+type toolDispatchResult struct {
+	Completion   *toolCallResult    `json:"completion,omitzero"`
+	InputRequest *tool.InputRequest `json:"input_request,omitzero"`
+	// The external call completed before this local projection failed. Keeping
+	// both facts lets Step fail without inventing external uncertainty.
+	AdvertisementFailure string `json:"advertisement_failure,omitzero"`
+}
+
+func (t toolDispatchResult) settlement() (run.Settlement, error) {
+	return resultEnvelope{ToolResult: &t}.settlement()
+}
+
+func (t toolDispatchResult) validate() error {
+	if (t.Completion == nil) == (t.InputRequest == nil) {
+		return fmt.Errorf("%w: Tool dispatch requires one result or input request", ErrInvalidProtocol)
+	}
+	if t.AdvertisementFailure != "" && (!run.ValidDiagnostic(t.AdvertisementFailure) ||
+		t.Completion == nil || t.Completion.Disposition != ResultSucceeded || t.Completion.Discovery != nil) {
+		return fmt.Errorf("%w: advertisement failure requires a completed Tool and no declaration", ErrInvalidProtocol)
+	}
+	if t.InputRequest != nil {
+		if !t.InputRequest.Valid() {
+			return fmt.Errorf("%w: tool input: %w", ErrInvalidProtocol, tool.ErrInvalidInputRequest)
+		}
+		return nil
+	}
+	return t.Completion.validate()
+}

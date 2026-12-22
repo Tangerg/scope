@@ -81,8 +81,8 @@ func TestModelResultCarriesOneCompleteGeneration(t *testing.T) {
 func TestSettlementRejectsInvalidObservedWorkBeforePublication(t *testing.T) {
 	invalid := &chat.Response{FinishReason: "future"}
 	_, success := (resultEnvelope{ModelResult: invalid}).settlement()
-	_, failure := (failureEvidence{Response: invalid}).settlement(FailureModelFailed, "rejected")
-	_, unknown := (dispatchUncertainty{Operation: operationModelCall, Diagnostic: "lost", Response: invalid}).settlement()
+	_, failure := operationModelCall.settleFailure(FailureModelFailed, errors.New("rejected"), observedWork{Response: invalid})
+	_, unknown := operationModelCall.settleFailure(run.FailureClassification{}, errors.New("lost"), observedWork{Response: invalid})
 	for _, err := range []error{success, failure, unknown} {
 		if !errors.Is(err, chat.ErrInvalidResponse) {
 			t.Errorf("invalid generation = %v", err)
@@ -118,11 +118,11 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 		{run.SettlementStatusUnknown, `{"operation":"model_call","diagnostic":"lost","response":{}}`},
 		{run.SettlementStatusUnknown, `{"operation":"model_call","diagnostic":"lost","evidence":{}}`},
 		{run.SettlementStatusUnknown, `{"operation":"tool_call","diagnostic":"lost","response":{"finish_reason":"stop"}}`},
-		{run.SettlementStatusUnknown, `{"operation":"prepare_context","diagnostic":"lost"}`},
-		{run.SettlementStatusUnknown, `{"operation":"future","diagnostic":"lost"}`},
-		{run.SettlementStatusUnknown, `{"diagnostic":"lost"}`},
-		{run.SettlementStatusUnknown, `{"operation":"model_call","diagnostic":" "}`},
-		{run.SettlementStatusUnknown, `{"operation":"tool_call","diagnostic":" "}`},
+		{run.SettlementStatusUnknown, `{"operation":"prepare_context","diagnostic":"lost","usage_receipts":[{"id":"screen","source":"decision"}]}`},
+		{run.SettlementStatusUnknown, `{"operation":"future","diagnostic":"lost","usage_receipts":[{"id":"screen","source":"decision"}]}`},
+		{run.SettlementStatusUnknown, `{"diagnostic":"lost","usage_receipts":[{"id":"screen","source":"decision"}]}`},
+		{run.SettlementStatusUnknown, `{"operation":"model_call","diagnostic":" ","usage_receipts":[{"id":"screen","source":"decision"}]}`},
+		{run.SettlementStatusUnknown, `{"operation":"tool_call","diagnostic":" ","usage_receipts":[{"id":"screen","source":"decision"}]}`},
 		{run.SettlementStatusUnknown, `{"operation":"tool_call","diagnostic":"lost","evidence":{"content":[{"kind":"unknown"}]}}`},
 	} {
 		var outcome run.Settlement
@@ -143,14 +143,14 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 	if observedFailure.Outcome != ToolOutcomeDispatchFailed || observedFailure.Failure != "local admission rejected" || observedFailure.Result != nil || observedFailure.Evidence != nil {
 		t.Fatal("definite local rejection acquired external evidence")
 	}
-	uncertain := mustValue((dispatchUncertainty{Operation: operationToolCall, Diagnostic: "acknowledgment lost", Evidence: new(tool.NewTextOutput("unconfirmed output"))}).settlement())
+	uncertain := mustValue(operationToolCall.settleFailure(run.FailureClassification{}, errors.New("acknowledgment lost"), observedWork{Evidence: new(tool.NewTextOutput("unconfirmed output"))}))
 	evidence := mustValue(DecodeToolSettlement(call, uncertain))
 	evidence.Evidence.Content[0].Text = "changed"
 	retained := mustValue(DecodeToolSettlement(call, uncertain))
 	if retained.Evidence.Content[0].Text != "unconfirmed output" || retained.Result != nil || retained.Outcome != ToolOutcomeUnknown {
 		t.Fatal("unknown evidence became final or was mutated")
 	}
-	emptyEvidence := mustValue((dispatchUncertainty{Operation: operationToolCall, Diagnostic: "acknowledgment lost", Evidence: new(tool.Output)}).settlement())
+	emptyEvidence := mustValue(operationToolCall.settleFailure(run.FailureClassification{}, errors.New("acknowledgment lost"), observedWork{Evidence: new(tool.Output)}))
 	empty := mustValue(DecodeToolSettlement(call, emptyEvidence))
 	if empty.Evidence == nil || empty.Evidence.Validate() != nil || empty.Result != nil {
 		t.Fatal("present empty evidence was treated as absent or final")

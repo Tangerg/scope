@@ -3,6 +3,7 @@ package interaction
 import (
 	"slices"
 
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
@@ -32,6 +33,22 @@ func (t ToolOutcome) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// DecodeToolSettlement projects the committed outcome for call.
+func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
+	if call.Validate() != nil {
+		return ToolSettlement{}, ErrInvalidProtocol
+	}
+	executed, err := operationToolCall.read(outcome)
+	if err != nil {
+		return ToolSettlement{}, err
+	}
+	settlement := ToolSettlement{Outcome: executed.toolOutcome(), Failure: executed.diagnostic, Evidence: executed.Evidence, Receipts: executed.Receipts}
+	if result := executed.result.ToolResult; result != nil && result.Completion != nil {
+		settlement.Result = new(result.Completion.toolResult(call))
+	}
+	return settlement, nil
 }
 
 // ToolSettlement is a detached projection of a committed tool Effect.

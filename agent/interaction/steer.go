@@ -39,22 +39,24 @@ func (s steerBatch) validate() error {
 	return validateSteerSignalIDs(s.SignalIDs)
 }
 
-func (s *steerBatch) collectSignal(message run.Message) (bool, error) {
-	signal, ok := message.(run.Signal)
-	if !ok || signal.Wait().Valid() {
-		return false, nil
+// collect adds the guidance of an unaddressed Signal; one addressed to a Wait
+// answers a Tool instead. The Runtime admits a SignalID once per Process, so a
+// batch needs no further check until a stored one is restored.
+func (s *steerBatch) collect(signal run.Signal) error {
+	if signal.Wait().Valid() {
+		return ErrInvalidSteer
 	}
 	envelope, err := signal.Payload().Decode[steerSignal]()
 	if err != nil {
-		return true, fmt.Errorf("%w: %w", ErrInvalidSteer, err)
+		return fmt.Errorf("%w: %w", ErrInvalidSteer, err)
 	}
 	messages := envelope.Steer.Messages
 	if err := validateSteeringMessages(messages); err != nil {
-		return true, err
+		return err
 	}
 	s.Messages = append(s.Messages, messages...)
 	s.SignalIDs = append(s.SignalIDs, signal.ID())
-	return true, nil
+	return nil
 }
 
 func validateSteerSignalIDs(ids []run.SignalID) error {

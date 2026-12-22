@@ -2,10 +2,12 @@ package interaction
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 
@@ -239,44 +241,60 @@ func (d *definition) recordPrepared(offered []chat.Message, prepared PreparedCon
 	return record
 }
 
-func (d *definition) settleModelResponse(response *chat.Response, cause error, receipts []metering.Receipt) (run.Settlement, error) {
-	var outcome run.Settlement
-	var err error
-	if cause == nil {
-		outcome, err = (resultEnvelope{ModelResult: response, Receipts: receipts}).settlement()
-	} else {
-		outcome, err = modelFailureSettlement(response, cause, receipts)
+// settle records a successful model call or preparation.
+func (d *definition) settle(result resultEnvelope) (run.Settlement, error) {
+	settled, err := result.settlement()
+	if err == nil {
+		err = d.admitSize(result.operation(), settled)
 	}
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	if err := d.validateSettlementSize(operationModelCall, outcome); err != nil {
-		return run.Settlement{}, err
-	}
-	return outcome, nil
+	return settled, nil
 }
 
-func (d *definition) validateSettlementSize(op operation, outcome run.Settlement) error {
-	if (op == operationModelCall || op == operationPrepare) && outcome.Payload().Size() > d.maxResponseBytes {
+// settleFailure records a model call or preparation that returned cause under
+// the failure cause establishes. Work it is known to have done contradicts a
+// claim that it never ran.
+func (d *definition) settleFailure(op operation, cause error, observed observedWork) (run.Settlement, error) {
+	if observed.confirmsExecution() {
+		cause = invocation.OutputObserved.Reconcile(cause)
+	}
+	return d.settleFailureAs(op, op.classify(cause), cause, observed)
+}
+
+func (d *definition) settleFailureAs(op operation, class run.FailureClassification, cause error, observed observedWork) (run.Settlement, error) {
+	settled, err := op.settleFailure(class, cause, observed)
+	if err != nil {
+		return run.Settlement{}, err
+	}
+	if err := d.admitSize(op, settled); err != nil {
+		return run.Settlement{}, errors.Join(err, cause)
+	}
+	return settled, nil
+}
+
+// admitSize bounds a model call and a preparation, whose content enters the
+// conversation, by the configured response limit. A Tool bounds its own output.
+func (d *definition) admitSize(op operation, settled run.Settlement) error {
+	if op != operationToolCall && settled.Payload().Size() > d.maxResponseBytes {
 		return ErrModelResponseTooLarge
 	}
 	return nil
 }
 
-// decodeSettlement reads the settlement a delivered Completion carries for an
-// Effect of the expected operation; a delivered Completion is always definite.
-// A failure keeps the classification its dispatcher recorded, so the Step that
-// ends on it terminates with that same Failure.
-func (d *definition) decodeSettlement(expected operation, settlement run.Settlement) (resultEnvelope, run.Failure, error) {
-	if err := d.validateSettlementSize(expected, settlement); err != nil {
-		return resultEnvelope{}, run.Failure{}, err
+// readDelivered reads the settlement a Completion carries for an Effect of op.
+// A delivered settlement is always definite. A failure keeps the classification
+// its dispatcher recorded, so the Step that ends on it terminates with that
+// same Failure.
+func (d *definition) readDelivered(op operation, settled run.Settlement) (attempt, error) {
+	if settled.Status() == run.SettlementStatusUnknown {
+		return attempt{}, ErrInvalidProtocol
 	}
-	if failure, failed := settlement.Failure(); failed {
-		_, err := expected.failedEvidence(settlement)
-		return resultEnvelope{}, failure, err
+	if err := d.admitSize(op, settled); err != nil {
+		return attempt{}, err
 	}
-	envelope, err := expected.decodeResult(settlement.Payload())
-	return envelope, run.Failure{}, err
+	return op.read(settled)
 }
 
 func (d *definition) ValidateResolution(effect run.Effect, operand any, unknown, outcome run.Settlement) error {
@@ -284,13 +302,19 @@ func (d *definition) ValidateResolution(effect run.Effect, operand any, unknown,
 	if err != nil {
 		return err
 	}
-	result, failure, err := d.decodeSettlement(intent.operation(), outcome)
+	op := intent.operation()
+	resolved, err := d.readDelivered(op, outcome)
 	if err != nil {
 		return err
 	}
-	switch {
-	case failure.Valid():
-		return checkModelResolution(unknown, failure)
+	switch result := resolved.result; {
+	case resolved.failure.Classification() == FailureModelNotExecuted && unknown.Valid():
+		// Only a claim of non-execution can contradict the earlier attempt.
+		previous, err := op.read(unknown)
+		if err != nil {
+			return err
+		}
+		return op.admits(FailureModelNotExecuted, previous.observedWork)
 	case result.Prepared != nil:
 		// A terminated process has no conversation left to change.
 		offered, live := operand.(modelRequest)
@@ -316,14 +340,7 @@ func (d *definition) ValidateResolution(effect run.Effect, operand any, unknown,
 // was offered. The settlement is encoded before return, so it borrows the
 // prepared values.
 func (d *definition) settlePreparedContext(offered []chat.Message, prepared PreparedContext, receipts []metering.Receipt) (run.Settlement, error) {
-	outcome, err := resultEnvelope{Prepared: new(d.recordPrepared(offered, prepared)), Receipts: receipts}.settlement()
-	if err != nil {
-		return run.Settlement{}, err
-	}
-	if err := d.validateSettlementSize(operationPrepare, outcome); err != nil {
-		return run.Settlement{}, err
-	}
-	return outcome, nil
+	return d.settle(resultEnvelope{Prepared: new(d.recordPrepared(offered, prepared)), Receipts: receipts})
 }
 
 // A committed settlement or checkpoint can carry an outcome supplied by the

@@ -95,7 +95,7 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 	settlement := mustValue(SettleToolResult(program, request, result, ResultSucceeded))
 	result.Output.Content[0].Text = "changed after validation"
 	result.Output.Details[0] = '['
-	retained := mustValue(operationToolCall.decodeResult(settlement.Payload())).ToolResult.Completion
+	retained := mustValue(operationToolCall.readResult(settlement.Payload())).ToolResult.Completion
 	if retained.Discovery == nil || !slices.Equal(retained.Discovery.Loaded, []string{"hidden"}) || retained.Output.Content[0].Text != "verified once" {
 		t.Fatal("investigated evidence was not frozen at admission")
 	}

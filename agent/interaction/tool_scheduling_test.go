@@ -382,8 +382,8 @@ func TestToolPanicRequiresReconciliationOfTheSameDirectEffect(t *testing.T) {
 		return false
 	})
 	projection := mustValue(DecodeToolSettlement(requested("panic", "call"), pending.Outcome))
-	if _, interrupted := pending.Outcome.Interruption(); projection.Result != nil || projection.Outcome != ToolOutcomeUnknown || projection.Failure == "" || interrupted {
-		t.Fatal("panic established an outcome or lost typed tool evidence")
+	if projection.Result != nil || projection.Evidence != nil || projection.Outcome != ToolOutcomeUnknown || projection.Failure == "" {
+		t.Fatal("panic established an outcome or evidence of one")
 	}
 	settlement := mustValue(SettleToolResult(program, pending.Request, tool.Result{Output: tool.NewTextOutput("investigated write")}, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), pending.Request.ID(), settlement); err != nil {

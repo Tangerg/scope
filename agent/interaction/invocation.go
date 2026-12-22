@@ -73,7 +73,7 @@ func ToolInvocationFromRequest(request run.EffectRequest) (ToolInvocation, error
 func newToolInvocation(request run.EffectRequest, call toolDispatchRequest) (ToolInvocation, error) {
 	reference := request.ID()
 	if call.Resume != nil {
-		if !call.Resume.precedes(request.ID()) {
+		if !call.Resume.Reference.Precedes(request.ID()) {
 			return ToolInvocation{}, ErrInvalidProtocol
 		}
 		reference = call.Resume.Reference

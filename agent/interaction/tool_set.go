@@ -169,11 +169,11 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, answer 
 	ctx = tool.WithProgressReporter(ctx, deltaProgress{emit: emit})
 	outcome, err := callBoundTool(ctx, t.bindings.executables[entry.index], input, manifest, call.Name)
 	if err != nil {
-		uncertain := dispatchUncertainty{Operation: operationToolCall, Diagnostic: run.NormalizeDiagnostic(err.Error()), Receipts: usage.receipts()}
-		if observed, ok := tool.ClassifyCallError(err); ok {
-			uncertain.Evidence = new(observed.Evidence())
+		observed := observedWork{Receipts: usage.receipts()}
+		if reported, ok := tool.ClassifyCallError(err); ok {
+			observed.Evidence = new(reported.Evidence())
 		}
-		return uncertain.settlement()
+		return operationToolCall.settleFailure(operationToolCall.classify(err), err, observed)
 	}
 	return (resultEnvelope{ToolResult: &outcome, Receipts: usage.receipts()}).settlement()
 }

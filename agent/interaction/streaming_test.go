@@ -102,8 +102,8 @@ func TestStreamingUnknownOutcomesRetainCompletedGeneration(t *testing.T) {
 				}
 				return false
 			})
-			if _, interrupted := pending.Outcome.Interruption(); interrupted {
-				t.Fatal("interaction lost its available generation to a runtime failure envelope")
+			if _, interrupted := pending.Outcome.Interruption(); interrupted == row.completed {
+				t.Fatal("only an attempt that completed no generation is a bare interruption")
 			}
 			settlement := mustValue(DecodeModelSettlement(pending.Outcome))
 			if settlement.Outcome != ModelOutcomeUnknown || settlement.Failure == "" || (settlement.Response != nil) != row.completed {
@@ -135,10 +135,8 @@ func TestInvalidModelEvidenceAndDeltaEncodingStayUnknown(t *testing.T) {
 		config := Config{Name: "test.invalid", Description: "Record uncertain work.", Model: CallModel(model)}
 		backend := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
 		request := testInput().view()
-		outcome := mustValue(backend.dispatchModel(t.Context(), request, nil))
-		evidence := mustValue(DecodeModelSettlement(outcome))
-		if evidence.Response != nil || evidence.Failure == "" || evidence.Outcome != ModelOutcomeUnknown {
-			t.Fatalf("invalid generation became definite: %+v", evidence)
+		if outcome, err := backend.dispatchModel(t.Context(), request, nil); outcome.Valid() || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+			t.Fatalf("invalid generation became definite: %+v %v", outcome, err)
 		}
 	}
 	if _, err := encodeModelResponseDelta(nil); err == nil {

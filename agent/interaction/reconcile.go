@@ -8,32 +8,34 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-func recoveryDefinition[I, O any](program run.Program[I, O], request run.EffectRequest) (*definition, error) {
+// recovering returns what program binds and what request asks for, once it proves
+// that program declared request as an Effect of op.
+func recovering[I, O any](program run.Program[I, O], request run.EffectRequest, op operation) (*definition, effectEnvelope, error) {
 	definition, err := definitionOf(program)
 	if err != nil {
-		return nil, err
+		return nil, effectEnvelope{}, err
 	}
 	if !request.Valid() || program.ProgramRef() != request.ProgramRef() {
-		return nil, fmt.Errorf("%w: exact bound program and captured effect required", ErrInvalidProtocol)
+		return nil, effectEnvelope{}, fmt.Errorf("%w: exact bound program and captured effect required", ErrInvalidProtocol)
 	}
-	return definition, nil
+	envelope, err := decodeEffect(request.Effect().Payload())
+	if err != nil {
+		return nil, effectEnvelope{}, err
+	}
+	if actual := envelope.operation(); actual != op {
+		return nil, effectEnvelope{}, fmt.Errorf("%w: a %s effect cannot settle as %s", ErrInvalidProtocol, actual, op)
+	}
+	return definition, envelope, nil
 }
 
 // SettleModelResult validates an investigated model response against the exact
 // bound program and original effect. The effective input is already frozen.
 func SettleModelResult[I, O any](program run.Program[I, O], request run.EffectRequest, response *chat.Response) (run.Settlement, error) {
-	definition, err := recoveryDefinition(program, request)
+	definition, _, err := recovering(program, request, operationModelCall)
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	envelope, err := decodeEffect(request.Effect().Payload())
-	if err != nil {
-		return run.Settlement{}, err
-	}
-	if envelope.operation() != operationModelCall || response == nil {
-		return run.Settlement{}, ErrInvalidProtocol
-	}
-	return definition.settleModelResponse(response, nil, nil)
+	return definition.settle(resultEnvelope{ModelResult: response})
 }
 
 // SettlePreparedContext records an investigated preparation for a context
@@ -41,16 +43,9 @@ func SettleModelResult[I, O any](program run.Program[I, O], request run.EffectRe
 // against the conversation the preparation was offered when the Host resolves
 // the effect.
 func SettlePreparedContext[I, O any](program run.Program[I, O], request run.EffectRequest, prepared PreparedContext) (run.Settlement, error) {
-	definition, err := recoveryDefinition(program, request)
+	definition, _, err := recovering(program, request, operationPrepare)
 	if err != nil {
 		return run.Settlement{}, err
-	}
-	envelope, err := decodeEffect(request.Effect().Payload())
-	if err != nil {
-		return run.Settlement{}, err
-	}
-	if envelope.operation() != operationPrepare {
-		return run.Settlement{}, ErrInvalidProtocol
 	}
 	if err := prepared.validate(definition); err != nil {
 		return run.Settlement{}, err
@@ -61,16 +56,11 @@ func SettlePreparedContext[I, O any](program run.Program[I, O], request run.Effe
 // SettleToolResult admits investigated output for the exact Tool in request.
 // The bound discovery projection derives any disclosure from that output.
 func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectRequest, result tool.Result, disposition ResultDisposition) (run.Settlement, error) {
-	definition, err := recoveryDefinition(program, request)
+	definition, envelope, err := recovering(program, request, operationToolCall)
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	manifest := definition.tools
-	invocation, err := ToolInvocationFromRequest(request)
-	if err != nil {
-		return run.Settlement{}, err
-	}
-	call := invocation.ToolCall()
+	call, manifest := envelope.ToolCall.Call, definition.tools
 	entry, found := manifest.entries[call.Name]
 	if !found {
 		return run.Settlement{}, fmt.Errorf("%w: no bound Tool for %q", ErrInvalidProtocol, call.Name)

@@ -251,7 +251,7 @@ func TestSteeringDuringToolInputWaitSurvivesRecoveryAndRevisesDirectOutput(t *te
 						continue
 					}
 					state := mustValue(process.State.Payload().Decode[executionRecord]())
-					if state.PendingSteer != nil {
+					if !state.PendingSteer.empty() {
 						return true
 					}
 				}

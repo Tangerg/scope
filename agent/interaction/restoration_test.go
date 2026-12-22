@@ -189,9 +189,9 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		{"conversation keeps more than the input declares", state, func(value *executionRecord) { value.Conversation.Keep++ }},
 		{"nothing in flight", state, func(value *executionRecord) { value.ModelCallCount = 0 }},
 		{"past model quota", state, func(value *executionRecord) { value.ModelCallCount = 5 }},
-		{"unidentified steering", state, func(value *executionRecord) { value.PendingSteer = &steerBatch{Messages: testInput().Messages} }},
+		{"unidentified steering", state, func(value *executionRecord) { value.PendingSteer = steerBatch{Messages: testInput().Messages} }},
 		{"repeated steering", state, func(value *executionRecord) {
-			value.PendingSteer = &steerBatch{Messages: testInput().Messages, SignalIDs: []run.SignalID{steerID, steerID}}
+			value.PendingSteer = steerBatch{Messages: testInput().Messages, SignalIDs: []run.SignalID{steerID, steerID}}
 		}},
 		{"undeclared preparation", state, func(value *executionRecord) { value.Preparation = new(contextPreparation) }},
 		{"pending model already has evidence", state, func(value *executionRecord) { value.ArtifactRecords = []artifactRecord{validArtifact} }},

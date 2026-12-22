@@ -97,7 +97,7 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
-		if _, err := result.operation().decodeResult(encoded); err != nil {
+		if _, err := result.operation().readResult(encoded); err != nil {
 			f.Fatalf("invalid result seed: %v", err)
 		}
 		f.Add([]byte(encoded.JSON()))
@@ -110,24 +110,19 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 		if err != nil {
 			return
 		}
-		result, err := decodeResultEnvelope(payload)
-		if err != nil {
-			return
-		}
-		encoded, err := run.EncodePayload(result)
-		if err != nil {
-			t.Fatal(err)
-		}
-		restored, err := result.operation().decodeResult(encoded)
-		if err != nil {
-			t.Fatalf("accepted result did not round trip: %v", err)
-		}
-		reencoded, err := run.EncodePayload(restored)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !encoded.Equal(reencoded) {
-			t.Fatalf("result encoding changed after restoration\nfirst: %s\nsecond: %s", encoded.JSON(), reencoded.JSON())
+		for _, op := range []operation{operationPrepare, operationModelCall, operationToolCall} {
+			result, err := op.readResult(payload)
+			if err != nil {
+				continue
+			}
+			encoded := mustValue(run.EncodePayload(result))
+			restored, err := op.readResult(encoded)
+			if err != nil {
+				t.Fatalf("accepted result did not round trip: %v", err)
+			}
+			if reencoded := mustValue(run.EncodePayload(restored)); !encoded.Equal(reencoded) {
+				t.Fatalf("result encoding changed after restoration\nfirst: %s\nsecond: %s", encoded.JSON(), reencoded.JSON())
+			}
 		}
 	})
 }
@@ -149,12 +144,12 @@ func FuzzInteractionSteeringSignal(f *testing.F) {
 			return
 		}
 		var batch steerBatch
-		if recognized, admissionErr := batch.collectSignal(signal); !recognized || admissionErr != nil {
+		if batch.collect(signal) != nil {
 			return
 		}
 		encoded := mustValue(NewSteerSignal(id, batch.Messages...))
 		var restored steerBatch
-		if recognized, restoreErr := restored.collectSignal(encoded); !recognized || restoreErr != nil {
+		if restoreErr := restored.collect(encoded); restoreErr != nil {
 			t.Fatal("accepted external guidance did not round trip", restoreErr)
 		}
 		reencoded := mustValue(NewSteerSignal(id, restored.Messages...))

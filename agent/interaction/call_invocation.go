@@ -127,11 +127,11 @@ func (c *callInvocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 // A Host may resolve the Effect with any settlement. Admit the result against
 // the bound program before advancing the call.
 func (c *callInvocation) settle(call chat.ToolCall, completion run.Completion, definition *definition) (run.Failure, error) {
-	envelope, failure, err := definition.decodeSettlement(operationToolCall, completion.Outcome)
-	if err != nil || failure.Valid() {
-		return failure, err
+	settled, err := definition.readDelivered(operationToolCall, completion.Outcome)
+	if err != nil || settled.failure.Valid() {
+		return settled.failure, err
 	}
-	outcome := envelope.ToolResult
+	outcome := settled.result.ToolResult
 	if outcome.InputRequest != nil {
 		c.progress = newInputWait(c.reference, completion.Effect.Position(), *outcome.InputRequest)
 		return run.Failure{}, nil

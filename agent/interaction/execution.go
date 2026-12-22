@@ -34,17 +34,15 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 }
 
 func (e *execution) startModelCall(turn run.Turn) (run.Transition, error) {
-	var steer steerBatch
 	for _, message := range turn.Messages.All {
-		recognized, err := steer.collectSignal(message)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		if !recognized {
+		signal, ok := message.(run.Signal)
+		if !ok {
 			return run.Transition{}, ErrInvalidSteer
 		}
+		if err := e.state.PendingSteer.collect(signal); err != nil {
+			return run.Transition{}, err
+		}
 	}
-	e.state.addSteer(steer)
 	return e.requestModel(turn, uint32(turn.Messages.Len()), e.state.applyPendingSteer())
 }
 
@@ -127,7 +125,7 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	}
 	pending := e.state.Preparation
 	e.state.Preparation = nil
-	if e.state.PendingSteer != nil {
+	if !e.state.PendingSteer.empty() {
 		// The completed preparation belongs to the earlier input. Re-plan from
 		// the retained conversation so policy and retrieval apply once to the revised input.
 		return e.requestModel(turn, arrival.consumed, append(pending.Applied, e.state.applyPendingSteer()...))
@@ -192,7 +190,7 @@ func (e *execution) acceptFinalModelResponse(
 	if message == nil {
 		return run.Transition{}, fmt.Errorf("%w: model response has no finished assistant message", ErrInvalidModelResponse)
 	}
-	if e.state.PendingSteer == nil {
+	if e.state.PendingSteer.empty() {
 		return e.finishOrRetry(turn, consumedMessages, Output{
 			ModelResponse: response,
 			ModelCalls:    e.state.ModelCallCount,
@@ -265,7 +263,7 @@ func (e *execution) advanceRound(ctx context.Context, turn run.Turn, round *tool
 
 func (e *execution) finishToolRound(turn run.Turn, round *toolCallRound, consumedMessages uint32) (run.Transition, error) {
 	results := make([]chat.ToolResult, len(round.Results))
-	direct := e.state.PendingSteer == nil
+	direct := e.state.PendingSteer.empty()
 	for index, result := range round.Results {
 		call := *round.calls[index].ToolCall
 		results[index] = result.toolResult(call)
@@ -286,43 +284,35 @@ func (e *execution) finishToolRound(turn run.Turn, round *toolCallRound, consume
 }
 
 // effectArrival is what one Step received while awaiting a pending Effect.
-// Steering may arrive without the settlement; failure is valid only when the
-// settlement definitely failed.
+// Steering may arrive without the settlement; position is valid only with it.
 type effectArrival struct {
+	attempt
 	position run.EffectPosition
-	result   resultEnvelope
-	failure  run.Failure
 	consumed uint32
 }
 
 func (e *execution) collectEffectResult(messages run.Inbox, expected operation) (effectArrival, error) {
 	arrival := effectArrival{consumed: uint32(messages.Len())}
-	var steer steerBatch
 	for _, message := range messages.All {
 		switch value := message.(type) {
 		case run.Signal:
-			recognized, err := steer.collectSignal(value)
-			if err != nil {
+			if err := e.state.PendingSteer.collect(value); err != nil {
 				return effectArrival{}, err
-			}
-			if !recognized {
-				return effectArrival{}, ErrInvalidSteer
 			}
 		case run.Completion:
 			if value.Effect != e.state.pending {
 				return effectArrival{}, ErrInvalidProtocol
 			}
-			envelope, failure, err := e.definition.decodeSettlement(expected, value.Outcome)
+			settled, err := e.definition.readDelivered(expected, value.Outcome)
 			if err != nil {
 				return effectArrival{}, err
 			}
-			arrival.position, arrival.result, arrival.failure = value.Effect.Position(), envelope, failure
+			arrival.position, arrival.attempt = value.Effect.Position(), settled
 			e.state.pending, e.state.sent = run.EffectID{}, nil
 		default:
 			return effectArrival{}, ErrInvalidProtocol
 		}
 	}
-	e.state.addSteer(steer)
 	return arrival, nil
 }
 
@@ -359,7 +349,6 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	batch := &e.state.ToolRound.Batch
 	var effects []run.Effect
-	var steer steerBatch
 	for offset, message := range turn.Messages.All {
 		switch value := message.(type) {
 		case run.Completion:
@@ -386,9 +375,10 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 				return run.Transition{}, err
 			}
 		case run.Signal:
-			if recognized, steerErr := steer.collectSignal(value); steerErr != nil {
-				return run.Transition{}, steerErr
-			} else if recognized {
+			if !value.Wait().Valid() {
+				if err := e.state.PendingSteer.collect(value); err != nil {
+					return run.Transition{}, err
+				}
 				continue
 			}
 			effect, err := batch.answer(value, turn.NextEffectID(effects), e.definition.tools)
@@ -400,6 +390,5 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 			return run.Transition{}, ErrInvalidProtocol
 		}
 	}
-	e.state.addSteer(steer)
 	return e.scheduleCalls(ctx, turn, uint32(turn.Messages.Len()), effects)
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -31,11 +30,14 @@ func (m ModelOutcome) Valid() bool {
 	}
 }
 
-func failedModelOutcome(failure run.Failure) ModelOutcome {
-	if failure.Classification() == FailureModelNotExecuted {
-		return ModelOutcomeNotExecuted
+// DecodeModelSettlement projects a committed model outcome, including an
+// interruption that supplied no dispatcher evidence.
+func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
+	model, err := operationModelCall.read(outcome)
+	if err != nil {
+		return ModelSettlement{}, err
 	}
-	return ModelOutcomeFailed
+	return ModelSettlement{Outcome: model.modelOutcome(), Response: model.Response, Failure: model.diagnostic, Receipts: model.Receipts}, nil
 }
 
 // ModelSettlement is a detached projection of the committed Effect settlement.
@@ -55,8 +57,8 @@ func (m ModelSettlement) Clone() ModelSettlement {
 	return m
 }
 
-func (m ModelSettlement) evidence() failureEvidence {
-	return failureEvidence{Response: m.Response, Receipts: m.Receipts}
+func (m ModelSettlement) observed() observedWork {
+	return observedWork{Response: m.Response, Receipts: m.Receipts}
 }
 
 // ValidateResolution checks a proposed classification against the work
@@ -65,23 +67,10 @@ func (m ModelSettlement) ValidateResolution(next ModelOutcome) error {
 	if m.Outcome != ModelOutcomeUnknown || !next.Valid() || next == ModelOutcomeUnknown {
 		return ErrInvalidProtocol
 	}
-	if next == ModelOutcomeNotExecuted && m.evidence().confirmsExecution() {
+	if next == ModelOutcomeNotExecuted && m.observed().confirmsExecution() {
 		return ErrInvalidProtocol
 	}
 	return nil
-}
-
-// Only a non-execution claim needs to decode the previous attempt.
-func checkModelResolution(unknown run.Settlement, failure run.Failure) error {
-	next := failedModelOutcome(failure)
-	if !unknown.Valid() || next != ModelOutcomeNotExecuted {
-		return nil
-	}
-	previous, err := DecodeModelSettlement(unknown)
-	if err != nil {
-		return err
-	}
-	return previous.ValidateResolution(next)
 }
 
 func (m ModelSettlement) Validate() error {
@@ -107,7 +96,7 @@ func (m ModelSettlement) Validate() error {
 			return fmt.Errorf("%w: success requires only a response", ErrInvalidModelSettlement)
 		}
 	case ModelOutcomeNotExecuted:
-		if m.evidence().confirmsExecution() || m.Failure == "" {
+		if m.observed().confirmsExecution() || m.Failure == "" {
 			return fmt.Errorf("%w: non-execution requires a diagnostic and no observed work", ErrInvalidModelSettlement)
 		}
 	case ModelOutcomeFailed:
@@ -122,21 +111,4 @@ func (m ModelSettlement) Validate() error {
 		return fmt.Errorf("%w: a settlement must establish an observed outcome", ErrInvalidModelSettlement)
 	}
 	return nil
-}
-
-func modelFailureSettlement(response *chat.Response, cause error, receipts []metering.Receipt) (run.Settlement, error) {
-	if cause == nil {
-		return run.Settlement{}, ErrInvalidModelSettlement
-	}
-	evidence := failureEvidence{Response: response, Receipts: receipts}
-	cause = evidence.reconcile(cause)
-	diagnostic := cause.Error()
-	switch invocation.ClassifyFailure(cause) {
-	case invocation.FailureUnknown:
-		return (dispatchUncertainty{Operation: operationModelCall, Diagnostic: run.NormalizeDiagnostic(diagnostic), Response: response, Receipts: receipts}).settlement()
-	case invocation.FailureNotExecuted:
-		return evidence.settlement(FailureModelNotExecuted, diagnostic)
-	default:
-		return evidence.settlement(FailureModelFailed, diagnostic)
-	}
 }

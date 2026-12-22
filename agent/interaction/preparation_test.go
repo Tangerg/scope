@@ -95,7 +95,7 @@ func TestPreparationAndModelDispatchOnlyCarryTheirOwnInputs(t *testing.T) {
 	sent := request.view()
 	sent.Tools = []tool.Definition{scriptTool{name: "unbound"}.Definition()}
 	value := invalidResult{Prepared: replacement{Messages: request.Messages, Request: sent}}
-	if _, err := decodeResultEnvelope(mustValue(run.EncodePayload(value))); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := operationPrepare.readResult(mustValue(run.EncodePayload(value))); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("a sent request supplied its own tools: %v", err)
 	}
 }

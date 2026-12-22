@@ -168,7 +168,11 @@ func (h *historyFold) stepped(record run.Stepped, consumed run.Inbox) error {
 	process := h.processes[record.Process]
 	if process != nil {
 		for _, message := range consumed.All {
-			if _, err := process.steer.collectSignal(message); err != nil {
+			signal, ok := message.(run.Signal)
+			if !ok || signal.Wait().Valid() {
+				continue
+			}
+			if err := process.steer.collect(signal); err != nil {
 				return err
 			}
 		}
@@ -256,7 +260,7 @@ func (h *historyFold) settled(settled run.EffectSettled) error {
 	} else if h.view.requests[settled.ID] != nil {
 		op = operationModelCall
 	}
-	result, err := op.decodeResult(settled.Outcome.Payload())
+	result, err := op.readResult(settled.Outcome.Payload())
 	if err != nil {
 		return fmt.Errorf("settlement of %s: %w", settled.ID, err)
 	}

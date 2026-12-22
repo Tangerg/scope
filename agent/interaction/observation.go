@@ -5,38 +5,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metering"
-	"github.com/Tangerg/scope/core/tool"
 )
-
-// dispatchUncertainty is what an unknown settlement still proves: why the
-// operation has no outcome, and the work observed before that.
-type dispatchUncertainty struct {
-	Operation  operation          `json:"operation"`
-	Diagnostic string             `json:"diagnostic"`
-	Response   *chat.Response     `json:"response,omitzero"`
-	Evidence   *tool.Output       `json:"evidence,omitzero"`
-	Receipts   []metering.Receipt `json:"usage_receipts,omitzero"`
-}
-
-func (d dispatchUncertainty) validate() error {
-	if !run.ValidDiagnostic(d.Diagnostic) ||
-		d.Response != nil && d.Operation != operationModelCall || d.Evidence != nil && d.Operation != operationToolCall {
-		return ErrInvalidProtocol
-	}
-	return validateReceiptOrder(d.Receipts)
-}
-
-func (d dispatchUncertainty) settlement() (run.Settlement, error) {
-	if err := d.validate(); err != nil {
-		return run.Settlement{}, err
-	}
-	payload, err := run.EncodePayload(d)
-	if err != nil {
-		return run.Settlement{}, err
-	}
-	return run.NewSettlement(run.SettlementStatusUnknown, payload)
-}
 
 // DispatchIntent describes the declared operation of an Interaction dispatcher
 // Effect. DecodeDispatchIntent returns a PreparationIntent, ModelCallIntent,
@@ -111,67 +80,4 @@ func DecodeDispatchIntent(effect run.Effect) (DispatchIntent, error) {
 	default:
 		return PreparationIntent{Sequence: envelope.Preparation.Sequence}, nil
 	}
-}
-
-// DecodeModelSettlement projects a committed model outcome, including an
-// interruption that supplied no dispatcher evidence.
-func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
-	switch outcome.Status() {
-	case run.SettlementStatusUnknown:
-		evidence, err := operationModelCall.uncertainty(outcome)
-		if err != nil {
-			return ModelSettlement{}, err
-		}
-		return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: evidence.Diagnostic, Response: evidence.Response, Receipts: evidence.Receipts}, nil
-	case run.SettlementStatusFailed:
-		evidence, err := operationModelCall.failedEvidence(outcome)
-		if err != nil {
-			return ModelSettlement{}, err
-		}
-		failure, _ := outcome.Failure()
-		return ModelSettlement{
-			Outcome: failedModelOutcome(failure), Failure: failure.Message(),
-			Response: evidence.Response, Receipts: evidence.Receipts,
-		}, nil
-	case run.SettlementStatusSucceeded:
-		envelope, err := operationModelCall.decodeResult(outcome.Payload())
-		if err != nil {
-			return ModelSettlement{}, err
-		}
-		return ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: envelope.ModelResult, Receipts: envelope.Receipts}, nil
-	}
-	return ModelSettlement{}, ErrInvalidProtocol
-}
-
-// DecodeToolSettlement projects the committed outcome for call.
-func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
-	if call.Validate() != nil {
-		return ToolSettlement{}, ErrInvalidProtocol
-	}
-	switch outcome.Status() {
-	case run.SettlementStatusUnknown:
-		evidence, err := operationToolCall.uncertainty(outcome)
-		if err != nil {
-			return ToolSettlement{}, err
-		}
-		return ToolSettlement{Outcome: ToolOutcomeUnknown, Failure: evidence.Diagnostic, Evidence: evidence.Evidence, Receipts: evidence.Receipts}, nil
-	case run.SettlementStatusFailed:
-		evidence, err := operationToolCall.failedEvidence(outcome)
-		if err != nil {
-			return ToolSettlement{}, err
-		}
-		failure, _ := outcome.Failure()
-		return ToolSettlement{Outcome: ToolOutcomeDispatchFailed, Failure: failure.Message(), Receipts: evidence.Receipts}, nil
-	case run.SettlementStatusSucceeded:
-		envelope, err := operationToolCall.decodeResult(outcome.Payload())
-		if err != nil {
-			return ToolSettlement{}, err
-		}
-		if envelope.ToolResult.InputRequest != nil {
-			return ToolSettlement{Outcome: ToolOutcomeInputRequired, Receipts: envelope.Receipts}, nil
-		}
-		completion := envelope.ToolResult.Completion
-		return ToolSettlement{Outcome: ToolOutcome(completion.Disposition), Result: new(completion.toolResult(call)), Receipts: envelope.Receipts}, nil
-	}
-	return ToolSettlement{}, ErrInvalidProtocol
 }

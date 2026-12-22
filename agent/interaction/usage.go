@@ -67,16 +67,6 @@ func validateReceiptOrder(receipts []metering.Receipt) error {
 // DecodePreparationReceipts returns the usage recorded during one attempt
 // to prepare context, even when the preparation itself did not succeed.
 func DecodePreparationReceipts(outcome run.Settlement) ([]metering.Receipt, error) {
-	switch outcome.Status() {
-	case run.SettlementStatusSucceeded:
-		result, err := operationPrepare.decodeResult(outcome.Payload())
-		return result.Receipts, err
-	case run.SettlementStatusUnknown:
-		evidence, err := operationPrepare.uncertainty(outcome)
-		return evidence.Receipts, err
-	case run.SettlementStatusFailed:
-		evidence, err := operationPrepare.failedEvidence(outcome)
-		return evidence.Receipts, err
-	}
-	return nil, ErrInvalidProtocol
+	preparation, err := operationPrepare.read(outcome)
+	return preparation.Receipts, err
 }

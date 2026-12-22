@@ -45,7 +45,7 @@ func (t *toolCallRound) nextWindow(ctx context.Context, definition *definition) 
 
 // restore admits the response before deriving the cursor any scheduling Step uses.
 func (t *toolCallRound) restore(ctx context.Context, definition *definition, sequence uint64, advertised toolNames, point run.RestorePoint) error {
-	if _, err := definition.settleModelResponse(t.Response, nil, nil); err != nil {
+	if _, err := definition.settle(resultEnvelope{ModelResult: t.Response}); err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}
 	if t.Response.FinishReason != chat.FinishReasonToolCalls {

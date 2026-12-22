@@ -44,7 +44,7 @@ type executionProgress struct {
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
 	ToolRound       *toolCallRound      `json:"tool_round,omitzero"`
-	PendingSteer    *steerBatch         `json:"pending_steer,omitzero"`
+	PendingSteer    steerBatch          `json:"pending_steer,omitzero"`
 	ArtifactRecords []artifactRecord    `json:"artifact_records,omitempty"`
 }
 
@@ -115,7 +115,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if err := e.WorkingContext.admit(definition); err != nil {
 		return fmt.Errorf("%w: WorkingContext: %w", ErrInvalidExecutionState, err)
 	}
-	if e.PendingSteer != nil {
+	if !e.PendingSteer.empty() {
 		if err := e.PendingSteer.validate(); err != nil {
 			return fmt.Errorf("%w: pending steer: %w", ErrInvalidExecutionState, err)
 		}
@@ -159,21 +159,6 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	}
 }
 
-// addSteer queues steering collected from delivered Signals. Collection
-// validated each message, and the Runtime admits a SignalID once per Process,
-// so the merged batch needs no further check; Restore validates a stored one.
-func (e *executionState) addSteer(batch steerBatch) {
-	if batch.empty() {
-		return
-	}
-	if e.PendingSteer == nil {
-		e.PendingSteer = &batch
-		return
-	}
-	e.PendingSteer.Messages = append(e.PendingSteer.Messages, batch.Messages...)
-	e.PendingSteer.SignalIDs = append(e.PendingSteer.SignalIDs, batch.SignalIDs...)
-}
-
 // appendRecorded adds messages that the log holds as settlements or signals,
 // so the next dispatch only counts them.
 func (e *executionState) appendRecorded(messages ...chat.Message) {
@@ -189,13 +174,10 @@ func (e *executionState) appendDeclared(messages ...chat.Message) {
 }
 
 func (e *executionState) applyPendingSteer() []run.SignalID {
-	if e.PendingSteer == nil {
-		return nil
-	}
-	e.appendRecorded(e.PendingSteer.Messages...)
-	appliedSignalIDs := e.PendingSteer.SignalIDs
-	e.PendingSteer = nil
-	return appliedSignalIDs
+	applied := e.PendingSteer
+	e.PendingSteer = steerBatch{}
+	e.appendRecorded(applied.Messages...)
+	return applied.SignalIDs
 }
 
 func (e executionState) validateArtifacts(ctx context.Context, definition *definition) error {

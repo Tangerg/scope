@@ -4,10 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -19,6 +18,21 @@ const (
 	operationToolCall  operation = "tool_call"
 )
 
+// soleOperation names the one member an envelope holds, or none when it holds
+// several or no member at all.
+func soleOperation(prepare, model, call bool) operation {
+	switch {
+	case !jsonwire.ExactlyOne(prepare, model, call):
+		return ""
+	case prepare:
+		return operationPrepare
+	case model:
+		return operationModelCall
+	default:
+		return operationToolCall
+	}
+}
+
 // effectEnvelope carries exactly one request; the member present names its
 // operation.
 type effectEnvelope struct {
@@ -28,16 +42,7 @@ type effectEnvelope struct {
 }
 
 func (e effectEnvelope) operation() operation {
-	switch {
-	case e.Preparation != nil && e.ModelCall == nil && e.ToolCall == nil:
-		return operationPrepare
-	case e.Preparation == nil && e.ModelCall != nil && e.ToolCall == nil:
-		return operationModelCall
-	case e.Preparation == nil && e.ModelCall == nil && e.ToolCall != nil:
-		return operationToolCall
-	default:
-		return ""
-	}
+	return soleOperation(e.Preparation != nil, e.ModelCall != nil, e.ToolCall != nil)
 }
 
 // The payloads below record a change to the conversation. The Dispatcher
@@ -143,40 +148,6 @@ type toolResume struct {
 	InputResponse json.RawMessage   `json:"input_response"`
 }
 
-func (t toolResume) precedes(effect run.EffectID) bool {
-	return t.Reference.Valid() && effect.Valid() && t.Reference.Process == effect.Process && t.Reference.Step < effect.Step
-}
-
-// Dispatcher results exclude external guidance: only a settled Effect may
-// advance the operation that emitted it.
-type resultEnvelope struct {
-	Prepared    *preparedRecord     `json:"prepared_context,omitzero"`
-	ModelResult *chat.Response      `json:"model_result,omitzero"`
-	ToolResult  *toolDispatchResult `json:"tool_result,omitzero"`
-	Receipts    []metering.Receipt  `json:"usage_receipts,omitzero"`
-}
-
-// settlement encodes a definite successful dispatcher result; every success
-// the Interaction protocol records is one of these envelopes.
-func (r resultEnvelope) settlement() (run.Settlement, error) {
-	if err := r.validateEnvelope(); err != nil {
-		return run.Settlement{}, err
-	}
-	payload, err := run.EncodePayload(r)
-	if err != nil {
-		return run.Settlement{}, fmt.Errorf("%w: encode result: %w", ErrInvalidProtocol, err)
-	}
-	return run.NewSettlement(run.SettlementStatusSucceeded, payload)
-}
-
-type toolDispatchResult struct {
-	Completion   *toolCallResult    `json:"completion,omitzero"`
-	InputRequest *tool.InputRequest `json:"input_request,omitzero"`
-	// The external call completed before this local projection failed. Keeping
-	// both facts lets Step fail without inventing external uncertainty.
-	AdvertisementFailure string `json:"advertisement_failure,omitzero"`
-}
-
 func (e effectEnvelope) admit() (*tool.Continuation, error) {
 	switch e.operation() {
 	case operationPrepare:
@@ -207,55 +178,6 @@ func (e effectEnvelope) effect(policy run.EffectPolicy) (run.Effect, error) {
 	return run.NewDispatcherEffect(payload, policy)
 }
 
-func (r resultEnvelope) operation() operation {
-	switch {
-	case r.Prepared != nil && r.ModelResult == nil && r.ToolResult == nil:
-		return operationPrepare
-	case r.Prepared == nil && r.ModelResult != nil && r.ToolResult == nil:
-		return operationModelCall
-	case r.Prepared == nil && r.ModelResult == nil && r.ToolResult != nil:
-		return operationToolCall
-	default:
-		return ""
-	}
-}
-
-func (r resultEnvelope) validateEnvelope() error {
-	if err := validateReceiptOrder(r.Receipts); err != nil {
-		return err
-	}
-	switch r.operation() {
-	case operationPrepare, operationModelCall:
-		// Messages and Responses admit themselves at the JSON boundary.
-		return nil
-	case operationToolCall:
-		return r.ToolResult.validate()
-	default:
-		return fmt.Errorf("%w: result requires exactly one operation outcome", ErrInvalidProtocol)
-	}
-}
-
-func (t toolDispatchResult) settlement() (run.Settlement, error) {
-	return resultEnvelope{ToolResult: &t}.settlement()
-}
-
-func (t toolDispatchResult) validate() error {
-	if (t.Completion == nil) == (t.InputRequest == nil) {
-		return fmt.Errorf("%w: Tool dispatch requires one result or input request", ErrInvalidProtocol)
-	}
-	if t.AdvertisementFailure != "" && (!run.ValidDiagnostic(t.AdvertisementFailure) ||
-		t.Completion == nil || t.Completion.Disposition != ResultSucceeded || t.Completion.Discovery != nil) {
-		return fmt.Errorf("%w: advertisement failure requires a completed Tool and no declaration", ErrInvalidProtocol)
-	}
-	if t.InputRequest != nil {
-		if !t.InputRequest.Valid() {
-			return fmt.Errorf("%w: tool input: %w", ErrInvalidProtocol, tool.ErrInvalidInputRequest)
-		}
-		return nil
-	}
-	return t.Completion.validate()
-}
-
 func decodeEffect(payload run.Payload) (effectEnvelope, error) {
 	envelope, _, err := decodeDispatch(payload)
 	return envelope, err
@@ -273,124 +195,4 @@ func decodeDispatch(payload run.Payload) (effectEnvelope, *tool.Continuation, er
 		return effectEnvelope{}, nil, err
 	}
 	return envelope, answer, nil
-}
-
-func decodeResultEnvelope(payload run.Payload) (resultEnvelope, error) {
-	result, err := payload.Decode[resultEnvelope]()
-	if err != nil {
-		return resultEnvelope{}, fmt.Errorf("%w: decode result: %w", ErrInvalidProtocol, err)
-	}
-	if err := result.validateEnvelope(); err != nil {
-		return resultEnvelope{}, err
-	}
-	return result, nil
-}
-
-// failedSettlement settles a dispatcher Effect the Interaction protocol
-// itself rejects: a malformed Effect or an unconfigured collaborator.
-func failedSettlement(cause error) (run.Settlement, error) {
-	return run.NewFailedSettlement(FailureDispatchRejected.Failure(cause.Error()), run.Payload{})
-}
-
-// Failure owns the classification. Its optional payload contains only work
-// observed before that failure, including calls made by middleware.
-type failureEvidence struct {
-	Response *chat.Response     `json:"response,omitzero"`
-	Receipts []metering.Receipt `json:"usage_receipts,omitzero"`
-}
-
-func (f failureEvidence) confirmsExecution() bool {
-	if f.Response != nil {
-		return true
-	}
-	for _, receipt := range f.Receipts {
-		if known, _ := receipt.Counts.Total(); known > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func (f failureEvidence) reconcile(cause error) error {
-	if cause != nil && f.confirmsExecution() {
-		return invocation.OutputObserved.Reconcile(cause)
-	}
-	return cause
-}
-
-func (f failureEvidence) validate(class run.FailureClassification) error {
-	if class == FailureModelNotExecuted && f.confirmsExecution() {
-		return ErrInvalidProtocol
-	}
-	if f.Response != nil && class != FailureModelFailed {
-		return ErrInvalidProtocol
-	}
-	return validateReceiptOrder(f.Receipts)
-}
-
-func (f failureEvidence) settlement(class run.FailureClassification, diagnostic string) (run.Settlement, error) {
-	if err := f.validate(class); err != nil {
-		return run.Settlement{}, err
-	}
-	var payload run.Payload
-	if f.Response != nil || len(f.Receipts) > 0 {
-		var err error
-		if payload, err = run.EncodePayload(f); err != nil {
-			return run.Settlement{}, err
-		}
-	}
-	return run.NewFailedSettlement(class.Failure(diagnostic), payload)
-}
-
-func (o operation) failedEvidence(outcome run.Settlement) (failureEvidence, error) {
-	failure, _ := outcome.Failure()
-	class := failure.Classification()
-	if o != operationModelCall && (class == FailureModelFailed || class == FailureModelNotExecuted) {
-		return failureEvidence{}, ErrInvalidProtocol
-	}
-	if !outcome.Payload().Valid() {
-		return failureEvidence{}, nil
-	}
-	details, err := outcome.Payload().Decode[failureEvidence]()
-	if err != nil {
-		return failureEvidence{}, err
-	}
-	if details.Response == nil && len(details.Receipts) == 0 {
-		return failureEvidence{}, ErrInvalidProtocol
-	}
-	if err = details.validate(class); err != nil {
-		return failureEvidence{}, err
-	}
-	return details, nil
-}
-
-// uncertainty reads an unknown settlement of o. An interruption names its cause
-// and proves nothing else.
-func (o operation) uncertainty(outcome run.Settlement) (dispatchUncertainty, error) {
-	if cause, interrupted := outcome.Interruption(); interrupted {
-		return dispatchUncertainty{Operation: o, Diagnostic: cause.Message()}, nil
-	}
-	evidence, err := outcome.Payload().Decode[dispatchUncertainty]()
-	if err != nil {
-		return dispatchUncertainty{}, err
-	}
-	if evidence.Operation != o {
-		return dispatchUncertainty{}, ErrInvalidProtocol
-	}
-	if err := evidence.validate(); err != nil {
-		return dispatchUncertainty{}, err
-	}
-	return evidence, nil
-}
-
-// decodeResult admits a successful result only for the operation that issued it.
-func (o operation) decodeResult(payload run.Payload) (resultEnvelope, error) {
-	result, err := decodeResultEnvelope(payload)
-	if err != nil {
-		return resultEnvelope{}, err
-	}
-	if actual := result.operation(); actual != o {
-		return resultEnvelope{}, fmt.Errorf("%w: %w: got %q for %q", ErrInvalidProtocol, ErrInvalidResult, actual, o)
-	}
-	return result, nil
 }

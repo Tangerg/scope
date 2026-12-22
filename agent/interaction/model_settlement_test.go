@@ -13,6 +13,7 @@ import (
 )
 
 func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
+	definition := mustValue(newDefinition(Config{Name: "test.failure", Description: "Settle failed model calls."}))
 	for _, test := range []struct {
 		name    string
 		cause   error
@@ -20,10 +21,9 @@ func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
 	}{
 		{name: "not executed", cause: &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("request rejected")}, outcome: ModelOutcomeNotExecuted},
 		{name: "definite failure", cause: &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("provider refused completion")}, outcome: ModelOutcomeFailed},
-		{name: "unknown", cause: errors.New("lost response"), outcome: ModelOutcomeUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			settlement := mustValue(DecodeModelSettlement(mustValue(modelFailureSettlement(nil, test.cause, nil))))
+			settlement := mustValue(DecodeModelSettlement(mustValue(definition.settleFailure(operationModelCall, test.cause, observedWork{}))))
 			if settlement.Outcome != test.outcome || settlement.Failure != test.cause.Error() || settlement.Response != nil || settlement.Validate() != nil {
 				t.Fatalf("settlement=%+v, want %s", settlement, test.outcome)
 			}
@@ -31,11 +31,20 @@ func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
 	}
 }
 
+func TestAnUnexplainedAttemptIsLeftToTheRuntime(t *testing.T) {
+	cause := errors.New("lost response")
+	for _, op := range []operation{operationPrepare, operationModelCall, operationToolCall} {
+		if settled, err := op.settleFailure(op.classify(cause), cause, observedWork{}); settled.Valid() || !errors.Is(err, cause) {
+			t.Fatalf("%s recorded an interruption of its own: %+v %v", op, settled, err)
+		}
+	}
+}
+
 func TestFailedSettlementKeepsCompletedGenerationAcrossPersistence(t *testing.T) {
 	response := finalResponse("generated before commit failed")
 	response.Metadata = &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 17, OutputTokens: 5}}
 	cause := &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("history commit rejected")}
-	settled := mustValue(modelFailureSettlement(response, cause, nil))
+	settled := mustValue(operationModelCall.settleFailure(FailureModelFailed, cause, observedWork{Response: response}))
 	failure, found := settled.Failure()
 	if !found || failure.Message() != cause.Error() || settled.Status() != run.SettlementStatusFailed {
 		t.Fatal("definite failure diagnostic escaped its run owner")
@@ -174,7 +183,7 @@ func TestAuxiliaryUsageAcceptsOnlyIdenticalObservations(t *testing.T) {
 
 func TestPreparationRejectsAllEvidenceOnInvalidReceipts(t *testing.T) {
 	failure := FailureContextRejected.Failure("preparation failed")
-	evidence := failureEvidence{Receipts: []metering.Receipt{{ID: "b", Source: metering.Summary}, {ID: "a", Source: metering.Summary}}}
+	evidence := observedWork{Receipts: []metering.Receipt{{ID: "b", Source: metering.Summary}, {ID: "a", Source: metering.Summary}}}
 	outcome := mustValue(run.NewFailedSettlement(failure, mustValue(run.EncodePayload(evidence))))
 	if receipts, err := DecodePreparationReceipts(outcome); !errors.Is(err, ErrInvalidProtocol) || receipts != nil {
 		t.Fatalf("rejected preparation leaked invalid receipts: %v %v", receipts, err)
