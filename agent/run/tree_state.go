@@ -233,7 +233,7 @@ func (t *treeState) restoreAccounting(head LSN) error {
 			return ok
 		}
 		for _, child := range process.children {
-			if process.permitsChild(child.started.Program, child.started.Capabilities) != nil || !charge(child.spawnLSN, 0, child.started.Budget) {
+			if process.admitProgram(child.started.Program, child.started.Capabilities) != nil || !charge(child.spawnLSN, 0, child.started.Budget) {
 				return ErrInvalidLog
 			}
 		}
@@ -311,7 +311,7 @@ func (t *treeState) reapedSubtree(process ProcessID) (ProcessID, LSN, bool) {
 	}
 }
 
-func (t *treeState) walk(entries []Entry, visit func(Entry, Inbox) error) error {
+func (t *treeState) foldAll(entries []Entry, visit func(Entry, Inbox) error) error {
 	for _, entry := range entries {
 		consumed, err := t.fold(entry)
 		if err != nil {
@@ -334,7 +334,7 @@ func (t *treeState) advance(entries []Entry, visit func(Entry, Inbox) error) err
 		}
 		epoch = entry.Epoch
 	}
-	return t.walk(entries, visit)
+	return t.foldAll(entries, visit)
 }
 
 func (t *treeState) inspect() TreeInspection {
@@ -349,7 +349,7 @@ func (t *treeState) inspect() TreeInspection {
 
 // admitChild decides a child start for the writer and for its history.
 func (t *treeState) admitChild(parent *processState, spec ChildSpec) error {
-	if err := parent.permitsChild(spec.Program, spec.Capabilities); err != nil {
+	if err := parent.admitProgram(spec.Program, spec.Capabilities); err != nil {
 		return err
 	}
 	if t.startedProcesses == math.MaxUint64 {

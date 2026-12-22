@@ -19,19 +19,19 @@ type effectState struct {
 }
 
 type dispatchState struct {
-	unknown Settlement
-	stream  *deltaEmitter
+	unknownOutcome Settlement
+	stream         *deltaEmitter
 }
 
-func (e effectState) unknown() Settlement {
+func (e effectState) unknownOutcome() Settlement {
 	if e.dispatch == nil {
 		return Settlement{}
 	}
-	return e.dispatch.unknown
+	return e.dispatch.unknownOutcome
 }
 
 func (e effectState) checkpoint(pos EffectPosition) EffectCheckpoint {
-	return EffectCheckpoint{Position: pos, Effect: e.effect, Outcome: e.unknown()}
+	return EffectCheckpoint{Position: pos, Effect: e.effect, Outcome: e.unknownOutcome()}
 }
 
 // A withdrawn key stays bound to the first contract until its answer
@@ -139,7 +139,7 @@ func (p *processState) drained() bool {
 		return false
 	}
 	for _, pending := range p.pending {
-		if !pending.unknown().Valid() {
+		if !pending.unknownOutcome().Valid() {
 			return false
 		}
 	}
@@ -376,7 +376,7 @@ func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settle
 	}
 	state := effectState{effect: effect}
 	if unknown.Valid() {
-		state.dispatch = &dispatchState{unknown: unknown}
+		state.dispatch = &dispatchState{unknownOutcome: unknown}
 	}
 	p.pending[pos] = state
 }
@@ -426,14 +426,14 @@ func (p *processState) admitSettlement(settled EffectSettled) error {
 		}
 		return nil
 	}
-	if pending.unknown().Valid() && outcome.Status() == SettlementStatusUnknown && !pending.effect.permitsReplay() {
+	if pending.unknownOutcome().Valid() && outcome.Status() == SettlementStatusUnknown && !pending.effect.permitsReplay() {
 		return ErrEffectReplayForbidden
 	}
 	return nil
 }
 
 func (p *processState) validateResolution(pending effectState, outcome Settlement) error {
-	unknown := pending.unknown()
+	unknown := pending.unknownOutcome()
 	if !unknown.Valid() || outcome.Status() == SettlementStatusUnknown {
 		return nil
 	}
@@ -449,7 +449,7 @@ func (p *processState) validateResolution(pending effectState, outcome Settlemen
 func (p *processState) settle(settled EffectSettled) {
 	pos := settled.ID.Position()
 	if settled.Outcome.Status() == SettlementStatusUnknown {
-		p.dispatchState(pos).unknown = settled.Outcome
+		p.dispatchState(pos).unknownOutcome = settled.Outcome
 		return
 	}
 	effect := p.pending[pos].effect
@@ -520,7 +520,7 @@ func (p *processState) distinctStarts(declared []Effect, consumed int) bool {
 	return true
 }
 
-func (p *processState) permitsChild(program ProgramRef, capabilities CapabilitySet) error {
+func (p *processState) admitProgram(program ProgramRef, capabilities CapabilitySet) error {
 	if build := p.started.Program.Build(); program.Build() != build {
 		return fmt.Errorf("%w: a child of build %q was bound by build %q", ErrInvalidProgram, build, program.Build())
 	}

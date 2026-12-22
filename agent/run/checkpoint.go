@@ -46,7 +46,7 @@ func (c Checkpoint) admitProcesses() ([]ProcessCheckpoint, error) {
 		if index > 0 && c.Processes[index-1].Started.Process.compare(id) >= 0 {
 			return nil, ErrInvalidLog
 		}
-		if !process.admit(retained[id], c.Processes[0].Started.Limits) {
+		if !process.valid(retained[id], c.Processes[0].Started.Limits) {
 			return nil, ErrInvalidLog
 		}
 		if !process.Inbox.shares(c.Processes[index].Inbox) {
@@ -217,11 +217,11 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 
 // Exactly a live process that has stepped owns ExecutionState; only a
 // terminal process can have exited.
-func (p *ProcessCheckpoint) admit(retained uint64, limits TreeLimits) bool {
+func (p *ProcessCheckpoint) valid(retained uint64, limits TreeLimits) bool {
 	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
-	if p.State.Valid() != (!p.Terminal.Valid() && p.Progress.CommittedSteps != 0) || !p.validReapedChildren(limits) || !p.validPending() || !p.admitDelivery(retained) {
+	if p.State.Valid() != (!p.Terminal.Valid() && p.Progress.CommittedSteps != 0) || !p.validReapedChildren(limits) || !p.validPending() || !p.validDelivery(retained) {
 		return false
 	}
 	if p.Terminal.Valid() && (p.Paused || p.Yielded || p.Inbox.Len() != 0) {
@@ -293,7 +293,9 @@ func (p ProcessCheckpoint) validPending() bool {
 	return true
 }
 
-func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
+// validDelivery also keeps the checked form of every queued answer, so the
+// process restored from this checkpoint does not check it against its wait again.
+func (p *ProcessCheckpoint) validDelivery(retained uint64) bool {
 	signals := make(map[SignalID]struct{}, p.Inbox.signalCount())
 	answers := make(map[WaitKey]bool)
 	effects := make(map[EffectID]struct{})

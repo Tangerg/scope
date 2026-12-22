@@ -74,7 +74,7 @@ func delegateResult(delegated child.Invocation) (toolCallResult, error) {
 	termination := delegated.Termination()
 	output, completed := termination.Output()
 	if !completed {
-		return failedCallResult(tool.NewTextOutput(delegateDiagnostic(child.Ended("child", termination)))), nil
+		return failedCallResult(tool.NewTextOutput(delegateDiagnostic(child.Diagnostic("child", termination)))), nil
 	}
 	result, err := tool.NewJSONOutput(output.JSON())
 	if err != nil {

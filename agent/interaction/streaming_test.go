@@ -105,7 +105,7 @@ func TestStreamingUnknownOutcomesRetainCompletedGeneration(t *testing.T) {
 				t.Fatal("only an attempt that completed no generation is a bare interruption")
 			}
 			settlement := must(DecodeModelSettlement(pending.Outcome))
-			if settlement.Outcome != ModelOutcomeUnknown || settlement.Failure == "" || (settlement.Response != nil) != row.completed {
+			if settlement.Outcome != ModelOutcomeUnknown || settlement.Diagnostic == "" || (settlement.Response != nil) != row.completed {
 				t.Fatalf("generation evidence=%+v", settlement)
 			}
 			if row.completed && settlement.Response.Text() != "observed" {
@@ -179,7 +179,7 @@ func TestInvalidModelGenerationKeepsIndependentUsage(t *testing.T) {
 			bound := must(newDispatcher(must(newDefinition(config)), config))
 			request := testInput().view()
 			evidence := must(DecodeModelSettlement(must(bound.dispatchModel(t.Context(), request, nil))))
-			if evidence.Outcome != ModelOutcomeUnknown || evidence.Response != nil || evidence.Failure == "" || len(evidence.Receipts) != 1 || evidence.Receipts[0] != receipt {
+			if evidence.Outcome != ModelOutcomeUnknown || evidence.Response != nil || evidence.Diagnostic == "" || len(evidence.Receipts) != 1 || evidence.Receipts[0] != receipt {
 				t.Fatalf("invalid generation changed the observed work: %+v", evidence)
 			}
 			if err := evidence.ValidateResolution(ModelOutcomeNotExecuted); !errors.Is(err, ErrInvalidProtocol) {

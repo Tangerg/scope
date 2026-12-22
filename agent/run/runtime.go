@@ -193,7 +193,7 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 	writer := newTreeWriter(work, r, state)
 	if err := writer.record(ctx, started, Activated{}); err != nil {
 		writer.cancel()
-		if appendConflict(err) {
+		if isAppendConflict(err) {
 			if current, exists, loadErr := r.store.load(ctx, root); loadErr == nil && exists {
 				return r.reconnect(current, intent)
 			}
@@ -211,7 +211,7 @@ func (r *Runtime) attach(writer *treeWriter) (*Handle[Payload], error) {
 		writer.cancel()
 		return nil, writer.interrupted(err)
 	}
-	handle := writer.handle(writer.state.rootProcess)
+	handle := writer.newHandle(writer.state.rootProcess)
 	go writer.run()
 	return handle, nil
 }
@@ -301,7 +301,7 @@ func (r *Runtime) Process(id ProcessID) (*Handle[Payload], bool) {
 	if p == nil {
 		return nil, false
 	}
-	return writer.handle(p), true
+	return writer.newHandle(p), true
 }
 
 // Inspect projects the tree's recovery segment from the Store, so it reports the
@@ -340,7 +340,7 @@ func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeSta
 	if !visit(state) || state.rootProcess.exited() {
 		return nil
 	}
-	for entries, readErr := range r.snapshots(ctx, root, state.head, 0) {
+	for entries, readErr := range r.segments(ctx, root, state.head, 0) {
 		if readErr != nil {
 			return readErr
 		}
@@ -370,7 +370,7 @@ func (r *Runtime) Follow(ctx context.Context, root ProcessID, after LSN) iter.Se
 			yield(Entry{}, err)
 			return
 		}
-		for entries, err := range r.snapshots(ctx, root, after, through) {
+		for entries, err := range r.segments(ctx, root, after, through) {
 			if err != nil {
 				yield(Entry{}, err)
 				return
@@ -442,10 +442,11 @@ func (r *Runtime) validateProgram(program Program[Payload, Payload]) error {
 
 const remotePollInterval = 250 * time.Millisecond
 
-// snapshots hands each reader a whole snapshot after the Store has released it.
-// Capture the local wakeup before reading. A different writer can commit
-// without waking this Runtime, even while the old writer is still attached.
-func (r *Runtime) snapshots(ctx context.Context, root ProcessID, after, through LSN) iter.Seq2[[]Entry, error] {
+// segments yields each newly committed segment whole, after the Store has
+// released it, so a slow reader never holds a Store read open. The local wakeup
+// is captured before reading: a different writer can commit without waking this
+// Runtime, even while the old writer is still attached.
+func (r *Runtime) segments(ctx context.Context, root ProcessID, after, through LSN) iter.Seq2[[]Entry, error] {
 	return func(yield func([]Entry, error) bool) {
 		var poll *time.Timer
 		for through == 0 || after < through {

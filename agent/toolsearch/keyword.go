@@ -42,7 +42,7 @@ func (k KeywordSearcher) Search(ctx context.Context, query string, directory int
 		return nil, err
 	}
 	terms := make(map[string]struct{})
-	for term := range strings.FieldsFuncSeq(strings.ToLower(query), wordSeparator) {
+	for term := range strings.FieldsFuncSeq(strings.ToLower(query), isWordSeparator) {
 		terms[term] = struct{}{}
 	}
 	index, err := k.cache.load(ctx, directory, func(ctx context.Context, directory interaction.ToolDirectory) (keywordIndex, error) {
@@ -94,7 +94,7 @@ func indexKeywords(ctx context.Context, directory interaction.ToolDirectory, fil
 // Each tool contributes at most once per term. Visit its name first so a
 // description containing the same word cannot boost or replace that weight.
 func (k keywordIndex) add(candidate int, text string, weight int, filter map[string]struct{}) {
-	for word := range strings.FieldsFuncSeq(strings.ToLower(text), wordSeparator) {
+	for word := range strings.FieldsFuncSeq(strings.ToLower(text), isWordSeparator) {
 		if _, wanted := filter[word]; filter != nil && !wanted {
 			continue
 		}
@@ -168,6 +168,6 @@ func (k keywordIndex) rank(ctx context.Context, directory interaction.ToolDirect
 	return names, ctx.Err()
 }
 
-func wordSeparator(r rune) bool {
+func isWordSeparator(r rune) bool {
 	return !unicode.IsLetter(r) && !unicode.IsNumber(r)
 }

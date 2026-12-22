@@ -46,7 +46,7 @@ func (h *Handle[O]) deliver(ctx context.Context, delivery signalCommand) (bool, 
 		return false, err
 	}
 	if h.admissionClosed() {
-		err := h.committedSignals(ctx, delivery)
+		err := h.confirmCommitted(ctx, delivery)
 		if err != nil && h.writer != nil {
 			h.writer.mu.RLock()
 			failed := h.writer.failure != nil
@@ -59,7 +59,7 @@ func (h *Handle[O]) deliver(ctx context.Context, delivery signalCommand) (bool, 
 	}
 	response, err := h.request(ctx, h.id, delivery)
 	if err != nil && ctx.Err() == nil && h.admissionClosed() {
-		if confirmation := h.committedSignals(ctx, delivery); confirmation != nil {
+		if confirmation := h.confirmCommitted(ctx, delivery); confirmation != nil {
 			return false, errors.Join(err, confirmation)
 		}
 		return false, nil
@@ -80,7 +80,7 @@ func (h *Handle[O]) admissionClosed() bool {
 
 // A stopped writer can acknowledge an exact retry from committed facts. It has
 // no authority to admit another input, even if another writer has recovered it.
-func (h *Handle[O]) committedSignals(ctx context.Context, delivery signalCommand) error {
+func (h *Handle[O]) confirmCommitted(ctx context.Context, delivery signalCommand) error {
 	receipts, exited, err := h.runtime.store.receipts(ctx, h.id)
 	if err != nil {
 		return err

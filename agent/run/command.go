@@ -69,7 +69,7 @@ func (resolveCommand) command() {}
 
 func (r resolveCommand) records(t *treeWriter, p *processState) ([]Record, error) {
 	id := r.position.ID(p.started.Process)
-	pending, err := t.unresolved(p, id)
+	pending, err := t.unknownEffect(p, id)
 	if err != nil {
 		return nil, err
 	}

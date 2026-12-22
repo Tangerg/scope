@@ -62,11 +62,11 @@ func TestSettlementProjectionsReadRecordedInterruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	model := must(DecodeModelSettlement(outcome))
-	if model.Outcome != ModelOutcomeUnknown || model.Failure != "connection reset" || model.Response != nil {
+	if model.Outcome != ModelOutcomeUnknown || model.Diagnostic != "connection reset" || model.Response != nil {
 		t.Fatalf("model settlement = %+v", model)
 	}
 	tool := must(DecodeToolSettlement(requested("tool", "call"), outcome))
-	if tool.Outcome != ToolOutcomeUnknown || tool.Failure != "connection reset" || tool.Result != nil || tool.Evidence != nil {
+	if tool.Outcome != ToolOutcomeUnknown || tool.Diagnostic != "connection reset" || tool.Result != nil || tool.Evidence != nil {
 		t.Fatalf("tool settlement = %+v", tool)
 	}
 	if _, err := DecodeModelSettlement(run.Settlement{}); !errors.Is(err, ErrInvalidProtocol) {

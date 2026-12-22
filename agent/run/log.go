@@ -134,7 +134,7 @@ func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
 			return nil, err
 		}
 	}
-	if err := state.walk(rest, visit); err != nil {
+	if err := state.foldAll(rest, visit); err != nil {
 		return nil, err
 	}
 	return state, nil

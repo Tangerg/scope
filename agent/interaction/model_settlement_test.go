@@ -24,7 +24,7 @@ func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			settlement := must(DecodeModelSettlement(must(definition.settleFailure(operationModelCall, test.cause, observedWork{}))))
-			if settlement.Outcome != test.outcome || settlement.Failure != test.cause.Error() || settlement.Response != nil || settlement.Validate() != nil {
+			if settlement.Outcome != test.outcome || settlement.Diagnostic != test.cause.Error() || settlement.Response != nil || settlement.Validate() != nil {
 				t.Fatalf("settlement=%+v, want %s", settlement, test.outcome)
 			}
 		})
@@ -56,7 +56,7 @@ func TestFailedSettlementKeepsCompletedGenerationAcrossPersistence(t *testing.T)
 	}
 	response.Metadata.Usage.InputTokens = 99
 	projected := must(DecodeModelSettlement(restored))
-	if projected.Outcome != ModelOutcomeFailed || projected.Failure != failure.Message() || projected.Response.Text() != "generated before commit failed" || projected.Response.Metadata.Usage.TotalTokens() != 22 {
+	if projected.Outcome != ModelOutcomeFailed || projected.Diagnostic != failure.Message() || projected.Response.Text() != "generated before commit failed" || projected.Response.Metadata.Usage.TotalTokens() != 22 {
 		t.Fatalf("completed work was lost or advanced separately: %+v", projected)
 	}
 	if _, err := DecodeToolSettlement(requested("tool", "call"), restored); err == nil {
@@ -73,23 +73,23 @@ func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
 	}{
 		{name: "response", settlement: ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: response}, valid: true},
 		{name: "unknown without diagnostic", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown}, valid: true},
-		{name: "generation before failed postprocessing", settlement: ModelSettlement{Outcome: ModelOutcomeFailed, Response: response, Failure: "commit rejected"}, valid: true},
-		{name: "generation before uncertain postprocessing", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown, Response: response, Failure: "commit unknown"}, valid: true},
+		{name: "generation before failed postprocessing", settlement: ModelSettlement{Outcome: ModelOutcomeFailed, Response: response, Diagnostic: "commit rejected"}, valid: true},
+		{name: "generation before uncertain postprocessing", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown, Response: response, Diagnostic: "commit unknown"}, valid: true},
 		{name: "missing outcome", settlement: ModelSettlement{Response: response}},
 		{name: "unobserved is not a settlement", settlement: ModelSettlement{Outcome: ModelOutcome("unobserved")}},
 		{name: "success without response", settlement: ModelSettlement{Outcome: ModelOutcomeSucceeded}},
-		{name: "success with failure", settlement: ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: response, Failure: "failed"}},
+		{name: "success with failure", settlement: ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: response, Diagnostic: "failed"}},
 		{name: "invalid response", settlement: ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: &chat.Response{}}},
-		{name: "invalid failure response", settlement: ModelSettlement{Outcome: ModelOutcomeFailed, Response: &chat.Response{}, Failure: "failed"}},
+		{name: "invalid failure response", settlement: ModelSettlement{Outcome: ModelOutcomeFailed, Response: &chat.Response{}, Diagnostic: "failed"}},
 		{name: "failure without diagnostic", settlement: ModelSettlement{Outcome: ModelOutcomeFailed}},
-		{name: "not executed with response", settlement: ModelSettlement{Outcome: ModelOutcomeNotExecuted, Response: response, Failure: "rejected"}},
+		{name: "not executed with response", settlement: ModelSettlement{Outcome: ModelOutcomeNotExecuted, Response: response, Diagnostic: "rejected"}},
 		{name: "not executed after metered work", settlement: ModelSettlement{
-			Outcome: ModelOutcomeNotExecuted, Failure: "rejected",
+			Outcome: ModelOutcomeNotExecuted, Diagnostic: "rejected",
 			Receipts: []metering.Receipt{{ID: "judge", Source: metering.Decision, Counts: metering.Counts{Input: metering.Reported(1), Output: metering.Reported(0)}}},
 		}},
 		{name: "invalid auxiliary charge", settlement: ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: response, Receipts: []metering.Receipt{{}}}},
 		{name: "unknown with response", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown, Response: response}},
-		{name: "untrimmed diagnostic", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: " failed "}},
+		{name: "untrimmed diagnostic", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown, Diagnostic: " failed "}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := test.settlement.Validate()

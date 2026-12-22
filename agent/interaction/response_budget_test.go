@@ -43,7 +43,7 @@ func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *test
 					t.Fatal("budget boundary changed evidence", err)
 				}
 				observed := must(DecodeModelSettlement(outcome))
-				if observed.Response == nil || observed.Response.Text() != response.Text() || observed.Response.Metadata.Usage.TotalTokens() != 22 || observed.Failure == "" {
+				if observed.Response == nil || observed.Response.Text() != response.Text() || observed.Response.Metadata.Usage.TotalTokens() != 22 || observed.Diagnostic == "" {
 					t.Fatal("admitted evidence lost generation, usage, or failure")
 				}
 			}

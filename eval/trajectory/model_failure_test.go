@@ -34,7 +34,7 @@ func TestModelFailureRetainsPartialResponseAndAccounting(t *testing.T) {
 	}
 	actual := captureInteraction(t, runtime, handle.ID())
 	calls := actual.ModelCalls()
-	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeFailed || calls[0].Settlement.Response.Text() != response.Text() || calls[0].Settlement.Failure == "" {
+	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeFailed || calls[0].Settlement.Response.Text() != response.Text() || calls[0].Settlement.Diagnostic == "" {
 		t.Fatalf("partial response lost: %+v", calls)
 	}
 	if tokens, tokenErr := actual.TotalTokens(); tokenErr != nil || tokens != 28 {
@@ -223,7 +223,7 @@ func TestContainedModelPanicIsRecordedAsOne(t *testing.T) {
 	pending := awaitUnknown(t, runtime, handle.ID())
 	actual := captureInteraction(t, runtime, handle.ID())
 	calls := actual.ModelCalls()
-	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeUnknown || calls[0].Settlement.Failure == "" {
+	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeUnknown || calls[0].Settlement.Diagnostic == "" {
 		t.Fatalf("runtime uncertainty lost: %+v", calls)
 	}
 	log, err := actual.Log()
@@ -232,8 +232,8 @@ func TestContainedModelPanicIsRecordedAsOne(t *testing.T) {
 	}
 	for _, entry := range log.Entries {
 		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == pending.Request.ID() {
-			if cause, interrupted := settled.Outcome.Interruption(); !interrupted || cause.Kind() != run.FailureKindPanic || cause.Message() != calls[0].Settlement.Failure {
-				t.Fatalf("contained model panic = %s %q, call failure %q", cause.Kind(), cause.Message(), calls[0].Settlement.Failure)
+			if cause, interrupted := settled.Outcome.Interruption(); !interrupted || cause.Kind() != run.FailureKindPanic || cause.Message() != calls[0].Settlement.Diagnostic {
+				t.Fatalf("contained model panic = %s %q, call failure %q", cause.Kind(), cause.Message(), calls[0].Settlement.Diagnostic)
 			}
 			return
 		}
@@ -272,7 +272,7 @@ func TestRuntimePanicCarriesExplicitUnknownFailure(t *testing.T) {
 	pending := awaitUnknown(t, runtime, handle.ID())
 	actual := captureInteraction(t, runtime, handle.ID())
 	calls := actual.ModelCalls()
-	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeUnknown || calls[0].Settlement.Failure == "" {
+	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeUnknown || calls[0].Settlement.Diagnostic == "" {
 		t.Fatalf("runtime uncertainty lost: %+v", calls)
 	}
 	log, err := actual.Log()

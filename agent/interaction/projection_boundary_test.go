@@ -140,7 +140,7 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 	}
 	failed := must(failedSettlement(errors.New("local admission rejected")))
 	observedFailure := must(DecodeToolSettlement(call, failed))
-	if observedFailure.Outcome != ToolOutcomeDispatchFailed || observedFailure.Failure != "local admission rejected" || observedFailure.Result != nil || observedFailure.Evidence != nil {
+	if observedFailure.Outcome != ToolOutcomeDispatchFailed || observedFailure.Diagnostic != "local admission rejected" || observedFailure.Result != nil || observedFailure.Evidence != nil {
 		t.Fatal("definite local rejection acquired external evidence")
 	}
 	uncertain := must(operationToolCall.settleFailure(run.FailureClassification{}, errors.New("acknowledgment lost"), observedWork{Evidence: new(tool.NewTextOutput("unconfirmed output"))}))
@@ -157,7 +157,7 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 	}
 	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	input := must(DecodeToolSettlement(call, must((toolDispatchResult{InputRequest: &question}).settlement())))
-	if input.Outcome != ToolOutcomeInputRequired || input.Result != nil || input.Failure != "" {
+	if input.Outcome != ToolOutcomeInputRequired || input.Result != nil || input.Diagnostic != "" {
 		t.Fatal("input request became a final tool result")
 	}
 	for _, disposition := range []ResultDisposition{ResultSucceeded, ResultFailed, ResultRejected} {

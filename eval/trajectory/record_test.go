@@ -109,7 +109,7 @@ func TestUnknownToolRetainsEvidenceWithoutClaimingAFinalResult(t *testing.T) {
 	awaitUnknown(t, runtime, handle.ID())
 	actual := captureInteraction(t, runtime, handle.ID())
 	calls := actual.ToolCalls()
-	if len(calls) != 1 || calls[0].Outcome() != interaction.ToolOutcomeUnknown || calls[0].Settlement.Result != nil || calls[0].Settlement.Evidence == nil || calls[0].Settlement.Failure == "" {
+	if len(calls) != 1 || calls[0].Outcome() != interaction.ToolOutcomeUnknown || calls[0].Settlement.Result != nil || calls[0].Settlement.Evidence == nil || calls[0].Settlement.Diagnostic == "" {
 		t.Fatalf("unknown evidence became a result: %+v", calls)
 	}
 	if _, err := actual.TreeUsage(); !errors.Is(err, trajectory.ErrIncompleteRecording) {

@@ -217,11 +217,11 @@ func (i Invocation) Outcome(controlled run.FailureClassification, subject string
 	if failure, failed := termination.Failure(); failed {
 		return run.Payload{}, failure
 	}
-	return run.Payload{}, controlled.Failure(Ended(subject, termination))
+	return run.Payload{}, controlled.Failure(Diagnostic(subject, termination))
 }
 
-// Ended states how subject terminated without completing.
-func Ended(subject string, termination run.Termination) string {
+// Diagnostic states how subject terminated without completing.
+func Diagnostic(subject string, termination run.Termination) string {
 	diagnostic := subject + " ended with " + termination.Status().String() + " (" + termination.Cause().String() + ")"
 	if reason := termination.Reason(); reason != "" {
 		diagnostic += ": " + reason

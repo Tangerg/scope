@@ -337,7 +337,7 @@ func (d *definition) ValidateResolution(effect run.Effect, operand any, unknown,
 		if err != nil {
 			return err
 		}
-		return op.admits(FailureModelNotExecuted, previous.observedWork)
+		return op.admit(FailureModelNotExecuted, previous.observedWork)
 	case result.Prepared != nil:
 		// A terminated process has no conversation left to change.
 		offered, live := operand.(modelRequest)

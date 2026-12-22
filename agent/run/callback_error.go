@@ -27,7 +27,7 @@ func sealCallbackError(err error) error {
 	_, panicked := errors.AsType[*CallbackPanicError](err)
 	c := &callbackError{cause: err, message: err.Error(), panicked: panicked}
 	c.step, _ = StepFailure(err)
-	c.appendConflict = appendConflict(err)
+	c.appendConflict = isAppendConflict(err)
 	return c
 }
 
@@ -59,7 +59,7 @@ func invokeCallbackErr(operation string, call func() error) error {
 	return err
 }
 
-func appendConflict(err error) bool {
+func isAppendConflict(err error) bool {
 	if sealed, ok := errors.AsType[*callbackError](err); ok {
 		return sealed.appendConflict
 	}

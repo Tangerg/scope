@@ -7,6 +7,7 @@ import (
 	"iter"
 	"time"
 
+	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
@@ -250,6 +251,8 @@ func (e ExecutionFailed) valid() bool {
 	return e.Process.Valid() && e.Failure.Valid() && !e.At.IsZero()
 }
 
+// ControlKind names the command a Host gave a process. A deadline is the
+// command the Runtime gives itself when the context it runs under expires.
 type ControlKind string
 
 const (
@@ -268,6 +271,8 @@ func (c ControlKind) Valid() bool {
 		return false
 	}
 }
+
+func (c ControlKind) String() string { return enum.String(c) }
 
 // admits validates the host-controlled payload. Host commands apply it at the Handle
 // boundary and record validation applies it again: Resume carries no reason,

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metering"
@@ -36,6 +37,8 @@ func (t ToolOutcome) Valid() bool {
 	}
 }
 
+func (t ToolOutcome) String() string { return enum.String(t) }
+
 // DecodeToolSettlement projects the committed outcome for call.
 func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
 	if err := call.Validate(); err != nil {
@@ -45,7 +48,7 @@ func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettl
 	if err != nil {
 		return ToolSettlement{}, err
 	}
-	settlement := ToolSettlement{Outcome: executed.toolOutcome(), Failure: executed.diagnostic, Evidence: executed.Evidence, Receipts: executed.Receipts}
+	settlement := ToolSettlement{Outcome: executed.toolOutcome(), Diagnostic: executed.diagnostic, Evidence: executed.Evidence, Receipts: executed.Receipts}
 	if result := executed.result.ToolResult; result != nil && result.Completion != nil {
 		settlement.Result = new(result.Completion.toolResult(call))
 	}
@@ -54,11 +57,11 @@ func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettl
 
 // ToolSettlement is a detached projection of a committed tool Effect.
 type ToolSettlement struct {
-	Outcome  ToolOutcome        `json:"outcome"`
-	Result   *chat.ToolResult   `json:"result,omitzero"`
-	Failure  string             `json:"failure,omitzero"`
-	Evidence *tool.Output       `json:"evidence,omitzero"`
-	Receipts []metering.Receipt `json:"usage_receipts,omitzero"`
+	Outcome    ToolOutcome        `json:"outcome"`
+	Result     *chat.ToolResult   `json:"result,omitzero"`
+	Diagnostic string             `json:"diagnostic,omitzero"`
+	Evidence   *tool.Output       `json:"evidence,omitzero"`
+	Receipts   []metering.Receipt `json:"usage_receipts,omitzero"`
 }
 
 func (t ToolSettlement) Clone() ToolSettlement {

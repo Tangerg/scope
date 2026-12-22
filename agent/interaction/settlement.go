@@ -122,7 +122,7 @@ func (a attempt) toolOutcome() ToolOutcome {
 
 // admits reports whether an attempt at o can end under class with this work
 // observed. The zero class stands for an unknown outcome.
-func (o operation) admits(class run.FailureClassification, observed observedWork) error {
+func (o operation) admit(class run.FailureClassification, observed observedWork) error {
 	modelClass := class == FailureModelFailed || class == FailureModelNotExecuted
 	switch {
 	case modelClass && o != operationModelCall,
@@ -167,7 +167,7 @@ func (o operation) settleFailure(class run.FailureClassification, cause error, o
 }
 
 func (o operation) encodeFailure(class run.FailureClassification, cause error, observed observedWork) (run.Settlement, error) {
-	if err := o.admits(class, observed); err != nil {
+	if err := o.admit(class, observed); err != nil {
 		return run.Settlement{}, err
 	}
 	if !class.Valid() {
@@ -228,7 +228,7 @@ func (o operation) readFailure(settled run.Settlement) (attempt, error) {
 			return attempt{}, ErrInvalidProtocol
 		}
 	}
-	if err := o.admits(failure.Classification(), observed); err != nil {
+	if err := o.admit(failure.Classification(), observed); err != nil {
 		return attempt{}, err
 	}
 	return attempt{failure: failure, diagnostic: failure.Message(), observedWork: observed}, nil
@@ -245,7 +245,7 @@ func (o operation) readUnknown(settled run.Settlement) (attempt, error) {
 	if unknown.Operation != o || unknown.empty() || !run.ValidDiagnostic(unknown.Diagnostic) {
 		return attempt{}, ErrInvalidProtocol
 	}
-	if err := o.admits(run.FailureClassification{}, unknown.observedWork); err != nil {
+	if err := o.admit(run.FailureClassification{}, unknown.observedWork); err != nil {
 		return attempt{}, err
 	}
 	return attempt{diagnostic: unknown.Diagnostic, observedWork: unknown.observedWork}, nil

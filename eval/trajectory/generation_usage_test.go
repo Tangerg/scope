@@ -27,7 +27,7 @@ func TestReconciledUsageKeepsObservedCountsAndModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		call.Settlement = &observed
-		final := interaction.ModelSettlement{Outcome: interaction.ModelOutcomeFailed, Failure: "rejected"}
+		final := interaction.ModelSettlement{Outcome: interaction.ModelOutcomeFailed, Diagnostic: "rejected"}
 		if err := ledger.recordGeneration(call, final); err != nil {
 			t.Fatal(err)
 		}

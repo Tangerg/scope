@@ -61,7 +61,7 @@ func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *tre
 	}
 }
 
-func (t *treeWriter) handle(p *processState) *Handle[Payload] {
+func (t *treeWriter) newHandle(p *processState) *Handle[Payload] {
 	return &Handle[Payload]{runtime: t.runtime, writer: t, process: p, id: p.started.Process, program: p.started.Program, epoch: t.state.epoch}
 }
 
@@ -579,7 +579,7 @@ func (t *treeWriter) activate() error {
 	for _, p := range members {
 		work = work[:0]
 		for pos, pending := range p.pending {
-			if !pending.unknown().Valid() {
+			if !pending.unknownOutcome().Valid() {
 				work = append(work, pos)
 			}
 		}
@@ -919,12 +919,12 @@ func (t *treeWriter) commitRequested(ctx context.Context, records []Record) erro
 }
 
 // A Host may investigate a settled Unknown only while no replay owns it.
-func (t *treeWriter) unresolved(p *processState, id EffectID) (effectState, error) {
+func (t *treeWriter) unknownEffect(p *processState, id EffectID) (effectState, error) {
 	pending, err := p.settleable(id.Position())
 	if err != nil {
 		return effectState{}, err
 	}
-	if !pending.unknown().Valid() || t.jobs[id] != nil {
+	if !pending.unknownOutcome().Valid() || t.jobs[id] != nil {
 		return effectState{}, ErrEffectNotPending
 	}
 	return pending, nil
@@ -933,7 +933,7 @@ func (t *treeWriter) unresolved(p *processState, id EffectID) (effectState, erro
 // replay redispatches an Unknown Effect that its policy allows to repeat; the
 // reply waits for the new settlement.
 func (t *treeWriter) replay(request commandRequest, p *processState, id EffectID) {
-	pending, err := t.unresolved(p, id)
+	pending, err := t.unknownEffect(p, id)
 	switch {
 	case err != nil:
 		request.reply <- commandResponse{err: err}
