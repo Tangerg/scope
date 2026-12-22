@@ -185,7 +185,7 @@ func (s Stage) prepareFanoutInput(ctx context.Context, input run.Payload) (*fano
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &fanoutInput{count: uint32(len(s.children)), item: func(uint32) (run.Payload, error) { return input, nil }}, nil
+	return &fanoutInput{value: input, count: uint32(len(s.children)), item: func(uint32) (run.Payload, error) { return input, nil }}, nil
 }
 
 // A Map names each invocation by input position; a Fork uses the declared branch ID.

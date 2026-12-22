@@ -37,15 +37,15 @@ func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.Executi
 // its invocation must still be refused.
 func TestTeamRestoreRejectsATaskWithoutItsInvocation(t *testing.T) {
 	definition, encoded := pendingTaskRecord(t)
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position())); err != nil {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position())); err != nil {
 		t.Fatalf("valid task rejected: %v", err)
 	}
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(withoutTaskInvocation(t, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), withoutTaskInvocation(t, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("task without invocation admitted: %v", err)
 	}
 }
 
 func FuzzTeamRestoreRoundTrip(f *testing.F) {
 	definition, encoded := pendingTaskRecord(f)
-	conformancetest.FuzzRestoreRoundTrip(f, definition, stateKind, runtest.RestorePoint(encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position()), runtest.RestorePoint(withoutTaskInvocation(f, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position()))
+	conformancetest.FuzzRestoreRoundTrip(f, definition, stateKind, runtest.RestorePoint(input("initial"), encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position()), runtest.RestorePoint(input("initial"), withoutTaskInvocation(f, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position()))
 }

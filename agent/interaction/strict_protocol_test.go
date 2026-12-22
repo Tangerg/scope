@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 )
 
@@ -28,16 +29,18 @@ func TestDefinitionRestoreRejectsUnknownCoreMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	advance(t, execution, 1, steer(t, "guidance"))
 	snapshot, err := execution.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, restoreErr := definition.Restore(t.Context(), run.RestorePoint{State: snapshot}); restoreErr != nil {
+	pending := testTurn(1).EffectID(0).Position()
+	if _, restoreErr := definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, testTurn(1).Process, pending)); restoreErr != nil {
 		t.Fatalf("restore valid snapshot: %v", restoreErr)
 	}
 	for name, marker := range map[string]string{
-		"request": `"working_context":{`,
-		"part":    `"parts":[{`,
+		"conversation": `"conversation":{`,
+		"part":         `"parts":[{`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			payload := string(snapshot.Payload().JSON())
@@ -49,7 +52,7 @@ func TestDefinitionRestoreRejectsUnknownCoreMembers(t *testing.T) {
 			if stateErr != nil {
 				t.Fatal(stateErr)
 			}
-			if _, restoreErr := definition.Restore(t.Context(), run.RestorePoint{State: invalid}); !errors.Is(restoreErr, ErrInvalidExecutionState) || !errors.Is(restoreErr, jsonv2.ErrUnknownName) {
+			if _, restoreErr := definition.Restore(t.Context(), runtest.RestorePoint(input, invalid, testTurn(1).Process, pending)); !errors.Is(restoreErr, ErrInvalidExecutionState) || !errors.Is(restoreErr, jsonv2.ErrUnknownName) {
 				t.Fatalf("restore error = %v, want invalid state with unknown object member", restoreErr)
 			}
 		})

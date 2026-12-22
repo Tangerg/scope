@@ -56,36 +56,33 @@ type callDefinition struct{ descriptor run.Descriptor }
 func (c callDefinition) Descriptor() run.Descriptor { return c.descriptor }
 
 func (callDefinition) Start(input run.Payload) (run.Execution, error) {
-	return &callExecution{state: callState{Input: input}}, nil
+	return &callExecution{input: input}, nil
 }
 
 func (callDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	value, err := point.State.Decode[callState](callStateKind)
-	if err != nil {
+	if _, err := point.State.Decode[callState](callStateKind); err != nil {
 		return nil, err
 	}
-	return &callExecution{state: value}, nil
+	return &callExecution{input: point.Input}, nil
 }
 
-type callState struct {
-	Input  run.Payload `json:"input"`
-	Called bool        `json:"called"`
-}
+// callState is empty: the log owns the input, and a call that has stepped
+// awaits the one result it declared.
+type callState struct{}
 
-type callExecution struct{ state callState }
+type callExecution struct{ input run.Payload }
 
 func (c *callExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(callStateKind, c.state)
+	return run.NewExecutionState(callStateKind, callState{})
 }
 
 func (c *callExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	if !c.state.Called {
+	if turn.Step == 1 {
 		// The call is not idempotent, so recovery must not repeat it.
-		effect, err := run.NewDispatcherEffect(c.state.Input, run.EffectPolicy{Replay: run.ReplayPolicyNever})
+		effect, err := run.NewDispatcherEffect(c.input, run.EffectPolicy{Replay: run.ReplayPolicyNever})
 		if err != nil {
 			return run.Transition{}, err
 		}
-		c.state.Called = true
 		return run.Yield(0, []run.Effect{effect})
 	}
 	if turn.Messages.Len() != 1 {

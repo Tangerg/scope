@@ -26,32 +26,30 @@ type unconstrainedWaitDefinition struct {
 func (u unconstrainedWaitDefinition) Descriptor() run.Descriptor { return u.descriptor }
 
 func (u unconstrainedWaitDefinition) Start(run.Payload) (run.Execution, error) {
-	return &unconstrainedWaitExecution{IncludeQuestion: u.includeQuestion}, nil
+	return unconstrainedWaitExecution{includeQuestion: u.includeQuestion}, nil
 }
 
 func (u unconstrainedWaitDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	value, err := point.State.Decode[unconstrainedWaitExecution](unconstrainedWaitKind)
-	return &value, err
+	if _, err := point.State.Decode[struct{}](unconstrainedWaitKind); err != nil {
+		return nil, err
+	}
+	return u.Start(point.Input)
 }
 
-type unconstrainedWaitExecution struct {
-	Waiting         bool `json:"waiting"`
-	IncludeQuestion bool `json:"include_question"`
+type unconstrainedWaitExecution struct{ includeQuestion bool }
+
+func (unconstrainedWaitExecution) Snapshot() (run.ExecutionState, error) {
+	return run.NewExecutionState(unconstrainedWaitKind, struct{}{})
 }
 
-func (u *unconstrainedWaitExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(unconstrainedWaitKind, u)
-}
-
-func (u *unconstrainedWaitExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	if !u.Waiting {
-		u.Waiting = true
+func (u unconstrainedWaitExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
+	if turn.Step == 1 {
 		key, err := run.ParseWaitKey("answer")
 		if err != nil {
 			return run.Transition{}, err
 		}
 		wait := run.Wait{Key: key}
-		if u.IncludeQuestion {
+		if u.includeQuestion {
 			wait.Question, err = run.EncodePayload("Any JSON answer is permitted")
 			if err != nil {
 				return run.Transition{}, err

@@ -272,7 +272,7 @@ func newChildDefinition(t *testing.T, child run.Program[run.Payload, run.Payload
 func (c *childDefinition) Descriptor() run.Descriptor { return c.descriptor }
 
 func (c *childDefinition) Start(input run.Payload) (run.Execution, error) {
-	return &childExecution{definition: c, state: childState{Input: input}}, nil
+	return &childExecution{definition: c, input: input}, nil
 }
 
 func (c *childDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
@@ -280,19 +280,19 @@ func (c *childDefinition) Restore(_ context.Context, point run.RestorePoint) (ru
 	if err != nil {
 		return nil, err
 	}
-	return &childExecution{definition: c, state: value}, nil
+	return &childExecution{definition: c, input: point.Input, state: value}, nil
 }
 
 type childState struct {
-	Input     run.Payload `json:"input"`
-	Started   bool        `json:"started"`
-	Completed uint32      `json:"completed"`
-	Exited    bool        `json:"exited"`
-	Retry     bool        `json:"retry"`
+	Started   bool   `json:"started"`
+	Completed uint32 `json:"completed"`
+	Exited    bool   `json:"exited"`
+	Retry     bool   `json:"retry"`
 }
 
 type childExecution struct {
 	definition *childDefinition
+	input      run.Payload
 	state      childState
 }
 
@@ -308,7 +308,7 @@ func (c *childExecution) Step(_ context.Context, turn run.Turn) (run.Transition,
 		if err != nil {
 			return run.Transition{}, err
 		}
-		effect, err := run.NewChildStartEffect(run.ChildSpec{Key: key, ProgramRef: c.definition.child.ProgramRef(), Input: c.state.Input})
+		effect, err := run.NewChildStartEffect(run.ChildSpec{Key: key, ProgramRef: c.definition.child.ProgramRef(), Input: c.input})
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -325,7 +325,7 @@ func (c *childExecution) Step(_ context.Context, turn run.Turn) (run.Transition,
 				if value.Outcome.Status() != run.SettlementStatusFailed {
 					return run.Transition{}, errors.New("runtest: a reaped child path was reused")
 				}
-				return run.Complete(consumed, c.state.Input)
+				return run.Complete(consumed, c.input)
 			}
 			if value.Outcome.Status() == run.SettlementStatusUnknown {
 				return run.Transition{}, run.ErrInvalidMessage
@@ -346,7 +346,7 @@ func (c *childExecution) Step(_ context.Context, turn run.Turn) (run.Transition,
 			c.state.Started = false
 			return run.Continue(consumed)
 		}
-		return run.Complete(consumed, c.state.Input)
+		return run.Complete(consumed, c.input)
 	}
 	return run.Yield(consumed, nil)
 }

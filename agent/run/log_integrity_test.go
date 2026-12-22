@@ -123,7 +123,7 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input))}}}
+			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input)), Progress: ProcessProgress{CommittedSteps: 1}}}}
 			cut := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: checkpoint}}}
 			if err := cut.Validate(); err != nil {
 				t.Fatalf("valid recovery baseline: %v", err)

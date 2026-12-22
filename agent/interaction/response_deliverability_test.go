@@ -19,8 +19,8 @@ func TestCompleteFailsDefinitelyWhenFinalOutputExceedsDeliverableSize(t *testing
 		t.Fatal(err)
 	}
 	execution := &execution{definition: definition, state: executionState{
-		WorkingContext: workingContext{Input: Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("go"))}}},
-		ModelCallCount: 1,
+		WorkingContext:    workingContext{Input: testInput()},
+		executionProgress: executionProgress{ModelCallCount: 1},
 	}}
 
 	// Structurally valid, but the final Output wrapper pushes it past the bound.

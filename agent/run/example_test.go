@@ -2,6 +2,7 @@ package run_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -35,7 +36,8 @@ func exampleValue[T any](value T, err error) T {
 	return value
 }
 
-const echoStateKind = "example.echo"
+// A process that ends in its first Step is never captured, so it has no state.
+var errEchoHasNoState = errors.New("example: echo ends in its first Step")
 
 type echoDefinition struct{ descriptor run.Descriptor }
 
@@ -45,22 +47,14 @@ func (echoDefinition) Start(input run.Payload) (run.Execution, error) {
 	return echoExecution{input: input}, nil
 }
 
-func (echoDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	input, err := point.State.Decode[string](echoStateKind)
-	if err != nil {
-		return nil, err
-	}
-	payload, err := run.EncodePayload(input)
-	if err != nil {
-		return nil, err
-	}
-	return echoExecution{input: payload}, nil
+func (echoDefinition) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
+	return nil, errEchoHasNoState
 }
 
 type echoExecution struct{ input run.Payload }
 
 func (e echoExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(echoStateKind, e.input)
+	return run.ExecutionState{}, errEchoHasNoState
 }
 
 func (e echoExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

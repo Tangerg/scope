@@ -68,26 +68,17 @@ func TestRunHonorsCancellationBeforeExecution(t *testing.T) {
 	}
 }
 
-func TestUppercaseExecutionRejectsInvalidAdvancementAndRestoresExactly(t *testing.T) {
+func TestUppercaseExecutionRejectsInvalidAdvancement(t *testing.T) {
 	program := compositionValue(newUppercaseProgram(newTestRuntime(t, agentrun.Config{}).Compiler()))
 	input := compositionValue(agentrun.EncodePayload(textInput{Text: "once"}))
 	execution := compositionValue(program.Definition().Start(input))
-	before := compositionValue(execution.Snapshot())
 	if _, err := execution.Step(t.Context(), compositionTurn(1, compositionValue(agentrun.NewSignal(agentrun.SignalConfig{ID: compositionValue(agentrun.ParseSignalID("unexpected")), Payload: input})))); !errors.Is(err, agentrun.ErrInvalidMessage) {
 		t.Fatal(err)
-	}
-	if after := compositionValue(execution.Snapshot()); !after.Payload().Equal(before.Payload()) {
-		t.Fatal("rejected message advanced state")
 	}
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: program.Definition(), Input: input, InitialTurn: compositionTurn(1)})
 	transition := compositionValue(execution.Step(t.Context(), compositionTurn(1)))
 	if transition.Kind() != agentrun.TransitionKindComplete {
 		t.Fatal(transition.Kind())
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := program.Definition().Restore(ctx, agentrun.RestorePoint{State: before}); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
 	}
 }
 
@@ -103,28 +94,10 @@ func TestCompositionRejectsForeignBuildsInEitherBranch(t *testing.T) {
 	}
 }
 
-func TestDefinitionsRejectInvalidBindingsAndBoundaryValues(t *testing.T) {
+func TestCompositionRejectsAnInvalidBranch(t *testing.T) {
 	compiler := newTestRuntime(t, agentrun.Config{}).Compiler()
-	model := compositionValue(newModelProgram(compiler))
-	local := compositionValue(newUppercaseProgram(compiler))
-	if _, err := newCompositionProgram(compiler, agentrun.Program[textInput, textOutput]{}, model); !errors.Is(err, agentrun.ErrInvalidProgram) {
+	if _, err := newCompositionProgram(compiler, agentrun.Program[textInput, textOutput]{}, compositionValue(newModelProgram(compiler))); !errors.Is(err, agentrun.ErrInvalidProgram) {
 		t.Fatal(err)
-	}
-	composed := compositionValue(newCompositionProgram(compiler, local, model))
-	for _, row := range []struct {
-		program agentrun.Program[agentrun.Payload, agentrun.Payload]
-		input   agentrun.Payload
-	}{
-		{local.Erase(), compositionValue(agentrun.EncodePayload(textInput{Text: "x"}))},
-		{composed.Erase(), compositionValue(agentrun.EncodePayload(compositionInput{Prompt: "x"}))},
-	} {
-		execution := compositionValue(row.program.Definition().Start(row.input))
-		state := compositionValue(execution.Snapshot())
-		extended := compositionValue(agentrun.ParsePayload(append(bytes.TrimSuffix(state.Payload().JSON(), []byte("}")), []byte(`,"unknown":true}`)...)))
-		invalid := compositionValue(agentrun.NewExecutionState(state.Kind(), extended))
-		if _, err := row.program.Definition().Restore(t.Context(), agentrun.RestorePoint{State: invalid}); err == nil {
-			t.Fatal("unknown state field admitted")
-		}
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -173,43 +172,40 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 		paired  bool
 		admit   bool
 	}{
-		{"missing originating call", advertiser, 0, false, false},
+		{"missing originating call", advertiser, 1, false, false},
 		{"only a deferred tool can advertise", plain, 2, true, false},
 		{"visible advertiser after a round", advertiser, 2, true, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: test.visible}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}}}))
 			def := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Restore confirmed discoveries.", Tools: tools}))
-			state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: test.count}
-			var effects []run.EffectPosition
-			if test.count > 0 {
-				effects = []run.EffectPosition{testTurn(5).EffectID(0).Position()}
-			}
-			if _, err := def.Restore(t.Context(), runtest.RestorePoint(mustValue(state.snapshot()), testTurn(1).Process, effects...)); err != nil {
+			record := recordedProgress(executionProgress{ModelCallCount: test.count})
+			pending := testTurn(5).EffectID(0).Position()
+			if _, err := def.Restore(t.Context(), recordPoint(record, pending)); err != nil {
 				t.Fatalf("base checkpoint: %v", err)
 			}
 			name := chat.SanitizeToolName(test.visible.Definition().Name)
 			if test.paired {
-				state.WorkingContext.Messages = append(state.WorkingContext.Messages, chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "search", Name: name, Arguments: "{}"})))
+				record.Conversation.Messages = append(record.Conversation.Messages, chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "search", Name: name, Arguments: "{}"})))
 			}
-			state.WorkingContext.Messages = append(state.WorkingContext.Messages, chat.NewToolMessage(chat.ToolResult{
+			record.Conversation.Messages = append(record.Conversation.Messages, chat.NewToolMessage(chat.ToolResult{
 				ID: "search", Name: name, Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`))), Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"hidden"}},
 			}))
-			_, err := def.Restore(t.Context(), runtest.RestorePoint(mustValue(state.snapshot()), testTurn(1).Process, effects...))
+			_, err := def.Restore(t.Context(), recordPoint(record, pending))
 			if (err == nil) != test.admit || err != nil && !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restore: %v", err)
 			}
 			if test.admit {
-				last := &state.WorkingContext.Messages[len(state.WorkingContext.Messages)-1]
+				last := &record.Conversation.Messages[len(record.Conversation.Messages)-1]
 				result := last.Parts[0].ToolResult
 				saved := result.Discovery
 				result.Discovery = nil
-				if _, err := def.Restore(t.Context(), runtest.RestorePoint(mustValue(state.snapshot()), testTurn(1).Process, effects...)); !errors.Is(err, ErrInvalidExecutionState) {
+				if _, err := def.Restore(t.Context(), recordPoint(record, pending)); !errors.Is(err, ErrInvalidExecutionState) {
 					t.Fatalf("restored tool output with its disclosure removed: %v", err)
 				}
 				result.Discovery = saved
 				last.Parts[0].ToolResult.Output = mustValue(tool.NewJSONOutput([]byte(`{"loaded":[]}`)))
-				if _, err := def.Restore(t.Context(), runtest.RestorePoint(mustValue(state.snapshot()), testTurn(1).Process, effects...)); !errors.Is(err, ErrInvalidExecutionState) {
+				if _, err := def.Restore(t.Context(), recordPoint(record, pending)); !errors.Is(err, ErrInvalidExecutionState) {
 					t.Fatalf("restored disclosure without supporting output: %v", err)
 				}
 			}

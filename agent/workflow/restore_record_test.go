@@ -45,10 +45,11 @@ func TestRestoreRejectsASingleChildWithoutItsInvocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position())); err != nil {
+	input := mustPayload(t, 1)
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position())); err != nil {
 		t.Fatalf("valid single child rejected: %v", err)
 	}
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(withoutChildInvocation(t, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, withoutChildInvocation(t, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("single child without invocation admitted: %v", err)
 	}
 }
@@ -59,7 +60,11 @@ func FuzzWorkflowRestoreRoundTrip(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind, runtest.RestorePoint(encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position()), runtest.RestorePoint(withoutChildInvocation(f, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position()))
+	input := mustPayload(f, 1)
+	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind,
+		runtest.RestorePoint(input, encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position()),
+		runtest.RestorePoint(input, withoutChildInvocation(f, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position()),
+	)
 }
 
 func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
@@ -97,22 +102,11 @@ func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
 			if saved.Child == nil {
 				continue
 			}
-			t.Logf("waiting workflow checkpoint: %d bytes", process.State.Payload().Size())
-			if saved.CurrentValue.Valid() {
-				t.Fatal("waiting workflow retained the input already handed to its child")
+			if size := process.State.Payload().Size(); size >= len(input) {
+				t.Fatalf("waiting workflow state of %d bytes retained the input already handed to its child", size)
 			}
 			if _, restoreErr := program.Definition().Restore(t.Context(), process.RestorePoint()); restoreErr != nil {
 				t.Fatal("cannot restore the pending call", restoreErr)
-			}
-			saved.CurrentValue = mustPayload(t, input)
-			duplicate, snapshotErr := saved.snapshot()
-			if snapshotErr != nil {
-				t.Fatal(snapshotErr)
-			}
-			point := process.RestorePoint()
-			point.State = duplicate
-			if _, restoreErr := program.Definition().Restore(t.Context(), point); !errors.Is(restoreErr, ErrInvalidExecutionState) {
-				t.Fatal("restored a second copy of the handed-off input", restoreErr)
 			}
 			return
 		}

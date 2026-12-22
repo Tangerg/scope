@@ -71,19 +71,18 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 	})
 }
 
-func TestInputGateRestoresAnExplicitNullQuestion(t *testing.T) {
+func TestInputGatePublishesAnExplicitNullQuestion(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
 	schema := require(jsonschema.Parse([]byte(`{"type":["string","null"]}`)))
 	gate := require(Compile[run.Payload, run.Payload](compiler, Config{Name: "test.null_question", Description: "Ask a nullable question.", Policy: InputGate{RequestSchema: schema, AnswerSchema: schema}}))
 	question := require(run.EncodePayload((*string)(nil)))
 	execution := require(gate.Definition().Start(question))
-	state := require(execution.Snapshot())
-	if _, err := gate.Definition().Restore(t.Context(), runtest.RestorePoint(state, turn(1).Process, turn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Error("a wait-only input gate acquired an effect", err)
-	}
-	restored := require(gate.Definition().Restore(t.Context(), run.RestorePoint{State: state}))
-	waits := require(restored.Step(t.Context(), turn(1))).Waits()
+	waits := require(execution.Step(t.Context(), turn(1))).Waits()
 	if len(waits) != 1 || !waits[0].Question.Equal(question) {
-		t.Fatal("explicit null question was treated as already published")
+		t.Fatal("explicit null question was treated as a missing one")
+	}
+	state := require(execution.Snapshot())
+	if _, err := gate.Definition().Restore(t.Context(), runtest.RestorePoint(question, state, turn(1).Process, turn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Error("a wait-only input gate acquired an effect", err)
 	}
 }

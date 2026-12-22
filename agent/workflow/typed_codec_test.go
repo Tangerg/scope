@@ -193,17 +193,16 @@ func (codecDefinition) Start(input run.Payload) (run.Execution, error) {
 	return codecExecution{input: input}, nil
 }
 
-func (codecDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return codecExecution{input: point.State.Payload()}, nil
+func (codecDefinition) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
+	return nil, errCodecHasNoState
 }
+
+var errCodecHasNoState = errors.New("codec child ends in its first Step")
 
 type codecExecution struct{ input run.Payload }
 
 func (c codecExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState("codec_child", c.input)
+	return run.ExecutionState{}, errCodecHasNoState
 }
 
 func (c codecExecution) Step(ctx context.Context, _ run.Turn) (run.Transition, error) {

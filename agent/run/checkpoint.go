@@ -195,9 +195,10 @@ type ProcessCheckpoint struct {
 }
 
 // RestorePoint borrows Pending and Inbox. Keep the checkpoint unchanged
-// for the lifetime of the view.
+// for the lifetime of the view. A process without State has none to resume:
+// it has ended, or Definition.Start creates it from its input again.
 func (p ProcessCheckpoint) RestorePoint() RestorePoint {
-	return RestorePoint{State: p.State, process: p.Started.Process, pending: p.Pending, inbox: p.Inbox}
+	return RestorePoint{Input: p.Started.Input, State: p.State, process: p.Started.Process, pending: p.Pending, inbox: p.Inbox}
 }
 
 func (p ProcessCheckpoint) intents(yield func(EffectIntent) bool) {
@@ -213,13 +214,13 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(p))
 }
 
-// A live process is exactly one that still owns ExecutionState; only a
+// Exactly a live process that has stepped owns ExecutionState; only a
 // terminal process can have exited.
 func (p *ProcessCheckpoint) admit(retained uint64, limits TreeLimits) bool {
 	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
-	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid(limits) || !p.pendingValid() || !p.admitDelivery(retained) {
+	if p.State.Valid() != (p.Terminal == nil && p.Progress.CommittedSteps != 0) || !p.reapedChildrenValid(limits) || !p.pendingValid() || !p.admitDelivery(retained) {
 		return false
 	}
 	if p.Terminal != nil && (!p.Terminal.Valid() || p.Paused || p.Yielded || p.Inbox.Len() != 0) {

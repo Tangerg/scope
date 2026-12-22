@@ -4,16 +4,16 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// executionState awaits at most one operation. Awaiting none, it has yet to
-// request its initial observation; otherwise the awaited variant alone decides
-// what the next Step accepts, so no separate phase can disagree with it.
+// executionState awaits exactly one operation once a Step has requested the
+// initial observation. The awaited variant alone decides what the next Step
+// accepts, so no separate phase can disagree with it.
 type executionState struct {
-	Input      run.Payload    `json:"input"`
 	WorldState WorldState     `json:"world_state" jsonwire:"required"`
 	Attempts   []Attempt      `json:"attempts,omitempty"`
 	Sense      *awaitedSense  `json:"sense,omitzero"`
@@ -56,14 +56,6 @@ func (e *executionState) indexAttempt(attempt Attempt) {
 }
 
 func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	input, checkErr := definition.descriptor.AdmitInput(e.Input)
-	if checkErr != nil {
-		return fmt.Errorf("%w: input schema: %w", ErrInvalidExecutionState, checkErr)
-	}
-	e.Input = input
 	if !definition.maxActionAttempts.Allows(uint64(len(e.Attempts))) {
 		return fmt.Errorf("%w: action attempt count exceeds configured limit", ErrInvalidExecutionState)
 	}
@@ -83,29 +75,24 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 		}
 		e.indexAttempt(attempt)
 	}
-	if e.Sense != nil && e.Action != nil {
-		return fmt.Errorf("%w: an observation and an Action are awaited at once", ErrInvalidExecutionState)
+	if !jsonwire.ExactlyOne(e.Sense != nil, e.Action != nil) {
+		return fmt.Errorf("%w: exactly one of an observation and an Action is awaited", ErrInvalidExecutionState)
 	}
-	switch {
-	case e.Sense != nil:
-		if e.Sense.Confirms != "" {
-			if _, err := e.pendingAction(definition, e.Sense.Confirms); err != nil {
-				return err
-			}
-		}
-		id, err := awaited.Single(point, ErrInvalidExecutionState)
-		e.Sense.effect = id
-		return err
-	case e.Action != nil:
+	if e.Action != nil {
 		binding, err := e.pendingAction(definition, e.Action.Name)
 		if err != nil {
 			return err
 		}
 		return e.Action.restore(binding, uint64(len(e.Attempts))+1, point)
-	case len(e.Attempts) != 0:
-		return fmt.Errorf("%w: only the initial observation awaits nothing", ErrInvalidExecutionState)
 	}
-	return awaited.None(point, ErrInvalidExecutionState)
+	if e.Sense.Confirms != "" {
+		if _, err := e.pendingAction(definition, e.Sense.Confirms); err != nil {
+			return err
+		}
+	}
+	id, err := awaited.Single(point, ErrInvalidExecutionState)
+	e.Sense.effect = id
+	return err
 }
 
 func (a *awaitedAction) restore(binding actionDeclaration, attempt uint64, point run.RestorePoint) error {

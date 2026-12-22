@@ -34,8 +34,7 @@ const (
 	compositionModelIndex
 )
 
-// uppercaseStateKind names the Definition and its ExecutionState kind.
-const uppercaseStateKind = "example.uppercase"
+const uppercaseName = "example.uppercase"
 
 const compositionName = "example.composition"
 
@@ -118,7 +117,7 @@ func newUppercaseProgram(compiler *agentrun.Compiler) (agentrun.Program[textInpu
 		return agentrun.Program[textInput, textOutput]{}, err
 	}
 	descriptor, err := agentrun.NewDescriptor(agentrun.DescriptorConfig{
-		Name: uppercaseStateKind, Description: "Return input text in uppercase.",
+		Name: uppercaseName, Description: "Return input text in uppercase.",
 		InputSchema: inputSchema, OutputSchema: outputSchema,
 	})
 	if err != nil {
@@ -137,25 +136,19 @@ func (*uppercaseDefinition) Start(input agentrun.Payload) (agentrun.Execution, e
 	if err != nil {
 		return nil, err
 	}
-	return &uppercaseExecution{Text: decoded.Text}, nil
+	return uppercaseExecution(decoded), nil
 }
 
-func (*uppercaseDefinition) Restore(ctx context.Context, point agentrun.RestorePoint) (agentrun.Execution, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	execution, err := point.State.Decode[uppercaseExecution](uppercaseStateKind)
-	if err != nil {
-		return nil, err
-	}
-	return &execution, nil
+// A process that ends in its first Step is never captured, so it has no state.
+var errUppercaseHasNoState = errors.New("uppercase ends in its first Step")
+
+func (*uppercaseDefinition) Restore(context.Context, agentrun.RestorePoint) (agentrun.Execution, error) {
+	return nil, errUppercaseHasNoState
 }
 
-type uppercaseExecution struct {
-	Text string `json:"text"`
-}
+type uppercaseExecution textInput
 
-func (u *uppercaseExecution) Step(_ context.Context, turn agentrun.Turn) (agentrun.Transition, error) {
+func (u uppercaseExecution) Step(_ context.Context, turn agentrun.Turn) (agentrun.Transition, error) {
 	if turn.Messages.Len() != 0 {
 		return agentrun.Transition{}, agentrun.ErrInvalidMessage
 	}
@@ -166,8 +159,8 @@ func (u *uppercaseExecution) Step(_ context.Context, turn agentrun.Turn) (agentr
 	return agentrun.Complete(0, value)
 }
 
-func (u *uppercaseExecution) Snapshot() (agentrun.ExecutionState, error) {
-	return agentrun.NewExecutionState(uppercaseStateKind, u)
+func (uppercaseExecution) Snapshot() (agentrun.ExecutionState, error) {
+	return agentrun.ExecutionState{}, errUppercaseHasNoState
 }
 
 func newModelProgram(compiler *agentrun.Compiler) (agentrun.Program[interaction.Input, interaction.Output], error) {

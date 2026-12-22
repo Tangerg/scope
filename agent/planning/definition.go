@@ -29,8 +29,7 @@ func (d *definition) Descriptor() run.Descriptor {
 }
 
 func (d *definition) Start(input run.Payload) (run.Execution, error) {
-	state := executionState{Input: input}
-	return &execution{definition: d, state: state}, nil
+	return &execution{definition: d, input: input}, nil
 }
 
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
@@ -40,7 +39,7 @@ func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.E
 	if err != nil {
 		return nil, err
 	}
-	return &execution{definition: d, state: decoded}, nil
+	return &execution{definition: d, input: point.Input, state: decoded}, nil
 }
 
 func (d *definition) binding(name string) (actionDeclaration, bool) {

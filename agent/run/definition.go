@@ -6,7 +6,9 @@ import "context"
 // fact needed to replay a Step; clocks, randomness and Host context values must
 // not influence a transition. Each restored transition is checked against its log.
 // The Runtime calls Start only with input that satisfies the Descriptor's input
-// schema, so Start validates only what that schema cannot express.
+// schema, so Start validates only what that schema cannot express. Until its
+// first Step commits, a process is nothing but that input: recovery starts it
+// again and calls Restore only for a process that has progress to resume.
 type Definition interface {
 	// Descriptor supplies the contract at bind time. The resulting Program owns it.
 	Descriptor() Descriptor
@@ -14,9 +16,11 @@ type Definition interface {
 	Restore(ctx context.Context, point RestorePoint) (Execution, error)
 }
 
-// RestorePoint joins Strategy state to the Effects awaiting consumption.
-// The Runtime supplies the initial snapshot with no outstanding Effects.
+// RestorePoint joins Strategy state to the facts the log already owns: the
+// Input its process started with, which Start has admitted, and the Effects
+// awaiting consumption. State records only what the committed Steps changed.
 type RestorePoint struct {
+	Input   Payload
 	State   ExecutionState
 	process ProcessID
 	pending []PendingCheckpoint
@@ -24,7 +28,7 @@ type RestorePoint struct {
 }
 
 // Process identifies the owner of a checkpoint, including one with no pending
-// Effects. The initial state check before the first Turn has no owner yet.
+// Effects.
 func (r RestorePoint) Process() ProcessID { return r.process }
 
 // Effects visits pending operations (including Unknown) in declaration order,
@@ -71,6 +75,7 @@ type OperandSource interface {
 // mutate its state before it fails; it needs no rollback. A Complete or Fail
 // Transition is likewise the Execution's last: its state is never stepped,
 // snapshotted or restored again, so an Execution records no finished phase.
+// Snapshot follows a committed Step, so it records no unstarted phase either.
 type Execution interface {
 	Step(ctx context.Context, turn Turn) (Transition, error)
 	Snapshot() (ExecutionState, error)

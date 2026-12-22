@@ -38,52 +38,41 @@ func newInputGate(name, description string, policy InputGate) (*inputGateDefinit
 func (i *inputGateDefinition) Descriptor() run.Descriptor { return i.descriptor }
 
 func (i *inputGateDefinition) Start(input run.Payload) (run.Execution, error) {
-	return &inputGateExecution{definition: i, state: inputGateState{Request: input}}, nil
+	return &inputGateExecution{definition: i, question: input}, nil
 }
 
 func (i *inputGateDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	value, err := restore.Decode(ctx, point.State, inputGateStateKind, ErrInvalidExecutionState, func(_ context.Context, value *inputGateState) error {
-		if value.Request.Valid() {
-			request, err := i.descriptor.AdmitInput(value.Request)
-			if err != nil {
-				return fmt.Errorf("%w: request: %w", ErrInvalidExecutionState, err)
-			}
-			value.Request = request
-		}
+	if _, err := restore.Decode(ctx, point.State, inputGateStateKind, ErrInvalidExecutionState, func(context.Context, *inputGateState) error {
 		return awaited.None(point, ErrInvalidExecutionState)
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
-	return &inputGateExecution{definition: i, state: value}, nil
+	return &inputGateExecution{definition: i, question: point.Input}, nil
 }
 
-// After publication the committed Wait owns the question. An empty state
-// awaits its answer; an explicit JSON null is still a valid question.
-type inputGateState struct {
-	Request run.Payload `json:"request,omitzero"`
-}
+// inputGateState is empty: a gate that has stepped awaits the answer to the
+// Wait it published.
+type inputGateState struct{}
 
 type inputGateExecution struct {
 	definition *inputGateDefinition
-	state      inputGateState
+	question   run.Payload
 }
 
 func (i *inputGateExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(inputGateStateKind, i.state)
+	return run.NewExecutionState(inputGateStateKind, inputGateState{})
 }
 
 func (i *inputGateExecution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	if i.state.Request.Valid() {
+	if turn.Step == 1 {
 		if turn.Messages.Len() != 0 {
 			return run.Transition{}, ErrInvalidProtocol
 		}
 		wait := i.definition.wait
-		wait.Question = i.state.Request
-		i.state.Request = run.Payload{}
+		wait.Question = i.question
 		return run.Yield(0, nil, wait)
 	}
 	if turn.Messages.Len() != 1 {

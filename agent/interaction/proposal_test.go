@@ -7,7 +7,6 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -19,7 +18,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 		return nil
 	}})
 	d := mustValue(newDefinition(Config{Name: "test.schedule", Description: "Schedule the admitted calls.", Tools: tools}))
-	e := &execution{definition: d, state: executionState{WorkingContext: workingContext{Input: testInput()}}}
+	e := mustValue(d.Start(testPayload()))
 	start := testTurn(1)
 	if _, err := e.Step(t.Context(), start); err != nil {
 		t.Fatal(err)
@@ -40,7 +39,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 	}
 	checked = 0
 	snapshot := mustValue(e.Snapshot())
-	restored := mustValue(d.Restore(t.Context(), runtest.RestorePoint(snapshot, testTurn(1).Process, turn.EffectID(0).Position(), turn.EffectID(1).Position())))
+	restored := mustValue(d.Restore(t.Context(), statePoint(snapshot, turn.EffectID(0).Position(), turn.EffectID(1).Position())))
 	if checked != 2 {
 		t.Fatalf("restoring an active window ran %d validations, want 2", checked)
 	}

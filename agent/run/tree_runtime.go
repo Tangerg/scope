@@ -804,12 +804,12 @@ func (t *treeRuntime) prepareChild(ctx context.Context, parentID ProcessID, pare
 	if admissionErr := requestProcessAdmission(ctx, t.runtime.admitter, admission); admissionErr != nil {
 		return rejected(admissionErr, failureRuntimeChildAdmissionRejected)
 	}
-	execution, failure, err := initializeExecution(ctx, program.definition, input)
+	if canceled := ctx.Err(); canceled != nil {
+		return rejected(canceled, failureRuntimeChildRequestCanceled)
+	}
+	execution, err := startExecution(program.definition, input)
 	if err != nil {
-		if !failure.Valid() {
-			return rejected(err, failureRuntimeChildRequestCanceled)
-		}
-		return childResult{failure: failure}
+		return rejected(err, failureRuntimeProcessStartFailed)
 	}
 	return childResult{child: &preparedChild{process: child, program: program, execution: execution}}
 }

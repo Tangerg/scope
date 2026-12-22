@@ -18,13 +18,13 @@ func TestSingleBindsOnlyTheSoleEffectAtIndexZero(t *testing.T) {
 	}
 	turn := run.Turn{Process: process, Step: 17}
 	expected := turn.EffectID(0)
-	point := runtest.RestorePoint(run.ExecutionState{}, process, expected.Position())
+	point := runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, process, expected.Position())
 	id, err := awaited.Single(point, errProtocol)
 	if err != nil || id != expected {
 		t.Fatalf("identity=%v error=%v", id, err)
 	}
 	for _, ids := range [][]run.EffectPosition{nil, {{}}, {turn.EffectID(1).Position()}, {expected.Position(), turn.EffectID(1).Position()}} {
-		point = runtest.RestorePoint(run.ExecutionState{}, process, ids...)
+		point = runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, process, ids...)
 		if _, err = awaited.Single(point, errProtocol); !errors.Is(err, errProtocol) {
 			t.Errorf("effects %v: %v", ids, err)
 		}

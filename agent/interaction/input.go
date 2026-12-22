@@ -3,6 +3,7 @@ package interaction
 import (
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
 
@@ -11,6 +12,14 @@ type Input struct {
 	Messages []chat.Message `json:"messages"`
 
 	Options chat.Options `json:"options,omitzero"`
+}
+
+func decodeInput(payload run.Payload) (Input, error) {
+	input, err := payload.Decode[Input]()
+	if err != nil {
+		return Input{}, fmt.Errorf("%w: decode: %w", ErrInvalidInput, err)
+	}
+	return input, nil
 }
 
 func (i Input) Validate() error {

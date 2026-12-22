@@ -52,7 +52,7 @@ func TestRecorderDoesNotPromoteFailedCallbacksToConformanceCases(t *testing.T) {
 	}
 	for _, fixture := range []recordingFailureExecution{{snapshotErr: cause}, {state: state, stepErr: cause}} {
 		execution := &recordingExecution{execution: fixture, recorder: definition}
-		if _, err := execution.Step(t.Context(), run.Turn{}); !errors.Is(err, cause) {
+		if _, err := execution.Step(t.Context(), run.Turn{Step: 2}); !errors.Is(err, cause) {
 			t.Fatal(err)
 		}
 		if len(definition.cases) != 0 {
@@ -62,7 +62,7 @@ func TestRecorderDoesNotPromoteFailedCallbacksToConformanceCases(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	execution := &recordingExecution{execution: recordingFailureExecution{state: state}, recorder: definition}
-	if _, err := execution.Step(ctx, run.Turn{}); !errors.Is(err, context.Canceled) {
+	if _, err := execution.Step(ctx, run.Turn{Step: 2}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if len(definition.cases) != 0 {

@@ -63,7 +63,7 @@ func (m mapSource) prepareInput(ctx context.Context, input run.Payload) (*fanout
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &fanoutInput{count: uint32(len(separators) - 1), item: func(index uint32) (run.Payload, error) {
+	return &fanoutInput{value: input, count: uint32(len(separators) - 1), item: func(index uint32) (run.Payload, error) {
 		start, end := separators[index]+1, separators[index+1]
 		value, err := m.decodeItem(raw[start:end:end])
 		if err != nil {

@@ -6,28 +6,50 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
 
+// firstSuccessState holds one call per candidate, in the order of the process
+// input that proposes them.
 type firstSuccessState struct {
-	Proposals     []run.ChildSpec `json:"proposals,omitempty"`
-	Calls         []candidateCall `json:"calls,omitempty"`
-	Winner        *uint32         `json:"winner,omitzero"`
+	Calls         []child.Invocation `json:"calls"`
+	Winner        *uint32            `json:"winner,omitzero"`
+	candidates    []run.ChildSpec
 	cancellations cancellationBatch
 	cursor        child.Cursor
 }
 
-// Once starts have been declared, their effects own the full specs. Only
-// each key and its outstanding invocation take part in choosing and draining.
-type candidateCall struct {
-	Key        run.ChildKey     `json:"key"`
-	Invocation child.Invocation `json:"invocation"`
+func (f *firstSuccessState) batch() child.Batch {
+	return f.cursor.Batch(len(f.Calls), func(index int) *child.Invocation { return &f.Calls[index] }, func(index int) (run.ChildKey, error) { return f.candidates[index].Key, nil })
 }
 
-func (f *firstSuccessState) batch() child.Batch {
-	return f.cursor.Batch(len(f.Calls), func(index int) *child.Invocation { return &f.Calls[index].Invocation }, func(index int) (run.ChildKey, error) { return f.Calls[index].Key, nil })
+func (f *firstSuccessState) positions(yield func(int) bool) {
+	for index := range f.Calls {
+		if !yield(index) {
+			return
+		}
+	}
+}
+
+func (f *firstSuccessState) firstAccepted(ctx context.Context, policy FirstSuccess, contenders iter.Seq[int]) (*uint32, error) {
+	for index := range contenders {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		outcome := f.Calls[index].Termination()
+		if outcome.Status() != run.StatusCompleted {
+			continue
+		}
+		accepted, err := policy.Accept(f.candidates[index].Key, outcome)
+		if err != nil {
+			return nil, err
+		}
+		if accepted {
+			return new(uint32(index)), nil
+		}
+	}
+	return nil, nil
 }
 
 func (f *firstSuccessState) drained() bool {
@@ -35,20 +57,8 @@ func (f *firstSuccessState) drained() bool {
 }
 
 func (f *firstSuccessState) restore(ctx context.Context, policy FirstSuccess, point run.RestorePoint) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if len(f.Proposals) != 0 {
-		if len(f.Calls) != 0 || f.Winner != nil {
-			return ErrInvalidExecutionState
-		}
-		if err := validateCandidateKeys(f.Proposals, policy.MaxCandidates, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
-		}
-		return awaited.None(point, ErrInvalidExecutionState)
-	}
-	if err := validateCandidateKeys(f.Calls, policy.MaxCandidates, func(c candidateCall) run.ChildKey { return c.Key }); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+	if len(f.Calls) != len(f.candidates) {
+		return ErrInvalidExecutionState
 	}
 	batch := f.batch()
 	if f.Winner == nil {
@@ -77,13 +87,12 @@ func (f *firstSuccessState) restore(ctx context.Context, policy FirstSuccess, po
 	if !batch.Admitted() {
 		return nil
 	}
-	candidates := f.Calls
+	contenders := iter.Seq[int](f.positions)
 	if f.Winner != nil {
 		// Another accepted candidate may have finished while cancellation drained.
-		i := int(*f.Winner)
-		candidates = candidates[i : i+1]
+		contenders = slices.Values([]int{int(*f.Winner)})
 	}
-	selected, err := policy.firstAccepted(ctx, slices.All(candidates))
+	selected, err := f.firstAccepted(ctx, policy, contenders)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -96,43 +105,13 @@ func (f *firstSuccessState) restore(ctx context.Context, policy FirstSuccess, po
 	return nil
 }
 
-func validateCandidateKeys[T any](candidates []T, maximum uint32, keyOf func(T) run.ChildKey) error {
-	if len(candidates) == 0 || uint64(len(candidates)) > uint64(maximum) {
-		return fmt.Errorf("competition requires between 1 and %d candidates", maximum)
-	}
-	keys := make(map[run.ChildKey]struct{}, len(candidates))
-	for _, candidate := range candidates {
-		key := keyOf(candidate)
-		if !key.Valid() {
-			return fmt.Errorf("candidate key is required")
-		}
-		if _, exists := keys[key]; exists {
-			return fmt.Errorf("duplicate candidate key %q", key)
-		}
-		keys[key] = struct{}{}
-	}
-	return nil
-}
-
-// Exits within one turn compete in proposal order regardless of delivery order.
-func exitsInOrder(calls []candidateCall, indices []int) iter.Seq2[int, candidateCall] {
-	slices.Sort(indices)
-	return func(yield func(int, candidateCall) bool) {
-		for _, index := range indices {
-			if !yield(index, calls[index]) {
-				return
-			}
-		}
-	}
-}
-
 func (f firstSuccessState) result() FirstSuccessResult {
 	result := FirstSuccessResult{Winner: f.Winner, Candidates: make([]CandidateResult, len(f.Calls))}
 	for index, call := range f.Calls {
-		if outcome := call.Invocation.Termination(); outcome.Valid() {
+		if outcome := call.Termination(); outcome.Valid() {
 			result.Candidates[index].Outcome = &outcome
 		} else {
-			result.Candidates[index].Rejection = new(call.Invocation.Rejection())
+			result.Candidates[index].Rejection = new(call.Rejection())
 		}
 	}
 	return result

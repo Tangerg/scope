@@ -599,9 +599,15 @@ func (p *processState) reapChild(key ChildKey) {
 	delete(p.children, key)
 }
 
+// ownsState reports whether the Strategy holds progress to capture: Start
+// creates a process that has not stepped, and nothing resumes one that ended.
+func (p *processState) ownsState() bool {
+	return !p.terminal.Valid() && p.progress.CommittedSteps != 0
+}
+
 func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 	var state ExecutionState
-	if !p.terminal.Valid() {
+	if p.ownsState() {
 		var err error
 		state, err = captureExecution(p.execution)
 		if err != nil {

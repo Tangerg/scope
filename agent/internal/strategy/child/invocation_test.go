@@ -155,7 +155,7 @@ func TestBatchRestoresOnlyOneDeclaredWindow(t *testing.T) {
 				t.Fatal(err)
 			}
 			batch := new(Cursor).Batch(len(items), func(index int) *Invocation { return &items[index] }, expected)
-			point := runtest.RestorePoint(run.ExecutionState{}, parent, sample.positions...)
+			point := runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, parent, sample.positions...)
 			step, err := batch.Restore(t.Context(), point)
 			if !sample.valid {
 				if err == nil {
@@ -226,7 +226,7 @@ func TestInvocationProtectsItsObligationDuringEncoding(t *testing.T) {
 	if err := jsonv2.Unmarshal(wire, &restored); err != nil || string(wire) != `"starting"` {
 		t.Fatal("record stored a duplicate start identity", string(wire), err)
 	}
-	point := runtest.RestorePoint(run.ExecutionState{}, id.Process, id.Position())
+	point := runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, id.Process, id.Position())
 	key := value(run.ParseChildKey("worker"))
 	if err := restored.RestoreSingle(point, key); err != nil {
 		t.Fatal(err)

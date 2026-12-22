@@ -545,7 +545,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 	}
 	third := testTurn(3)
 	third.Messages = mustValue(run.NewInbox(run.Completion{Effect: second.EffectID(0), Outcome: settlement}))
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", Point: runtest.RestorePoint(state, testTurn(1).Process, second.EffectID(0).Position()), Turn: third}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", Point: runtest.RestorePoint(input, state, testTurn(1).Process, second.EffectID(0).Position()), Turn: third}}})
 }
 
 func TestCompileOwnsConfigurationIdentityAndExactModelRequest(t *testing.T) {
@@ -637,7 +637,7 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 					if process.Started.Process != handle.ID() || !process.State.Valid() {
 						continue
 					}
-					state := mustValue(process.State.Decode[executionState](executionStateKind))
+					state := mustValue(process.State.Decode[executionRecord](executionStateKind))
 					if state.ModelCallCount != 2 || state.ToolRound != nil {
 						continue
 					}

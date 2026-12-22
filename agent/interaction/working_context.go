@@ -6,7 +6,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// Only Input is durable. A replacement derives its own visibility from the
+// Only the messages are durable. A replacement derives its own visibility from the
 // retained messages, so dropping an exchange also drops its disclosures.
 // Copies are immutable snapshots: append only writes past their messages and
 // replaces their visibility.

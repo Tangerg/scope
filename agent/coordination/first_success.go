@@ -34,24 +34,25 @@ func (FirstSuccess) coordinationPolicy() {}
 // FirstSuccess.Revision covers it.
 type SuccessPredicate func(key run.ChildKey, termination run.Termination) (bool, error)
 
-func (f FirstSuccess) firstAccepted(ctx context.Context, candidates iter.Seq2[int, candidateCall]) (*uint32, error) {
-	for index, candidate := range candidates {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		outcome := candidate.Invocation.Termination()
-		if outcome.Status() != run.StatusCompleted {
-			continue
-		}
-		accepted, err := f.Accept(candidate.Key, outcome)
-		if err != nil {
-			return nil, err
-		}
-		if accepted {
-			return new(uint32(index)), nil
-		}
+func (f FirstSuccess) decodeCandidates(input run.Payload) ([]run.ChildSpec, error) {
+	candidates, err := input.Decode[[]run.ChildSpec]()
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode candidates: %w", run.ErrInvalidPayload, err)
 	}
-	return nil, nil
+	if len(candidates) == 0 || uint64(len(candidates)) > uint64(f.MaxCandidates) {
+		return nil, fmt.Errorf("%w: competition requires between 1 and %d candidates", run.ErrInvalidPayload, f.MaxCandidates)
+	}
+	keys := make(map[run.ChildKey]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		if !candidate.Key.Valid() {
+			return nil, fmt.Errorf("%w: candidate key is required", run.ErrInvalidPayload)
+		}
+		if _, exists := keys[candidate.Key]; exists {
+			return nil, fmt.Errorf("%w: duplicate candidate key %q", run.ErrInvalidPayload, candidate.Key)
+		}
+		keys[candidate.Key] = struct{}{}
+	}
+	return candidates, nil
 }
 
 type firstSuccessDefinition struct {
@@ -81,18 +82,20 @@ func newFirstSuccess(name, description string, policy FirstSuccess) (*firstSucce
 func (f *firstSuccessDefinition) Descriptor() run.Descriptor { return f.descriptor }
 
 func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error) {
-	candidates, err := input.Decode[[]run.ChildSpec]()
+	candidates, err := f.policy.decodeCandidates(input)
 	if err != nil {
-		return nil, fmt.Errorf("%w: decode candidates: %w", run.ErrInvalidPayload, err)
+		return nil, err
 	}
-	if err := validateCandidateKeys(candidates, f.policy.MaxCandidates, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
-		return nil, fmt.Errorf("%w: %w", run.ErrInvalidPayload, err)
-	}
-	return &firstSuccessExecution{definition: f, state: firstSuccessState{Proposals: candidates}}, nil
+	return &firstSuccessExecution{definition: f, state: firstSuccessState{candidates: candidates}}, nil
 }
 
 func (f *firstSuccessDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	candidates, err := f.policy.decodeCandidates(point.Input)
+	if err != nil {
+		return nil, err
+	}
 	value, err := restore.Decode(ctx, point.State, firstSuccessStateKind, ErrInvalidExecutionState, func(ctx context.Context, value *firstSuccessState) error {
+		value.candidates = candidates
 		return value.restore(ctx, f.policy, point)
 	})
 	if err != nil {
@@ -114,7 +117,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	if len(f.state.Proposals) != 0 {
+	if turn.Step == 1 {
 		return f.start(turn)
 	}
 	batch := f.state.batch()
@@ -142,11 +145,13 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	if f.state.Winner == nil && batch.Admitted() {
 		// The last start admits every early exit. Later turns only judge the
 		// exits they received, including the first turn after a validated restore.
-		candidates := slices.All(f.state.Calls)
+		contenders := iter.Seq[int](f.state.positions)
 		if selecting {
-			candidates = exitsInOrder(f.state.Calls, exits)
+			// Exits within one turn compete in proposal order regardless of delivery order.
+			slices.Sort(exits)
+			contenders = slices.Values(exits)
 		}
-		winner, err := f.definition.policy.firstAccepted(ctx, candidates)
+		winner, err := f.state.firstAccepted(ctx, f.definition.policy, contenders)
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -169,24 +174,23 @@ func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
 	if turn.Messages.Len() != 0 {
 		return run.Transition{}, ErrInvalidProtocol
 	}
-	effects := make([]run.Effect, 0, len(f.state.Proposals))
-	calls := make([]candidateCall, 0, len(f.state.Proposals))
-	for _, candidate := range f.state.Proposals {
+	effects := make([]run.Effect, len(f.state.candidates))
+	f.state.Calls = make([]child.Invocation, len(f.state.candidates))
+	for index, candidate := range f.state.candidates {
 		effect, err := run.NewChildStartEffect(candidate)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		calls = append(calls, candidateCall{Key: candidate.Key, Invocation: child.Pending()})
-		effects = append(effects, effect)
+		effects[index], f.state.Calls[index] = effect, child.Pending()
 	}
-	f.state = firstSuccessState{Calls: calls, cursor: child.NewCursor(turn)}
+	f.state.cursor = child.NewCursor(turn)
 	return run.Yield(0, effects)
 }
 
 func (f *firstSuccessExecution) cancelRemaining(turn run.Turn) ([]run.Effect, error) {
 	var effects []run.Effect
 	for _, call := range f.state.Calls {
-		process := call.Invocation.Process()
+		process := call.Process()
 		if !process.Valid() {
 			continue
 		}

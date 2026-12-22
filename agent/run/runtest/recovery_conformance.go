@@ -525,7 +525,7 @@ func newRecoveryDefinition(t *testing.T, mode recoveryMode) *recoveryDefinition 
 func (r *recoveryDefinition) Descriptor() run.Descriptor { return r.descriptor }
 
 func (r *recoveryDefinition) Start(input run.Payload) (run.Execution, error) {
-	return &recoveryExecution{definition: r, state: recoveryState{Input: input}}, nil
+	return &recoveryExecution{definition: r, input: input}, nil
 }
 
 func (r *recoveryDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
@@ -533,16 +533,16 @@ func (r *recoveryDefinition) Restore(_ context.Context, point run.RestorePoint) 
 	if err != nil {
 		return nil, err
 	}
-	return &recoveryExecution{definition: r, state: value}, nil
+	return &recoveryExecution{definition: r, input: point.Input, state: value}, nil
 }
 
 type recoveryState struct {
-	Input   run.Payload `json:"input"`
-	Waiting bool        `json:"waiting"`
+	Waiting bool `json:"waiting"`
 }
 
 type recoveryExecution struct {
 	definition *recoveryDefinition
+	input      run.Payload
 	state      recoveryState
 }
 
@@ -550,7 +550,7 @@ func (r *recoveryExecution) Step(_ context.Context, turn run.Turn) (run.Transiti
 	consumed := uint32(turn.Messages.Len())
 	switch r.definition.mode {
 	case recoveryComplete:
-		return run.Complete(consumed, r.state.Input)
+		return run.Complete(consumed, r.input)
 	case recoveryUnstable:
 		output, err := run.EncodePayload(fmt.Sprint(r.definition.counter.Add(1)))
 		if err != nil {

@@ -147,9 +147,9 @@ func (d *definition) Descriptor() run.Descriptor {
 }
 
 func (d *definition) Start(input run.Payload) (run.Execution, error) {
-	decoded, err := input.Decode[Input]()
+	decoded, err := decodeInput(input)
 	if err != nil {
-		return nil, fmt.Errorf("%w: decode: %w", ErrInvalidInput, err)
+		return nil, err
 	}
 	current := workingContext{Input: decoded}
 	if err := current.admit(d); err != nil {
@@ -157,18 +157,28 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	}
 	return &execution{
 		definition: d,
-		state:      executionState{WorkingContext: current, recorded: recordedContext{messages: current.Messages}},
+		state:      executionState{initial: decoded.Messages, WorkingContext: current, recorded: recordedContext{messages: decoded.Messages}},
 	}, nil
 }
 
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
-		return decoded.restore(ctx, d, point)
-	})
+	input, err := decodeInput(point.Input)
 	if err != nil {
 		return nil, err
 	}
-	return &execution{definition: d, state: decoded}, nil
+	state := executionState{initial: input.Messages}
+	if _, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, record *executionRecord) error {
+		messages, err := record.Conversation.apply(input.Messages)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+		}
+		state.executionProgress = record.executionProgress
+		state.WorkingContext = workingContext{Input: Input{Messages: messages, Options: input.Options}}
+		return state.restore(ctx, d, point)
+	}); err != nil {
+		return nil, err
+	}
+	return &execution{definition: d, state: state}, nil
 }
 
 func (d *definition) delegate(name string) (Delegate, bool) {

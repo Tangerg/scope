@@ -354,33 +354,28 @@ func (m *managedBranchDefinition) Start(input run.Payload) (run.Execution, error
 	if err != nil {
 		return nil, err
 	}
-	return &managedBranchExecution{Branch: m.branch, Value: decoded.Value}, nil
+	return &managedBranchExecution{branch: m.branch, value: decoded.Value}, nil
 }
 
 func (m *managedBranchDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	execution, err := point.State.Decode[managedBranchExecution]("test.branch")
-	if err != nil {
+	if _, err := point.State.Decode[struct{}]("test.branch"); err != nil {
 		return nil, err
 	}
-	if execution.Branch != m.branch || execution.Phase > 2 {
-		return nil, run.ErrInvalidExecutionState
-	}
-	return &execution, nil
+	return m.Start(point.Input)
 }
 
 type managedBranchExecution struct {
-	Branch string `json:"branch"`
-	Value  int    `json:"value"`
-	Phase  uint8  `json:"phase"`
+	branch string
+	value  int
 }
 
 func (m *managedBranchExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	switch m.Phase {
-	case 0:
+	switch turn.Step {
+	case 1:
 		payload, err := run.EncodePayload(struct {
 			Branch string `json:"branch"`
 			Value  int    `json:"value"`
-		}{Branch: m.Branch, Value: m.Value})
+		}{Branch: m.branch, Value: m.value})
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -388,14 +383,12 @@ func (m *managedBranchExecution) Step(_ context.Context, turn run.Turn) (run.Tra
 		if err != nil {
 			return run.Transition{}, err
 		}
-		m.Phase = 1
 		return run.Yield(0, []run.Effect{effect})
-	case 1:
+	case 2:
 		if turn.Messages.Len() != 1 {
 			return run.Transition{}, errors.New("managed branch expected one settlement Signal")
 		}
 		output := turn.Messages.At(0).(run.Completion).Outcome.Payload()
-		m.Phase = 2
 		return run.Complete(1, output)
 	default:
 		return run.Transition{}, errors.New("managed branch already completed")
@@ -403,7 +396,7 @@ func (m *managedBranchExecution) Step(_ context.Context, turn run.Turn) (run.Tra
 }
 
 func (m *managedBranchExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState("test.branch", m)
+	return run.NewExecutionState("test.branch", struct{}{})
 }
 
 type managedBranchDispatcher struct{ tracker *branchTracker }

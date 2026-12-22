@@ -173,15 +173,50 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		{"terminal wait", func(p *ProcessCheckpoint) {
 			p.Progress.CommittedSteps = 1
 			p.Terminal = &Termination{cause: TerminationCauseHostCancellation, reason: "canceled"}
-			p.State, p.Waits = ExecutionState{}, []WaitCheckpoint{{Wait: kernelWait(), Pending: true}}
+			p.Waits = []WaitCheckpoint{{Wait: kernelWait(), Pending: true}}
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input))}}}
-			test.change(&checkpoint.Processes[0])
+			process := ProcessCheckpoint{Started: started}
+			test.change(&process)
+			if process.Terminal == nil && process.Progress.CommittedSteps != 0 {
+				process.State = controlValue(NewExecutionState("fixture", started.Input))
+			}
+			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{process}}
 			assertCheckpointRejected(t, log.Root, checkpoint)
+		})
+	}
+}
+
+func TestCheckpointHoldsStateExactlyForALiveProcessThatHasStepped(t *testing.T) {
+	log := integrityInitialLog(t)
+	started := log.Entries[0].Record.(Started)
+	state := controlValue(NewExecutionState("fixture", started.Input))
+	terminal := &Termination{output: started.Input}
+	for _, test := range []struct {
+		name     string
+		process  ProcessCheckpoint
+		admitted bool
+	}{
+		{"unstarted", ProcessCheckpoint{}, true},
+		{"unstarted with state", ProcessCheckpoint{State: state}, false},
+		{"stepped", ProcessCheckpoint{State: state, Progress: ProcessProgress{CommittedSteps: 1}}, true},
+		{"stepped without state", ProcessCheckpoint{Progress: ProcessProgress{CommittedSteps: 1}}, false},
+		{"ended", ProcessCheckpoint{Terminal: terminal, Progress: ProcessProgress{CommittedSteps: 1}}, true},
+		{"ended with state", ProcessCheckpoint{State: state, Terminal: terminal, Progress: ProcessProgress{CommittedSteps: 1}}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.process.Started = started
+			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{test.process}}
+			if !test.admitted {
+				assertCheckpointRejected(t, log.Root, checkpoint)
+				return
+			}
+			if err := (Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: checkpoint}}}).Validate(); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
@@ -328,7 +363,7 @@ func TestCheckpointRejectsConflictingTreeFacts(t *testing.T) {
 		}},
 		{"exited child lacks its parent message", func(c *Checkpoint) {
 			child := &c.Processes[1]
-			child.State, child.Terminal = ExecutionState{}, &Termination{output: child.Started.Input}
+			child.Terminal = &Termination{output: child.Started.Input}
 			child.ExitedAt = &child.Started.At
 		}},
 	} {
@@ -340,7 +375,7 @@ func TestCheckpointRejectsConflictingTreeFacts(t *testing.T) {
 			child.Process, child.Limits = controlValue(parent.Process.Child(key)), TreeLimits{}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 				{Started: parent, State: controlValue(NewExecutionState("fixture", parent.Input)), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}},
-				{Started: child, SpawnLSN: 5, State: controlValue(NewExecutionState("fixture", child.Input))},
+				{Started: child, SpawnLSN: 5},
 			}}
 			if err := (Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: checkpoint}}}).Validate(); err != nil {
 				t.Fatalf("valid checkpoint baseline: %v", err)

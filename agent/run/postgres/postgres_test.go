@@ -344,12 +344,7 @@ func (p *postgresDefinition) Start(input run.Payload) (run.Execution, error) {
 }
 
 func (p *postgresDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	value, err := point.State.Decode[string]("postgres.fixture")
-	if err != nil {
-		return nil, err
-	}
-	input, err := run.EncodePayload(value)
-	return &postgresExecution{input: input}, err
+	return p.Start(point.Input)
 }
 
 type postgresExecution struct{ input run.Payload }
@@ -359,7 +354,7 @@ func (p *postgresExecution) Step(_ context.Context, turn run.Turn) (run.Transiti
 }
 
 func (p *postgresExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState("postgres.fixture", p.input)
+	return run.NewExecutionState("postgres.fixture", struct{}{})
 }
 
 func TestHostPrepareCannotRewriteTheAcceptedBatch(t *testing.T) {

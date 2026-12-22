@@ -35,7 +35,7 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 	}
 	restore := func(s executionState, effects ...run.EffectPosition) error {
 		record := require(run.NewExecutionState(stateKind, s))
-		_, err := definition.Restore(t.Context(), runtest.RestorePoint(record, root, effects...))
+		_, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), record, root, effects...))
 		return err
 	}
 	for _, ids := range [][]run.EffectPosition{positions, {again, b, a, stop}} {
@@ -186,7 +186,7 @@ func TestTeamWaitObservesEachExitOnceAcrossRestarts(t *testing.T) {
 	if waiting.EffectCount() != 0 {
 		t.Fatal("task exit replaced the running coordinator")
 	}
-	resumed := require(definition.Restore(t.Context(), runtest.RestorePoint(require(execution.Snapshot()), root)))
+	resumed := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(execution.Snapshot()), root)))
 	wait := completed(Decision{State: input("working"), Mode: ModeWait})
 	next := require(resumed.Step(t.Context(), testTurn(3, run.Exit{Child: first, Termination: wait})))
 	turn := childStart(t, next.Effects()[0])
@@ -195,7 +195,7 @@ func TestTeamWaitObservesEachExitOnceAcrossRestarts(t *testing.T) {
 		t.Fatal("exit during coordination was lost")
 	}
 	second := require(root.Child(turn.Key))
-	resumed = require(definition.Restore(t.Context(), runtest.RestorePoint(require(resumed.Snapshot()), root, testTurn(3).EffectID(0).Position())))
+	resumed = require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(resumed.Snapshot()), root, testTurn(3).EffectID(0).Position())))
 	waiting = require(resumed.Step(t.Context(), testTurn(4,
 		run.Completion{Effect: testTurn(3).EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(second)))},
 		run.Exit{Child: second, Termination: wait},
@@ -203,7 +203,7 @@ func TestTeamWaitObservesEachExitOnceAcrossRestarts(t *testing.T) {
 	if waiting.EffectCount() != 0 {
 		t.Fatal("previously reported exit triggered another turn")
 	}
-	resumed = require(definition.Restore(t.Context(), runtest.RestorePoint(require(resumed.Snapshot()), root)))
+	resumed = require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(resumed.Snapshot()), root)))
 	next = require(resumed.Step(t.Context(), testTurn(5, run.Exit{Child: rightID, Termination: completed("second")})))
 	observed = require(childStart(t, next.Effects()[0]).Input.Decode[Turn]())
 	if observed.Number != 4 || observed.Tasks[0].Outcome == nil || observed.Tasks[1].Outcome == nil {
@@ -241,17 +241,17 @@ func TestTeamMatchesUnsettledActionsAfterPartialReceipts(t *testing.T) {
 	wrongParent := receipt(3, nil)
 	wrongParent.Effect.Process = require(run.ParseProcessID("another"))
 	for _, msg := range []run.Message{stop, task, wrongStep, wrongParent, receipt(4, nil), run.Exit{Child: require(wrongParent.Effect.Process.Child(b.Key)), Termination: completed("elsewhere")}} {
-		restored := require(definition.Restore(t.Context(), runtest.RestorePoint(progress, root, turn.EffectID(0).Position(), turn.EffectID(3).Position())))
+		restored := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), progress, root, turn.EffectID(0).Position(), turn.EffectID(3).Position())))
 		if _, err := restored.Step(t.Context(), testTurn(4, msg)); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("accepted unrelated or already settled message %v: %v", msg, err)
 		}
 	}
-	restored := require(definition.Restore(t.Context(), runtest.RestorePoint(progress, root, turn.EffectID(0).Position(), turn.EffectID(3).Position())))
+	restored := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), progress, root, turn.EffectID(0).Position(), turn.EffectID(3).Position())))
 	waiting = require(restored.Step(t.Context(), testTurn(4, receipt(0, require(root.Child(a.Key))))))
 	if waiting.EffectCount() != 0 {
 		t.Fatal("pending control was ignored")
 	}
-	restored = require(definition.Restore(t.Context(), runtest.RestorePoint(require(restored.Snapshot()), root, turn.EffectID(3).Position())))
+	restored = require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(restored.Snapshot()), root, turn.EffectID(3).Position())))
 	next := require(restored.Step(t.Context(), testTurn(5, receipt(3, nil))))
 	observed := require(childStart(t, next.Effects()[0]).Input.Decode[Turn]())
 	if observed.Tasks[0].Outcome == nil || *observed.Tasks[1].Process != require(root.Child(a.Key)) ||

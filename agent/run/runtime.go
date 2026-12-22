@@ -180,7 +180,10 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 	if admissionErr := requestProcessAdmission(ctx, r.admitter, admission); admissionErr != nil {
 		return nil, admissionErr
 	}
-	execution, _, err := initializeExecution(ctx, program.definition, request.Input)
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	execution, err := startExecution(program.definition, request.Input)
 	if err != nil {
 		return nil, err
 	}
@@ -832,7 +835,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if err := r.bindRestoredProcess(state, process, program); err != nil {
 		return err
 	}
-	execution, _, err := initializeExecution(ctx, process.program.definition, process.started.Input)
+	execution, err := startExecution(process.program.definition, process.started.Input)
 	if err != nil {
 		return err
 	}
@@ -885,6 +888,9 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 
 func (r *Runtime) restoreCheckpoint(ctx context.Context, state *treeState, root Program[Payload, Payload], checkpoint Checkpoint) error {
 	for _, captured := range checkpoint.Processes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		process := state.lookup(captured.Started.Process)
 		if err := r.bindRestoredProcess(state, process, root); err != nil {
 			return err
@@ -892,7 +898,17 @@ func (r *Runtime) restoreCheckpoint(ctx context.Context, state *treeState, root 
 		if process.terminal.Valid() {
 			continue
 		}
-		execution, err := restoreExecution(ctx, process.program.definition, captured.RestorePoint())
+		if !captured.State.Valid() {
+			execution, err := startExecution(process.program.definition, process.started.Input)
+			if err != nil {
+				return err
+			}
+			process.execution = execution
+			continue
+		}
+		point := captured.RestorePoint()
+		point.Input = process.started.Input
+		execution, err := restoreExecution(ctx, process.program.definition, point)
 		if err != nil {
 			return err
 		}

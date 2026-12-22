@@ -30,64 +30,46 @@ func (s senderDefinition) Start(input run.Payload) (run.Execution, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &senderExecution{message: &message}, nil
+	return &senderExecution{message: message}, nil
 }
 
 func (s senderDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	execution, err := point.State.Decode[senderExecution]("test.sender")
-	return &execution, err
+	execution, err := s.Start(point.Input)
+	if err != nil {
+		return nil, err
+	}
+	for pending := range point.Effects {
+		execution.(*senderExecution).pending = pending
+	}
+	return execution, nil
 }
 
 type senderExecution struct {
-	message *Message
-	pending *run.EffectID
-}
-
-type senderWire struct {
-	Message *Message      `json:"message,omitzero"`
-	Pending *run.EffectID `json:"pending,omitzero"`
-}
-
-func (s senderExecution) MarshalJSON() ([]byte, error) {
-	payload, err := run.EncodePayload(senderWire{Message: s.message, Pending: s.pending})
-	return payload.JSON(), err
-}
-
-func (s *senderExecution) UnmarshalJSON(data []byte) error {
-	payload, err := run.ParsePayload(data)
-	if err != nil {
-		return err
-	}
-	wire, err := payload.Decode[senderWire]()
-	if err != nil {
-		return err
-	}
-	*s = senderExecution{message: wire.Message, pending: wire.Pending}
-	return nil
+	message Message
+	pending run.EffectID
 }
 
 func (s *senderExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState("test.sender", s)
+	return run.NewExecutionState("test.sender", struct{}{})
 }
 
 func (s *senderExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	if s.pending == nil {
+	if turn.Step == 1 {
 		effect, err := s.message.Effect()
 		if err != nil {
 			return run.Transition{}, err
 		}
-		s.pending = new(turn.EffectID(0))
-		s.message = nil
+		s.pending = turn.EffectID(0)
 		return run.Yield(0, []run.Effect{effect})
 	}
 	if turn.Messages.Len() != 1 {
 		return run.Transition{}, ErrInvalidMessage
 	}
 	completion, ok := turn.Messages.At(0).(run.Completion)
-	if !ok || completion.Effect != *s.pending {
+	if !ok || completion.Effect != s.pending {
 		return run.Transition{}, ErrInvalidMessage
 	}
 	payload := completion.Outcome.Payload()

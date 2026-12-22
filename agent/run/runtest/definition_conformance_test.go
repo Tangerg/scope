@@ -161,7 +161,7 @@ func TestDefinitionConformanceRejectsLossyBehaviorRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = verifyFreshExecutions(t.Context(), DefinitionConformanceConfig{InitialTurn: definitionTurn(1), Definition: definition, Input: input})
+	err = verifyFreshExecutions(t.Context(), DefinitionConformanceConfig{InitialTurn: definitionTurn(1), FollowingTurns: []run.Turn{definitionTurn(2)}, Definition: definition, Input: input})
 	if !errors.Is(err, errConformanceValuesDiffer) {
 		t.Fatalf("lossy restore = %v", err)
 	}
@@ -194,7 +194,7 @@ func TestDefinitionConformanceValidatesEveryConfiguredTurn(t *testing.T) {
 		{"restored following", func(c *DefinitionConformanceConfig) { c.RestoredCases[0].FollowingTurns = []run.Turn{invalid} }, "restored case"},
 		{"rejected name", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].Name = " padded" }, "invalid name"},
 		{"rejected duplicate", func(c *DefinitionConformanceConfig) { c.RejectedCases = append(c.RejectedCases, c.RejectedCases[0]) }, "duplicated"},
-		{"rejected state", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].Point.State = run.ExecutionState{} }, "invalid state"},
+		{"rejected point", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].Point = run.RestorePoint{} }, "neither state nor input"},
 		{"rejected turn", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].Turn = invalid }, "rejected case"},
 		{"rejected kind", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].FailureKind = run.FailureKindInvalid }, "exact Failure kind and code"},
 		{"rejected code", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].FailureCode = "Rejected" }, "exact Failure kind and code"},
@@ -319,10 +319,14 @@ func TestVerifyRejectedStepRequiresAStableClassification(t *testing.T) {
 		Name: "sample", Point: run.RestorePoint{State: state},
 		FailureKind: run.FailureKindContract, FailureCode: "agenttest.rejected",
 	}
-	if verifyErr := verifyRejectedStep(t.Context(),
-		newRejectingDefinition(t, fmt.Errorf("step: %w", declared)), sample,
-	); verifyErr != nil {
-		t.Fatalf("a correctly classified rejection failed: %v", verifyErr)
+	first := sample
+	first.Point = run.RestorePoint{Input: state.Payload()}
+	for _, accepted := range []RejectedStepConformanceCase{sample, first} {
+		if verifyErr := verifyRejectedStep(t.Context(),
+			newRejectingDefinition(t, fmt.Errorf("step: %w", declared)), accepted,
+		); verifyErr != nil {
+			t.Fatalf("a correctly classified rejection failed: %v", verifyErr)
+		}
 	}
 	for _, test := range []struct {
 		name string
@@ -346,21 +350,20 @@ func TestVerifyRejectedStepRequiresAStableClassification(t *testing.T) {
 	}
 }
 
-// terminalDefinition completes on its first Step and owes no state afterwards,
-// exactly as the Runtime treats a terminated Execution.
+// terminalDefinition completes on its first Step, so the Runtime never asks for
+// its state: neither before that Step nor after it.
 type terminalDefinition struct{ descriptor run.Descriptor }
 
 func (t terminalDefinition) Descriptor() run.Descriptor             { return t.descriptor }
-func (terminalDefinition) Start(run.Payload) (run.Execution, error) { return &terminalExecution{}, nil }
+func (terminalDefinition) Start(run.Payload) (run.Execution, error) { return terminalExecution{}, nil }
 
 func (terminalDefinition) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
-	return &terminalExecution{}, nil
+	return nil, errors.New("a process that only starts and ends has nothing to restore")
 }
 
-type terminalExecution struct{ done bool }
+type terminalExecution struct{}
 
-func (t *terminalExecution) Step(context.Context, run.Turn) (run.Transition, error) {
-	t.done = true
+func (terminalExecution) Step(context.Context, run.Turn) (run.Transition, error) {
 	output, err := run.EncodePayload(definitionConformanceInput{Value: 1})
 	if err != nil {
 		return run.Transition{}, err
@@ -368,11 +371,8 @@ func (t *terminalExecution) Step(context.Context, run.Turn) (run.Transition, err
 	return run.Complete(0, output)
 }
 
-func (t *terminalExecution) Snapshot() (run.ExecutionState, error) {
-	if t.done {
-		return run.ExecutionState{}, errors.New("a terminated Execution has no state to snapshot")
-	}
-	return run.NewExecutionState("agenttest.terminal", struct{}{})
+func (terminalExecution) Snapshot() (run.ExecutionState, error) {
+	return run.ExecutionState{}, errors.New("a process that only starts and ends has no state to snapshot")
 }
 
 func TestDefinitionConformanceEndsAtTheTerminalTransition(t *testing.T) {
@@ -393,8 +393,8 @@ func TestDefinitionConformanceEndsAtTheTerminalTransition(t *testing.T) {
 
 func TestRestorePointRetainsExactlyUnconsumedEffects(t *testing.T) {
 	first, second := definitionTurn(1).EffectID(0), definitionTurn(1).EffectID(1)
-	point := RestorePoint(run.ExecutionState{}, first.Process, first.Position(), second.Position())
-	if point.Process() != first.Process || RestorePoint(run.ExecutionState{}, first.Process).Process() != first.Process {
+	point := RestorePoint(run.Payload{}, run.ExecutionState{}, first.Process, first.Position(), second.Position())
+	if point.Process() != first.Process || RestorePoint(run.Payload{}, run.ExecutionState{}, first.Process).Process() != first.Process {
 		t.Fatal("an idle process lost its identity")
 	}
 	payload, err := run.EncodePayload(7)

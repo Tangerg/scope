@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -25,7 +24,7 @@ func BenchmarkCallBatchAdmission(b *testing.B) {
 				batch.Invocations[index] = callInvocation{reference: ids[index]}
 			}
 			batch.window = admittedCalls(b, current.tools, calls...)
-			point := runtest.RestorePoint(run.ExecutionState{}, turn.Process, ids...)
+			point := statePoint(run.ExecutionState{}, ids...)
 			b.ReportAllocs()
 			for b.Loop() {
 				if err := batch.validate(b.Context(), current, point); err != nil {
@@ -86,10 +85,10 @@ func BenchmarkPendingCallCheckpoint(b *testing.B) {
 				calls[i] = requested("echo", fmt.Sprint(i))
 				ids[i] = testTurn(2).EffectID(uint32(i)).Position()
 			}
-			current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
+			current := mustValue(d.Start(testPayload()))
 			advance(b, current, 1)
 			advance(b, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(calls...)}).settlement())})
-			point := runtest.RestorePoint(mustValue(current.Snapshot()), testTurn(1).Process, ids...)
+			point := statePoint(mustValue(current.Snapshot()), ids...)
 			b.ReportAllocs()
 			for b.Loop() {
 				point.State = mustValue(current.Snapshot())

@@ -44,28 +44,18 @@ func (fixtureDefinition) Start(input run.Payload) (run.Execution, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &fixtureExecution{Value: value.Value, NullOutput: value.NullOutput}, nil
+	return fixtureExecution(value), nil
 }
 
-func (fixtureDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	execution, err := point.State.Decode[fixtureExecution]("test.trajectory")
-	if err != nil {
-		return nil, err
-	}
-	return &execution, nil
+var errFixtureHasNoState = errors.New("fixture ends in its first Step")
+
+func (fixtureDefinition) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
+	return nil, errFixtureHasNoState
 }
 
-type fixtureExecution struct {
-	NullOutput bool   `json:"null_output,omitzero"`
-	Value      string `json:"value"`
-	Done       bool   `json:"done"`
-}
+type fixtureExecution fixtureInput
 
-func (f *fixtureExecution) Step(context.Context, run.Turn) (run.Transition, error) {
-	if f.Done {
-		return run.Transition{}, run.ErrInvalidExecutionState
-	}
-	f.Done = true
+func (f fixtureExecution) Step(context.Context, run.Turn) (run.Transition, error) {
 	var value *fixtureOutput
 	if !f.NullOutput {
 		value = &fixtureOutput{Value: f.Value}
@@ -77,8 +67,8 @@ func (f *fixtureExecution) Step(context.Context, run.Turn) (run.Transition, erro
 	return run.Complete(0, output)
 }
 
-func (f *fixtureExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState("test.trajectory", f)
+func (fixtureExecution) Snapshot() (run.ExecutionState, error) {
+	return run.ExecutionState{}, errFixtureHasNoState
 }
 
 type rejectingDispatcher struct{}

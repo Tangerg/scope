@@ -18,6 +18,7 @@ const (
 
 type execution struct {
 	definition *definition
+	input      run.Payload
 	state      executionState
 }
 
@@ -34,7 +35,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 		if turn.Messages.Len() != 0 {
 			return run.Transition{}, fmt.Errorf("%w: Stage %q does not accept unsolicited Signals", ErrInvalidProtocol, e.stage().id)
 		}
-		return e.startStage(ctx, turn, 0)
+		return e.startStage(ctx, turn, 0, e.input)
 	}
 }
 
@@ -42,22 +43,22 @@ func (e *execution) Snapshot() (run.ExecutionState, error) {
 	return e.state.snapshot()
 }
 
-func (e *execution) startStage(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
+func (e *execution) startStage(ctx context.Context, turn run.Turn, consumedMessages uint32, input run.Payload) (run.Transition, error) {
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
 	stage := e.stage()
 	switch stage.kind {
 	case StageKindTransform:
-		value, err := stage.transform(e.state.CurrentValue)
+		value, err := stage.transform(input)
 		if err != nil {
 			return run.Transition{}, err
 		}
 		return e.finishStage(ctx, turn, consumedMessages, value)
 	case StageKindCall:
-		return e.startSingleChild(turn, consumedMessages, e.state.CurrentValue, stage.children[0].binding, "", 0)
+		return e.startSingleChild(turn, consumedMessages, input, stage.children[0].binding, "", 0)
 	case StageKindSwitch:
-		selected, err := stage.selectCase(e.state.CurrentValue)
+		selected, err := stage.selectCase(input)
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -68,11 +69,11 @@ func (e *execution) startStage(ctx context.Context, turn run.Turn, consumedMessa
 				"Switch Stage "+stage.id+" selected an undeclared case",
 			)
 		}
-		return e.startSingleChild(turn, consumedMessages, e.state.CurrentValue, binding, selected, 0)
+		return e.startSingleChild(turn, consumedMessages, input, binding, selected, 0)
 	case StageKindFork, StageKindMap:
-		return e.startFanoutWindow(ctx, turn, consumedMessages)
+		return e.startFanout(ctx, turn, consumedMessages, input)
 	case StageKindLoop:
-		return e.startSingleChild(turn, consumedMessages, e.state.CurrentValue, stage.children[0].binding, "", 1)
+		return e.startSingleChild(turn, consumedMessages, input, stage.children[0].binding, "", 1)
 	default:
 		return run.Transition{}, fmt.Errorf("%w: Stage %q has an unknown kind %q", ErrInvalidExecutionState, stage.id, stage.kind)
 	}
@@ -93,7 +94,6 @@ func (e *execution) startSingleChild(turn run.Turn, consumedMessages uint32, inp
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.CurrentValue = run.Payload{}
 	e.state.Child = &singleChild{Case: caseID, Iteration: iteration, Invocation: invocation}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
@@ -138,8 +138,8 @@ func (e *execution) finishStage(ctx context.Context, turn run.Turn, consumedMess
 	if uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)) {
 		return run.Complete(consumedMessages, output)
 	}
-	e.state = executionState{StageIndex: e.state.StageIndex + 1, CurrentValue: output}
-	return e.startStage(ctx, turn, consumedMessages)
+	e.state = executionState{StageIndex: e.state.StageIndex + 1}
+	return e.startStage(ctx, turn, consumedMessages, output)
 }
 
 func (e *execution) stage() Stage {
@@ -171,27 +171,32 @@ func (e *execution) finishLoopIteration(
 	return e.startSingleChild(turn, consumedMessages, output, stage.children[0].binding, "", iteration+1)
 }
 
-func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
+func (e *execution) startFanout(ctx context.Context, turn run.Turn, consumedMessages uint32, input run.Payload) (run.Transition, error) {
 	stage := e.stage()
-	progress := e.state.Fanout
-	if progress == nil {
-		input, err := stage.prepareFanoutInput(ctx, e.state.CurrentValue)
-		if err != nil {
-			if errors.Is(err, errMapMaxItemsExceeded) {
-				return stepfail.Transition(consumedMessages, run.FailureKindContract, stage.failureCode(failureSuffixMaxItemsExceeded),
-					"Map Stage "+stage.id+" input exceeds its configured maximum items")
-			}
-			return run.Transition{}, err
+	source, err := stage.prepareFanoutInput(ctx, input)
+	if err != nil {
+		if errors.Is(err, errMapMaxItemsExceeded) {
+			return stepfail.Transition(consumedMessages, run.FailureKindContract, stage.failureCode(failureSuffixMaxItemsExceeded),
+				"Map Stage "+stage.id+" input exceeds its configured maximum items")
 		}
-		progress = &fanoutProgress{source: input}
+		return run.Transition{}, err
 	}
+	e.state.Fanout = &fanoutProgress{source: source}
+	if e.state.StageIndex != 0 {
+		e.state.Fanout.Input = input
+	}
+	return e.startFanoutWindow(ctx, turn, consumedMessages)
+}
+
+func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
+	stage, progress := e.stage(), e.state.Fanout
 	start := len(progress.Completed)
 	width, err := progress.source.windowLen(start, stage.fanout.windowSize)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	if width == 0 {
-		value, err := stage.fanout.complete(ctx, e.state.CurrentValue, progress.Completed)
+		value, err := stage.fanout.complete(ctx, progress.source.value, progress.Completed)
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -216,7 +221,6 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 		return run.Transition{}, err
 	}
 	progress.Window, progress.cursor = window, child.NewCursor(turn)
-	e.state.Fanout = progress
 	return run.Yield(consumedMessages, effects)
 }
 

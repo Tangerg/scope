@@ -3,23 +3,21 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
+	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
 
 // executionState runs one kind of child progress for its current Stage. Each
 // variant carries only its own facts, so no single-child coordinate can survive
-// into fan-out progress or outlive its child. Only a fresh Execution has none.
+// into fan-out progress or outlive its child.
 type executionState struct {
-	StageIndex uint32 `json:"stage_index" jsonwire:"required"`
-	// CurrentValue belongs to a fresh Execution or a fan-out Stage. A single child
-	// owns its input.
-	CurrentValue run.Payload     `json:"current_value,omitzero"`
-	Child        *singleChild    `json:"child,omitzero"`
-	Fanout       *fanoutProgress `json:"fanout,omitzero"`
+	StageIndex uint32          `json:"stage_index" jsonwire:"required"`
+	Child      *singleChild    `json:"child,omitzero"`
+	Fanout     *fanoutProgress `json:"fanout,omitzero"`
 }
 
 // singleChild is the one child a Call, Switch, or Loop Stage runs. Case names
@@ -34,6 +32,9 @@ type singleChild struct {
 // fanoutProgress is the active window of a Fork or Map Stage after the outputs
 // of every earlier window, which also place the window in the source.
 type fanoutProgress struct {
+	// Input is what the previous Stage produced. The first Stage reads the
+	// process input instead.
+	Input     run.Payload        `json:"input,omitzero"`
 	Window    []child.Invocation `json:"window"`
 	Completed []run.Payload      `json:"completed,omitempty"`
 	source    *fanoutInput
@@ -47,34 +48,69 @@ func (f *fanoutProgress) batch(stage Stage) child.Batch {
 	})
 }
 
-func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
-	if err := ctx.Err(); err != nil {
-		return err
+func (f *fanoutProgress) restore(ctx context.Context, stage Stage, input run.Payload, point run.RestorePoint) error {
+	if stage.kind != StageKindFork && stage.kind != StageKindMap {
+		return fmt.Errorf("%w: fan-out progress requires a fork or map stage", ErrInvalidExecutionState)
 	}
+	source, err := stage.prepareFanoutInput(ctx, input)
+	if err != nil {
+		return fmt.Errorf("%w: fan-out input: %w", ErrInvalidExecutionState, err)
+	}
+	f.source = source
+	width, err := source.windowLen(len(f.Completed), stage.fanout.windowSize)
+	if err != nil || width == 0 || width != len(f.Window) {
+		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
+	}
+	batch := f.batch(stage)
+	if _, err := batch.Restore(ctx, point); err != nil {
+		return fmt.Errorf("%w: active fan-out window: %w", ErrInvalidExecutionState, err)
+	}
+	if batch.Drained() {
+		return fmt.Errorf("%w: restored fan-out window already drained", ErrInvalidExecutionState)
+	}
+	outputs := slices.Clone(f.Completed)
+	for _, invocation := range f.Window {
+		if output, completed := invocation.Termination().Output(); completed {
+			outputs = append(outputs, output)
+		}
+	}
+	schema := stage.children[0].binding.Program.Descriptor().OutputSchema()
+	for _, output := range outputs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := output.CheckedAgainst(schema); err != nil {
+			return fmt.Errorf("%w: fan-out output: %w", ErrInvalidExecutionState, err)
+		}
+	}
+	return nil
+}
+
+func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	// The Runtime never restores a completed Execution, so a restorable state
 	// always names a Stage that has yet to finish.
 	if uint64(e.StageIndex) >= uint64(len(definition.stages)) {
 		return fmt.Errorf("%w: stage index %d is not a pending Stage", ErrInvalidExecutionState, e.StageIndex)
 	}
 	stage := definition.stages[e.StageIndex]
+	if !jsonwire.ExactlyOne(e.Child != nil, e.Fanout != nil) {
+		return fmt.Errorf("%w: a pending Stage has exactly one kind of child progress", ErrInvalidExecutionState)
+	}
 	if e.Child != nil {
-		if e.CurrentValue.Valid() || e.Fanout != nil {
-			return fmt.Errorf("%w: pending child retains other stage progress", ErrInvalidExecutionState)
-		}
 		return e.Child.restore(stage, point)
 	}
-	current, err := e.CurrentValue.CheckedAgainst(stage.inputSchema)
+	if e.StageIndex == 0 {
+		if e.Fanout.Input.Valid() {
+			return fmt.Errorf("%w: the first Stage repeats the process input", ErrInvalidExecutionState)
+		}
+		return e.Fanout.restore(ctx, stage, point.Input, point)
+	}
+	input, err := e.Fanout.Input.CheckedAgainst(stage.inputSchema)
 	if err != nil {
-		return fmt.Errorf("%w: current value does not satisfy current Stage: %w", ErrInvalidExecutionState, err)
+		return fmt.Errorf("%w: fan-out input does not satisfy its Stage: %w", ErrInvalidExecutionState, err)
 	}
-	e.CurrentValue = current
-	if e.Fanout != nil {
-		return e.restoreFanout(ctx, stage, point)
-	}
-	if e.StageIndex != 0 {
-		return fmt.Errorf("%w: stage index %d was reached without starting it", ErrInvalidExecutionState, e.StageIndex)
-	}
-	return awaited.None(point, ErrInvalidExecutionState)
+	e.Fanout.Input = input
+	return e.Fanout.restore(ctx, stage, input, point)
 }
 
 func (s *singleChild) restore(stage Stage, point run.RestorePoint) error {
@@ -107,49 +143,6 @@ func (s singleChild) belongsTo(stage Stage) bool {
 
 func singleChildKey(stage Stage, caseID string, iteration uint64) (run.ChildKey, error) {
 	return workflowChildKey(singleBindingIdentityKind, stage.id, caseID, strconv.FormatUint(iteration, 10))
-}
-
-func (e executionState) restoreFanout(ctx context.Context, stage Stage, point run.RestorePoint) error {
-	if stage.kind != StageKindFork && stage.kind != StageKindMap {
-		return fmt.Errorf("%w: fan-out progress requires a fork or map stage", ErrInvalidExecutionState)
-	}
-	source, err := stage.prepareFanoutInput(ctx, e.CurrentValue)
-	if err != nil {
-		return fmt.Errorf("%w: fan-out input: %w", ErrInvalidExecutionState, err)
-	}
-	start := len(e.Fanout.Completed)
-	width, err := source.windowLen(start, stage.fanout.windowSize)
-	if err != nil || width == 0 || width != len(e.Fanout.Window) {
-		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
-	}
-	batch := e.Fanout.batch(stage)
-	if _, err := batch.Restore(ctx, point); err != nil {
-		return fmt.Errorf("%w: active fan-out window: %w", ErrInvalidExecutionState, err)
-	}
-	schema := stage.children[0].binding.Program.Descriptor().OutputSchema()
-	for index, invocation := range e.Fanout.Window {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if output, completed := invocation.Termination().Output(); completed {
-			if _, checkErr := output.CheckedAgainst(schema); checkErr != nil {
-				return fmt.Errorf("%w: active fan-out output %d: %w", ErrInvalidExecutionState, index, checkErr)
-			}
-		}
-	}
-	if batch.Drained() {
-		return fmt.Errorf("%w: restored fan-out window already drained", ErrInvalidExecutionState)
-	}
-	for index, output := range e.Fanout.Completed {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if _, checkErr := output.CheckedAgainst(schema); checkErr != nil {
-			return fmt.Errorf("%w: completed fan-out output %d: %w", ErrInvalidExecutionState, index, checkErr)
-		}
-	}
-	e.Fanout.source = source
-	return ctx.Err()
 }
 
 func (e executionState) snapshot() (run.ExecutionState, error) {

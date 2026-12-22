@@ -71,7 +71,7 @@ func TestInputGateDeclaresLocalWaitWithoutHandshake(t *testing.T) {
 	state := require(execution.Snapshot())
 	key := transition.Waits()[0].Key
 	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Wait: key, Payload: require(run.EncodePayload("yes"))}))
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{turn(2, signal)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "local wait", Point: run.RestorePoint{State: state}, Turn: turn(2, signal)}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{turn(2, signal)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "local wait", Point: runtest.RestorePoint(input, state, turn(1).Process), Turn: turn(2, signal)}}})
 }
 
 func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
@@ -175,7 +175,7 @@ func TestFirstSuccessMatchesExplicitCompletionAndExit(t *testing.T) {
 	}
 	state := require(execution.Snapshot())
 	third := turn(3, run.Exit{Child: a, Termination: ended(-1)}, run.Completion{Effect: second.EffectID(0), Outcome: settled(struct{}{})})
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "cancel drain", Point: runtest.RestorePoint(state, turn(1).Process, second.EffectID(0).Position()), Turn: third}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "cancel drain", Point: runtest.RestorePoint(input, state, turn(1).Process, second.EffectID(0).Position()), Turn: third}}})
 }
 
 func TestDeadlineUsesSameIdentityTimerAndCompletesAtAbsoluteTime(t *testing.T) {
@@ -192,18 +192,11 @@ func TestDeadlineUsesSameIdentityTimerAndCompletesAtAbsoluteTime(t *testing.T) {
 	}
 }
 
-func TestCoordinationRejectsMalformedPolicyAndState(t *testing.T) {
+func TestCoordinationRejectsMalformedPolicy(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
 	for _, policy := range []Policy{nil, InputGate{}, FirstSuccess{}, FirstSuccess{MaxCandidates: 1, Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}} {
 		if _, err := Compile[run.Payload, run.Payload](compiler, Config{Name: "test.invalid", Description: "Reject invalid configuration.", Policy: policy}); err == nil {
 			t.Fatalf("accepted policy %#v", policy)
-		}
-	}
-	definition := require(newInputGate("test.input", "Ask.", InputGate{RequestSchema: require(jsonschema.For[string]()), AnswerSchema: require(jsonschema.For[string]())}))
-	for _, wire := range []string{`{"phase":"waiting"}`, `{"phase":"completed","request":"duplicate"}`, `{"phase":"waiting","request":"question","unexpected":1}`} {
-		state := require(run.NewExecutionState(inputGateStateKind, require(run.ParsePayload([]byte(wire)))))
-		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: state}); err == nil {
-			t.Fatalf("accepted %s", wire)
 		}
 	}
 }

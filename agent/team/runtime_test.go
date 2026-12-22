@@ -224,7 +224,7 @@ func TestTaskExitDuringCoordinatorTurnRemainsVisibleToNextTurn(t *testing.T) {
 	if transition.EffectCount() != 1 {
 		t.Fatal("already arrived outcome left team waiting without wake source")
 	}
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: runtest.RestorePoint(state, third.Process, third.EffectID(0).Position()), Turn: fourth}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: runtest.RestorePoint(input("initial"), state, third.Process, third.EffectID(0).Position()), Turn: fourth}}})
 }
 
 func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
@@ -234,10 +234,10 @@ func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
 	})
 	worker := transformed(t, runtime, "test.worker", func(value string) (string, error) { return value, nil })
 	compiled := compileTeam(t, runtime, coordinator, worker).Definition()
-	for _, raw := range []string{`{"completed":true,"working_state":"duplicate"}`, `{"working_state":"initial","turn_number":0,"coordinator":{}}`, `{"working_state":"initial","turn_number":0,"unknown":true}`} {
+	for _, raw := range []string{`{"working_state":"initial","turn_number":0,"launched":0}`, `{"turn_number":1,"coordinator":{},"launched":0}`, `{"working_state":"initial","turn_number":1,"launched":0,"unknown":true}`} {
 		state := require(run.NewExecutionState(stateKind, require(run.ParsePayload([]byte(raw)))))
-		if _, err := compiled.Restore(t.Context(), run.RestorePoint{State: state}); err == nil {
-			t.Fatalf("accepted %s", raw)
+		if _, err := compiled.Restore(t.Context(), runtest.RestorePoint(input("initial"), state, testTurn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
+			t.Fatalf("accepted or unclassified %s: %v", raw, err)
 		}
 	}
 	for _, kind := range []reflect.Type{reflect.TypeFor[definition](), reflect.TypeFor[execution]()} {

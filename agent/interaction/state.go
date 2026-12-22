@@ -30,15 +30,29 @@ type contextPreparation struct {
 	Applied []run.SignalID `json:"applied,omitempty"`
 }
 
-// executionState is the complete Strategy-owned recovery state. WorkingContext
-// owns messages and options; the Program owns Tools. ToolRound owns each pending round.
-type executionState struct {
+// executionRecord is the complete Strategy-owned recovery state. The process
+// input owns the options and the messages the conversation started from; the
+// Program owns Tools.
+type executionRecord struct {
+	Conversation messageChange `json:"conversation"`
+	executionProgress
+}
+
+// executionProgress is what a Step decided besides the conversation. ToolRound
+// owns each pending round.
+type executionProgress struct {
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
-	WorkingContext  workingContext      `json:"working_context"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
 	ToolRound       *toolCallRound      `json:"tool_round,omitzero"`
 	PendingSteer    *steerBatch         `json:"pending_steer,omitzero"`
 	ArtifactRecords []artifactRecord    `json:"artifact_records,omitempty"`
+}
+
+type executionState struct {
+	executionProgress
+	// initial is the message list the process input declares.
+	initial        []chat.Message
+	WorkingContext workingContext
 
 	// A model call or its preparation can span several steering Steps. Only the
 	// kernel persists its identity, and only this process holds what it sent.
@@ -95,9 +109,6 @@ func (e *executionState) nextModelRequest() (modelRequest, error) {
 }
 
 func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	if !definition.maxModelCalls.Allows(e.ModelCallCount) {
 		return fmt.Errorf("%w: model call count exceeds configured limit", ErrInvalidExecutionState)
 	}
@@ -112,7 +123,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if err := e.validateArtifacts(ctx, definition); err != nil {
 		return err
 	}
-	e.recorded = recordedContext{messages: e.WorkingContext.Messages, visible: e.WorkingContext.visible, offered: e.ModelCallCount > 0}
+	e.recorded = recordedContext{messages: e.WorkingContext.Messages, visible: e.WorkingContext.visible, offered: true}
 	switch e.phase() {
 	case phaseAwaitingContext:
 		if definition.preparationTrigger == nil || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
@@ -138,18 +149,14 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 		id, err := awaited.Single(point, ErrInvalidExecutionState)
 		e.pending = id
 		return err
-	case phaseReadyModel:
-		// The first request applies any admitted steering in the same Step.
-		if e.PendingSteer != nil {
-			return fmt.Errorf("%w: fresh model phase retains pending steering", ErrInvalidExecutionState)
-		}
 	case phaseAwaitingCalls:
 		if e.ModelCallCount == 0 {
 			return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
 		}
 		return e.ToolRound.restore(ctx, definition, e.ModelCallCount, e.WorkingContext.visible, point)
+	default:
+		return fmt.Errorf("%w: no operation is in flight", ErrInvalidExecutionState)
 	}
-	return awaited.None(point, ErrInvalidExecutionState)
 }
 
 // addSteer queues steering collected from delivered Signals. Collection
@@ -250,7 +257,10 @@ func (e *executionState) recordArtifacts(definition *definition, round *toolCall
 }
 
 func (e executionState) snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(executionStateKind, e)
+	return run.NewExecutionState(executionStateKind, executionRecord{
+		Conversation:      changeMessages(e.initial, e.WorkingContext.Messages),
+		executionProgress: e.executionProgress,
+	})
 }
 
 func cloneMessages(messages []chat.Message) []chat.Message {

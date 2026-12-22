@@ -11,6 +11,7 @@ import (
 // fanoutInput reads members from the immutable stage input. Its map offsets
 // are local to this execution and never enter a checkpoint.
 type fanoutInput struct {
+	value run.Payload
 	count uint32
 	item  func(uint32) (run.Payload, error)
 }

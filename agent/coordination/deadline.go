@@ -2,7 +2,6 @@ package coordination
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -33,66 +32,61 @@ func (d *deadlineDefinition) Descriptor() run.Descriptor {
 }
 
 func (d *deadlineDefinition) Start(input run.Payload) (run.Execution, error) {
-	deadline, err := input.Decode[time.Time]()
-	if err != nil {
-		return nil, fmt.Errorf("%w: decode deadline: %w", run.ErrInvalidPayload, err)
-	}
-	state := deadlineState{Deadline: deadline}
-	if err := state.validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", run.ErrInvalidPayload, err)
-	}
-	return &deadlineExecution{state: state}, nil
+	return newDeadlineExecution(input)
 }
 
 func (d *deadlineDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, point.State, deadlineStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *deadlineState) error {
-		if err := decoded.validate(); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+	execution, err := newDeadlineExecution(point.Input)
+	if err != nil {
+		return nil, err
+	}
+	_, err = restore.Decode(ctx, point.State, deadlineStateKind, ErrInvalidExecutionState, func(context.Context, *deadlineState) error {
+		timer, awaitErr := awaited.Single(point, ErrInvalidExecutionState)
+		if awaitErr != nil {
+			return awaitErr
 		}
+		if timer.Step != 1 {
+			return ErrInvalidExecutionState
+		}
+		execution.timer = timer
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	execution := &deadlineExecution{state: decoded}
-	for timer := range point.Effects {
-		if execution.timer.Valid() || timer.Step != 1 || timer.Index != 0 {
-			return nil, ErrInvalidExecutionState
-		}
-		execution.timer = timer
-	}
 	return execution, nil
 }
 
-type deadlineState struct {
-	Deadline time.Time `json:"deadline"`
-}
-
-// validate states the rule without classifying it: Start reports a breach as
-// invalid input and Restore as invalid execution state.
-func (d deadlineState) validate() error {
-	if d.Deadline.IsZero() {
-		return errors.New("absolute deadline is required")
-	}
-	return nil
-}
+// deadlineState is empty: a deadline that has stepped awaits its only timer.
+type deadlineState struct{}
 
 type deadlineExecution struct {
-	state deadlineState
-	timer run.EffectID
+	deadline time.Time
+	timer    run.EffectID
+}
+
+func newDeadlineExecution(input run.Payload) (*deadlineExecution, error) {
+	deadline, err := input.Decode[time.Time]()
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode deadline: %w", run.ErrInvalidPayload, err)
+	}
+	if deadline.IsZero() {
+		return nil, fmt.Errorf("%w: absolute deadline is required", run.ErrInvalidPayload)
+	}
+	return &deadlineExecution{deadline: deadline}, nil
 }
 
 func (d *deadlineExecution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	if d.timer.Valid() {
+	if turn.Step != 1 {
 		return d.acceptTimer(turn.Messages)
 	}
-	if turn.Step != 1 || turn.Messages.Len() != 0 {
+	if turn.Messages.Len() != 0 {
 		return run.Transition{}, fmt.Errorf("%w: expected an empty first Turn", ErrInvalidProtocol)
 	}
-	effect, err := newTimerEffect(d.state.Deadline)
+	effect, err := newTimerEffect(d.deadline)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -108,7 +102,7 @@ func (d *deadlineExecution) acceptTimer(messages run.Inbox) (run.Transition, err
 	if failure != nil {
 		return run.Fail(1, *failure)
 	}
-	output, err := run.EncodePayload(d.state.Deadline)
+	output, err := run.EncodePayload(d.deadline)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -116,7 +110,7 @@ func (d *deadlineExecution) acceptTimer(messages run.Inbox) (run.Transition, err
 }
 
 func (d *deadlineExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(deadlineStateKind, d.state)
+	return run.NewExecutionState(deadlineStateKind, deadlineState{})
 }
 
 var _ run.Execution = (*deadlineExecution)(nil)

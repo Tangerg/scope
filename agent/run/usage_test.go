@@ -144,7 +144,7 @@ func assertUsageAtEveryCheckpoint(t *testing.T, log Log) {
 				t.Fatalf("record %d, process %v: live %+v, history %+v", entry.LSN, id, got, charges[id])
 			}
 			var snapshot ExecutionState
-			if !p.terminal.Valid() {
+			if p.ownsState() {
 				snapshot = controlValue(NewExecutionState("fixture", p.started.Input))
 			}
 			checkpoint.Processes = append(checkpoint.Processes, p.materialize(snapshot))

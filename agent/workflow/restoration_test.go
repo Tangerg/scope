@@ -104,8 +104,12 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition := mustDefinition(t, "test.map", stage, mustTransform(t, "keep", func(values []int) ([]int, error) { return values, nil }))
-	invalid, err := run.ParsePayload([]byte(`{"stage_index":0,"current_value":[1],"fanout":{"window":[null]}}`))
+	next, err := Map(MapConfig[int, int]{ID: "next", Child: run.ChildBinding{Program: leaf}, MaxItems: 4, WindowSize: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := mustDefinition(t, "test.map", stage, next)
+	invalid, err := run.ParsePayload([]byte(`{"stage_index":0,"fanout":{"window":[null]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,34 +117,51 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: missing}); !errors.Is(err, ErrInvalidExecutionState) {
+	first := testTurn(1)
+	request := first.EffectID(0).Position()
+	one, two := mustPayload(t, []int{1}), mustPayload(t, []int{1, 2})
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(one, missing, first.Process, request)); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("restored a window with a missing invocation", err)
 	}
-	first := testTurn(1)
-	request := first.EffectID(0)
+	pending := func() *fanoutProgress { return &fanoutProgress{Window: []child.Invocation{child.Pending()}} }
+	produced := pending()
+	produced.Input = one
+	for name, state := range map[string]executionState{"first Stage": {Fanout: pending()}, "later Stage": {StageIndex: 1, Fanout: produced}} {
+		encoded, err := state.snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(one, encoded, first.Process, request)); err != nil {
+			t.Fatalf("%s rejected its fan-out: %v", name, err)
+		}
+	}
+	misshapen := pending()
+	misshapen.Input = mustPayload(t, "bad")
 	for _, row := range []struct {
 		name  string
+		input run.Payload
 		state executionState
 	}{
-		{"past graph", executionState{StageIndex: 3, CurrentValue: mustPayload(t, []int{1})}},
-		{"later stage never started", executionState{StageIndex: 1, CurrentValue: mustPayload(t, []int{1})}},
-		{"completed repeats output", executionState{StageIndex: 2, CurrentValue: mustPayload(t, []int{1})}},
-		{"completed retains child", executionState{StageIndex: 2, CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}}},
-		{"wrong input schema", executionState{CurrentValue: mustPayload(t, "bad")}},
-		{"single child on map", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}}},
-		{"fanout wrong length", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending()}}}},
-		{"fanout missing second start", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(), child.Pending()}}}},
-		{"fanout invalid cursor", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending()}}}},
-		{"single child beside fan-out", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}, Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending()}}}},
-		{"fanout without a window", executionState{CurrentValue: mustPayload(t, []int{1}), Fanout: &fanoutProgress{}}},
-		{"fanout finished still active", executionState{CurrentValue: mustPayload(t, []int{1}), Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending()}}}},
+		{"past graph", one, executionState{StageIndex: 2, Fanout: produced}},
+		{"no child progress", one, executionState{}},
+		{"later Stage without child progress", one, executionState{StageIndex: 1}},
+		{"later Stage without its input", one, executionState{StageIndex: 1, Fanout: pending()}},
+		{"later Stage with a misshapen input", one, executionState{StageIndex: 1, Fanout: misshapen}},
+		{"first Stage repeats the process input", one, executionState{Fanout: produced}},
+		{"single child on map", one, executionState{Child: &singleChild{Invocation: child.Pending()}}},
+		{"single child beside fan-out", one, executionState{Child: &singleChild{Invocation: child.Pending()}, Fanout: pending()}},
+		{"fanout wrong length", two, executionState{Fanout: pending()}},
+		{"fanout missing second start", two, executionState{Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(), child.Pending()}}}},
+		{"fanout invalid cursor", two, executionState{Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending()}}}},
+		{"fanout without a window", one, executionState{Fanout: &fanoutProgress{}}},
+		{"fanout finished still active", one, executionState{Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending()}}}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			state, err := row.state.snapshot()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(state, first.Process, request.Position())); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(row.input, state, first.Process, request)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("state admitted or unclassified: %v", err)
 			}
 		})

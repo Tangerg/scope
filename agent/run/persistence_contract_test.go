@@ -378,8 +378,7 @@ func TestRecoveredLogCannotExceedItsAcceptedByteLimits(t *testing.T) {
 			started.Limits.MaxRecordBytes = NewQuota(1)
 		}
 		log.Entries[0].Record = started
-		state := controlValue(NewExecutionState("typed_fixture", started.Input))
-		log = integrityAppend(log, Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: state}}})
+		log = integrityAppend(log, Checkpoint{Processes: []ProcessCheckpoint{{Started: started}}})
 		if err := log.Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
 			t.Fatalf("accepted limits did not bound recovered history: %v", err)
 		}
@@ -442,7 +441,7 @@ func TestCheckpointWireRequiresRecoverableProcessMaterialization(t *testing.T) {
 	started := integrityInitialLog(t).Entries[0].Record.(Started)
 	for _, checkpoint := range []Checkpoint{
 		{},
-		{Processes: []ProcessCheckpoint{{Started: started}}},
+		{Processes: []ProcessCheckpoint{{Started: started, Progress: ProcessProgress{CommittedSteps: 1}}}},
 		{Processes: []ProcessCheckpoint{{State: controlValue(NewExecutionState("fixture", 0))}}},
 	} {
 		if _, _, err := EncodeRecord(checkpoint); !errors.Is(err, ErrInvalidLog) {

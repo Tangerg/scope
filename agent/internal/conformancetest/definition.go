@@ -55,20 +55,18 @@ func Run(t *testing.T, binding run.BindingConfig, config run.Config, input run.P
 	if err != nil || result.Termination().Status() != run.StatusCompleted {
 		t.Fatalf("result %s: %v", result.Termination().Status(), err)
 	}
-	cases := recorder.recordedCases()
-	if len(cases) == 0 {
-		t.Fatal("no runtime turns recorded")
-	}
+	first, cases := recorder.recorded()
 	for _, sample := range cases {
 		CheckRestoreCancellation(t, original, sample.Point)
 	}
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: original, Input: input, InitialTurn: cases[0].Turn, RestoredCases: cases})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: original, Input: input, InitialTurn: first, RestoredCases: cases})
 	return result
 }
 
 type recordingDefinition struct {
 	definition run.Definition
 	mu         sync.Mutex
+	first      run.Turn
 	cases      []runtest.ExecutionConformanceCase
 }
 
@@ -79,7 +77,7 @@ func (r *recordingDefinition) Start(input run.Payload) (run.Execution, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &recordingExecution{execution: execution, recorder: r}, nil
+	return &recordingExecution{input: input, execution: execution, recorder: r}, nil
 }
 
 func (r *recordingDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
@@ -87,7 +85,7 @@ func (r *recordingDefinition) Restore(ctx context.Context, point run.RestorePoin
 	if err != nil {
 		return nil, err
 	}
-	recorded := &recordingExecution{execution: execution, recorder: r}
+	recorded := &recordingExecution{input: point.Input, execution: execution, recorder: r}
 	for id := range point.Effects {
 		recorded.effects = append(recorded.effects, id.Position())
 	}
@@ -97,16 +95,21 @@ func (r *recordingDefinition) Restore(ctx context.Context, point run.RestorePoin
 func (r *recordingDefinition) record(point run.RestorePoint, turn run.Turn) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if turn.Step == 1 {
+		r.first = turn
+		return
+	}
 	r.cases = append(r.cases, runtest.ExecutionConformanceCase{Name: fmt.Sprintf("step_%d", turn.Step), Point: point, Turn: turn})
 }
 
-func (r *recordingDefinition) recordedCases() []runtest.ExecutionConformanceCase {
+func (r *recordingDefinition) recorded() (run.Turn, []runtest.ExecutionConformanceCase) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.cases)
+	return r.first, slices.Clone(r.cases)
 }
 
 type recordingExecution struct {
+	input     run.Payload
 	effects   []run.EffectPosition
 	execution run.Execution
 	recorder  *recordingDefinition
@@ -123,15 +126,18 @@ func (r *recordingExecution) Operand(effect run.EffectID) any {
 }
 
 func (r *recordingExecution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	state, err := r.execution.Snapshot()
-	if err != nil {
-		return run.Transition{}, err
+	var state run.ExecutionState
+	if turn.Step > 1 {
+		var err error
+		if state, err = r.execution.Snapshot(); err != nil {
+			return run.Transition{}, err
+		}
 	}
 	transition, err := r.execution.Step(ctx, turn)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	point := runtest.RestorePoint(state, turn.Process, r.effects...)
+	point := runtest.RestorePoint(r.input, state, turn.Process, r.effects...)
 	r.recorder.record(point, turn)
 	r.effects = runtest.UnconsumedEffects(point, turn, transition)
 	return transition, nil

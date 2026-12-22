@@ -21,11 +21,10 @@ func BenchmarkPlanningObservation(b *testing.B) {
 			outcome := planningValue(run.NewSettlement(run.SettlementStatusSucceeded, planningValue(run.EncodePayload(senseResult{WorldState: observed}))))
 			request := validationTurn(1).EffectID(0)
 			reply := validationTurn(2, run.Completion{Effect: request, Outcome: outcome})
-			instance := execution{definition: current}
-			input := planningValue(run.EncodePayload("work"))
+			instance := execution{definition: current, input: planningValue(run.EncodePayload("work"))}
 			b.ReportAllocs()
 			for b.Loop() {
-				instance.state = executionState{Input: input, Sense: &awaitedSense{effect: request}}
+				instance.state = executionState{Sense: &awaitedSense{effect: request}}
 				next, err := instance.Step(b.Context(), reply)
 				if err != nil || next.Kind() != run.TransitionKindComplete {
 					b.Fatalf("expected completed goal, got %v, %v", next.Kind(), err)

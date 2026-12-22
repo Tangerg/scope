@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -35,21 +36,22 @@ func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
 		{Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred},
 	}}))
 	d := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Offer admitted tools.", Tools: tools}))
-	current := mustValue(d.Start(mustValue(run.EncodePayload(searchHistory(1)))))
+	input := mustValue(run.EncodePayload(searchHistory(1)))
+	current := mustValue(d.Start(input))
 	if projections != 1 {
 		t.Fatalf("start projected one search %d times", projections)
 	}
+	first := testTurn(1)
+	advance(t, current, first.Step)
+	if offered := sentRequest(t, current, first.EffectID(0)).Tools; len(offered) != 2 || offered[1].Name != "hidden" {
+		t.Fatalf("missing tool after search: %v", offered)
+	}
 	snapshot := mustValue(current.Snapshot())
-	recovered := mustValue(d.Restore(t.Context(), run.RestorePoint{State: snapshot}))
+	recovered := mustValue(d.Restore(t.Context(), runtest.RestorePoint(input, snapshot, first.Process, first.EffectID(0).Position())))
 	if projections != 2 || !mustValue(recovered.Snapshot()).Payload().Equal(snapshot.Payload()) {
 		t.Fatalf("restore must rebuild the view once from the transcript, projections=%d", projections)
 	}
 	for _, strategy := range []run.Execution{current, recovered} {
-		first := testTurn(1)
-		_ = mustValue(strategy.Step(t.Context(), first))
-		if offered := sentRequest(t, strategy, first.EffectID(0)).Tools; len(offered) != 2 || offered[1].Name != "hidden" {
-			t.Fatalf("missing tool after search: %v", offered)
-		}
 		response := callResponse(requested("hidden", "follow-up"))
 		scheduled := advance(t, strategy, 2, run.Completion{Effect: first.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: response}).settlement())})
 		dispatch := mustValue(decodeEffect(scheduled.Effects()[0].Payload()))

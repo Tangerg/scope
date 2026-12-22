@@ -29,26 +29,25 @@ func (d definition) Descriptor() run.Descriptor { return d.descriptor }
 
 func (d definition) Start(p run.Payload) (run.Execution, error) {
 	text, err := p.Decode[string]()
-	return &execution{Text: text}, err
+	return &execution{text: text}, err
 }
 
 func (d definition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	v, err := point.State.Decode[execution](d.descriptor.Name())
-	return &v, err
+	if _, err := point.State.Decode[struct{}](d.descriptor.Name()); err != nil {
+		return nil, err
+	}
+	return d.Start(point.Input)
 }
 
-type execution struct {
-	Text  string `json:"text"`
-	Phase int    `json:"phase"`
-}
+type execution struct{ text string }
 
 func (e *execution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState("test.remote", e)
+	return run.NewExecutionState("test.remote", struct{}{})
 }
 
 func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
 	switch {
-	case e.Text == "ask" && e.Phase == 0:
+	case e.text == "ask" && turn.Step == 1:
 		schema, err := jsonschema.For[string]()
 		if err != nil {
 			return run.Transition{}, err
@@ -61,9 +60,8 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		if err != nil {
 			return run.Transition{}, err
 		}
-		e.Phase++
 		return run.Yield(0, nil, run.Wait{Key: key, Question: question, AnswerSchema: schema})
-	case e.Text == "ask":
+	case e.text == "ask":
 		if turn.Messages.Len() != 1 {
 			return run.Transition{}, errors.New("missing answer")
 		}
@@ -72,7 +70,7 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 			return run.Transition{}, run.ErrInvalidMessage
 		}
 		return run.Complete(1, answer.Payload())
-	case e.Text == "slow" && e.Phase == 0:
+	case e.text == "slow" && turn.Step == 1:
 		blocked, err := run.EncodePayload("blocked")
 		if err != nil {
 			return run.Transition{}, err
@@ -81,10 +79,9 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		if err != nil {
 			return run.Transition{}, err
 		}
-		e.Phase++
 		return run.Yield(0, []run.Effect{effect})
 	default:
-		payload, err := run.EncodePayload(e.Text)
+		payload, err := run.EncodePayload(e.text)
 		if err != nil {
 			return run.Transition{}, err
 		}

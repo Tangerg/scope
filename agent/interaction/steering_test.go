@@ -9,7 +9,6 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -44,7 +43,7 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 		if transition.Kind() != run.TransitionKindYield || transition.Consumed() != 1 || transition.EffectCount() != 0 {
 			t.Fatal("steering repeated a model effect")
 		}
-		execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(mustValue(execution.Snapshot()), testTurn(1).Process, testTurn(1).EffectID(0).Position())))
+		execution = mustValue(definition.Restore(t.Context(), statePoint(mustValue(execution.Snapshot()), testTurn(1).EffectID(0).Position())))
 	}
 	completion := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: finalResponse("candidate before steering")}).settlement())}
 	revised := advance(t, execution, 4, completion)
@@ -77,7 +76,7 @@ func TestRestoredModelConsumesSteeringOnBothSidesOfItsReceipt(t *testing.T) {
 	receipt := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: finalResponse("candidate")}).settlement())}
 	turn := testTurn(2)
 	turn.Messages = mustValue(run.NewInbox(first, receipt, last))
-	checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process}, State: mustValue(current.Snapshot()), Inbox: turn.Messages}
+	checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process, Input: testPayload()}, State: mustValue(current.Snapshot()), Inbox: turn.Messages}
 	current = mustValue(d.Restore(t.Context(), checkpoint.RestorePoint()))
 	next := mustValue(current.Step(t.Context(), turn))
 	if next.Consumed() != 3 || next.EffectCount() != 1 {
@@ -108,7 +107,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	}
 	correction := steer(t, "correction")
 	advance(t, execution, 3, correction)
-	execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(mustValue(execution.Snapshot()), testTurn(1).Process, testTurn(1).EffectID(0).Position())))
+	execution = mustValue(definition.Restore(t.Context(), statePoint(mustValue(execution.Snapshot()), testTurn(1).EffectID(0).Position())))
 	stale := mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}}).settlement())
 	revised := advance(t, execution, 4, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: stale})
 	if mustValue(decodeEffect(revised.Effects()[0].Payload())).Preparation == nil {
@@ -131,7 +130,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 		{preparedRecord{}, offered},
 		{preparedRecord{Context: &messageChange{Keep: 4, Messages: []chat.Message{retrieved}}}, append(slices.Clone(offered), retrieved)},
 	} {
-		execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(pending, testTurn(1).Process, testTurn(4).EffectID(0).Position())))
+		execution = mustValue(definition.Restore(t.Context(), statePoint(pending, testTurn(4).EffectID(0).Position())))
 		prepared := mustValue((resultEnvelope{Prepared: &test.change}).settlement())
 		transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 		model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall
@@ -251,7 +250,7 @@ func TestSteeringDuringToolInputWaitSurvivesRecoveryAndRevisesDirectOutput(t *te
 					if process.Started.Process != handle.ID() || !process.State.Valid() {
 						continue
 					}
-					state := mustValue(process.State.Payload().Decode[executionState]())
+					state := mustValue(process.State.Payload().Decode[executionRecord]())
 					if state.PendingSteer != nil {
 						return true
 					}

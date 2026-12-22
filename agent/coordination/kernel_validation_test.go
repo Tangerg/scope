@@ -36,8 +36,8 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	schema := require(jsonschema.For[string]())
 	program := require(Compile[string, string](conformancetest.Compiler(t), Config{Name: "test.gate", Description: "Ask once.", Policy: InputGate{RequestSchema: schema, AnswerSchema: schema}}))
 	definition := program.Definition()
-	execution := require(definition.Start(require(run.EncodePayload("question"))))
-	initial := require(execution.Snapshot())
+	question := require(run.EncodePayload("question"))
+	execution := require(definition.Start(question))
 	key := require(run.ParseWaitKey(inputGateWaitKey))
 	answer := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Wait: key, Payload: require(run.EncodePayload("yes"))}))
 	if transition, err := execution.Step(t.Context(), turn(1, answer)); transition.Valid() || !errors.Is(err, ErrInvalidProtocol) {
@@ -48,19 +48,15 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	if _, err := execution.Step(ctx, turn(1)); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled gate advanced", err)
 	}
-	if after := require(execution.Snapshot()); !initial.Payload().Equal(after.Payload()) {
-		t.Fatal("rejected initial turn changed the request")
+	if waits := require(execution.Step(t.Context(), turn(1))).Waits(); len(waits) != 1 || !waits[0].Question.Equal(question) {
+		t.Fatal("rejected initial turn changed the request", waits)
 	}
-	require(execution.Step(t.Context(), turn(1)))
-	waiting := require(execution.Snapshot())
+	waiting := runtest.RestorePoint(question, require(execution.Snapshot()), turn(1).Process)
 	wrong := require(run.NewSignal(run.SignalConfig{ID: answer.ID(), Wait: require(run.ParseWaitKey("other")), Payload: answer.Payload()}))
 	for _, messages := range [][]run.Message{nil, {wrong}, {answer, answer}, {run.Completion{Effect: turn(1).EffectID(0), Outcome: settled("yes")}}} {
-		restored := require(definition.Restore(t.Context(), run.RestorePoint{State: waiting}))
+		restored := require(definition.Restore(t.Context(), waiting))
 		if transition, err := restored.Step(t.Context(), turn(2, messages...)); transition.Valid() || !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("unaddressed answer advanced the gate: %v, %v", transition, err)
-		}
-		if after := require(restored.Snapshot()); !waiting.Payload().Equal(after.Payload()) {
-			t.Fatal("rejected answer changed the published wait")
 		}
 	}
 	completed := require(execution.Step(t.Context(), turn(2, answer)))
@@ -68,10 +64,11 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	if !present || !output.Equal(answer.Payload()) {
 		t.Fatal("completion changed the admitted answer")
 	}
-	conformancetest.CheckRestoreCancellation(t, definition, run.RestorePoint{State: waiting})
-	for _, raw := range []string{`null`, `{"request":42}`, `{"phase":"unknown"}`, `{"phase":"waiting","request":42}`, `{"phase":"completed","request":"question"}`} {
-		state := require(run.NewExecutionState(inputGateStateKind, require(run.ParsePayload([]byte(raw)))))
-		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: state}); !errors.Is(err, ErrInvalidExecutionState) {
+	conformancetest.CheckRestoreCancellation(t, definition, waiting)
+	for _, raw := range []string{`null`, `"waiting"`, `{"request":"question"}`} {
+		point := waiting
+		point.State = require(run.NewExecutionState(inputGateStateKind, require(run.ParsePayload([]byte(raw)))))
+		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("invalid gate state lost its owning classification: %s, %v", raw, err)
 		}
 	}
@@ -86,8 +83,8 @@ func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
 			t.Fatalf("invalid deadline accepted: %v", value)
 		}
 	}
-	execution := require(definition.Start(require(run.EncodePayload(deadline))))
-	initial := require(execution.Snapshot())
+	input := require(run.EncodePayload(deadline))
+	execution := require(definition.Start(input))
 	external := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("external")), Payload: require(run.EncodePayload("unexpected"))}))
 	if _, err := execution.Step(t.Context(), turn(1, external)); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("deadline accepted external input", err)
@@ -97,29 +94,21 @@ func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
 	if _, err := execution.Step(ctx, turn(1)); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled timer preparation advanced", err)
 	}
-	if after := require(execution.Snapshot()); !initial.Payload().Equal(after.Payload()) {
-		t.Fatal("rejected preparation changed the deadline")
-	}
 	first := require(execution.Step(t.Context(), turn(1)))
 	if first.EffectCount() != 1 || first.Kind() != run.TransitionKindYield {
 		t.Fatal("deadline did not prepare one timer")
 	}
-	waiting := runtest.RestorePoint(require(execution.Snapshot()), turn(1).Process, turn(1).EffectID(0).Position())
-	if !initial.Payload().Equal(waiting.State.Payload()) {
-		t.Fatal("timer identity leaked into deadline snapshot")
-	}
-	for _, effects := range [][]run.EffectPosition{{turn(2).EffectID(0).Position()}, {turn(1).EffectID(1).Position()}, {turn(1).EffectID(0).Position(), turn(1).EffectID(1).Position()}} {
-		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(waiting.State, turn(1).Process, effects...)); !errors.Is(err, ErrInvalidExecutionState) {
+	waiting := runtest.RestorePoint(input, require(execution.Snapshot()), turn(1).Process, turn(1).EffectID(0).Position())
+	for _, effects := range [][]run.EffectPosition{nil, {turn(2).EffectID(0).Position()}, {turn(1).EffectID(1).Position()}, {turn(1).EffectID(0).Position(), turn(1).EffectID(1).Position()}} {
+		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, waiting.State, turn(1).Process, effects...)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("invalid timer identity %v: %v", effects, err)
 		}
 	}
 	conformancetest.CheckRestoreCancellation(t, definition, waiting)
-	for _, raw := range []string{
-		`{}`, `{"timer":{}}`, `{"deadline":"2027-01-02T03:04:05Z","phase":"ready"}`,
-		`{"deadline":"2027-01-02T03:04:05Z","timer":"coordination-test/1/1"}`,
-	} {
-		state := require(run.NewExecutionState(deadlineStateKind, require(run.ParsePayload([]byte(raw)))))
-		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: state}); !errors.Is(err, ErrInvalidExecutionState) {
+	for _, raw := range []string{`null`, `{"deadline":"2027-01-02T03:04:05Z"}`, `{"timer":"coordination-test/1/1"}`} {
+		point := waiting
+		point.State = require(run.NewExecutionState(deadlineStateKind, require(run.ParsePayload([]byte(raw)))))
+		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("invalid deadline state admitted: %s, %v", raw, err)
 		}
 	}
@@ -143,10 +132,6 @@ func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
 	output, ok := completed.Output()
 	if !ok || !require(output.Decode[time.Time]()).Equal(deadline) {
 		t.Fatal("timer completion changed its absolute deadline")
-	}
-	done := require(definition.Restore(t.Context(), run.RestorePoint{State: require(restored.Snapshot())}))
-	if _, err := done.Step(t.Context(), turn(3)); !errors.Is(err, ErrInvalidProtocol) {
-		t.Fatal("completed deadline restarted", err)
 	}
 }
 
@@ -185,24 +170,31 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 			t.Fatalf("invalid competition candidates: %v", err)
 		}
 	}
-	execution := require(definition.Start(require(run.EncodePayload([]run.ChildSpec{a, b}))))
-	initial := require(execution.Snapshot())
-	conformancetest.CheckRestoreCancellation(t, definition, run.RestorePoint{State: initial})
-	missing := require(run.ParsePayload([]byte(`{"calls":[{"key":"a","invocation":null},{"key":"b","invocation":null}]}`)))
-	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: require(run.NewExecutionState(firstSuccessStateKind, missing))}); !errors.Is(err, ErrInvalidExecutionState) {
+	input := require(run.EncodePayload([]run.ChildSpec{a, b}))
+	starts := []run.EffectPosition{turn(1).EffectID(0).Position(), turn(1).EffectID(1).Position()}
+	execution := require(definition.Start(input))
+	require(execution.Step(t.Context(), turn(1)))
+	conformancetest.CheckRestoreCancellation(t, definition, runtest.RestorePoint(input, require(execution.Snapshot()), turn(1).Process, starts...))
+	missing := require(run.ParsePayload([]byte(`{"calls":[null,null]}`)))
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, require(run.NewExecutionState(firstSuccessStateKind, missing)), turn(1).Process, starts...)); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("competition restored candidates without obligations", err)
 	}
-	for _, state := range []firstSuccessState{
-		{Proposals: []run.ChildSpec{a, a}},
-		{Proposals: []run.ChildSpec{a, b}, Calls: []candidateCall{{Key: a.Key, Invocation: child.Pending()}}},
-		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Pending()}, {Key: a.Key, Invocation: child.Pending()}}},
-		{Proposals: []run.ChildSpec{a, b}, Winner: new(uint32(0))},
-		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Exited(ended(1))}}, Winner: new(uint32(0))},
-		{Calls: []candidateCall{{Key: b.Key, Invocation: child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.rejected", "start refused")))}}},
+	rejection := child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.rejected", "start refused")))
+	for _, sample := range []struct {
+		name    string
+		state   firstSuccessState
+		effects []run.EffectPosition
+	}{
+		{"no calls", firstSuccessState{Calls: []child.Invocation{}}, nil},
+		{"fewer calls than candidates", firstSuccessState{Calls: []child.Invocation{child.Pending()}}, starts[:1]},
+		{"more calls than candidates", firstSuccessState{Calls: []child.Invocation{child.Pending(), child.Pending(), rejection}}, starts},
+		{"winner outside the candidates", firstSuccessState{Calls: []child.Invocation{child.Exited(ended(1)), child.Running(require(turn(1).Process.Child(b.Key)))}, Winner: new(uint32(2))}, nil},
+		{"drained with a winner", firstSuccessState{Calls: []child.Invocation{child.Exited(ended(1)), rejection}, Winner: new(uint32(0))}, nil},
+		{"drained without a winner", firstSuccessState{Calls: []child.Invocation{rejection, rejection}}, nil},
 	} {
-		encoded := require(run.NewExecutionState(firstSuccessStateKind, state))
-		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: encoded}); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatalf("contradictory competition state admitted: %+v, %v", state, err)
+		state := require(run.NewExecutionState(firstSuccessStateKind, sample.state))
+		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, state, turn(1).Process, sample.effects...)); !errors.Is(err, ErrInvalidExecutionState) {
+			t.Errorf("%s: %v", sample.name, err)
 		}
 	}
 }
@@ -270,7 +262,8 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 		children = append(children, require(turn(1).Process.Child(key)))
 	}
 	definition := program.Definition()
-	execution := require(definition.Start(require(run.EncodePayload(specs))))
+	input := require(run.EncodePayload(specs))
+	execution := require(definition.Start(input))
 	require(execution.Step(t.Context(), turn(1)))
 	require(execution.Step(t.Context(), turn(2,
 		run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(children[0])},
@@ -287,7 +280,7 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 	if !slices.Equal(judged, []string{"a"}) {
 		t.Fatal("selection lost an exit delivered before admission", judged)
 	}
-	execution = require(definition.Restore(t.Context(), runtest.RestorePoint(require(execution.Snapshot()), turn(1).Process)))
+	execution = require(definition.Restore(t.Context(), runtest.RestorePoint(input, require(execution.Snapshot()), turn(1).Process)))
 	judged = nil
 	cancel := require(execution.Step(t.Context(), turn(4,
 		run.Exit{Child: children[2], Termination: ended("arrived first")},
@@ -319,20 +312,22 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 	processA := require(turn(1).Process.Child(a.Key))
 	processB := require(turn(1).Process.Child(b.Key))
 	termination := ended("winner")
-	calls := func(left, right child.Invocation) []candidateCall {
-		return []candidateCall{{Key: a.Key, Invocation: left}, {Key: b.Key, Invocation: right}}
-	}
+	calls := func(invocations ...child.Invocation) []child.Invocation { return invocations }
+	pair := require(run.EncodePayload([]run.ChildSpec{a, b}))
+	c := a
+	c.Key = require(run.ParseChildKey("rejected"))
+	triple := require(run.EncodePayload([]run.ChildSpec{a, b, c}))
 	rejection := child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.declined", "no grant")))
 	launch := firstSuccessState{Calls: calls(child.Pending(), child.Pending())}
 	wire := require(run.NewExecutionState(firstSuccessStateKind, launch))
 	first, second := turn(1).EffectID(0).Position(), turn(1).EffectID(1).Position()
 	for _, positions := range [][]run.EffectPosition{nil, {first}, {first, {Step: 1, Index: 2}}, {first, {Step: 2, Index: 1}}, {{Step: 2}, {Step: 2, Index: 1}}} {
-		if _, err := program.Definition().Restore(t.Context(), runtest.RestorePoint(wire, turn(1).Process, positions...)); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := program.Definition().Restore(t.Context(), runtest.RestorePoint(pair, wire, turn(1).Process, positions...)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Errorf("restored invalid launch %v: %v", positions, err)
 		}
 	}
 	for _, process := range []run.ProcessID{processB, require(run.ParseProcessID("parent/a")), require(run.ParseProcessID("coordination-test/foreign"))} {
-		execution := require(program.Definition().Restore(t.Context(), runtest.RestorePoint(wire, turn(1).Process, second, first)))
+		execution := require(program.Definition().Restore(t.Context(), runtest.RestorePoint(pair, wire, turn(1).Process, second, first)))
 		if _, err := execution.Step(t.Context(), turn(2, run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(process)})); !errors.Is(err, child.ErrInvalidMessage) {
 			t.Errorf("candidate accepted wrong start %v: %v", process, err)
 		}
@@ -340,22 +335,23 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 	validWinner := firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0))}
 	for _, sample := range []struct {
 		name    string
+		input   run.Payload
 		state   firstSuccessState
 		effects []run.EffectPosition
 	}{
-		{"winner before admission", firstSuccessState{Calls: calls(child.Exited(termination), child.Pending()), Winner: new(uint32(0))}, []run.EffectPosition{second}},
-		{"a rejected start cannot fill a settled gap", firstSuccessState{
-			Calls:  append(calls(child.Exited(termination), child.Running(processB)), candidateCall{Key: require(run.ParseChildKey("rejected")), Invocation: rejection}),
+		{"winner before admission", pair, firstSuccessState{Calls: calls(child.Exited(termination), child.Pending()), Winner: new(uint32(0))}, []run.EffectPosition{second}},
+		{"a rejected start cannot fill a settled gap", triple, firstSuccessState{
+			Calls:  calls(child.Exited(termination), child.Running(processB), rejection),
 			Winner: new(uint32(0)),
 		}, []run.EffectPosition{turn(2).EffectID(1).Position()}},
-		{"cancel a rejected start", firstSuccessState{Calls: calls(child.Exited(termination), rejection), Winner: new(uint32(0))}, []run.EffectPosition{turn(2).EffectID(0).Position()}},
-		{"cancellation without winner", firstSuccessState{Calls: calls(child.Running(processA), child.Running(processB))}, []run.EffectPosition{turn(2).EffectID(0).Position()}},
-		{"cancellation outside loser range", validWinner, []run.EffectPosition{turn(2).EffectID(1).Position()}},
-		{"too many cancellations", validWinner, []run.EffectPosition{turn(2).EffectID(0).Position(), turn(2).EffectID(1).Position()}},
+		{"cancel a rejected start", pair, firstSuccessState{Calls: calls(child.Exited(termination), rejection), Winner: new(uint32(0))}, []run.EffectPosition{turn(2).EffectID(0).Position()}},
+		{"cancellation without winner", pair, firstSuccessState{Calls: calls(child.Running(processA), child.Running(processB))}, []run.EffectPosition{turn(2).EffectID(0).Position()}},
+		{"cancellation outside loser range", pair, validWinner, []run.EffectPosition{turn(2).EffectID(1).Position()}},
+		{"too many cancellations", pair, validWinner, []run.EffectPosition{turn(2).EffectID(0).Position(), turn(2).EffectID(1).Position()}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			state := require(run.NewExecutionState(firstSuccessStateKind, sample.state))
-			point := runtest.RestorePoint(state, turn(1).Process, sample.effects...)
+			point := runtest.RestorePoint(sample.input, state, turn(1).Process, sample.effects...)
 			if _, err := program.Definition().Restore(t.Context(), point); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored impossible cancellation: %v", err)
 			}
@@ -382,7 +378,8 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	processA := require(turn(1).Process.Child(a.Key))
 	processB := require(turn(1).Process.Child(b.Key))
 	processC := require(turn(1).Process.Child(c.Key))
-	execution := require(definition.Start(require(run.EncodePayload([]run.ChildSpec{a, b, c}))))
+	input := require(run.EncodePayload([]run.ChildSpec{a, b, c}))
+	execution := require(definition.Start(input))
 	require(execution.Step(t.Context(), turn(1)))
 	require(execution.Step(t.Context(), turn(2,
 		run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(processA)},
@@ -394,13 +391,13 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	if bytes.Contains(won.Payload().JSON(), []byte("cancellations")) {
 		t.Fatal("strategy snapshot duplicated outstanding cancellation receipts")
 	}
-	wonPoint := runtest.RestorePoint(won, turn(1).Process, turn(2).EffectID(0).Position(), turn(2).EffectID(1).Position())
+	wonPoint := runtest.RestorePoint(input, won, turn(1).Process, turn(2).EffectID(0).Position(), turn(2).EffectID(1).Position())
 	for _, ids := range [][]run.EffectPosition{
 		{turn(1).EffectID(0).Position()},
 		{turn(2).EffectID(2).Position()},
 		{turn(2).EffectID(0).Position(), turn(3).EffectID(1).Position()},
 	} {
-		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(won, turn(1).Process, ids...)); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, won, turn(1).Process, ids...)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Errorf("accepted impossible cancellation receipts %v: %v", ids, err)
 		}
 	}
@@ -416,7 +413,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 			}
 			saved := require(partial.Snapshot())
 			other := 1 - first
-			savedPoint := runtest.RestorePoint(saved, turn(1).Process, receipt(other).Effect.Position())
+			savedPoint := runtest.RestorePoint(input, saved, turn(1).Process, receipt(other).Effect.Position())
 			stale := receipt(other)
 			stale.Effect.Step++
 			foreign := receipt(other)
@@ -434,7 +431,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 			if waiting.Kind() != run.TransitionKindYield {
 				t.Fatal("exits settled a cancellation receipt")
 			}
-			restored = require(definition.Restore(t.Context(), runtest.RestorePoint(require(restored.Snapshot()), turn(1).Process, receipt(other).Effect.Position())))
+			restored = require(definition.Restore(t.Context(), runtest.RestorePoint(input, require(restored.Snapshot()), turn(1).Process, receipt(other).Effect.Position())))
 			finished := require(restored.Step(t.Context(), turn(5, receipt(other))))
 			payload, ok := finished.Output()
 			if !ok {
@@ -458,7 +455,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 			t.Fatal("competition finished before the last exit")
 		}
 		snapshot := require(restored.Snapshot())
-		resumed := require(definition.Restore(t.Context(), runtest.RestorePoint(snapshot, turn(1).Process)))
+		resumed := require(definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, turn(1).Process)))
 		transition := require(resumed.Step(t.Context(), turn(4, run.Exit{Child: processC, Termination: ended(-1)})))
 		output, ok := transition.Output()
 		if !ok {
@@ -478,13 +475,13 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	}{
 		{"declined winner", func(s *firstSuccessState) { s.Winner = new(uint32(0)) }},
 		{"missing winner", func(s *firstSuccessState) { s.Winner = nil }},
-		{"undecodable winning result", func(s *firstSuccessState) { s.Calls[1].Invocation = child.Exited(ended("invalid")) }},
+		{"undecodable winning result", func(s *firstSuccessState) { s.Calls[1] = child.Exited(ended("invalid")) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := state
 			s.Calls = slices.Clone(s.Calls)
 			test.mutate(&s)
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(require(run.NewExecutionState(firstSuccessStateKind, s)), turn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, require(run.NewExecutionState(firstSuccessStateKind, s)), turn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("competition accepted a state inconsistent with its predicate: %v", err)
 			}
 		})

@@ -185,8 +185,7 @@ func TestRecoveryRejectsUnaddressedSignalsOutsideProgramContractBeforeActivation
 			log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: started.At})
 			if checkpointed {
 				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
-					Started: started, State: controlValue(NewExecutionState("fixture", started.Input)),
-					Inbox: controlValue(NewInbox(signal)),
+					Started: started, Inbox: controlValue(NewInbox(signal)),
 				}}}
 				log.Entries = []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}
 			}

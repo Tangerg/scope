@@ -413,7 +413,7 @@ func storeCheckpoint(t *testing.T, batch run.Batch) run.Checkpoint {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: batch.Entries()[0].Record.(run.Started), State: state}}}
+	return run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: batch.Entries()[0].Record.(run.Started), State: state, Progress: run.ProcessProgress{CommittedSteps: 1}}}}
 }
 
 func storeSignalBatch(t *testing.T, root run.ProcessID, epoch run.Epoch, after run.LSN, id, value string) run.Batch {
@@ -517,12 +517,7 @@ func (s *storeDefinition) Start(input run.Payload) (run.Execution, error) {
 }
 
 func (s *storeDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	value, err := point.State.Decode[string](storeFixtureKind)
-	if err != nil {
-		return nil, err
-	}
-	input, err := run.EncodePayload(value)
-	return &storeExecution{input: input}, err
+	return s.Start(point.Input)
 }
 
 type storeExecution struct{ input run.Payload }
@@ -532,5 +527,5 @@ func (s *storeExecution) Step(_ context.Context, turn run.Turn) (run.Transition,
 }
 
 func (s *storeExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(storeFixtureKind, s.input)
+	return run.NewExecutionState(storeFixtureKind, struct{}{})
 }

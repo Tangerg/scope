@@ -557,3 +557,60 @@ func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 		t.Fatal("failed restoration acquired a writer or changed history")
 	}
 }
+
+// resumeDefinition reports how recovery created its Execution.
+type resumeDefinition struct {
+	descriptor Descriptor
+	origins    chan string
+}
+
+func (r *resumeDefinition) Descriptor() Descriptor { return r.descriptor }
+
+func (r *resumeDefinition) Start(input Payload) (Execution, error) {
+	r.origins <- "start " + string(input.JSON())
+	return r.execution(input), nil
+}
+
+func (r *resumeDefinition) Restore(_ context.Context, point RestorePoint) (Execution, error) {
+	r.origins <- "restore " + string(point.Input.JSON())
+	return r.execution(point.Input), nil
+}
+
+func (*resumeDefinition) execution(input Payload) Execution {
+	return &boundaryExecution{step: func(context.Context, Turn) (Transition, error) { return Complete(0, input) }}
+}
+
+func TestRecoveryStartsAProcessThatNeverSteppedAndRestoresOneThatDid(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		progress ProcessProgress
+		state    ExecutionState
+		want     string
+	}{
+		{name: "unstarted", want: "start 42"},
+		{name: "stepped", progress: ProcessProgress{CommittedSteps: 1}, state: controlValue(NewExecutionState("test.boundary", 0)), want: "restore 42"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := NewMemoryStore()
+			runtime := kernelRuntime(t, Config{Store: store})
+			definition := &resumeDefinition{descriptor: kernelDescriptor(t, "test.resume"), origins: make(chan string, 4)}
+			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+			started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: controlValue(EncodePayload(42)), Limits: DefaultTreeLimits(), At: recordedNow()}
+			records := []Record{started, Activated{}}
+			if test.progress.CommittedSteps != 0 {
+				records = append(records, Stepped{Process: started.Process, Step: 1, Transition: controlValue(Continue(0)), At: started.At})
+			}
+			records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{Started: started, Progress: test.progress, State: test.state}}})
+			if err := store.Append(t.Context(), controlValue(NewBatch(started.Process, 0, 0, records...))); err != nil {
+				t.Fatal(err)
+			}
+			handle := controlValue(runtime.Recover(t.Context(), program, started.Process))
+			if output := controlValue(controlValue(handle.Await(t.Context())).Output()); output != 42 {
+				t.Fatalf("recovered output = %d", output)
+			}
+			if got := <-definition.origins; got != test.want || len(definition.origins) != 0 {
+				t.Fatalf("recovery used %q, want only %q", got, test.want)
+			}
+		})
+	}
+}

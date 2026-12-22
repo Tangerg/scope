@@ -33,6 +33,7 @@ type DefinitionConformanceConfig struct {
 	RejectedCases  []RejectedStepConformanceCase
 }
 
+// ExecutionConformanceCase continues a process that has committed a Step.
 type ExecutionConformanceCase struct {
 	Name           string
 	Point          run.RestorePoint
@@ -41,7 +42,8 @@ type ExecutionConformanceCase struct {
 }
 
 // RejectedStepConformanceCase requires a stable domain classification instead
-// of the generic execution.step.failed fallback.
+// of the generic execution.step.failed fallback. A Point without State rejects
+// the first Step of a process started with its Input.
 type RejectedStepConformanceCase struct {
 	Name  string
 	Point run.RestorePoint
@@ -53,7 +55,8 @@ type RejectedStepConformanceCase struct {
 
 // RunDefinitionConformance verifies descriptor stability, concurrent Start
 // isolation, exact Snapshot/Restore, byte-equivalent Step results, and stable
-// rejection classifications for the supplied representative cases.
+// rejection classifications for the supplied representative cases. Like the
+// Runtime, it takes the first Snapshot after a committed Step.
 //
 // All configured turns are validated before the Definition runs. Restore and
 // Step inherit the test context; each Step receives a child context canceled
@@ -105,8 +108,11 @@ func (d DefinitionConformanceConfig) Validate() error {
 	}
 	restored := conformanceCaseNames{kind: "restored"}
 	for index, sample := range d.RestoredCases {
-		if err := restored.claim(index, sample.Name, sample.Point.State); err != nil {
+		if err := restored.claim(index, sample.Name); err != nil {
 			return err
+		}
+		if !sample.Point.State.Valid() {
+			return fmt.Errorf("runtest: Definition conformance restored case %q has an invalid state", sample.Name)
 		}
 		if err := validateConformanceTurns(sample.Turn, sample.FollowingTurns...); err != nil {
 			return fmt.Errorf("runtest: Definition conformance restored case %q Turn: %w", sample.Name, err)
@@ -114,8 +120,11 @@ func (d DefinitionConformanceConfig) Validate() error {
 	}
 	rejected := conformanceCaseNames{kind: "rejected"}
 	for index, sample := range d.RejectedCases {
-		if err := rejected.claim(index, sample.Name, sample.Point.State); err != nil {
+		if err := rejected.claim(index, sample.Name); err != nil {
 			return err
+		}
+		if !sample.Point.State.Valid() && !sample.Point.Input.Valid() {
+			return fmt.Errorf("runtest: Definition conformance rejected case %q has neither state nor input", sample.Name)
 		}
 		if err := validateConformanceTurns(sample.Turn); err != nil {
 			return fmt.Errorf("runtest: Definition conformance rejected case %q Turn: %w", sample.Name, err)
@@ -132,7 +141,7 @@ type conformanceCaseNames struct {
 	names map[string]struct{}
 }
 
-func (c *conformanceCaseNames) claim(index int, name string, state run.ExecutionState) error {
+func (c *conformanceCaseNames) claim(index int, name string) error {
 	if name == "" || strings.TrimSpace(name) != name {
 		return fmt.Errorf("runtest: Definition conformance %s case %d has an invalid name", c.kind, index)
 	}
@@ -143,13 +152,10 @@ func (c *conformanceCaseNames) claim(index int, name string, state run.Execution
 		c.names = make(map[string]struct{})
 	}
 	c.names[name] = struct{}{}
-	if !state.Valid() {
-		return fmt.Errorf("runtest: Definition conformance %s case %q has an invalid state", c.kind, name)
-	}
 	return nil
 }
 
-// verifyRejectedStep restores a fresh Execution per attempt because a failed
+// verifyRejectedStep opens a fresh Execution per attempt because a failed
 // Step discards its instance. Repeating the attempt proves the classification
 // is a function of the captured state and input rather than of one instance.
 func verifyRejectedStep(
@@ -158,7 +164,7 @@ func verifyRejectedStep(
 	sample RejectedStepConformanceCase,
 ) error {
 	for attempt := range 2 {
-		execution, err := callRestore(ctx, definition, sample.Point)
+		execution, err := openExecution(ctx, definition, sample.Point)
 		if err != nil {
 			return err
 		}
@@ -246,7 +252,7 @@ func verifyFreshExecutions(ctx context.Context, config DefinitionConformanceConf
 		config.Definition,
 		executions[0],
 		executions[1],
-		run.RestorePoint{}, config.InitialTurn, config.FollowingTurns...,
+		run.RestorePoint{Input: checked}, config.InitialTurn, config.FollowingTurns...,
 	); pairErr != nil {
 		return pairErr
 	}
@@ -264,22 +270,18 @@ func verifyRestoredExecutions(
 	definition run.Definition,
 	sample ExecutionConformanceCase,
 ) error {
-	left, err := callRestore(ctx, definition, sample.Point)
-	if err != nil {
-		return err
+	var pair [2]run.Execution
+	for index := range pair {
+		execution, err := callRestore(ctx, definition, sample.Point)
+		if err != nil {
+			return err
+		}
+		if err := requireState("restored state", sample.Point.State, execution); err != nil {
+			return err
+		}
+		pair[index] = execution
 	}
-	right, err := callRestore(ctx, definition, sample.Point)
-	if err != nil {
-		return err
-	}
-	leftState, err := callSnapshot(left)
-	if err != nil {
-		return err
-	}
-	if err := requireEquivalent("restored state", sample.Point.State, leftState); err != nil {
-		return err
-	}
-	return verifyExecutionPair(ctx, definition, left, right, sample.Point, sample.Turn, sample.FollowingTurns...)
+	return verifyExecutionPair(ctx, definition, pair[0], pair[1], sample.Point, sample.Turn, sample.FollowingTurns...)
 }
 
 func verifyExecutionPair(ctx context.Context, definition run.Definition, left, right run.Execution, point run.RestorePoint, turn run.Turn, following ...run.Turn) error {
@@ -310,53 +312,43 @@ func verifyExecutionStep(
 	if lo.IsNil(left) || lo.IsNil(right) {
 		return false, errors.New("runtest: Definition returned a nil Execution")
 	}
-	leftBefore, rightBefore, err := snapshotEquivalentPair("initial Execution state", left, right)
+	recovered, err := openExecution(ctx, definition, *point)
 	if err != nil {
 		return false, err
 	}
-	point.State = leftBefore
-	if restoreErr := verifyExactRestore(ctx, definition, *point); restoreErr != nil {
-		return false, restoreErr
+	transition, state, err := stepIsolatedPair(ctx, left, right, turn)
+	if err != nil {
+		return false, err
 	}
-
+	recoveredTransition, err := callStep(ctx, recovered, turn)
+	if err != nil {
+		return false, err
+	}
+	if checkErr := requireEquivalent("original versus recovered Step Transition", transition, recoveredTransition); checkErr != nil {
+		return false, checkErr
+	}
+	if ends(transition) {
+		return true, nil
+	}
+	if checkErr := requireState("original versus recovered resulting state", state, recovered); checkErr != nil {
+		return false, checkErr
+	}
+	*point = RestorePoint(point.Input, state, turn.Process, UnconsumedEffects(*point, turn, transition)...)
 	restored, err := callRestore(ctx, definition, *point)
 	if err != nil {
 		return false, err
 	}
-	leftTransition, err := stepIsolatedPair(ctx, left, right, rightBefore, turn)
-	if err != nil {
-		return false, err
-	}
-	restoredTransition, err := callStep(ctx, restored, turn)
-	if err != nil {
-		return false, err
-	}
-	if checkErr := requireEquivalent("original versus restored Step Transition", leftTransition, restoredTransition); checkErr != nil {
-		return false, checkErr
-	}
-	if kind := leftTransition.Kind(); kind == run.TransitionKindComplete || kind == run.TransitionKindFail {
-		return true, nil
-	}
+	return false, requireState("Snapshot/Restore state", state, restored)
+}
 
-	leftAfter, _, err := snapshotEquivalentPair("original versus restored resulting state", left, restored)
-	if err != nil {
-		return false, err
-	}
-	rightAfter, err := callSnapshot(right)
-	if err != nil {
-		return false, err
-	}
-	if checkErr := requireEquivalent("resulting Execution state", leftAfter, rightAfter); checkErr != nil {
-		return false, checkErr
-	}
-	*point = RestorePoint(leftAfter, turn.Process, UnconsumedEffects(*point, turn, leftTransition)...)
-	return false, verifyExactRestore(ctx, definition, *point)
+func ends(transition run.Transition) bool {
+	return transition.Kind() == run.TransitionKindComplete || transition.Kind() == run.TransitionKindFail
 }
 
 // RestorePoint supplies the kernel side of a hand-written conformance case.
 // All outstanding positions belong to process, including queued completions.
-func RestorePoint(state run.ExecutionState, process run.ProcessID, effects ...run.EffectPosition) run.RestorePoint {
-	checkpoint := run.ProcessCheckpoint{State: state, Started: run.Started{Process: process}}
+func RestorePoint(input run.Payload, state run.ExecutionState, process run.ProcessID, effects ...run.EffectPosition) run.RestorePoint {
+	checkpoint := run.ProcessCheckpoint{State: state, Started: run.Started{Process: process, Input: input}}
 	checkpoint.Pending = make([]run.PendingCheckpoint, len(effects))
 	for index, position := range effects {
 		checkpoint.Pending[index].Position = position
@@ -388,48 +380,51 @@ func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Tr
 	return remaining
 }
 
-// stepIsolatedPair steps left before right so a Step that mutates state shared
-// with its sibling is visible in right's snapshot before right runs.
-func stepIsolatedPair(
-	ctx context.Context,
-	left, right run.Execution,
-	rightBefore run.ExecutionState,
-	turn run.Turn,
-) (run.Transition, error) {
-	leftTransition, err := callValidStep(ctx, left, turn)
+// stepIsolatedPair steps right after left has settled into its resulting state,
+// so a Step that mutates state shared with its sibling changes left again.
+func stepIsolatedPair(ctx context.Context, left, right run.Execution, turn run.Turn) (run.Transition, run.ExecutionState, error) {
+	fail := func(err error) (run.Transition, run.ExecutionState, error) {
+		return run.Transition{}, run.ExecutionState{}, err
+	}
+	transition, err := callValidStep(ctx, left, turn)
 	if err != nil {
-		return run.Transition{}, err
+		return fail(err)
 	}
-	rightStill, err := callSnapshot(right)
+	var state run.ExecutionState
+	if !ends(transition) {
+		if state, err = callSnapshot(left); err != nil {
+			return fail(err)
+		}
+	}
+	sibling, err := callValidStep(ctx, right, turn)
 	if err != nil {
-		return run.Transition{}, err
+		return fail(err)
 	}
-	if comparisonErr := requireEquivalent("sibling Execution state after the first Step", rightBefore, rightStill); comparisonErr != nil {
-		return run.Transition{}, fmt.Errorf("%w: %w", errConformanceExecutionsShareState, comparisonErr)
+	if err := requireEquivalent("Step Transition", transition, sibling); err != nil {
+		return fail(err)
 	}
-	rightTransition, err := callValidStep(ctx, right, turn)
-	if err != nil {
-		return run.Transition{}, err
+	if ends(transition) {
+		return transition, state, nil
 	}
-	if err := requireEquivalent("Step Transition", leftTransition, rightTransition); err != nil {
-		return run.Transition{}, err
+	if err := requireState("Execution state after its sibling stepped", state, left); err != nil {
+		if errors.Is(err, errConformanceValuesDiffer) {
+			err = fmt.Errorf("%w: %w", errConformanceExecutionsShareState, err)
+		}
+		return fail(err)
 	}
-	return leftTransition, nil
+	if err := requireState("resulting Execution state", state, right); err != nil {
+		return fail(err)
+	}
+	return transition, state, nil
 }
 
-func snapshotEquivalentPair(label string, left, right run.Execution) (run.ExecutionState, run.ExecutionState, error) {
-	leftState, err := callSnapshot(left)
+// requireState compares want with the state execution captures now.
+func requireState(label string, want run.ExecutionState, execution run.Execution) error {
+	state, err := callSnapshot(execution)
 	if err != nil {
-		return run.ExecutionState{}, run.ExecutionState{}, err
+		return err
 	}
-	rightState, err := callSnapshot(right)
-	if err != nil {
-		return run.ExecutionState{}, run.ExecutionState{}, err
-	}
-	if err := requireEquivalent(label, leftState, rightState); err != nil {
-		return run.ExecutionState{}, run.ExecutionState{}, err
-	}
-	return leftState, rightState, nil
+	return requireEquivalent(label, want, state)
 }
 
 func callValidStep(ctx context.Context, execution run.Execution, turn run.Turn) (run.Transition, error) {
@@ -441,18 +436,6 @@ func callValidStep(ctx context.Context, execution run.Execution, turn run.Turn) 
 		return run.Transition{}, err
 	}
 	return transition, nil
-}
-
-func verifyExactRestore(ctx context.Context, definition run.Definition, point run.RestorePoint) error {
-	restored, err := callRestore(ctx, definition, point)
-	if err != nil {
-		return err
-	}
-	restoredState, err := callSnapshot(restored)
-	if err != nil {
-		return err
-	}
-	return requireEquivalent("Snapshot/Restore state", point.State, restoredState)
 }
 
 func validateTransition(transition run.Transition, messageCount int) error {
@@ -515,6 +498,14 @@ func callStart(definition run.Definition, input run.Payload) (run.Execution, err
 		return nil, errors.New("runtest: Definition.Start returned a nil Execution")
 	}
 	return execution, nil
+}
+
+// openExecution mirrors recovery: a process without State starts again.
+func openExecution(ctx context.Context, definition run.Definition, point run.RestorePoint) (run.Execution, error) {
+	if !point.State.Valid() {
+		return callStart(definition, point.Input)
+	}
+	return callRestore(ctx, definition, point)
 }
 
 func callRestore(ctx context.Context, definition run.Definition, point run.RestorePoint) (run.Execution, error) {

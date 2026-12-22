@@ -135,7 +135,7 @@ func TestCheckpointForksAppendIndependently(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	capture := tree.rootProcess.materialize(controlValue(NewExecutionState("snapshot", started.Input)))
+	capture := tree.rootProcess.materialize(ExecutionState{})
 	cut := Log{Root: log.Root, Entries: []Entry{{LSN: tree.head + 1, Epoch: tree.epoch, Record: Checkpoint{Processes: []ProcessCheckpoint{capture}}}}}
 	left, right := controlValue(cut.fold(nil)), controlValue(cut.fold(nil))
 	for index, branch := range []*treeState{left, right} {

@@ -46,40 +46,31 @@ func (d definition) Descriptor() run.Descriptor { return d.descriptor }
 
 func (d definition) Start(in run.Payload) (run.Execution, error) {
 	d.starts.Add(1)
-	return &execution{wait: d.wait}, nil
+	return execution{wait: d.wait}, nil
 }
 
 func (d definition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	v, err := point.State.Decode[state]("test.booking")
-	return &execution{wait: d.wait, state: v}, err
+	_, err := point.State.Decode[struct{}]("test.booking")
+	return execution{wait: d.wait}, err
 }
 
-type state struct {
-	Phase int `json:"phase"`
+type execution struct{ wait run.Wait }
+
+func (execution) Snapshot() (run.ExecutionState, error) {
+	return run.NewExecutionState("test.booking", struct{}{})
 }
 
-type execution struct {
-	wait  run.Wait
-	state state
-}
-
-func (e *execution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState("test.booking", e.state)
-}
-
-func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	if e.state.Phase == 0 {
-		e.state.Phase++
+func (e execution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
+	if turn.Step == 1 {
 		return run.Yield(0, nil, e.wait)
 	}
-	if e.state.Phase != 1 || turn.Messages.Len() != 1 {
+	if turn.Messages.Len() != 1 {
 		return run.Transition{}, run.ErrInvalidExecutionState
 	}
 	answer, ok := turn.Messages.At(0).(run.Signal)
 	if !ok || answer.Wait() != e.wait.Key {
 		return run.Transition{}, run.ErrInvalidMessage
 	}
-	e.state.Phase++
 	return run.Complete(1, answer.Payload())
 }
 

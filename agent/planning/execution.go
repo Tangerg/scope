@@ -16,6 +16,7 @@ const actionChildKeyNamespace = "planning.action"
 
 type execution struct {
 	definition *definition
+	input      run.Payload
 	state      executionState
 }
 
@@ -44,7 +45,7 @@ func (e *execution) Snapshot() (run.ExecutionState, error) {
 // requestSense observes the world, confirming the named completed Action when
 // confirms is not empty.
 func (e *execution) requestSense(turn run.Turn, consumedMessages uint32, confirms string) (run.Transition, error) {
-	effect, err := newSenseEffect(e.state.Input)
+	effect, err := newSenseEffect(e.input)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -125,9 +126,9 @@ func (e *execution) failPlanning(consumedMessages uint32, kind run.FailureKind, 
 
 func (e *execution) startAction(turn run.Turn, consumedMessages uint32, binding actionDeclaration) (run.Transition, error) {
 	if binding.delegatesToChild() {
-		return e.startChild(turn, consumedMessages, binding, e.state.Input)
+		return e.startChild(turn, consumedMessages, binding)
 	}
-	effect, err := newActionEffect(e.state.Input, binding, e.state.WorldState)
+	effect, err := newActionEffect(e.input, binding, e.state.WorldState)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -135,11 +136,11 @@ func (e *execution) startAction(turn run.Turn, consumedMessages uint32, binding 
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
-func (e *execution) startChild(turn run.Turn, consumedMessages uint32, binding actionDeclaration, input run.Payload) (run.Transition, error) {
-	childInput := input
+func (e *execution) startChild(turn run.Turn, consumedMessages uint32, binding actionDeclaration) (run.Transition, error) {
+	childInput := e.input
 	if binding.childInput != nil {
 		var err error
-		childInput, err = binding.childInput(input, e.state.WorldState)
+		childInput, err = binding.childInput(e.input, e.state.WorldState)
 		if err != nil {
 			return stepfail.Transition(consumedMessages, run.FailureKindContract, failureCodePlanningChildInputFailed, err.Error())
 		}

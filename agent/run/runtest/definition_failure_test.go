@@ -135,7 +135,7 @@ func TestDefinitionConformanceRejectsBrokenLifecycleContracts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = verifyFreshExecutions(t.Context(), DefinitionConformanceConfig{InitialTurn: definitionTurn(1), Definition: probe, Input: input})
+			err = verifyFreshExecutions(t.Context(), DefinitionConformanceConfig{InitialTurn: definitionTurn(1), FollowingTurns: []run.Turn{definitionTurn(2)}, Definition: probe, Input: input})
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("broken lifecycle accepted or misreported: %v, want %q", err, test.want)
 			}
@@ -252,20 +252,21 @@ func TestDescriptorConformanceRejectsConcurrentContractChanges(t *testing.T) {
 func TestConformanceReportsFailuresAtEachExecutionComparisonBoundary(t *testing.T) {
 	cause := errors.New("comparison fixture unavailable")
 	for _, test := range []struct {
-		name       string
-		snapshotAt int
-		rightStep  bool
-		restored   bool
-		different  bool
-		want       string
+		name          string
+		leftSnapshot  int
+		rightSnapshot int
+		rightStep     bool
+		recovered     bool
+		different     bool
+		want          string
 	}{
-		{name: "initial sibling snapshot", snapshotAt: 1, want: cause.Error()},
-		{name: "sibling snapshot after first step", snapshotAt: 2, want: cause.Error()},
-		{name: "final sibling snapshot", snapshotAt: 3, want: cause.Error()},
+		{name: "resulting snapshot", leftSnapshot: 1, want: cause.Error()},
+		{name: "snapshot after the sibling stepped", leftSnapshot: 2, want: cause.Error()},
+		{name: "sibling snapshot", rightSnapshot: 1, want: cause.Error()},
 		{name: "sibling step fails", rightStep: true, want: cause.Error()},
 		{name: "sibling transition differs", rightStep: true, different: true, want: "Step Transition"},
-		{name: "restored step fails", restored: true, want: cause.Error()},
-		{name: "restored transition differs", restored: true, different: true, want: "original versus restored Step Transition"},
+		{name: "recovered step fails", recovered: true, want: cause.Error()},
+		{name: "recovered transition differs", recovered: true, different: true, want: "original versus recovered Step Transition"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			base := newDefinitionConformanceFixture(t)
@@ -288,29 +289,26 @@ func TestConformanceReportsFailuresAtEachExecutionComparisonBoundary(t *testing.
 				}
 				return run.Transition{}, cause
 			}
-			if test.snapshotAt != 0 {
-				calls, snapshot := 0, right.Snapshot
-				right = &executionProbe{step: right.Step, snapshot: func() (run.ExecutionState, error) {
+			failSnapshot := func(execution run.Execution, at int) run.Execution {
+				calls := 0
+				return &executionProbe{step: execution.Step, snapshot: func() (run.ExecutionState, error) {
 					calls++
-					if calls == test.snapshotAt {
+					if calls == at {
 						return run.ExecutionState{}, cause
 					}
-					return snapshot()
+					return execution.Snapshot()
 				}}
 			}
+			left, right = failSnapshot(left, test.leftSnapshot), failSnapshot(right, test.rightSnapshot)
 			if test.rightStep {
 				right = &executionProbe{snapshot: right.Snapshot, step: badStep}
 			}
-			if test.restored {
-				probe.restore = func(ctx context.Context, state run.RestorePoint) (run.Execution, error) {
-					execution, restoreErr := base.Restore(ctx, state)
-					if restoreErr != nil {
-						return nil, restoreErr
-					}
-					return &executionProbe{snapshot: execution.Snapshot, step: badStep}, nil
-				}
+			if test.recovered {
+				probe.decorateStart(func(execution run.Execution) run.Execution {
+					return &executionProbe{snapshot: execution.Snapshot, step: badStep}
+				})
 			}
-			_, err = verifyExecutionStep(t.Context(), probe, left, right, &run.RestorePoint{}, definitionTurn(1))
+			_, err = verifyExecutionStep(t.Context(), probe, left, right, &run.RestorePoint{Input: input}, definitionTurn(1))
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("comparison defect was accepted or misreported: %v, want %s", err, test.want)
 			}
@@ -335,18 +333,10 @@ func TestConformanceRejectsEqualTransitionsWithDifferentResultingState(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	stepped := false
-	changed := &executionProbe{snapshot: right.Snapshot, step: func(ctx context.Context, signals run.Turn) (run.Transition, error) {
-		stepped = true
-		return right.Step(ctx, signals)
+	changed := &executionProbe{step: right.Step, snapshot: func() (run.ExecutionState, error) {
+		return run.NewExecutionState("agenttest.definition_conformance", definitionConformanceInput{Value: 99})
 	}}
-	changed.snapshot = func() (run.ExecutionState, error) {
-		if stepped {
-			return run.NewExecutionState("agenttest.definition_conformance", definitionConformanceInput{Value: 99})
-		}
-		return right.Snapshot()
-	}
-	_, err = verifyExecutionStep(t.Context(), definition, left, changed, &run.RestorePoint{}, definitionTurn(1))
+	_, err = verifyExecutionStep(t.Context(), definition, left, changed, &run.RestorePoint{Input: input}, definitionTurn(1))
 	if !errors.Is(err, errConformanceValuesDiffer) || !strings.Contains(err.Error(), "resulting Execution state") {
 		t.Fatalf("equal Transitions hid divergent resulting state: %v", err)
 	}

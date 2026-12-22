@@ -26,10 +26,12 @@
 // while that contract is live. Replacing the bytes or decoding from storage
 // starts a fresh check. Program binding and resource limits still apply.
 //
-// [Execution.Snapshot] captures only Strategy state. Definition.Restore
-// receives a [RestorePoint] with that state and the original identities of
-// all Effects awaiting consumption. For manual replay, [ProcessCheckpoint.RestorePoint]
-// derives the same list from pending Effects and queued Completions.
+// [Execution.Snapshot] captures only what committed Steps changed. A process
+// that has not stepped has no state: recovery starts it again from its input.
+// Definition.Restore receives a [RestorePoint] with the process input, the
+// state, and the original identities of all Effects awaiting consumption. For
+// manual replay, [ProcessCheckpoint.RestorePoint] derives the same point from
+// the start record, pending Effects and queued Completions.
 //
 // [NewBatch] fixes the records and their exact bytes before [Store.Append].
 // Stores compare a retry through [Batch.Admit] against the occupied range

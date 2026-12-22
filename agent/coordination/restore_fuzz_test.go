@@ -17,8 +17,8 @@ func FuzzFirstSuccessRestoreRoundTrip(f *testing.F) {
 		{Key: require(run.ParseChildKey("a")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))},
 		{Key: require(run.ParseChildKey("b")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))},
 	}
-	execution := require(program.Definition().Start(require(run.EncodePayload(specs))))
-	initial := require(execution.Snapshot())
+	input := require(run.EncodePayload(specs))
+	execution := require(program.Definition().Start(input))
 	require(execution.Step(f.Context(), turn(1)))
 	requested := require(execution.Snapshot())
 	process := require(turn(1).Process.Child(specs[0].Key))
@@ -30,5 +30,9 @@ func FuzzFirstSuccessRestoreRoundTrip(f *testing.F) {
 		run.Exit{Child: process, Termination: ended("winner")},
 	)))
 	draining := require(execution.Snapshot())
-	conformancetest.FuzzRestoreRoundTrip(f, program.Definition(), firstSuccessStateKind, run.RestorePoint{State: initial}, runtest.RestorePoint(requested, turn(1).Process, turn(1).EffectID(0).Position(), turn(1).EffectID(1).Position()), runtest.RestorePoint(started, turn(1).Process, turn(1).EffectID(1).Position()), runtest.RestorePoint(draining, turn(1).Process, turn(3).EffectID(0).Position()))
+	conformancetest.FuzzRestoreRoundTrip(f, program.Definition(), firstSuccessStateKind,
+		runtest.RestorePoint(input, requested, turn(1).Process, turn(1).EffectID(0).Position(), turn(1).EffectID(1).Position()),
+		runtest.RestorePoint(input, started, turn(1).Process, turn(1).EffectID(1).Position()),
+		runtest.RestorePoint(input, draining, turn(1).Process, turn(3).EffectID(0).Position()),
+	)
 }

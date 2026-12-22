@@ -48,39 +48,73 @@ func TestZeroProgramHasNoBinding(t *testing.T) {
 	}
 }
 
-func TestInitializationDefectsNeverPublishStarted(t *testing.T) {
-	for _, mode := range []initializationDefect{startReturnsNil, startPanics, snapshotInvalid, snapshotPanics, restoreReturnsNil, restoreFails, restorePanics} {
+func TestStartDefectsNeverPublishStarted(t *testing.T) {
+	for _, mode := range []definitionDefect{startReturnsNil, startPanics} {
 		t.Run(string(mode), func(t *testing.T) {
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store})
-			definition := &defectiveDefinition{descriptor: kernelDescriptor(t, "test.initialization"), mode: mode}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+			program := defectiveProgram(t, runtime, mode)
 			id := hostStartID()
 			if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: id}); err == nil || handle != nil {
-				t.Fatalf("defective initialization admitted: handle=%v error=%v", handle, err)
+				t.Fatalf("defective start admitted: handle=%v error=%v", handle, err)
 			}
 			if _, found, err := store.Load(t.Context(), id.Root()); err != nil || found {
-				t.Fatalf("initialization defect published records: found=%t error=%v", found, err)
+				t.Fatalf("defective start published records: found=%t error=%v", found, err)
 			}
 		})
 	}
 }
 
-type initializationDefect string
+func TestSnapshotDefectsEndTheProcess(t *testing.T) {
+	for _, mode := range []definitionDefect{snapshotInvalid, snapshotPanics} {
+		t.Run(string(mode), func(t *testing.T) {
+			runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
+			handle := controlValue(runtime.Start(t.Context(), defectiveProgram(t, runtime, mode), StartRequest[int]{ID: hostStartID()}))
+			failure, _ := controlValue(handle.Await(t.Context())).Termination().Failure()
+			if failure.Code() != failureRuntimeProcessSnapshotFailed.Code() {
+				t.Fatalf("defective snapshot ended with %+v", failure)
+			}
+		})
+	}
+}
+
+func TestRestoreDefectsNeverAcquireAWriter(t *testing.T) {
+	for _, mode := range []definitionDefect{restoreReturnsNil, restoreFails, restorePanics} {
+		t.Run(string(mode), func(t *testing.T) {
+			store := &integrityStore{}
+			runtime := kernelRuntime(t, Config{Store: store})
+			program := defectiveProgram(t, runtime, mode)
+			started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: recordedNow()}
+			process := ProcessCheckpoint{Started: started, State: controlValue(NewExecutionState("test.defective", 0)), Progress: ProcessProgress{CommittedSteps: 1}}
+			store.log = Log{Root: started.Process, Entries: []Entry{{LSN: 4, Epoch: 1, Record: Checkpoint{Processes: []ProcessCheckpoint{process}}}}}
+			if handle, err := runtime.Recover(t.Context(), program, started.Process); err == nil || errors.Is(err, ErrInvalidLog) || handle != nil || store.appends != 0 {
+				t.Fatalf("defective restore resumed: handle=%v error=%v appends=%d", handle, err, store.appends)
+			}
+		})
+	}
+}
+
+type definitionDefect string
 
 const (
-	startReturnsNil   initializationDefect = "start returns nil"
-	startPanics       initializationDefect = "start panics"
-	snapshotInvalid   initializationDefect = "snapshot invalid"
-	snapshotPanics    initializationDefect = "snapshot panics"
-	restoreReturnsNil initializationDefect = "restore returns nil"
-	restoreFails      initializationDefect = "restore fails"
-	restorePanics     initializationDefect = "restore panics"
+	startReturnsNil   definitionDefect = "start returns nil"
+	startPanics       definitionDefect = "start panics"
+	snapshotInvalid   definitionDefect = "snapshot invalid"
+	snapshotPanics    definitionDefect = "snapshot panics"
+	restoreReturnsNil definitionDefect = "restore returns nil"
+	restoreFails      definitionDefect = "restore fails"
+	restorePanics     definitionDefect = "restore panics"
 )
+
+func defectiveProgram(t *testing.T, runtime *Runtime, mode definitionDefect) Program[int, int] {
+	t.Helper()
+	definition := &defectiveDefinition{descriptor: kernelDescriptor(t, "test.defective"), mode: mode}
+	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+}
 
 type defectiveDefinition struct {
 	descriptor Descriptor
-	mode       initializationDefect
+	mode       definitionDefect
 }
 
 func (d *defectiveDefinition) Descriptor() Descriptor { return d.descriptor }
@@ -109,10 +143,10 @@ func (d *defectiveDefinition) Restore(context.Context, RestorePoint) (Execution,
 	}
 }
 
-type defectiveExecution struct{ mode initializationDefect }
+type defectiveExecution struct{ mode definitionDefect }
 
 func (*defectiveExecution) Step(context.Context, Turn) (Transition, error) {
-	return Complete(0, controlValue(EncodePayload(0)))
+	return Continue(0)
 }
 
 func (d *defectiveExecution) Snapshot() (ExecutionState, error) {

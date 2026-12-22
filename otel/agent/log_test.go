@@ -55,24 +55,21 @@ func newObserverHarness(t testing.TB) observerHarness {
 type testDefinition struct{ descriptor run.Descriptor }
 
 func (t testDefinition) Descriptor() run.Descriptor               { return t.descriptor }
-func (t testDefinition) Start(run.Payload) (run.Execution, error) { return &testExecution{}, nil }
+func (t testDefinition) Start(run.Payload) (run.Execution, error) { return testExecution{}, nil }
 
 func (t testDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
 	value, err := point.State.Decode[testExecution](t.descriptor.Name())
-	return &value, err
+	return value, err
 }
 
-type testExecution struct {
-	Called bool `json:"called"`
-}
+type testExecution struct{}
 
-func (t *testExecution) Snapshot() (run.ExecutionState, error) {
+func (t testExecution) Snapshot() (run.ExecutionState, error) {
 	return run.NewExecutionState("test.otel", t)
 }
 
-func (t *testExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	if !t.Called {
-		t.Called = true
+func (testExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
+	if turn.Step == 1 {
 		prompt, err := run.EncodePayload(map[string]string{"private": "secret-prompt"})
 		if err != nil {
 			return run.Transition{}, err

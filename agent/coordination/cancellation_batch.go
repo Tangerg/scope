@@ -3,6 +3,7 @@ package coordination
 import (
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
 
@@ -15,7 +16,7 @@ type cancellationBatch struct {
 	pending []bool
 }
 
-func (c *cancellationBatch) restore(point run.RestorePoint, calls []candidateCall, winner uint32) error {
+func (c *cancellationBatch) restore(point run.RestorePoint, calls []child.Invocation, winner uint32) error {
 	for id := range point.Effects {
 		if c.pending == nil {
 			if id.Step <= 1 {
@@ -25,7 +26,7 @@ func (c *cancellationBatch) restore(point run.RestorePoint, calls []candidateCal
 			// never had a process that could be canceled.
 			eligible := 0
 			for index, call := range calls {
-				if uint32(index) != winner && !call.Invocation.Rejection().Valid() {
+				if uint32(index) != winner && !call.Rejection().Valid() {
 					eligible++
 				}
 			}

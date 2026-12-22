@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
@@ -13,6 +14,22 @@ import (
 func testTurn(step uint64) run.Turn {
 	process, _ := run.ParseProcessID("interaction-test")
 	return run.Turn{Process: process, Step: step}
+}
+
+func testPayload() run.Payload { return mustValue(run.EncodePayload(testInput())) }
+
+// recordedProgress is the record of an Interaction started with testInput that
+// has added no message since.
+func recordedProgress(progress executionProgress) executionRecord {
+	return executionRecord{Conversation: messageChange{Keep: uint64(len(testInput().Messages))}, executionProgress: progress}
+}
+
+func recordPoint(record executionRecord, effects ...run.EffectPosition) run.RestorePoint {
+	return statePoint(mustValue(run.NewExecutionState(executionStateKind, record)), effects...)
+}
+
+func statePoint(state run.ExecutionState, effects ...run.EffectPosition) run.RestorePoint {
+	return runtest.RestorePoint(testPayload(), state, testTurn(1).Process, effects...)
 }
 
 // sentRequest is what current hands its Dispatcher for the model call it
