@@ -82,7 +82,7 @@ func delegateDiagnostic(diagnostic string) toolcontract.Output {
 	return toolcontract.NewTextOutput("delegated worker " + run.NormalizeDiagnostic(diagnostic))
 }
 
-// rejectedDelegateStartResult is shared by live execution and SettledResults so
+// rejectedDelegateStartResult is shared by live execution and ProjectHistory so
 // both report the same model-visible refusal.
 func rejectedDelegateStartResult(failure run.Failure) toolCallResult {
 	result := failedCallResult(delegateDiagnostic("child start failed: " + failure.String()))

@@ -44,6 +44,16 @@ func (p proposal) admit(ctx context.Context, d *definition, sequence uint64) (st
 	return "", nil
 }
 
+// rejected answers every call of p with the one reason that none of them ran.
+func (p proposal) rejected(reason string) chat.Message {
+	refusal := rejectedCallResult(reason)
+	results := make([]chat.ToolResult, len(p))
+	for index, call := range p {
+		results[index] = refusal.toolResult(*call.ToolCall)
+	}
+	return chat.NewToolMessage(results...)
+}
+
 func (p *proposedCall) admit(d *definition, sequence uint64) (string, error) {
 	if delegate, ok := d.delegate(p.Name); ok {
 		spec, err := delegate.childSpec(sequence, *p.ToolCall)

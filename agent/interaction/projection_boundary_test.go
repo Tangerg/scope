@@ -226,8 +226,7 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 		}
 		return false
 	})
-	projector := mustValue(NewHistoryProjector(program))
-	rounds := mustValue(projector.Project(log)).SettledResults()
+	rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()
 	if len(rounds) != 1 || rounds[0].Complete() || rounds[0].CallCount() != 2 || len(rounds[0].Entries()) != 1 || rounds[0].Entries()[0].ToolCallIndex != 0 {
 		t.Fatal("missing outcome changed provider indexes or fabricated completion")
 	}
@@ -256,17 +255,12 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 		t.Fatal(err)
 	}
 	awaitOutput(t, handle)
-	before := rounds[0].Digest()
 	history := mustValue(runtime.History(t.Context(), handle.ID()))
-	completed := mustValue(projector.Project(history)).SettledResults()
-	fresh := mustValue(mustValue(NewHistoryProjector(program)).Project(history)).SettledResults()
-	if rounds[0].Complete() || len(rounds[0].Entries()) != 1 || rounds[0].Digest() != before {
+	completed := mustValue(ProjectHistory(history, program.ProgramRef())).SettledResults()
+	if rounds[0].Complete() || len(rounds[0].Entries()) != 1 {
 		t.Fatal("resolution changed a previously returned sparse round")
 	}
-	if len(fresh) != 1 || len(completed) != 1 || completed[0].Digest() == before || completed[0].Digest() != fresh[0].Digest() {
-		t.Fatal("resolution did not publish the complete round encoding")
-	}
-	if !completed[0].Complete() || completed[0].Entries()[1].Call.ID != "uncertain" || completed[0].Entries()[1].Reference != request.ID() {
+	if len(completed) != 1 || !completed[0].Complete() || completed[0].Entries()[1].Call.ID != "uncertain" || completed[0].Entries()[1].Reference != request.ID() {
 		t.Fatal("resolution created a second logical call or changed provider order")
 	}
 }
@@ -280,7 +274,7 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	different := mustValue(Compile(runtime.Compiler(), Config{Name: program.Descriptor().Name(), Description: program.Descriptor().Description(), MaxModelCalls: run.NewQuota(1), Model: CallModel(model)}))
-	foreign := mustValue(mustValue(NewHistoryProjector(different)).Project(log))
+	foreign := mustValue(ProjectHistory(log, different.ProgramRef()))
 	if len(foreign.SettledResults()) != 0 {
 		t.Fatal("program name overrode exact binding identity")
 	}
@@ -295,16 +289,18 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 	}))
 	otherStrategy := mustValue(workflow.Compile[Input, Output](runtime.Compiler(), workflow.Config{Name: "test.workflow", Description: "Another strategy with identical Go shapes.", Revision: "finish", Stages: []workflow.Stage{stage}}))
 	for _, invalid := range []run.Program[Input, Output]{{}, otherStrategy} {
-		if _, err := NewHistoryProjector(invalid); err == nil {
-			t.Fatal("non-interaction program acquired a history projection")
+		if err := ValidateProgram(invalid); !errors.Is(err, run.ErrInvalidProgram) {
+			t.Fatalf("a non-interaction program was accepted: %v", err)
 		}
 	}
-	if _, err := (&HistoryProjector{}).Project(log); err == nil {
-		t.Fatal("unbound projection acquired settled results")
+	if err := ValidateProgram(program); err != nil {
+		t.Fatal(err)
 	}
 	broken := mustValue(log.Clone())
 	broken.Entries[2].LSN++
-	assertProjectionRejection(t, program, broken)
+	if _, err := ProjectHistory(broken, program.ProgramRef()); !errors.Is(err, run.ErrInvalidLog) {
+		t.Fatalf("a discontinuous log was projected: %v", err)
+	}
 	wrongVariant := mustValue((toolDispatchResult{Completion: &toolCallResult{Disposition: ResultSucceeded, Output: tool.NewTextOutput("wrong result")}}).settlement())
 	for _, raw := range []json.RawMessage{[]byte(`{}`), wrongVariant.Payload().JSON()} {
 		broken := mustValue(log.Clone())
@@ -315,15 +311,17 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 				break
 			}
 		}
-		assertProjectionRejection(t, program, broken)
+		if _, err := ProjectHistory(broken, program.ProgramRef()); !errors.Is(err, ErrInvalidProtocol) {
+			t.Fatalf("a settlement of another operation was projected: %v", err)
+		}
 	}
 }
 
-func assertProjectionRejection(t *testing.T, program run.Program[Input, Output], log run.Log) {
+// Replay alone decides whether a Program wrote a log.
+func assertReplayRejection(t *testing.T, runtime *run.Runtime, program run.Program[Input, Output], log run.Log) {
 	t.Helper()
-	projector := mustValue(NewHistoryProjector(program))
-	if _, err := projector.Project(log); err == nil {
-		t.Fatal("invalid log acquired settled results")
+	if err := runtime.Restorable(t.Context(), program, log); err == nil {
+		t.Error("replay accepted a log the program cannot have written")
 	}
 }
 
@@ -355,7 +353,7 @@ func TestDelegateProjectionDistinguishesAdmissionRejectionAndChildFailure(t *tes
 			handle := startInteraction(t, runtime, program)
 			awaitOutput(t, handle)
 			log := mustValue(runtime.History(t.Context(), handle.ID()))
-			history := mustValue(mustValue(NewHistoryProjector(program)).Project(log))
+			history := mustValue(ProjectHistory(log, program.ProgramRef()))
 			rounds := history.SettledResults()
 			if len(rounds) != 1 || !rounds[0].Complete() || len(rounds[0].Entries()) != 1 || !rounds[0].Entries()[0].Result.IsError {
 				t.Fatal("unsuccessful delegate became a successful result")

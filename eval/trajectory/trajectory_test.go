@@ -255,14 +255,26 @@ func startInteraction(t *testing.T, model chat.Model, tools []tool.Tool, store r
 	return handle, runtime, program
 }
 
-// interactionCoverage declares every Program of an interaction-only test tree
-// as speaking the interaction protocol.
+// interactionCoverage declares every Program that calls a dispatcher. Only
+// interactions do in these trees; a workflow only starts children.
 func interactionCoverage(t *testing.T, log run.Log) *trajectory.Coverage {
 	t.Helper()
 	coverage := new(trajectory.Coverage)
+	programs := make(map[run.ProcessID]run.ProgramRef)
 	for _, entry := range log.Entries {
-		if started, ok := entry.Start(); ok && !slices.Contains(coverage.Interactions, started.Program) {
-			coverage.Interactions = append(coverage.Interactions, started.Program)
+		if started, ok := entry.Start(); ok {
+			programs[started.Process] = started.Program
+			continue
+		}
+		step, ok := entry.Record.(run.Stepped)
+		if !ok {
+			continue
+		}
+		program := programs[step.Process]
+		for intent := range step.Intents() {
+			if intent.Effect.Target() == run.EffectTargetDispatcher && !slices.Contains(coverage.Interactions, program) {
+				coverage.Interactions = append(coverage.Interactions, program)
+			}
 		}
 	}
 	return coverage

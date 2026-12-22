@@ -92,8 +92,7 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	if len(intents) != 2 {
 		t.Fatal("fixture did not issue two distinct direct tool effects")
 	}
-	projector := mustValue(NewHistoryProjector(program))
-	round := mustValue(projector.Project(log)).SettledResults()[0]
+	round := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()[0]
 	for index, intent := range intents {
 		if ref, ok := round.Reference(uint32(index)); !ok || ref != intent.ID {
 			t.Fatal("call did not own its declared effect", index, ref)
@@ -103,7 +102,7 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	t.Run("swapped declarations", func(t *testing.T) {
 		swapped := replaceLoggedEffect(t, log, intents[0].ID, intents[1].Effect)
 		swapped = replaceLoggedEffect(t, swapped, intents[1].ID, intents[0].Effect)
-		assertProjectionRejection(t, program, swapped)
+		assertReplayRejection(t, runtime, program, swapped)
 	})
 	t.Run("different replay policy", func(t *testing.T) {
 		policy := intents[0].Effect.Policy()
@@ -113,13 +112,13 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 			policy.Replay = run.ReplayPolicyNever
 		}
 		changed := mustValue(run.NewDispatcherEffect(intents[0].Effect.Payload(), policy))
-		assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intents[0].ID, changed))
+		assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intents[0].ID, changed))
 	})
 	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	for _, resume := range []*toolResume{nil, {Reference: intents[0].ID, InputRequest: question, InputResponse: []byte(`true`)}} {
 		changed := mustValue(toolDispatchRequest{Call: requested("echo", "first"), Resume: resume}.effect(toolManifest{}))
 		corrupt := replaceLoggedEffect(t, log, intents[1].ID, changed)
-		assertProjectionRejection(t, program, corrupt)
+		assertReplayRejection(t, runtime, program, corrupt)
 	}
 }
 
@@ -162,7 +161,7 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 	if !intent.ID.Valid() {
 		t.Fatal("fixture did not emit a continuation")
 	}
-	rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults()
+	rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("the admitted answer did not complete the call")
 	}
@@ -170,7 +169,7 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 		envelope := mustValue(decodeEffect(intent.Effect.Payload()))
 		envelope.ToolCall.Resume.InputResponse = []byte(`false`)
 		effect := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(envelope)), intent.Effect.Policy()))
-		assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intent.ID, effect))
+		assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, effect))
 	})
 	t.Run("delivered but unconsumed answer", func(t *testing.T) {
 		prefix := mustValue(log.Clone())
@@ -187,7 +186,7 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 		if err := prefix.Validate(); err != nil {
 			t.Fatal("fixture changed the kernel log contract", err)
 		}
-		assertProjectionRejection(t, program, prefix)
+		assertReplayRejection(t, runtime, program, prefix)
 	})
 	for _, change := range []func(*toolDispatchRequest){
 		func(request *toolDispatchRequest) { request.Call.ID = "another-provider-call" },
@@ -202,7 +201,7 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 		envelope := mustValue(decodeEffect(intent.Effect.Payload()))
 		change(envelope.ToolCall)
 		effect := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(envelope)), unrepeatable))
-		assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intent.ID, effect))
+		assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, effect))
 	}
 }
 
@@ -248,15 +247,15 @@ func TestDelegateIntentProjectionRequiresTheExactDeclaredBinding(t *testing.T) {
 			spec := childStart(t, intent.Effect)
 			row.change(&spec)
 			changed := replaceLoggedEffect(t, log, intent.ID, mustValue(run.NewChildStartEffect(spec)))
-			assertProjectionRejection(t, program, changed)
+			assertReplayRejection(t, runtime, program, changed)
 		})
 	}
 	spec := childStart(t, intent.Effect)
 	child := mustValue(handle.ID().Child(spec.Key))
 	control := mustValue(run.NewChildCancelEffect(child, "not a delegated start"))
-	assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intent.ID, control))
+	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, control))
 	ordinary := mustValue(toolDispatchRequest{Call: proposal}.effect(toolManifest{}))
-	assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intent.ID, ordinary))
+	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, ordinary))
 }
 
 func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T) {
@@ -274,7 +273,7 @@ func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T)
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	if rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults(); len(rounds) != 1 || !rounds[0].Complete() {
+	if rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults(); len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("valid delegated output was not projected")
 	}
 	corrupt := mustValue(log.Clone())
@@ -297,7 +296,7 @@ func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T)
 	if err := corrupt.Validate(); err != nil {
 		t.Fatal("fixture changed the kernel's lifecycle contract", err)
 	}
-	assertProjectionRejection(t, program, corrupt)
+	assertReplayRejection(t, runtime, program, corrupt)
 }
 
 func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
@@ -332,7 +331,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	} {
 		effect := mustValue(toolDispatchRequest{Call: row.call}.effect(toolManifest{}))
 		changed := replaceLoggedEffect(t, log, invocation.ID, effect)
-		assertProjectionRejection(t, program, changed)
+		assertReplayRejection(t, runtime, program, changed)
 		request := requestFromIntentPrefix(t, changed, invocation.ID)
 		settlement, err := SettleToolResult(program, request, tool.Result{}, ResultSucceeded)
 		if row.recoveryAllowed {
@@ -345,7 +344,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	}
 	malformed := mustValue(run.NewDispatcherEffect(mustValue(run.ParsePayload([]byte(`{"unknown_operation":true}`))), unrepeatable))
 	malformedLog := replaceLoggedEffect(t, log, invocation.ID, malformed)
-	assertProjectionRejection(t, program, malformedLog)
+	assertReplayRejection(t, runtime, program, malformedLog)
 	malformedRequest := requestFromIntentPrefix(t, malformedLog, invocation.ID)
 	if _, err := ToolInvocationFromRequest(run.EffectRequest{}); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("tool invocation fabricated a missing request", err)
@@ -367,24 +366,24 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 		t.Fatal("model request acquired tool recovery authority", err)
 	}
 	beforeProposal := mustValue(toolDispatchRequest{Call: requested("echo", "call")}.effect(toolManifest{}))
-	assertProjectionRejection(t, program, replaceLoggedEffect(t, log, model.ID, beforeProposal))
+	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, model.ID, beforeProposal))
 	for _, wire := range []string{
 		`{}`,
 		`{"tool_result":{"completion":{"disposition":"succeeded","output":{"content":[{"kind":"invalid"}]}}}}`,
 		`{"prepared_context":{"messages":[{"role":"user","parts":[{"kind":"text","text":"wrong operation"}]}]}}`,
 	} {
 		outcome := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(wire)))))
-		assertProjectionRejection(t, program, replaceLoggedOutcome(t, log, invocation.ID, outcome))
+		assertReplayRejection(t, runtime, program, replaceLoggedOutcome(t, log, invocation.ID, outcome))
 	}
 	// The encoder rejects duplicate call IDs, so the log is forged at the wire.
 	distinct := mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "same"), requested("echo", "other"))}).settlement())
 	forged := bytes.ReplaceAll(distinct.Payload().JSON(), []byte(`"other"`), []byte(`"same"`))
 	duplicate := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload(forged))))
-	assertProjectionRejection(t, program, replaceLoggedOutcome(t, log, model.ID, duplicate))
+	assertReplayRejection(t, runtime, program, replaceLoggedOutcome(t, log, model.ID, duplicate))
 }
 
 func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
-	program, history := toolRoundHistory(t, 1)
+	runtime, program, history := toolRoundHistory(t, 1)
 	var model, toolCall run.EffectIntent
 	for _, intent := range loggedIntents(history) {
 		dispatch := mustValue(decodeEffect(intent.Effect.Payload()))
@@ -419,14 +418,14 @@ func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
 				step, ok := entry.Record.(run.Stepped)
 				if ok && step.Process == toolCall.ID.Process && step.Step == toolCall.ID.Step {
 					prefix := run.Log{Root: log.Root, Entries: log.Entries[:index]}
-					rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(prefix)).SettledResults()
+					rounds := mustValue(ProjectHistory(prefix, program.ProgramRef())).SettledResults()
 					if len(rounds) != 0 {
 						t.Fatalf("a proposal without an external call corrupted the history: %v", rounds)
 					}
 					break
 				}
 			}
-			assertProjectionRejection(t, program, log)
+			assertReplayRejection(t, runtime, program, log)
 		})
 	}
 }

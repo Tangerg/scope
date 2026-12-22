@@ -95,12 +95,12 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 func (e *execution) emitModel(turn run.Turn, consumedMessages uint32, request modelRequest, sent *chat.Request, intent ModelCallIntent) (run.Transition, error) {
 	intent.Sequence = request.sequence
 	effect, err := effectEnvelope{ModelCall: &modelDispatch{
-		ModelCallIntent: intent, Context: e.definition.recordContext(e.state.recorded, request.context),
+		ModelCallIntent: intent, Context: e.state.recorded.declare(e.definition, request.context),
 	}}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.WorkingContext, e.state.recorded = request.context, request.context
+	e.state.WorkingContext = request.context
 	e.state.pending, e.state.sent = turn.EffectID(0), sent
 	e.state.ModelCallCount = request.sequence
 	return run.Yield(consumedMessages, []run.Effect{effect})
@@ -110,12 +110,11 @@ func (e *execution) emitModel(turn run.Turn, consumedMessages uint32, request mo
 // context before that call is counted.
 func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, request modelRequest, applied []run.SignalID) (run.Transition, error) {
 	effect, err := effectEnvelope{Preparation: &preparationDispatch{
-		Sequence: request.sequence, Context: e.definition.recordContext(e.state.recorded, request.context),
+		Sequence: request.sequence, Context: e.state.recorded.declare(e.definition, request.context),
 	}}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.recorded = request.context
 	e.state.pending = turn.EffectID(0)
 	e.state.Preparation = &contextPreparation{Applied: applied, offer: request}
 	return run.Yield(consumedMessages, []run.Effect{effect})
@@ -144,7 +143,7 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 		return run.Transition{}, err
 	}
 	// The settlement already records the messages the preparation retained.
-	e.state.recorded.Messages = request.context.Messages
+	e.state.recorded.messages = request.context.Messages
 	return e.emitModel(turn, arrival.consumed, request, request.offer(e.definition, once), ModelCallIntent{
 		PreparedBy: arrival.position, AppliedSteerSignalIDs: pending.Applied, Annotation: arrival.result.Prepared.Annotation,
 	})
@@ -170,7 +169,6 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	if len(calls) == 0 {
 		return e.acceptFinalModelResponse(turn, consumedMessages, response)
 	}
-	round := &toolCallRound{Response: response, calls: calls}
 	var rejection string
 	switch response.FinishReason {
 	case chat.FinishReasonToolCalls:
@@ -189,9 +187,11 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		)
 	}
 	if rejection != "" {
-		round.Results = slices.Repeat([]toolCallResult{rejectedCallResult(rejection)}, len(calls))
+		e.state.appendRecorded(*response.Message)
+		e.state.appendDeclared(calls.rejected(rejection))
+		return e.requestModel(turn, consumedMessages, e.state.applyPendingSteer())
 	}
-	return e.advanceRound(ctx, turn, round, consumedMessages)
+	return e.advanceRound(ctx, turn, &toolCallRound{Response: response, calls: calls}, consumedMessages)
 }
 
 func (e *execution) acceptFinalModelResponse(
@@ -209,7 +209,7 @@ func (e *execution) acceptFinalModelResponse(
 			ModelCalls:    e.state.ModelCallCount,
 		}, []chat.Message{*message})
 	}
-	e.state.WorkingContext.append(*message)
+	e.state.appendRecorded(*message)
 	return e.requestModel(turn, consumedMessages, e.state.applyPendingSteer())
 }
 
@@ -268,8 +268,8 @@ func (e *execution) finishOrRetry(
 	if decision.Accepted() {
 		return e.complete(consumedMessages, output)
 	}
-	feedback := chat.NewUserMessage(chat.NewTextPart(decision.Feedback()))
-	e.state.WorkingContext.append(slices.Concat(completionContext, []chat.Message{feedback})...)
+	e.state.appendRecorded(completionContext...)
+	e.state.appendDeclared(chat.NewUserMessage(chat.NewTextPart(decision.Feedback())))
 	return e.requestModel(turn, consumedMessages, nil)
 }
 
@@ -307,7 +307,7 @@ func (e *execution) finishToolRound(turn run.Turn, round *toolCallRound, consume
 			ModelCalls:        e.state.ModelCallCount,
 		}, completionContext)
 	}
-	e.state.WorkingContext.append(completionContext...)
+	e.state.appendRecorded(completionContext...)
 	return e.requestModel(turn, consumedMessages, e.state.applyPendingSteer())
 }
 

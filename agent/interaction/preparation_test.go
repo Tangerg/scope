@@ -215,7 +215,7 @@ func TestModelEffectFitsWhenRetainedAndTemporaryRequestsEachFit(t *testing.T) {
 		t.Fatalf("got %d effects", len(intents))
 	}
 	call := mustValue(DecodeDispatchIntent(intents[1].Effect)).(ModelCallIntent)
-	sent := mustValue(ModelRequests(log, program.ProgramRef()))[intents[1].ID]
+	sent, _ := mustValue(ProjectHistory(log, program.ProgramRef())).ModelRequest(intents[1].ID)
 	if call.PreparedBy != intents[0].ID.Position() || len(sent.Messages) != 1 || sent.Messages[0].Text() != temporary {
 		t.Fatal("the log did not identify the applied request")
 	}
@@ -264,17 +264,16 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 	if len(intents) != 5 {
 		t.Fatalf("got %d effects", len(intents))
 	}
-	projector := mustValue(NewHistoryProjector(program))
 	for index, entry := range log.Entries {
 		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == intents[0].ID {
 			prefix := log
 			prefix.Entries = prefix.Entries[:index+1]
-			if results := mustValue(projector.Project(prefix)).SettledResults(); len(results) != 0 {
+			if results := mustValue(ProjectHistory(prefix, program.ProgramRef())).SettledResults(); len(results) != 0 {
 				t.Fatal("preparation alone produced a tool round")
 			}
 		}
 	}
-	rounds := mustValue(projector.Project(log)).SettledResults()
+	rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Reference != intents[2].ID {
 		t.Fatal("missing tool attribution after applying the one-time request")
 	}
@@ -293,7 +292,7 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 			call := mustValue(decodeEffect(intents[1].Effect.Payload())).ModelCall
 			test.change(call)
 			replacement := mustValue((effectEnvelope{ModelCall: call}).effect(unrepeatable))
-			assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intents[1].ID, replacement))
+			assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intents[1].ID, replacement))
 		})
 	}
 }

@@ -53,7 +53,7 @@ func (PreparationIntent) dispatchIntent() {}
 // the preparation within the same process, or is zero if none was applied.
 // AppliedSteerSignalIDs identify the signals whose messages the call carries
 // first. Annotation is the context preparer's committed note for the host.
-// [ModelRequests] rebuilds the request from the history.
+// [HistoryProjection.ModelRequest] rebuilds the request from the history.
 type ModelCallIntent struct {
 	Sequence              uint64             `json:"model_call_sequence"`
 	PreparedBy            run.EffectPosition `json:"prepared_by,omitzero"`
@@ -144,7 +144,6 @@ func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 }
 
 // DecodeToolSettlement projects the committed outcome for call.
-// [HistoryProjector.Project] admits completed outputs against a bound Program.
 func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
 	if call.Validate() != nil {
 		return ToolSettlement{}, ErrInvalidProtocol

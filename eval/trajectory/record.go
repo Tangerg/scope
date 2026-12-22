@@ -112,18 +112,16 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 			}
 		}
 	}
-	requests, requestsErr := interaction.ModelRequests(log, coverage.Interactions...)
-	if requestsErr != nil {
-		return callProjection{}, fmt.Errorf("%w: %w", ErrInvalidTrajectory, requestsErr)
+	history, historyErr := interaction.ProjectHistory(log, coverage.Interactions...)
+	if historyErr != nil {
+		return callProjection{}, fmt.Errorf("%w: %w", ErrInvalidTrajectory, historyErr)
 	}
 	for _, model := range projection.models {
-		model.Request = requests[model.EffectID]
+		model.Request, _ = history.ModelRequest(model.EffectID)
 	}
 	// Intents are already in step and index order within a process.
 	if len(programs) > 1 {
-		if err := projection.order(log); err != nil {
-			return callProjection{}, err
-		}
+		projection.order(log, history)
 	}
 	projection.usage = usage.entries(projection.paths)
 	return projection, nil
@@ -195,26 +193,12 @@ func (pendingPreparation) settle(record run.EffectSettled, usage usageLedger) er
 	return usage.recordReceipts(record.ID, receipts)
 }
 
-type delegateAddress struct {
-	parent run.ProcessID
-	key    run.ChildKey
-}
-
-// Ordinals follow the intents of each process before any cross-process
-// ordering. A provider may choose different call IDs for the same decisions.
-func (c *callProjection) order(log run.Log) error {
-	segments := make(map[delegateAddress]string)
-	ordinals := make(map[run.ProcessID]uint64)
-	for _, model := range c.models {
-		process := model.EffectID.Process
-		ordinals[process]++
-		for index, decision := range model.toolDecisions() {
-			key, err := interaction.DelegateChildKey(model.Sequence, decision)
-			if err != nil {
-				return err
-			}
-			segments[delegateAddress{process, key}] = fmt.Sprintf("@delegate/%020d/%010d", ordinals[process], index)
-		}
+// A provider may choose different call IDs for the same decisions, so the
+// proposal that started a delegate names its path.
+func (c *callProjection) order(log run.Log, history *interaction.HistoryProjection) {
+	delegates := make(map[run.ProcessID]string)
+	for _, delegate := range history.DelegateAttributions() {
+		delegates[delegate.ProcessID()] = fmt.Sprintf("@delegate/%020d/%010d", delegate.ModelCallSequence(), delegate.ToolCallIndex())
 	}
 	for _, entry := range log.Entries {
 		record, ok := entry.Record.(run.Spawned)
@@ -223,10 +207,10 @@ func (c *callProjection) order(log run.Log) error {
 		}
 		// Log.Walk established the parent and admitted it before this start.
 		parent, _ := record.Process.Parent()
-		key, _ := record.Process.Key()
-		segment := key.String()
-		if semantic, ok := segments[delegateAddress{parent, key}]; ok {
-			segment = semantic
+		segment, delegated := delegates[record.Process]
+		if !delegated {
+			key, _ := record.Process.Key()
+			segment = key.String()
 		}
 		c.paths[record.Process] = c.paths[parent] + "/" + segment
 	}
@@ -236,7 +220,6 @@ func (c *callProjection) order(log run.Log) error {
 	slices.SortFunc(c.tools, func(left, right *ToolCall) int {
 		return c.paths.compare(left.EffectID, right.EffectID)
 	})
-	return nil
 }
 
 type processPaths map[run.ProcessID]string

@@ -49,6 +49,13 @@ type Config struct {
 	Delegates []Delegate
 }
 
+// ValidateProgram returns run.ErrInvalidProgram unless Compile bound program.
+// Another strategy can share Input and Output without recording a conversation.
+func ValidateProgram(program run.Program[Input, Output]) error {
+	_, err := definitionOf(program)
+	return err
+}
+
 // Compile freezes the real model loop, binds its child programs and checks its
 // Go input/output against the same schemas used at dispatch and recovery.
 func Compile(compiler *run.Compiler, config Config) (run.Program[Input, Output], error) {

@@ -157,7 +157,7 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	}
 	return &execution{
 		definition: d,
-		state:      executionState{WorkingContext: current},
+		state:      executionState{WorkingContext: current, recorded: recordedContext{messages: current.Messages}},
 	}, nil
 }
 
@@ -213,14 +213,6 @@ func (d *definition) offering(context workingContext) offering {
 		Tools:     d.modelDefinitions(context.visible),
 		Discovery: d.tools.discovery,
 	}
-}
-
-func (d *definition) recordContext(recorded, next workingContext) contextChange {
-	change := contextChange{messageChange: changeMessages(recorded.Messages, next.Messages)}
-	if len(recorded.Messages) == 0 || d.tools.discovery == nil && !maps.Equal(recorded.visible, next.visible) {
-		change.Offering = new(d.offering(next))
-	}
-	return change
 }
 
 // recordPrepared describes prepared against the messages its preparation was

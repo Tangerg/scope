@@ -199,8 +199,7 @@ func TestRecoveringSearchRequiresTheRecordedDiscoveryWithoutExecutingAgain(t *te
 		Completion: new(succeededCallResult(result.Output)), AdvertisementFailure: "search projection failed",
 	}.settlement())
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	projector := mustValue(NewHistoryProjector(program))
-	if _, err := projector.Project(historyWithOutcome(t, log, request.ID(), inconsistent)); !errors.Is(err, ErrInvalidProtocol) {
+	if err := runtime.Restorable(t.Context(), program, historyWithOutcome(t, log, request.ID(), inconsistent)); !errors.Is(err, ErrInvalidProtocol) {
 		t.Errorf("history accepted an unsupported failure: %v", err)
 	}
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), inconsistent); !errors.Is(err, ErrInvalidProtocol) {
@@ -360,12 +359,11 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 	if len(before.Entries) != len(after.Entries) || calls.Load() != 0 {
 		t.Fatal("rejected resolution advanced history or called the model")
 	}
-	projector := mustValue(NewHistoryProjector(program))
-	if _, err := projector.Project(historyWithOutcome(t, after, request.ID(), sent)); !errors.Is(err, chat.ErrContextReplay) {
+	if err := runtime.Restorable(t.Context(), program, historyWithOutcome(t, after, request.ID(), sent)); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("history admitted pruned exchange in sent request: %v", err)
 	}
 	archived := historyWithOutcome(t, after, request.ID(), forged)
-	if _, err := projector.Project(archived); !errors.Is(err, chat.ErrContextReplay) {
+	if err := runtime.Restorable(t.Context(), program, archived); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("history admitted removed exchange: %v", err)
 	}
 	store := run.NewMemoryStore()

@@ -64,12 +64,14 @@
 //
 // # History
 //
-// A dispatch records how its conversation differs from the previous one, so a
-// [run.Log] holds each message once however many model calls repeat it.
-// [ModelInvocation.Request] returns the whole request while the call runs, and
-// [ModelRequests] rebuilds every request from a complete history.
-// [NewHistoryProjector] binds an interaction program. Use [HistoryProjector.Project]
-// once per complete [run.Log] and share the resulting [HistoryProjection] across
-// readers of settled tool rounds, transcripts and attributions. A checkpoint
-// does not retain these exchanges.
+// The input, responses, results and steering of an interaction are facts of its
+// [run.Log]. A dispatch records only how its conversation differs from what they
+// establish, so the log holds each message once however many model calls repeat
+// it. [ModelInvocation.Request] returns the whole request while the call runs.
+//
+// [ProjectHistory] reads a complete log back into the request of every model
+// call, the settled tool rounds, transcripts and attributions. Project once per
+// log and share the [HistoryProjection] across its readers. A checkpoint does
+// not retain these exchanges. The projection trusts the log; use
+// run.Runtime.Restorable to prove that a program wrote it.
 package interaction

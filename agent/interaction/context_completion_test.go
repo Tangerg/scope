@@ -331,7 +331,7 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 	}
 	var sequences []uint64
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	requests := mustValue(ModelRequests(log, program.ProgramRef()))
+	history := mustValue(ProjectHistory(log, program.ProgramRef()))
 	for _, intent := range loggedIntents(log) {
 		declared, err := DecodeDispatchIntent(intent.Effect)
 		call, model := declared.(ModelCallIntent)
@@ -341,8 +341,9 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 		if !model {
 			continue
 		}
+		sent, _ := history.ModelRequest(intent.ID)
 		annotated, err := call.Annotation.Decode[uint64]()
-		if err != nil || annotated != call.Sequence || requests[intent.ID].Messages[len(requests[intent.ID].Messages)-1].Text() != callOnly {
+		if err != nil || annotated != call.Sequence || sent.Messages[len(sent.Messages)-1].Text() != callOnly {
 			t.Fatalf("model call %d intent lost its prepared request or annotation: %v", call.Sequence, err)
 		}
 		sequences = append(sequences, call.Sequence)

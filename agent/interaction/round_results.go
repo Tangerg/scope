@@ -1,9 +1,6 @@
 package interaction
 
 import (
-	"bytes"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
@@ -31,15 +28,14 @@ func (r ResultDisposition) String() string { return enum.String(r) }
 type RoundResults struct {
 	model    run.EffectID
 	sequence uint64
-	count    uint32
 	proposal *chat.Message
-	claims   []roundClaim
-	data     json.RawMessage
+	calls    []roundCall
 }
 
-// A committed intent claims its proposal index before the outcome is known.
-type roundClaim struct {
-	call      *chat.ToolCall
+// A committed intent gives a proposed call its reference before the outcome is
+// known. A refused proposal leaves every call without one.
+type roundCall struct {
+	chat.ToolCall
 	reference run.EffectID
 	result    *toolCallResult
 }
@@ -47,57 +43,44 @@ type roundClaim struct {
 func (r RoundResults) ProcessID() run.ProcessID    { return r.model.Process }
 func (r RoundResults) ModelEffectID() run.EffectID { return r.model }
 func (r RoundResults) ModelCallSequence() uint64   { return r.sequence }
-func (r RoundResults) CallCount() uint32           { return r.count }
+func (r RoundResults) CallCount() uint32           { return uint32(len(r.calls)) }
 
 func (r RoundResults) Reference(index uint32) (run.EffectID, bool) {
-	if uint64(index) >= uint64(len(r.claims)) {
+	if uint64(index) >= uint64(len(r.calls)) {
 		return run.EffectID{}, false
 	}
-	return r.claims[index].reference, true
+	reference := r.calls[index].reference
+	return reference, reference.Valid()
 }
 
 func (r RoundResults) Complete() bool {
-	return r.count > 0 && uint32(len(r.claims)) == r.count && !slices.ContainsFunc(r.claims, func(c roundClaim) bool { return c.result == nil })
+	return len(r.calls) > 0 && !slices.ContainsFunc(r.calls, func(c roundCall) bool { return c.result == nil })
 }
 
-func (r RoundResults) JSON() json.RawMessage { return bytes.Clone(r.data) }
-func (r RoundResults) Digest() run.Digest    { return run.ComputeDigest(r.data) }
+func (r RoundResults) settled() bool {
+	return slices.ContainsFunc(r.calls, func(c roundCall) bool { return c.result != nil })
+}
+
+func (r RoundResults) toolMessage() chat.Message {
+	results := make([]chat.ToolResult, len(r.calls))
+	for index, call := range r.calls {
+		results[index] = call.result.toolResult(call.ToolCall)
+	}
+	return chat.NewToolMessage(results...)
+}
 
 func (r RoundResults) Entries() []ResultEntry {
-	entries := r.entries()
-	for index := range entries {
-		entries[index].Result = entries[index].Result.Clone()
-	}
-	return entries
-}
-
-func (r RoundResults) entries() []ResultEntry {
 	var entries []ResultEntry
-	for index, claim := range r.claims {
-		if claim.result == nil {
+	for index, call := range r.calls {
+		if call.result == nil {
 			continue
 		}
-		call := *claim.call
 		entries = append(entries, ResultEntry{
-			Reference: claim.reference, ToolCallIndex: uint32(index), Call: call,
-			Result: claim.result.toolResult(call), Disposition: claim.result.Disposition,
+			Reference: call.reference, ToolCallIndex: uint32(index), Call: call.ToolCall,
+			Result: call.result.toolResult(call.ToolCall).Clone(), Disposition: call.result.Disposition,
 		})
 	}
 	return entries
-}
-
-func (r *RoundResults) encode() error {
-	entries := r.entries()
-	if len(entries) == 0 {
-		return nil
-	}
-	wire := roundResultsWire{Model: r.model, Sequence: r.sequence, CallCount: r.CallCount(), Entries: entries}
-	data, err := jsonv2.Marshal(wire, jsonv2.Deterministic(true))
-	if err != nil {
-		return err
-	}
-	r.data = data
-	return nil
 }
 
 type ResultEntry struct {
@@ -106,11 +89,4 @@ type ResultEntry struct {
 	Call          chat.ToolCall     `json:"call"`
 	Result        chat.ToolResult   `json:"result"`
 	Disposition   ResultDisposition `json:"disposition"`
-}
-
-type roundResultsWire struct {
-	Model     run.EffectID  `json:"model"`
-	Sequence  uint64        `json:"model_call_sequence"`
-	CallCount uint32        `json:"call_count"`
-	Entries   []ResultEntry `json:"entries"`
 }

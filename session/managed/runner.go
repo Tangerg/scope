@@ -22,20 +22,16 @@ type RunnerConfig struct {
 	StartScope string
 }
 
-type Runner struct {
-	config    RunnerConfig
-	projector *interaction.HistoryProjector
-}
+type Runner struct{ config RunnerConfig }
 
 func NewRunner(config RunnerConfig) (*Runner, error) {
 	if lo.IsNil(config.Turns) || config.Runtime == nil || !config.Program.Valid() || !(run.StartID{Scope: config.StartScope, Key: "turn"}).Valid() {
 		return nil, fmt.Errorf("session/managed: runner requires a store, Runtime, program and valid start scope")
 	}
-	projector, err := interaction.NewHistoryProjector(config.Program)
-	if err != nil {
+	if err := interaction.ValidateProgram(config.Program); err != nil {
 		return nil, err
 	}
-	return &Runner{config: config, projector: projector}, nil
+	return &Runner{config: config}, nil
 }
 
 type Input struct {
@@ -118,7 +114,7 @@ func (h *Handle) Await(ctx context.Context) (run.Result[interaction.Output], err
 		if err != nil {
 			return result, err
 		}
-		projection, err := h.runner.projector.Project(log)
+		projection, err := interaction.ProjectHistory(log, h.runner.config.Program.ProgramRef())
 		if err != nil {
 			return result, err
 		}

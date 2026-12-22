@@ -261,17 +261,12 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	if !slices.Equal(calls, []tool.IdempotencyKey{idempotencyKey(intents[1]), idempotencyKey(intents[2])}) {
 		t.Fatalf("idempotency keys %v are not the committed tool intents %v", calls, intents)
 	}
-	rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults()
+	rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatalf("rounds=%+v", rounds)
 	}
-	if rounds[0].ProcessID() != handle.ID() || rounds[0].ModelEffectID() != intents[0] || rounds[0].ModelCallSequence() != 1 || rounds[0].CallCount() != 2 || !rounds[0].Digest().Valid() {
+	if rounds[0].ProcessID() != handle.ID() || rounds[0].ModelEffectID() != intents[0] || rounds[0].ModelCallSequence() != 1 || rounds[0].CallCount() != 2 {
 		t.Fatal("round attribution is not derived from its model intent")
-	}
-	data := rounds[0].JSON()
-	data[0] = '['
-	if rounds[0].JSON()[0] != '{' {
-		t.Fatal("round JSON aliases mutable caller memory")
 	}
 	for index, entry := range rounds[0].Entries() {
 		reference, ok := rounds[0].Reference(uint32(index))
@@ -489,7 +484,7 @@ func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T)
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	projection := mustValue(mustValue(NewHistoryProjector(program)).Project(log))
+	projection := mustValue(ProjectHistory(log, program.ProgramRef()))
 	attributed := projection.DelegateAttributions()
 	if len(attributed) != 1 || attributed[0].ProcessID().Depth() != 1 {
 		t.Fatalf("attribution=%+v", attributed)

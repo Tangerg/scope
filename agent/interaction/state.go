@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
@@ -44,9 +45,7 @@ type executionState struct {
 	pending run.EffectID
 	sent    *chat.Request
 
-	// recorded is the conversation as of the latest dispatch, the base the next
-	// one records its change against.
-	recorded workingContext
+	recorded recordedContext
 }
 
 // phase relies on every model request advancing ModelCallCount in the Step
@@ -113,9 +112,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if err := e.validateArtifacts(ctx, definition); err != nil {
 		return err
 	}
-	if e.ModelCallCount > 0 {
-		e.recorded = e.WorkingContext
-	}
+	e.recorded = recordedContext{messages: e.WorkingContext.Messages, visible: e.WorkingContext.visible, offered: e.ModelCallCount > 0}
 	switch e.phase() {
 	case phaseAwaitingContext:
 		if definition.preparationTrigger == nil || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
@@ -134,7 +131,8 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 		if err != nil {
 			return fmt.Errorf("%w: pending context: %w", ErrInvalidExecutionState, err)
 		}
-		e.recorded = e.Preparation.offer.context
+		offered := e.Preparation.offer.context
+		e.recorded = recordedContext{messages: offered.Messages, visible: offered.visible, offered: true}
 		fallthrough
 	case phaseAwaitingModel:
 		id, err := awaited.Single(point, ErrInvalidExecutionState)
@@ -169,11 +167,25 @@ func (e *executionState) addSteer(batch steerBatch) {
 	e.PendingSteer.SignalIDs = append(e.PendingSteer.SignalIDs, batch.SignalIDs...)
 }
 
+// appendRecorded adds messages that the log holds as settlements or signals,
+// so the next dispatch only counts them.
+func (e *executionState) appendRecorded(messages ...chat.Message) {
+	e.WorkingContext.append(messages...)
+	e.recorded.messages = append(e.recorded.messages, messages...)
+}
+
+// appendDeclared adds messages that only the next dispatch can record. It
+// leaves the array the two conversations share to the recorded one.
+func (e *executionState) appendDeclared(messages ...chat.Message) {
+	e.WorkingContext.Messages = slices.Clip(e.WorkingContext.Messages)
+	e.WorkingContext.append(messages...)
+}
+
 func (e *executionState) applyPendingSteer() []run.SignalID {
 	if e.PendingSteer == nil {
 		return nil
 	}
-	e.WorkingContext.append(e.PendingSteer.Messages...)
+	e.appendRecorded(e.PendingSteer.Messages...)
 	appliedSignalIDs := e.PendingSteer.SignalIDs
 	e.PendingSteer = nil
 	return appliedSignalIDs
