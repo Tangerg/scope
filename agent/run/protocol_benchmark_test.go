@@ -159,7 +159,7 @@ func BenchmarkSignalLifecycle(b *testing.B) {
 }
 
 // Model one live question after a sequence of consumed answers. The log
-// retains the original contracts; a recovery cut only needs the live one.
+// retains the original contracts; a recovery segment only needs the live one.
 func BenchmarkAnsweredWaitCheckpoint(b *testing.B) {
 	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
 	root := hostStartID().Root()

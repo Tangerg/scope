@@ -126,7 +126,7 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input)), Progress: ProcessProgress{CommittedSteps: 1}}}}
 			cut := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: checkpoint}}}
 			if err := cut.Validate(); err != nil {
-				t.Fatalf("valid recovery baseline: %v", err)
+				t.Fatalf("valid recovery segment: %v", err)
 			}
 			test.change(&checkpoint)
 			cut.Entries[0].Record = checkpoint
@@ -145,11 +145,11 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 	}
 }
 
-// recoveryCutStore serves Load but refuses history, proving that recovery is
+// recoverySegmentStore serves Load but refuses history, proving that recovery is
 // bounded by the newest checkpoint rather than by the age of the tree.
-type recoveryCutStore struct{ *MemoryStore }
+type recoverySegmentStore struct{ *MemoryStore }
 
-func (recoveryCutStore) Read(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {
+func (recoverySegmentStore) Read(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {
 	return func(yield func(Entry, error) bool) {
 		yield(Entry{}, errors.New("recovery read history before its checkpoint"))
 	}
@@ -178,9 +178,9 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, checkpoint := cut.Entries[0].Record.(Checkpoint); !checkpoint || cut.Entries[0].LSN == 1 {
-		t.Fatalf("Load returned history instead of the recovery cut: first LSN %d", cut.Entries[0].LSN)
+		t.Fatalf("Load returned history instead of the recovery segment: first LSN %d", cut.Entries[0].LSN)
 	}
-	replacement := kernelRuntime(t, Config{Store: recoveryCutStore{store}})
+	replacement := kernelRuntime(t, Config{Store: recoverySegmentStore{store}})
 	recovered := controlValue(replacement.Recover(ctx, lifecycleEchoProgram(t, replacement, "test.checkpoint_cut"), handle.ID()))
 	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)

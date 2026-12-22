@@ -53,8 +53,9 @@ func TestRunToExitReturnsCommittedResultsAndStartFailures(t *testing.T) {
 			if unavailable {
 				probe.append = func(context.Context, run.Batch) error { return cause }
 			}
-			runtime, program := recoveryRuntime(t, probe, newRecoveryDefinition(t, recoveryComplete), nil)
-			result, err := RunToExit(t.Context(), runtime, program, conformanceInput(t))
+			program := newFixtureDefinition(t, fixtureCompletes).bind(t, nil)
+			runtime := newRuntime(t, run.Config{Store: probe})
+			result, err := RunToExit(t.Context(), runtime, program, fixtureInput(t))
 			if unavailable {
 				if result.Valid() || !errors.Is(err, cause) {
 					t.Fatalf("uncommitted start manufactured a result or hid its cause: %+v %v", result, err)
@@ -65,7 +66,7 @@ func TestRunToExitReturnsCommittedResultsAndStartFailures(t *testing.T) {
 				t.Fatalf("committed result was not observed: %+v %v", result, err)
 			}
 			output, err := result.Output()
-			if err != nil || string(output.JSON()) != string(conformanceInput(t).JSON()) {
+			if err != nil || string(output.JSON()) != string(fixtureInput(t).JSON()) {
 				t.Fatalf("observation changed output: %s %v", output.JSON(), err)
 			}
 		})
@@ -76,22 +77,23 @@ func TestRunToExitCancellationPreservesUnknownAndStorageFailures(t *testing.T) {
 	storeFailure := errors.New("cancellation storage unavailable")
 	for _, test := range []struct {
 		name       string
-		mode       recoveryMode
+		mode       fixtureMode
 		ready      run.RecordKind
 		storeError error
 		want       error
 	}{
-		{"unknown external effect", recoveryEffect, run.RecordKindEffectSettled, nil, nil},
-		{"cancellation write failure", recoveryWait, run.RecordKindStepped, storeFailure, storeFailure},
-		{"known local cancellation", recoveryWait, run.RecordKindStepped, nil, nil},
+		{"unknown external effect", fixtureDispatches, run.RecordKindEffectSettled, nil, nil},
+		{"cancellation write failure", fixtureWaits, run.RecordKindStepped, storeFailure, storeFailure},
+		{"known local cancellation", fixtureWaits, run.RecordKindStepped, nil, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := &outcomeStore{store: run.NewMemoryStore(), readyKind: test.ready, ready: make(chan run.ProcessID, 1), cancelError: test.storeError}
-			dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{Settlement: conformanceSettlement(t, run.SettlementStatusUnknown, nil)}}})
+			dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{Settlement: newSettlement(t, run.SettlementStatusUnknown, nil)}}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			runtime, program := recoveryRuntime(t, store, newRecoveryDefinition(t, test.mode), dispatcher)
+			program := newFixtureDefinition(t, test.mode).bind(t, dispatcher)
+			runtime := newRuntime(t, run.Config{Store: store})
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			type observation struct {
@@ -100,7 +102,7 @@ func TestRunToExitCancellationPreservesUnknownAndStorageFailures(t *testing.T) {
 			}
 			finished := make(chan observation, 1)
 			go func() {
-				result, runErr := RunToExit(ctx, runtime, program, conformanceInput(t))
+				result, runErr := RunToExit(ctx, runtime, program, fixtureInput(t))
 				finished <- observation{result, runErr}
 			}()
 			guard, stop := context.WithTimeout(t.Context(), conformanceTimeout)
@@ -127,7 +129,7 @@ func TestRunToExitCancellationPreservesUnknownAndStorageFailures(t *testing.T) {
 			case <-response.Done():
 				t.Fatal("RunToExit ignored cancellation while waiting for an outcome that cannot become terminal")
 			}
-			if test.mode == recoveryEffect {
+			if test.mode == fixtureDispatches {
 				requireUnknownBeforeExit(t, loadStoreLog(t, store, root))
 			}
 		})

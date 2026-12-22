@@ -29,7 +29,7 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 		synctest.Wait()
 		cut, found, err := store.Load(t.Context(), handle.ID())
 		if err != nil || !found || len(cut.Entries) == 0 {
-			t.Fatalf("load recovery cut: found=%v err=%v", found, err)
+			t.Fatalf("load recovery segment: found=%v err=%v", found, err)
 		}
 		checkpoint, ok := cut.Entries[0].Record.(run.Checkpoint)
 		if !ok || len(checkpoint.Processes) != 2 {

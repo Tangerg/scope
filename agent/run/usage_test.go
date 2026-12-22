@@ -86,10 +86,10 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	}
 	cut := Log{Root: log.Root, Entries: log.Entries[checkpointIndex:]}
 	if err := cut.Validate(); err != nil {
-		t.Fatalf("recovery cut is invalid: %v", err)
+		t.Fatalf("recovery segment is invalid: %v", err)
 	}
 	if got, err := cut.Usage(); !errors.Is(err, ErrInvalidLog) || got != (Usage{}) {
-		t.Fatalf("recovery cut certified historical usage: %+v, %v", got, err)
+		t.Fatalf("recovery segment certified historical usage: %+v, %v", got, err)
 	}
 	if got, err := (Log{}).Usage(); !errors.Is(err, ErrInvalidLog) || got != (Usage{}) {
 		t.Fatalf("invalid log certified usage: %+v, %v", got, err)

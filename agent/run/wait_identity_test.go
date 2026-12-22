@@ -121,7 +121,7 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 	if err := runtime.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	replacement := kernelRuntime(t, Config{Store: recoveryCutStore{MemoryStore: store}})
+	replacement := kernelRuntime(t, Config{Store: recoverySegmentStore{MemoryStore: store}})
 	recovered := controlValue(replacement.Recover(ctx, program, handle.ID()))
 	if err := recovered.Answer(ctx, original.Key, 42); !errors.Is(err, ErrSignalRejected) {
 		t.Fatalf("withdrawn wait accepted an answer: %v", err)

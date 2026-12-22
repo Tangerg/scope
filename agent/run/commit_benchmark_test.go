@@ -281,7 +281,7 @@ func BenchmarkSiblingEffectCommit(b *testing.B) {
 
 // Recovery reads the newest checkpoint and its suffix, so a tree ten times older
 // must not cost ten times more to load and fold.
-func BenchmarkRecoveryCutIsBoundedByTheCheckpointInterval(b *testing.B) {
+func BenchmarkRecoverySegmentIsBoundedByTheCheckpointInterval(b *testing.B) {
 	for _, effects := range []int{benchmarkEarlyEffect * 10, benchmarkEffectCount} {
 		b.Run(strconv.Itoa(effects), func(b *testing.B) {
 			store := NewMemoryStore()

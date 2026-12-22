@@ -21,17 +21,17 @@ func runRuntimeConformance(t *testing.T, factory func(*testing.T) run.Store) {
 }
 
 func checkStartRetry(t *testing.T, store run.Store) {
-	definition := newRecoveryDefinition(t, recoveryWait)
-	original, program := recoveryRuntime(t, store, definition, nil)
-	request := run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "start-retry"}, Input: conformanceInput(t)}
+	program := newFixtureDefinition(t, fixtureWaits).bind(t, nil)
+	original := newRuntime(t, run.Config{Store: store})
+	request := run.StartRequest[run.Payload]{ID: startID("start-retry"), Input: fixtureInput(t)}
 	first, err := original.Start(t.Context(), program, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRecoveryWait(t, original, first.ID())
+	awaitOpenWait(t, original, first.ID())
 	before := loadStoreLog(t, store, first.ID())
-	replacement, sameProgram := recoveryRuntime(t, store, definition, nil)
-	retry, err := replacement.Start(t.Context(), sameProgram, request)
+	replacement := newRuntime(t, run.Config{Store: store})
+	retry, err := replacement.Start(t.Context(), program, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,16 +40,12 @@ func checkStartRetry(t *testing.T, store run.Store) {
 	}
 	after := loadStoreLog(t, store, first.ID())
 	assertStoreEntries(t, after.Entries, before.Entries)
-	changed, err := run.EncodePayload("another input")
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Input = changed
+	request.Input = encodePayload(t, "another input")
 	var conflict *run.StartConflictError
-	if _, startErr := replacement.Start(t.Context(), sameProgram, request); !errors.As(startErr, &conflict) {
+	if _, startErr := replacement.Start(t.Context(), program, request); !errors.As(startErr, &conflict) {
 		t.Fatalf("conflicting start result=%v", startErr)
 	}
-	if answerErr := first.Answer(t.Context(), conformanceWaitKey(t), "answer"); answerErr != nil {
+	if answerErr := first.Answer(t.Context(), fixtureWaitKey(t), "answer"); answerErr != nil {
 		t.Fatal(answerErr)
 	}
 	result, err := retry.Await(t.Context())
@@ -59,13 +55,10 @@ func checkStartRetry(t *testing.T, store run.Store) {
 }
 
 func checkSignalReceiptRecovery(t *testing.T, store run.Store) {
-	definition := newRecoveryDefinition(t, recoveryWait)
-	original, program := recoveryRuntime(t, store, definition, nil)
-	handle, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "signal-retry"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForRecoveryWait(t, original, handle.ID())
+	program := newFixtureDefinition(t, fixtureWaits).bind(t, nil)
+	original := newRuntime(t, run.Config{Store: store})
+	handle := startFixture(t, original, program, "signal-retry")
+	awaitOpenWait(t, original, handle.ID())
 	if pauseErr := handle.Pause(t.Context(), "hold the answer for recovery"); pauseErr != nil {
 		t.Fatal(pauseErr)
 	}
@@ -73,11 +66,7 @@ func checkSignalReceiptRecovery(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := run.EncodePayload("answer")
-	if err != nil {
-		t.Fatal(err)
-	}
-	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Wait: conformanceWaitKey(t), Payload: payload})
+	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Wait: fixtureWaitKey(t), Payload: encodePayload(t, "answer")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +77,7 @@ func checkSignalReceiptRecovery(t *testing.T, store run.Store) {
 	if accepted, signalErr := handle.DeliverSignals(t.Context(), signal); signalErr != nil || accepted {
 		t.Fatalf("duplicate signal accepted=%t error=%v", accepted, signalErr)
 	}
-	changed, err := run.EncodePayload("conflicting answer")
-	if err != nil {
-		t.Fatal(err)
-	}
-	conflict, err := run.NewSignal(run.SignalConfig{ID: signalID, Wait: signal.Wait(), Payload: changed})
+	conflict, err := run.NewSignal(run.SignalConfig{ID: signalID, Wait: signal.Wait(), Payload: encodePayload(t, "conflicting answer")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,8 +91,8 @@ func checkSignalReceiptRecovery(t *testing.T, store run.Store) {
 	if closeErr := original.Close(t.Context()); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	replacement, restoredProgram := recoveryRuntime(t, store, definition, nil)
-	restored, err := replacement.Recover(t.Context(), restoredProgram, handle.ID())
+	replacement := newRuntime(t, run.Config{Store: store})
+	restored, err := replacement.Recover(t.Context(), program, handle.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,25 +123,13 @@ func checkCloseDuringStart(t *testing.T, store run.Store) {
 			return nil
 		}
 	})
-	runtime, err := run.New(t.Context(), run.Config{Build: conformanceBuild, Store: store, ProcessAdmitter: admitter})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), conformanceTimeout)
-		defer cancel()
-		if closeErr := runtime.Close(ctx); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	program, err := runtime.Build().Bind[string, string](run.BindingConfig{Definition: newStoreDefinition(t), Revision: "one"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := run.StartID{Scope: "runtest", Key: "close-start"}
+	runtime := newRuntime(t, run.Config{Store: store, ProcessAdmitter: admitter})
+	program := newFixtureDefinition(t, fixtureCompletes).bind(t, nil)
+	id := startID("close-start")
+	input := fixtureInput(t)
 	started := make(chan error, 1)
 	go func() {
-		_, startErr := runtime.Start(t.Context(), program, run.StartRequest[string]{ID: id, Input: "input"})
+		_, startErr := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: id, Input: input})
 		started <- startErr
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
@@ -192,21 +165,10 @@ func checkCloseDuringStart(t *testing.T, store run.Store) {
 
 func checkInitialRecordLimit(t *testing.T, store run.Store) {
 	const recordLimit = 1024
-	runtime, err := run.New(t.Context(), run.Config{Build: conformanceBuild, Store: store, TreeLimits: run.TreeLimits{MaxRecordBytes: run.NewQuota(recordLimit)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if closeErr := runtime.Close(context.WithoutCancel(t.Context())); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	program, err := runtime.Build().Bind[string, string](run.BindingConfig{Definition: newStoreDefinition(t), Revision: "one"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := run.StartID{Scope: "runtest", Key: "oversized-start"}
-	if _, startErr := runtime.Start(t.Context(), program, run.StartRequest[string]{ID: id, Input: strings.Repeat("x", recordLimit*2)}); !errors.Is(startErr, run.ErrResourceLimitExceeded) {
+	runtime := newRuntime(t, run.Config{Store: store, TreeLimits: run.TreeLimits{MaxRecordBytes: run.NewQuota(recordLimit)}})
+	program := newFixtureDefinition(t, fixtureCompletes).bind(t, nil)
+	id := startID("oversized-start")
+	if _, startErr := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: id, Input: encodePayload(t, strings.Repeat("x", recordLimit*2))}); !errors.Is(startErr, run.ErrResourceLimitExceeded) {
 		t.Fatalf("oversized initial record=%v", startErr)
 	}
 	if _, found, loadErr := store.Load(t.Context(), id.Root()); loadErr != nil || found {
@@ -215,55 +177,47 @@ func checkInitialRecordLimit(t *testing.T, store run.Store) {
 }
 
 func checkLoadRootIsolation(t *testing.T, store run.Store) {
-	definition := newRecoveryDefinition(t, recoveryComplete)
-	original, program := recoveryRuntime(t, store, definition, nil)
-	first, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "first-root"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := newFixtureDefinition(t, fixtureCompletes).bind(t, nil)
+	original := newRuntime(t, run.Config{Store: store})
+	first := startFixture(t, original, program, "first-root")
 	if _, awaitErr := first.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
 	before := loadStoreLog(t, store, first.ID())
-	replacement, sameProgram := recoveryRuntime(t, redirectedStore{store: store, target: first.ID()}, definition, nil)
-	other := run.StartID{Scope: "runtest", Key: "other-root"}
-	if _, startErr := replacement.Start(t.Context(), sameProgram, run.StartRequest[run.Payload]{ID: other, Input: conformanceInput(t)}); !errors.Is(startErr, run.ErrInvalidLog) {
+	replacement := newRuntime(t, run.Config{Store: redirectedStore{Store: store, target: first.ID()}})
+	other := startID("other-root")
+	if _, startErr := replacement.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: other, Input: fixtureInput(t)}); !errors.Is(startErr, run.ErrInvalidLog) {
 		t.Fatalf("Start accepted a substituted root: %v", startErr)
 	}
-	if _, recoverErr := replacement.Recover(t.Context(), sameProgram, other.Root()); !errors.Is(recoverErr, run.ErrInvalidLog) {
+	if _, recoverErr := replacement.Recover(t.Context(), program, other.Root()); !errors.Is(recoverErr, run.ErrInvalidLog) {
 		t.Fatalf("Recover accepted a substituted root: %v", recoverErr)
 	}
 	assertStoreEntries(t, loadStoreLog(t, store, first.ID()).Entries, before.Entries)
 }
 
+// redirectedStore reads the target's log whatever root it is asked for.
 type redirectedStore struct {
-	store  run.Store
+	run.Store
 	target run.ProcessID
 }
 
-func (r redirectedStore) Append(ctx context.Context, batch run.Batch) error {
-	return r.store.Append(ctx, batch)
-}
-
 func (r redirectedStore) Load(ctx context.Context, _ run.ProcessID) (run.Log, bool, error) {
-	return r.store.Load(ctx, r.target)
+	return r.Store.Load(ctx, r.target)
 }
 
 func (r redirectedStore) Read(ctx context.Context, _ run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
-	return r.store.Read(ctx, r.target, after)
+	return r.Store.Read(ctx, r.target, after)
 }
 
 func checkUnresolvedCancellation(t *testing.T, store run.Store) {
-	dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{Settlement: conformanceSettlement(t, run.SettlementStatusUnknown, nil)}}})
+	dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{Settlement: newSettlement(t, run.SettlementStatusUnknown, nil)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime, program := recoveryRuntime(t, store, newRecoveryDefinition(t, recoveryEffect), dispatcher)
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "cancel-unknown"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForUnknownSettlement(t, runtime, handle.ID())
+	program := newFixtureDefinition(t, fixtureDispatches).bind(t, dispatcher)
+	runtime := newRuntime(t, run.Config{Store: store})
+	handle := startFixture(t, runtime, program, "cancel-unknown")
+	awaitUnknownSettlement(t, runtime, handle.ID())
 	if cancelErr := handle.Cancel(t.Context(), run.Cancellation{Target: handle.ID(), Reason: "stop with the external outcome unknown"}); cancelErr != nil {
 		t.Fatal(cancelErr)
 	}
@@ -304,32 +258,15 @@ func requireUnknownBeforeExit(t *testing.T, log run.Log) {
 func checkCheckpointWait(t *testing.T, store run.Store) {
 	gate := newAppendBarrier(store, containsRecord(run.RecordKindCheckpoint), cutAfterAppend)
 	defer gate.abort()
-	definition := newRecoveryDefinition(t, recoveryWait)
-	original, err := run.New(t.Context(), run.Config{Build: conformanceBuild, Store: gate, CheckpointInterval: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), conformanceTimeout)
-		defer cancel()
-		if closeErr := original.Close(ctx); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	program, err := original.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition, Revision: "one", Configuration: definition.mode})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "checkpoint-wait"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := newFixtureDefinition(t, fixtureWaits).bind(t, nil)
+	original := newRuntime(t, run.Config{Store: gate, CheckpointInterval: 1})
+	handle := startFixture(t, original, program, "checkpoint-wait")
 	gate.await(t)
 	if _, found := loadStoreLog(t, store, handle.ID()).Entries[0].Record.(run.Checkpoint); !found {
-		t.Fatal("checkpoint barrier did not commit its recovery baseline")
+		t.Fatal("checkpoint barrier did not commit its recovery segment")
 	}
-	replacement, restoredProgram := recoveryRuntime(t, store, definition, nil)
-	restored, err := replacement.Recover(t.Context(), restoredProgram, handle.ID())
+	replacement := newRuntime(t, run.Config{Store: store})
+	restored, err := replacement.Recover(t.Context(), program, handle.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +275,7 @@ func checkCheckpointWait(t *testing.T, store run.Store) {
 		t.Fatal(err)
 	}
 	process, found := inspection.Process(handle.ID())
-	if !found || len(process.Waits) != 1 || process.Waits[0].Key != conformanceWaitKey(t) {
+	if !found || len(process.Waits) != 1 || process.Waits[0].Key != fixtureWaitKey(t) {
 		t.Fatal("checkpoint recovery changed the unanswered local wait")
 	}
 	if answerErr := restored.Answer(t.Context(), process.Waits[0].Key, "answer"); answerErr != nil {

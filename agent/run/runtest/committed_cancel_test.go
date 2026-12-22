@@ -47,11 +47,9 @@ func TestCancellationOfCommittedDescendantSurvivesReplay(t *testing.T) {
 			store := &holdChildAcknowledgement{Store: run.NewMemoryStore(), committed: make(chan run.ProcessID, 1), resume: make(chan struct{})}
 			resume := sync.OnceFunc(func() { close(store.resume) })
 			defer resume()
-			runtime, program := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 2, Wait: true})
-			handle, err := runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "cancel"}, Input: conformanceInput(t)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			program := childScenario{Depth: 2, Wait: true}.bind(t)
+			runtime := newRuntime(t, run.Config{Store: store})
+			handle := startFixture(t, runtime, program, "cancel")
 			var child run.ProcessID
 			select {
 			case child = <-store.committed:

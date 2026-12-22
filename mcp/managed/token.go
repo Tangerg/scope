@@ -50,7 +50,7 @@ func (c continuation) resolve(ctx context.Context, runtime *run.Runtime, head ru
 			return target{Owner: process.ID, Wait: c.Wait}, nil
 		}
 	}
-	// Reaping removes completed children from the recovery cut, but retries
+	// Reaping removes completed children from the recovery segment, but retries
 	// still address their committed answers for the lifetime of the full log.
 	history, err := runtime.History(ctx, head.Root)
 	if err != nil {

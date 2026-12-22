@@ -111,7 +111,7 @@ func TestCheckpointCannotSubstituteForTreeCreation(t *testing.T) {
 				t.Errorf("admitted impossible checkpoint coordinate: %v", err)
 			}
 			if err := cut.Validate(); !errors.Is(err, ErrInvalidLog) {
-				t.Errorf("accepted impossible recovery cut: %v", err)
+				t.Errorf("accepted impossible recovery segment: %v", err)
 			}
 			if _, err := cut.Usage(); !errors.Is(err, ErrInvalidLog) {
 				t.Errorf("certified usage of an impossible history: %v", err)
@@ -125,7 +125,7 @@ func TestCheckpointCannotSubstituteForTreeCreation(t *testing.T) {
 	}
 	legal := Log{Root: history.Root, Entries: []Entry{{LSN: 3, Epoch: 1, Record: checkpoint}}}
 	if err := legal.Validate(); err != nil || legal.Complete() {
-		t.Fatalf("earliest possible recovery cut: complete=%v err=%v", legal.Complete(), err)
+		t.Fatalf("earliest possible recovery segment: complete=%v err=%v", legal.Complete(), err)
 	}
 }
 

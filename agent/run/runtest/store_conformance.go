@@ -10,12 +10,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/jsonschema"
-)
-
-const (
-	storeFixtureKind           = "runtest.store"
-	conformanceBuild run.Build = "runtest.log"
 )
 
 // RunStoreConformance uses a fresh store for each case so another case cannot
@@ -37,7 +31,7 @@ func RunStoreConformance(t *testing.T, factory func(*testing.T) run.Store) {
 		{"canceled calls do not mutate", checkStoreCancellation},
 		{"invalid batches are rejected atomically", checkInvalidStoreBatch},
 		{"caller mutation cannot rewrite history", checkStoreOwnership},
-		{"load starts at the newest checkpoint", checkStoreRecoveryCut},
+		{"load starts at the newest checkpoint", checkStoreRecoverySegment},
 		{"read yields history after a position", checkStoreHistoryRead},
 		{"positions order numerically past single digits", checkStoreNumericOrder},
 	} {
@@ -115,11 +109,11 @@ func checkStoreConflict(t *testing.T, store run.Store, batch run.Batch) error {
 	}
 	conflict := storeSignalBatch(t, batch.Root(), 1, 2, "one", "different")
 	if err := store.Append(t.Context(), conflict); !errors.Is(err, run.ErrPositionConflict) {
-		return errors.Join(errors.New("occupied position did not return a commit conflict"), err)
+		return errors.Join(errors.New("occupied position did not return a position conflict"), err)
 	}
 	gap := storeSignalBatch(t, batch.Root(), 1, 4, "two", "gap")
 	if err := store.Append(t.Context(), gap); !errors.Is(err, run.ErrPositionConflict) {
-		return errors.Join(errors.New("log gap did not return a commit conflict"), err)
+		return errors.Join(errors.New("log gap did not return a position conflict"), err)
 	}
 	log, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
@@ -185,7 +179,7 @@ func checkStoreConcurrentAppend(t *testing.T, store run.Store, batch run.Batch) 
 			}
 			winner = index
 		} else if !errors.Is(err, run.ErrPositionConflict) {
-			return fmt.Errorf("losing writer did not return a commit conflict: %w", err)
+			return fmt.Errorf("losing writer did not return a position conflict: %w", err)
 		}
 	}
 	if winner == -1 {
@@ -227,7 +221,7 @@ func checkInvalidStoreBatch(t *testing.T, store run.Store, initial run.Batch) er
 	if log.Head() != 2 {
 		return errors.New("invalid batch partially appended")
 	}
-	absentRoot := (run.StartID{Scope: "runtest", Key: "missing-start"}).Root()
+	absentRoot := startID("missing-start").Root()
 	missingStart := storeSignalBatch(t, absentRoot, 1, 2, "missing", "not committed")
 	if err := store.Append(t.Context(), missingStart); !errors.Is(err, run.ErrEpochConflict) {
 		return errors.Join(errors.New("append to an absent tree did not return an epoch conflict"), err)
@@ -272,21 +266,14 @@ func storeBatch(t *testing.T, root run.ProcessID, epoch run.Epoch, after run.LSN
 
 func storeInitialBatch(t *testing.T) run.Batch {
 	t.Helper()
-	program, err := conformanceBuild.Bind[string, string](run.BindingConfig{Definition: newStoreDefinition(t), Revision: "one"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := (run.StartID{Scope: "runtest", Key: "store"}).Root()
-	input, err := run.EncodePayload("input")
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := newFixtureDefinition(t, fixtureCompletes).bind(t, nil)
+	root := startID("store").Root()
 	return storeBatch(t, root, 0, 0,
-		run.Started{Process: root, Program: program.Ref(), Input: input, Limits: run.DefaultTreeLimits(), At: time.Unix(0, 0).UTC()},
+		run.Started{Process: root, Program: program.Ref(), Input: fixtureInput(t), Limits: run.DefaultTreeLimits(), At: time.Unix(0, 0).UTC()},
 		run.Activated{})
 }
 
-func checkStoreRecoveryCut(t *testing.T, store run.Store, batch run.Batch) error {
+func checkStoreRecoverySegment(t *testing.T, store run.Store, batch run.Batch) error {
 	checkpoint := storeCheckpoint(t, batch)
 	sequence := []run.Batch{
 		batch,
@@ -330,7 +317,7 @@ func checkStoreHistoryRead(t *testing.T, store run.Store, batch run.Batch) error
 			return fmt.Errorf("read after %d: %w", after, err)
 		}
 	}
-	absent, err := readStoreHistory(t.Context(), store, (run.StartID{Scope: "runtest", Key: "absent"}).Root(), 0)
+	absent, err := readStoreHistory(t.Context(), store, startID("absent").Root(), 0)
 	if err != nil || len(absent) != 0 {
 		return errors.Join(fmt.Errorf("absent tree yielded %d entries", len(absent)), err)
 	}
@@ -399,7 +386,7 @@ func readStoreHistory(ctx context.Context, store run.Store, root run.ProcessID, 
 // record as opaque, so its fidelity to the prefix is not under test here.
 func storeCheckpoint(t *testing.T, batch run.Batch) run.Checkpoint {
 	t.Helper()
-	state, err := run.NewExecutionState(storeFixtureKind, "input")
+	state, err := run.NewExecutionState(fixtureKind, fixtureState{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,15 +400,11 @@ func storeSignalBatch(t *testing.T, root run.ProcessID, epoch run.Epoch, after r
 
 func storeSignal(t *testing.T, root run.ProcessID, id, value string) run.SignalAdmitted {
 	t.Helper()
-	payload, err := run.EncodePayload(value)
-	if err != nil {
-		t.Fatal(err)
-	}
 	signalID, err := run.ParseSignalID(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Payload: payload})
+	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Payload: encodePayload(t, value)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,39 +466,4 @@ func compareStoreEntries(got, want []run.Entry) error {
 		}
 	}
 	return nil
-}
-
-type storeDefinition struct{ descriptor run.Descriptor }
-
-func newStoreDefinition(t *testing.T) *storeDefinition {
-	t.Helper()
-	schema, err := jsonschema.For[string]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	descriptor, err := run.NewDescriptor(run.DescriptorConfig{Name: storeFixtureKind, Description: "Exercise durable log ownership.", InputSchema: schema, OutputSchema: schema, SignalSchema: schema})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &storeDefinition{descriptor: descriptor}
-}
-
-func (s *storeDefinition) Descriptor() run.Descriptor { return s.descriptor }
-
-func (s *storeDefinition) Start(input run.Payload) (run.Execution, error) {
-	return &storeExecution{input: input}, nil
-}
-
-func (s *storeDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	return s.Start(point.Input)
-}
-
-type storeExecution struct{ input run.Payload }
-
-func (s *storeExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	return run.Complete(uint32(turn.Messages.Len()), s.input)
-}
-
-func (s *storeExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(storeFixtureKind, struct{}{})
 }

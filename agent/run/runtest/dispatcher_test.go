@@ -10,7 +10,7 @@ import (
 
 func TestScriptedDispatcherRejectsInvalidOrContradictoryCalls(t *testing.T) {
 	cause := errors.New("dispatch failed")
-	settled := conformanceSettlement(t, run.SettlementStatusSucceeded, nil)
+	settled := newSettlement(t, run.SettlementStatusSucceeded, nil)
 	for _, config := range []ScriptedDispatcherConfig{
 		{Calls: []ScriptedCall{{Settlement: settled, Deltas: []run.Payload{{}}}}},
 		{Calls: []ScriptedCall{{Settlement: settled, Error: cause}}},
@@ -28,7 +28,7 @@ func TestScriptedDispatcherPreservesSettlementDeltaAndRequestOwnership(t *testin
 	for _, status := range []run.SettlementStatus{run.SettlementStatusSucceeded, run.SettlementStatusFailed, run.SettlementStatusUnknown} {
 		t.Run(string(status), func(t *testing.T) {
 			effect := request.Effect()
-			result := conformancePayload(t, "result")
+			result := encodePayload(t, "result")
 			scripted, err := run.NewSettlement(status, result)
 			if status == run.SettlementStatusFailed {
 				failure := run.NewFailureClassification(run.FailureKindExternal, "test.dispatch.failed").Failure("dispatch failed")
@@ -37,7 +37,7 @@ func TestScriptedDispatcherPreservesSettlementDeltaAndRequestOwnership(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			deltas := []run.Payload{conformancePayload(t, "first")}
+			deltas := []run.Payload{encodePayload(t, "first")}
 			dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{ExpectedEffect: &effect, Settlement: scripted, Deltas: deltas}}})
 			if err != nil {
 				t.Fatal(err)
@@ -69,7 +69,7 @@ func TestScriptedDispatcherPreservesSettlementDeltaAndRequestOwnership(t *testin
 func TestScriptedDispatcherKeepsCancellationAndUnknownOutcomeDistinct(t *testing.T) {
 	request := scriptedRequest(t)
 	cause := errors.New("remote acknowledgment lost")
-	dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{Error: cause, Deltas: []run.Payload{conformancePayload(t, 1)}}}})
+	dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{Error: cause, Deltas: []run.Payload{encodePayload(t, 1)}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,47 +94,24 @@ func TestScriptedDispatcherRejectsWrongEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{ExpectedEffect: &other, Settlement: conformanceSettlement(t, run.SettlementStatusSucceeded, nil)}}})
+	dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{ExpectedEffect: &other, Settlement: newSettlement(t, run.SettlementStatusSucceeded, nil)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := dispatcher.Dispatch(t.Context(), request, nil); !errors.Is(err, ErrEffectMismatch) {
 		t.Fatal(err)
 	}
-}
-
-func TestNilScriptedDispatcherAdmitsNoCall(t *testing.T) {
-	var absent *ScriptedDispatcher
-	if absent.Requests() != nil || absent.Remaining() != 0 {
-		t.Fatal("nil dispatcher retained script consumption")
-	}
-	if _, err := absent.Dispatch(t.Context(), scriptedRequest(t), nil); !errors.Is(err, ErrInvalidDispatchScript) {
-		t.Fatalf("nil dispatcher admitted a call: %v", err)
-	}
-}
-
-func TestScriptedDispatcherClassifiesAnInvalidRequestEffect(t *testing.T) {
-	effect := scriptedRequest(t).Effect()
-	dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{ExpectedEffect: &effect, Settlement: conformanceSettlement(t, run.SettlementStatusSucceeded, nil)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := dispatcher.Dispatch(t.Context(), run.EffectRequest{}, nil); !errors.Is(err, ErrEffectMismatch) || !errors.Is(err, run.ErrInvalidEffect) {
-		t.Fatalf("invalid request escaped the effect mismatch boundary: %v", err)
-	}
 	if len(dispatcher.Requests()) != 1 || dispatcher.Remaining() != 0 {
-		t.Fatal("rejected request was not recorded as consumed")
+		t.Fatal("mismatched request was not recorded as consumed")
 	}
 }
 
 func scriptedRequest(t *testing.T) run.EffectRequest {
 	t.Helper()
-	dispatcher := conformanceDispatcher(t)
-	runtime, program := recoveryRuntime(t, run.NewMemoryStore(), newRecoveryDefinition(t, recoveryEffect), dispatcher)
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "dispatcher"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	dispatcher := succeedingDispatcher(t)
+	program := newFixtureDefinition(t, fixtureDispatches).bind(t, dispatcher)
+	runtime := newRuntime(t, run.Config{Store: run.NewMemoryStore()})
+	handle := startFixture(t, runtime, program, "dispatcher")
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}

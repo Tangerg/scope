@@ -25,6 +25,37 @@ type ProgramResolverConformanceConfig struct {
 	Unresolvable []run.ProgramRef
 }
 
+func (p ProgramResolverConformanceConfig) Validate() error {
+	if lo.IsNil(p.Resolver) {
+		return errors.New("runtest: ProgramResolver conformance Resolver is nil")
+	}
+	if len(p.Resolvable) == 0 {
+		return errors.New("runtest: ProgramResolver conformance requires at least one resolvable Program")
+	}
+	seen := make(map[run.ProgramRef]struct{}, len(p.Resolvable))
+	for index, program := range p.Resolvable {
+		if !program.Valid() {
+			return fmt.Errorf("runtest: ProgramResolver conformance Resolvable[%d] is invalid", index)
+		}
+		reference := program.Ref()
+		if _, duplicate := seen[reference]; duplicate {
+			return fmt.Errorf("runtest: ProgramResolver conformance Resolvable[%d] repeats %s", index, reference)
+		}
+		seen[reference] = struct{}{}
+	}
+	for index, reference := range p.Unresolvable {
+		if !reference.Valid() {
+			return fmt.Errorf("runtest: ProgramResolver conformance Unresolvable[%d] is invalid", index)
+		}
+		if _, resolvable := seen[reference]; resolvable {
+			return fmt.Errorf(
+				"runtest: ProgramResolver conformance Unresolvable[%d] is also listed as resolvable", index,
+			)
+		}
+	}
+	return nil
+}
+
 // RunProgramResolverConformance verifies the behavior a ProgramResolver
 // promises but no build checks: exact reference matching, rejection of a
 // reference that only shares a name, rejection of unknown references, and
@@ -44,10 +75,9 @@ func RunProgramResolverConformance(t *testing.T, config ProgramResolverConforman
 		name   string
 		verify func(ProgramResolverConformanceConfig) error
 	}{
-		{"exact references resolve to their binding", verifyExactResolution},
+		{"repeated exact references resolve to their binding", verifyExactResolution},
 		{"a name collision does not resolve", verifyNameCollisionRejected},
 		{"unknown references are rejected", verifyUnknownReferencesRejected},
-		{"repeated and interleaved lookups agree", verifyRepeatedResolution},
 		{"concurrent lookups agree", verifyConcurrentResolution},
 	} {
 		t.Run(check.name, func(t *testing.T) {
@@ -58,15 +88,14 @@ func RunProgramResolverConformance(t *testing.T, config ProgramResolverConforman
 	}
 }
 
+// verifyExactResolution looks each Program up again after all the others, so a
+// resolver that answers from its previous lookup is caught.
 func verifyExactResolution(config ProgramResolverConformanceConfig) error {
-	for _, program := range config.Resolvable {
-		reference := program.Ref()
-		resolved, err := callResolve(config.Resolver, reference)
-		if err != nil {
-			return fmt.Errorf("runtest: resolver rejected its own binding %s: %w", reference.Name(), err)
-		}
-		if err := requireSameBinding(program, resolved); err != nil {
-			return err
+	for range 2 {
+		for _, program := range config.Resolvable {
+			if err := requireResolution(config.Resolver, program); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -102,80 +131,16 @@ func verifyUnknownReferencesRejected(config ProgramResolverConformanceConfig) er
 	return nil
 }
 
-func verifyRepeatedResolution(config ProgramResolverConformanceConfig) error {
-	for round := range 2 {
-		for _, program := range config.Resolvable {
-			reference := program.Ref()
-			resolved, err := callResolve(config.Resolver, reference)
-			if err != nil {
-				return fmt.Errorf("runtest: round %d rejected %s: %w", round, reference.Name(), err)
-			}
-			if err := requireSameBinding(program, resolved); err != nil {
-				return fmt.Errorf("runtest: round %d: %w", round, err)
-			}
-		}
-	}
-	return nil
-}
-
 func verifyConcurrentResolution(config ProgramResolverConformanceConfig) error {
+	failures := make([]error, 2*len(config.Resolvable))
 	var group sync.WaitGroup
-	failures := make(chan error, 2*len(config.Resolvable))
-	for range 2 {
-		for _, program := range config.Resolvable {
-			group.Add(1)
-			go func() {
-				defer group.Done()
-				reference := program.Ref()
-				resolved, err := callResolve(config.Resolver, reference)
-				if err != nil {
-					failures <- fmt.Errorf("runtest: concurrent lookup rejected %s: %w", reference.Name(), err)
-					return
-				}
-				if err := requireSameBinding(program, resolved); err != nil {
-					failures <- err
-				}
-			}()
-		}
+	for index := range failures {
+		group.Go(func() {
+			failures[index] = requireResolution(config.Resolver, config.Resolvable[index%len(config.Resolvable)])
+		})
 	}
 	group.Wait()
-	close(failures)
-	var collected []error
-	for err := range failures {
-		collected = append(collected, err)
-	}
-	return errors.Join(collected...)
-}
-
-func (p ProgramResolverConformanceConfig) Validate() error {
-	if lo.IsNil(p.Resolver) {
-		return errors.New("runtest: ProgramResolver conformance Resolver is nil")
-	}
-	if len(p.Resolvable) == 0 {
-		return errors.New("runtest: ProgramResolver conformance requires at least one resolvable Program")
-	}
-	seen := make(map[run.ProgramRef]struct{}, len(p.Resolvable))
-	for index, program := range p.Resolvable {
-		if !program.Valid() {
-			return fmt.Errorf("runtest: ProgramResolver conformance Resolvable[%d] is invalid", index)
-		}
-		reference := program.Ref()
-		if _, duplicate := seen[reference]; duplicate {
-			return fmt.Errorf("runtest: ProgramResolver conformance Resolvable[%d] repeats %s", index, reference)
-		}
-		seen[reference] = struct{}{}
-	}
-	for index, reference := range p.Unresolvable {
-		if !reference.Valid() {
-			return fmt.Errorf("runtest: ProgramResolver conformance Unresolvable[%d] is invalid", index)
-		}
-		if _, resolvable := seen[reference]; resolvable {
-			return fmt.Errorf(
-				"runtest: ProgramResolver conformance Unresolvable[%d] is also listed as resolvable", index,
-			)
-		}
-	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // Only an exact-reference resolver rejects a binding with the same name,
@@ -197,15 +162,18 @@ func nameCollisionReference(program run.Program[run.Payload, run.Payload]) (run.
 	return collision, nil
 }
 
-func requireSameBinding(want, got run.Program[run.Payload, run.Payload]) error {
-	reference := want.Ref()
-	if !got.Valid() {
+// requireResolution looks program up by its own reference.
+func requireResolution(resolver run.ProgramResolver, program run.Program[run.Payload, run.Payload]) error {
+	reference := program.Ref()
+	resolved, err := callResolve(resolver, reference)
+	if err != nil {
+		return fmt.Errorf("runtest: resolver rejected its own binding %s: %w", reference.Name(), err)
+	}
+	if !resolved.Valid() {
 		return fmt.Errorf("runtest: resolver returned an invalid Program for %s", reference.Name())
 	}
-	if got.Ref() != reference {
-		return fmt.Errorf(
-			"runtest: resolver answered %s with %s", reference, got.Ref(),
-		)
+	if resolved.Ref() != reference {
+		return fmt.Errorf("runtest: resolver answered %s with %s", reference, resolved.Ref())
 	}
 	return nil
 }

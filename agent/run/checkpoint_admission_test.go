@@ -491,7 +491,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 	}
 }
 
-func TestFailedParentCannotLeaveARunnableChildAtARecoveryCut(t *testing.T) {
+func TestFailedParentCannotLeaveARunnableChildAtARecoverySegment(t *testing.T) {
 	log := integrityInitialLog(t)
 	root := log.Entries[0].Record.(Started)
 	key := controlValue(ParseChildKey("worker"))

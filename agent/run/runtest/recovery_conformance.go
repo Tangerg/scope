@@ -4,21 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/jsonschema"
 )
 
-const recoveryFixtureKind = "runtest.recovery"
-
 var errConformanceCrash = errors.New("runtest: simulated append acknowledgment loss")
-
-const conformanceTimeout = 10 * time.Second
 
 type appendCut uint8
 
@@ -34,37 +27,39 @@ func (a appendCut) String() string {
 	return "before append"
 }
 
-// recoveryCut is one crash point: the first batch holding kind is lost either
-// before it reaches the store or after, with only its acknowledgment lost.
-type recoveryCut struct {
+// crashPoint loses the first batch that holds kind, either before it reaches the
+// store or after, when only its acknowledgment is lost.
+type crashPoint struct {
 	kind run.RecordKind
 	cut  appendCut
 }
 
 // startLost reports a crash that leaves no durable Process to recover.
-func (r recoveryCut) startLost() bool {
-	return r.kind == run.RecordKindStarted && r.cut == cutBeforeAppend
+func (c crashPoint) startLost() bool {
+	return c.kind == run.RecordKindStarted && c.cut == cutBeforeAppend
 }
 
 // leavesUnknown reports a dispatch whose result never reached the log, which
-// therefore cannot be known to have failed. The first Step of the effect
-// fixture is the one that declares its Effect.
-func (r recoveryCut) leavesUnknown() bool {
-	return r.kind == run.RecordKindStepped && r.cut == cutAfterAppend ||
-		r.kind == run.RecordKindEffectSettled && r.cut == cutBeforeAppend
+// therefore cannot be known to have failed. The first Step of a
+// dispatching fixture is the one that declares its Effect.
+func (c crashPoint) leavesUnknown() bool {
+	return c.kind == run.RecordKindStepped && c.cut == cutAfterAppend ||
+		c.kind == run.RecordKindEffectSettled && c.cut == cutBeforeAppend
 }
 
 // dispatches is the number of dispatches the whole run performs: none when the
 // Program needs no dispatch, or when the cut Effect is resolved instead of run.
-func (r recoveryCut) dispatches() int {
-	if r.kind == run.RecordKindStarted || r.kind == run.RecordKindStepped && r.cut == cutAfterAppend {
+func (c crashPoint) dispatches() int {
+	if c.kind == run.RecordKindStarted || c.kind == run.RecordKindStepped && c.cut == cutAfterAppend {
 		return 0
 	}
 	return 1
 }
 
+// appendBarrier holds the first append that matches until it is aborted, so a
+// check can act while a writer still awaits its acknowledgment.
 type appendBarrier struct {
-	store    run.Store
+	run.Store
 	match    func(run.Batch) bool
 	cut      appendCut
 	seen     chan run.Batch
@@ -74,22 +69,19 @@ type appendBarrier struct {
 }
 
 func newAppendBarrier(store run.Store, match func(run.Batch) bool, cut appendCut) *appendBarrier {
-	return &appendBarrier{store: store, match: match, cut: cut, seen: make(chan run.Batch, 1), release: make(chan struct{})}
+	return &appendBarrier{Store: store, match: match, cut: cut, seen: make(chan run.Batch, 1), release: make(chan struct{})}
 }
+
 func containsRecord(kind run.RecordKind) func(run.Batch) bool {
 	return func(batch run.Batch) bool { return batch.HasRecord(kind) }
 }
 
-func (a *appendBarrier) Read(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
-	return a.store.Read(ctx, root, after)
-}
-
 func (a *appendBarrier) Append(ctx context.Context, batch run.Batch) error {
 	if !a.match(batch) || !a.selected.CompareAndSwap(false, true) {
-		return a.store.Append(ctx, batch)
+		return a.Store.Append(ctx, batch)
 	}
 	if a.cut == cutAfterAppend {
-		if err := a.store.Append(ctx, batch); err != nil {
+		if err := a.Store.Append(ctx, batch); err != nil {
 			return err
 		}
 	}
@@ -100,10 +92,6 @@ func (a *appendBarrier) Append(ctx context.Context, batch run.Batch) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-func (a *appendBarrier) Load(ctx context.Context, root run.ProcessID) (run.Log, bool, error) {
-	return a.store.Load(ctx, root)
 }
 
 func (a *appendBarrier) abort() { a.closed.Do(func() { close(a.release) }) }
@@ -125,7 +113,7 @@ func runRecoveryConformance(t *testing.T, factory func(*testing.T) run.Store) {
 	for _, kind := range []run.RecordKind{run.RecordKindStarted, run.RecordKindStepped, run.RecordKindEffectSettled, run.RecordKindExited} {
 		for _, cut := range []appendCut{cutBeforeAppend, cutAfterAppend} {
 			t.Run(fmt.Sprintf("crash %s %s", kind, cut), func(t *testing.T) {
-				checkRecoveryCut(t, factory(t), recoveryCut{kind: kind, cut: cut})
+				checkCrashRecovery(t, factory(t), crashPoint{kind: kind, cut: cut})
 			})
 		}
 	}
@@ -135,8 +123,8 @@ func runRecoveryConformance(t *testing.T, factory func(*testing.T) run.Store) {
 	t.Run("nondeterministic replay is rejected", func(t *testing.T) { checkNondeterministicReplay(t, factory(t)) })
 }
 
-// assertCutHead checks that a crash left exactly the acknowledged prefix.
-func assertCutHead(t *testing.T, log run.Log, batch run.Batch, cut appendCut) {
+// assertCommittedPrefix checks that a crash left exactly the acknowledged prefix.
+func assertCommittedPrefix(t *testing.T, log run.Log, batch run.Batch, cut appendCut) {
 	t.Helper()
 	if cut == cutBeforeAppend && log.Head() != batch.After() {
 		t.Fatalf("before-append cut advanced head: %d, want %d", log.Head(), batch.After())
@@ -148,7 +136,7 @@ func assertCutHead(t *testing.T, log run.Log, batch run.Batch, cut appendCut) {
 
 func resolveRetainedUnknown(t *testing.T, runtime *run.Runtime, recovered *run.Handle[run.Payload], root run.ProcessID) {
 	t.Helper()
-	waitForUnknownSettlement(t, runtime, recovered.ID())
+	awaitUnknownSettlement(t, runtime, recovered.ID())
 	inspection, err := runtime.Inspect(t.Context(), recovered.ID())
 	if err != nil {
 		t.Fatal(err)
@@ -157,26 +145,27 @@ func resolveRetainedUnknown(t *testing.T, runtime *run.Runtime, recovered *run.H
 	if !ok || len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
 		t.Fatalf("unacknowledged external result did not remain unknown: %+v", process)
 	}
-	settlement := conformanceSettlement(t, run.SettlementStatusSucceeded, "result")
+	settlement := newSettlement(t, run.SettlementStatusSucceeded, "result")
 	if err := recovered.ResolveUnknownEffect(t.Context(), process.PendingEffects[0].Request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func checkRecoveryCut(t *testing.T, store run.Store, crash recoveryCut) {
+func checkCrashRecovery(t *testing.T, store run.Store, crash crashPoint) {
 	gate := newAppendBarrier(store, containsRecord(crash.kind), crash.cut)
 	defer gate.abort()
-	dispatcher := conformanceDispatcher(t)
-	definition := newRecoveryDefinition(t, recoveryEffect)
+	dispatcher := succeedingDispatcher(t)
+	mode := fixtureDispatches
 	if crash.kind == run.RecordKindStarted {
-		definition.mode = recoveryComplete
+		mode = fixtureCompletes
 	}
-	original, program := recoveryRuntime(t, gate, definition, dispatcher)
-	started := make(chan recoveryStart, 1)
-	input := conformanceInput(t)
+	program := newFixtureDefinition(t, mode).bind(t, dispatcher)
+	original := newRuntime(t, run.Config{Store: gate})
+	started := make(chan startResult, 1)
+	input := fixtureInput(t)
 	go func() {
-		handle, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "recovery"}, Input: input})
-		started <- recoveryStart{handle: handle, err: err}
+		handle, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: startID("recovery"), Input: input})
+		started <- startResult{handle: handle, err: err}
 	}()
 	batch := gate.await(t)
 	log, found, err := store.Load(t.Context(), batch.Root())
@@ -188,7 +177,7 @@ func checkRecoveryCut(t *testing.T, store run.Store, crash recoveryCut) {
 			t.Fatal("unacknowledged start left durable records")
 		}
 		gate.abort()
-		if result := awaitRecoveryStart(t, started); !errors.Is(result.err, errConformanceCrash) || result.handle != nil {
+		if result := awaitStart(t, started); !errors.Is(result.err, errConformanceCrash) || result.handle != nil {
 			t.Fatalf("failed start: %+v", result)
 		}
 		return
@@ -199,16 +188,16 @@ func checkRecoveryCut(t *testing.T, store run.Store, crash recoveryCut) {
 	if crash.kind == run.RecordKindStepped && len(dispatcher.Requests()) != 0 {
 		t.Fatal("dispatcher ran before its Step was acknowledged")
 	}
-	assertCutHead(t, log, batch, crash.cut)
-	recoverAfterCut(t, store, definition, dispatcher, batch.Root(), crash)
+	assertCommittedPrefix(t, log, batch, crash.cut)
+	recoverAfterCrash(t, store, program, dispatcher, batch.Root(), crash)
 	gate.abort()
 	awaitOriginalCrash(t, started)
 }
 
-func recoverAfterCut(t *testing.T, store run.Store, definition *recoveryDefinition, dispatcher *ScriptedDispatcher, root run.ProcessID, crash recoveryCut) {
+func recoverAfterCrash(t *testing.T, store run.Store, program run.Program[run.Payload, run.Payload], dispatcher *ScriptedDispatcher, root run.ProcessID, crash crashPoint) {
 	t.Helper()
-	recoveredRuntime, recoveredProgram := recoveryRuntime(t, store, definition, dispatcher)
-	recovered, err := recoveredRuntime.Recover(t.Context(), recoveredProgram, root)
+	recoveredRuntime := newRuntime(t, run.Config{Store: store})
+	recovered, err := recoveredRuntime.Recover(t.Context(), program, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,9 +215,9 @@ func recoverAfterCut(t *testing.T, store run.Store, definition *recoveryDefiniti
 
 // awaitOriginalCrash requires the superseded writer to end with the simulated
 // acknowledgment loss, whether its Start or its Process observed it.
-func awaitOriginalCrash(t *testing.T, started <-chan recoveryStart) {
+func awaitOriginalCrash(t *testing.T, started <-chan startResult) {
 	t.Helper()
-	start := awaitRecoveryStart(t, started)
+	start := awaitStart(t, started)
 	if start.err != nil {
 		if !errors.Is(start.err, errConformanceCrash) {
 			t.Fatal(start.err)
@@ -243,14 +232,12 @@ func awaitOriginalCrash(t *testing.T, started <-chan recoveryStart) {
 func checkReplayAfterStep(t *testing.T, store run.Store) {
 	gate := newAppendBarrier(store, containsRecord(run.RecordKindStepped), cutAfterAppend)
 	defer gate.abort()
-	dispatcher := conformanceDispatcher(t)
-	definition := newRecoveryDefinition(t, recoveryEffect)
+	dispatcher := succeedingDispatcher(t)
+	definition := newFixtureDefinition(t, fixtureDispatches)
 	definition.replay = run.ReplayPolicySameIdentity
-	original, program := recoveryRuntime(t, gate, definition, dispatcher)
-	handle, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "replay"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := definition.bind(t, dispatcher)
+	original := newRuntime(t, run.Config{Store: gate})
+	handle := startFixture(t, original, program, "replay")
 	batch := gate.await(t)
 	var intended run.EffectID
 	for _, entry := range batch.Entries() {
@@ -263,8 +250,8 @@ func checkReplayAfterStep(t *testing.T, store run.Store) {
 	if !intended.Valid() || len(dispatcher.Requests()) != 0 {
 		t.Fatal("step cut did not precede dispatch")
 	}
-	recoveredRuntime, recoveredProgram := recoveryRuntime(t, store, definition, dispatcher)
-	recovered, err := recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID())
+	recoveredRuntime := newRuntime(t, run.Config{Store: store})
+	recovered, err := recoveredRuntime.Recover(t.Context(), program, handle.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,25 +269,22 @@ func checkReplayAfterStep(t *testing.T, store run.Store) {
 }
 
 func checkFollowAcrossRecovery(t *testing.T, store run.Store) {
-	definition := newRecoveryDefinition(t, recoveryWait)
-	original, program := recoveryRuntime(t, store, definition, nil)
-	handle, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "follow"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForRecoveryWait(t, original, handle.ID())
+	program := newFixtureDefinition(t, fixtureWaits).bind(t, nil)
+	original := newRuntime(t, run.Config{Store: store})
+	handle := startFixture(t, original, program, "follow")
+	awaitOpenWait(t, original, handle.ID())
 	before := loadStoreLog(t, store, handle.ID())
 	prefix := collectFollowed(t, original, handle.ID(), 0, before.Head())
 	assertStoreEntries(t, prefix, before.Entries)
 	if closeErr := original.Close(t.Context()); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	recoveredRuntime, recoveredProgram := recoveryRuntime(t, store, definition, nil)
-	recovered, err := recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID())
+	recoveredRuntime := newRuntime(t, run.Config{Store: store})
+	recovered, err := recoveredRuntime.Recover(t.Context(), program, handle.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := recovered.Answer(t.Context(), conformanceWaitKey(t), "answer"); err != nil {
+	if err := recovered.Answer(t.Context(), fixtureWaitKey(t), "answer"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := recovered.Await(t.Context()); err != nil {
@@ -312,14 +296,11 @@ func checkFollowAcrossRecovery(t *testing.T, store run.Store) {
 }
 
 func checkLocalWait(t *testing.T, store run.Store) {
-	definition := newRecoveryDefinition(t, recoveryWait)
-	runtime, program := recoveryRuntime(t, store, definition, nil)
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "wait"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForRecoveryWait(t, runtime, handle.ID())
-	if answerErr := handle.Answer(t.Context(), conformanceWaitKey(t), "answer"); answerErr != nil {
+	program := newFixtureDefinition(t, fixtureWaits).bind(t, nil)
+	runtime := newRuntime(t, run.Config{Store: store})
+	handle := startFixture(t, runtime, program, "wait")
+	awaitOpenWait(t, runtime, handle.ID())
+	if answerErr := handle.Answer(t.Context(), fixtureWaitKey(t), "answer"); answerErr != nil {
 		t.Fatal(answerErr)
 	}
 	result, err := handle.Await(t.Context())
@@ -345,26 +326,22 @@ func checkLocalWait(t *testing.T, store run.Store) {
 }
 
 func checkNondeterministicReplay(t *testing.T, store run.Store) {
-	definition := newRecoveryDefinition(t, recoveryUnstable)
-	definition.counter = &atomic.Uint64{}
-	runtime, program := recoveryRuntime(t, store, definition, nil)
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "unstable"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := newFixtureDefinition(t, fixtureDiverges).bind(t, nil)
+	runtime := newRuntime(t, run.Config{Store: store})
+	handle := startFixture(t, runtime, program, "unstable")
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if err := runtime.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	recoveredRuntime, recoveredProgram := recoveryRuntime(t, store, definition, nil)
-	if _, err := recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID()); !errors.Is(err, run.ErrNondeterministicStep) {
+	recoveredRuntime := newRuntime(t, run.Config{Store: store})
+	if _, err := recoveredRuntime.Recover(t.Context(), program, handle.ID()); !errors.Is(err, run.ErrNondeterministicStep) {
 		t.Fatalf("nondeterministic replay=%v", err)
 	}
 }
 
-func waitForUnknownSettlement(t *testing.T, runtime *run.Runtime, root run.ProcessID) {
+func awaitUnknownSettlement(t *testing.T, runtime *run.Runtime, root run.ProcessID) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
@@ -397,7 +374,7 @@ func collectFollowed(t *testing.T, runtime *run.Runtime, root run.ProcessID, aft
 	return entries
 }
 
-func waitForRecoveryWait(t *testing.T, runtime *run.Runtime, root run.ProcessID) {
+func awaitOpenWait(t *testing.T, runtime *run.Runtime, root run.ProcessID) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
@@ -412,12 +389,12 @@ func waitForRecoveryWait(t *testing.T, runtime *run.Runtime, root run.ProcessID)
 	t.Fatal("no committed local wait was observed")
 }
 
-type recoveryStart struct {
+type startResult struct {
 	handle *run.Handle[run.Payload]
 	err    error
 }
 
-func awaitRecoveryStart(t *testing.T, started <-chan recoveryStart) recoveryStart {
+func awaitStart(t *testing.T, started <-chan startResult) startResult {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
@@ -426,184 +403,6 @@ func awaitRecoveryStart(t *testing.T, started <-chan recoveryStart) recoveryStar
 		return result
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
-		return recoveryStart{}
+		return startResult{}
 	}
-}
-
-func recoveryRuntime(t *testing.T, store run.Store, definition *recoveryDefinition, dispatcher run.Dispatcher) (*run.Runtime, run.Program[run.Payload, run.Payload]) {
-	t.Helper()
-	runtime, err := run.New(t.Context(), run.Config{Store: store, Build: conformanceBuild})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), conformanceTimeout)
-		defer cancel()
-		if closeErr := runtime.Close(ctx); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	program, err := runtime.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one", Configuration: definition.mode})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return runtime, program
-}
-
-func conformanceDispatcher(t *testing.T) *ScriptedDispatcher {
-	t.Helper()
-	settlement := conformanceSettlement(t, run.SettlementStatusSucceeded, "result")
-	dispatcher, err := NewScriptedDispatcher(ScriptedDispatcherConfig{Calls: []ScriptedCall{{Settlement: settlement}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dispatcher
-}
-
-func conformanceSettlement(t *testing.T, status run.SettlementStatus, value any) run.Settlement {
-	t.Helper()
-	settlement, err := run.NewSettlement(status, conformancePayload(t, value))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return settlement
-}
-
-func conformanceInput(t *testing.T) run.Payload {
-	t.Helper()
-	return conformancePayload(t, "input")
-}
-
-func conformancePayload(t *testing.T, value any) run.Payload {
-	t.Helper()
-	payload, err := run.EncodePayload(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return payload
-}
-
-func conformanceWaitKey(t *testing.T) run.WaitKey {
-	t.Helper()
-	key, err := run.ParseWaitKey("answer")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return key
-}
-
-type recoveryMode string
-
-const (
-	recoveryComplete recoveryMode = "complete"
-	recoveryEffect   recoveryMode = "effect"
-	recoveryWait     recoveryMode = "wait"
-	recoveryUnstable recoveryMode = "unstable"
-)
-
-type recoveryDefinition struct {
-	descriptor run.Descriptor
-	mode       recoveryMode
-	// replay is the policy the effect fixture declares for its Effect.
-	replay  run.ReplayPolicy
-	counter *atomic.Uint64
-}
-
-func newRecoveryDefinition(t *testing.T, mode recoveryMode) *recoveryDefinition {
-	t.Helper()
-	schema, err := jsonschema.For[string]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	descriptor, err := run.NewDescriptor(run.DescriptorConfig{Name: recoveryFixtureKind, Description: "Exercise committed log recovery.", InputSchema: schema, OutputSchema: schema, SignalSchema: schema})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &recoveryDefinition{descriptor: descriptor, mode: mode, replay: run.ReplayPolicyNever}
-}
-
-func (r *recoveryDefinition) Descriptor() run.Descriptor { return r.descriptor }
-
-func (r *recoveryDefinition) Start(input run.Payload) (run.Execution, error) {
-	return &recoveryExecution{definition: r, input: input}, nil
-}
-
-func (r *recoveryDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	value, err := point.State.Decode[recoveryState](recoveryFixtureKind)
-	if err != nil {
-		return nil, err
-	}
-	return &recoveryExecution{definition: r, input: point.Input, state: value}, nil
-}
-
-type recoveryState struct {
-	Waiting bool `json:"waiting"`
-}
-
-type recoveryExecution struct {
-	definition *recoveryDefinition
-	input      run.Payload
-	state      recoveryState
-}
-
-func (r *recoveryExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	consumed := uint32(turn.Messages.Len())
-	switch r.definition.mode {
-	case recoveryComplete:
-		return run.Complete(consumed, r.input)
-	case recoveryUnstable:
-		output, err := run.EncodePayload(fmt.Sprint(r.definition.counter.Add(1)))
-		if err != nil {
-			return run.Transition{}, err
-		}
-		return run.Complete(consumed, output)
-	case recoveryEffect:
-		if !r.state.Waiting {
-			r.state.Waiting = true
-			call, err := run.EncodePayload("call")
-			if err != nil {
-				return run.Transition{}, err
-			}
-			effect, err := run.NewDispatcherEffect(call, run.EffectPolicy{Replay: r.definition.replay})
-			if err != nil {
-				return run.Transition{}, err
-			}
-			return run.Yield(consumed, []run.Effect{effect})
-		}
-		if turn.Messages.Len() == 0 {
-			return run.Yield(0, nil)
-		}
-		if turn.Messages.Len() != 1 {
-			return run.Transition{}, run.ErrInvalidMessage
-		}
-		completion, ok := turn.Messages.At(0).(run.Completion)
-		if !ok || completion.Outcome.Status() != run.SettlementStatusSucceeded {
-			return run.Transition{}, run.ErrInvalidMessage
-		}
-		payload := completion.Outcome.Payload()
-		return run.Complete(consumed, payload)
-	case recoveryWait:
-		key, err := run.ParseWaitKey("answer")
-		if err != nil {
-			return run.Transition{}, err
-		}
-		if !r.state.Waiting {
-			r.state.Waiting = true
-			return run.Yield(consumed, nil, run.Wait{Key: key})
-		}
-		if turn.Messages.Len() != 1 {
-			return run.Transition{}, run.ErrInvalidMessage
-		}
-		signal, ok := turn.Messages.At(0).(run.Signal)
-		if !ok || signal.Wait() != key {
-			return run.Transition{}, run.ErrInvalidMessage
-		}
-		return run.Complete(consumed, signal.Payload())
-	default:
-		return run.Transition{}, run.ErrInvalidTransition
-	}
-}
-
-func (r *recoveryExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(recoveryFixtureKind, r.state)
 }

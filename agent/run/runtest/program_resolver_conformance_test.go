@@ -158,7 +158,7 @@ func TestProgramResolverConformanceDetectsContractViolations(t *testing.T) {
 		},
 		{
 			"retained caller state",
-			verifyRepeatedResolution,
+			verifyExactResolution,
 			ProgramResolverConformanceConfig{
 				Resolver: &statefulResolver{bindings: map[run.ProgramRef]run.Program[run.Payload, run.Payload]{
 					first.Ref(): first, second.Ref(): second,

@@ -214,7 +214,7 @@ func TestDefinitionConformanceValidatesEveryConfiguredTurn(t *testing.T) {
 }
 
 func definitionTurn(step uint64) run.Turn {
-	return run.Turn{Process: (run.StartID{Scope: "runtest", Key: "definition"}).Root(), Step: step}
+	return run.Turn{Process: startID("definition").Root(), Step: step}
 }
 
 type conformanceContextExecution struct {

@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/scope/eval/trajectory"
 )
 
-func TestCheckpointRecoveryCutCannotBecomeEvaluationEvidence(t *testing.T) {
+func TestCheckpointRecoverySegmentCannotBecomeEvaluationEvidence(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime, err := run.New(t.Context(), run.Config{Store: store, Build: testBuild, CheckpointInterval: 1})
 	if err != nil {
@@ -81,14 +81,14 @@ func TestCheckpointRecoveryCutCannotBecomeEvaluationEvidence(t *testing.T) {
 	}
 	cut, found, err := store.Load(t.Context(), handle.ID())
 	if err != nil || !found || cut.Complete() {
-		t.Fatalf("load did not produce a recovery cut: found=%v complete=%v error=%v", found, cut.Complete(), err)
+		t.Fatalf("load did not produce a recovery segment: found=%v complete=%v error=%v", found, cut.Complete(), err)
 	}
 	if validateErr := cut.Validate(); validateErr != nil {
-		t.Fatalf("valid recovery cut rejected by run: %v", validateErr)
+		t.Fatalf("valid recovery segment rejected by run: %v", validateErr)
 	}
 	config := trajectory.Config{Log: cut, Coverage: &trajectory.Coverage{}}
 	if _, admissionErr := trajectory.New(config); !errors.Is(admissionErr, trajectory.ErrInvalidTrajectory) || !errors.Is(admissionErr, trajectory.ErrIncompleteRecording) {
-		t.Fatalf("recovery cut admitted as a trajectory: %v", admissionErr)
+		t.Fatalf("recovery segment admitted as a trajectory: %v", admissionErr)
 	}
 	encoded, err := jsonv2.Marshal(config)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestCheckpointRecoveryCutCannotBecomeEvaluationEvidence(t *testing.T) {
 	}
 	unchanged := full
 	if decodeErr := jsonv2.Unmarshal(encoded, &unchanged); !errors.Is(decodeErr, trajectory.ErrIncompleteRecording) || unchanged.RootUsage() != full.RootUsage() {
-		t.Fatalf("recovery cut replaced valid trajectory evidence: %v", decodeErr)
+		t.Fatalf("recovery segment replaced valid trajectory evidence: %v", decodeErr)
 	}
 	expected := trajectory.Expectation{
 		Status: run.StatusCompleted,

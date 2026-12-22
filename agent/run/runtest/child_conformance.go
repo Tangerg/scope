@@ -30,13 +30,11 @@ func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	runtime, program := childRuntime(t, run.Config{Store: store, ProcessAdmitter: admitter}, childScenario{Depth: 1})
+	program := childScenario{Depth: 1}.bind(t)
+	runtime := newRuntime(t, run.Config{Store: store, ProcessAdmitter: admitter})
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
-	handle, err := runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "cancel-child-admission"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	handle := startFixture(t, runtime, program, "cancel-child-admission")
 	select {
 	case <-entered:
 	case <-ctx.Done():
@@ -83,11 +81,9 @@ func checkReapRecovery(t *testing.T, store run.Store) {
 		return false
 	}, cutAfterAppend)
 	defer gate.abort()
-	runtime, program := childRuntime(t, run.Config{Store: gate}, childScenario{Depth: 1})
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "reap"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := childScenario{Depth: 1}.bind(t)
+	runtime := newRuntime(t, run.Config{Store: gate})
+	handle := startFixture(t, runtime, program, "reap")
 	gate.await(t)
 	log, err := runtime.History(t.Context(), handle.ID())
 	if err != nil {
@@ -105,8 +101,8 @@ func checkReapRecovery(t *testing.T, store run.Store) {
 	if err != nil || !child.Valid() || view.Status.Terminal() {
 		t.Fatalf("parent has not consumed the exit: %v, %v", child, err)
 	}
-	recoveredRuntime, recoveredProgram := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 1})
-	recovered, err := recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID())
+	recoveredRuntime := newRuntime(t, run.Config{Store: store})
+	recovered, err := recoveredRuntime.Recover(t.Context(), program, handle.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,11 +126,9 @@ func checkReapRecovery(t *testing.T, store run.Store) {
 }
 
 func checkChildExitOrder(t *testing.T, store run.Store) {
-	runtime, program := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 2})
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "structured"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := childScenario{Depth: 2}.bind(t)
+	runtime := newRuntime(t, run.Config{Store: store})
+	handle := startFixture(t, runtime, program, "structured")
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -170,11 +164,9 @@ func checkReapedChildKey(t *testing.T, store run.Store) {
 
 func runRejectedChildKey(t *testing.T, store run.Store, scenario childScenario) int {
 	t.Helper()
-	runtime, program := childRuntime(t, run.Config{Store: store}, scenario)
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "child-key"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := scenario.bind(t)
+	runtime := newRuntime(t, run.Config{Store: store})
+	handle := startFixture(t, runtime, program, "child-key")
 	result, err := handle.Await(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -200,39 +192,25 @@ type childScenario struct {
 	Wait      bool
 }
 
-func childRuntime(t *testing.T, config run.Config, scenario childScenario) (*run.Runtime, run.Program[run.Payload, run.Payload]) {
+// bind returns the root of the chain.
+func (c childScenario) bind(t *testing.T) run.Program[run.Payload, run.Payload] {
 	t.Helper()
-	config.Build = conformanceBuild
-	runtime, err := run.New(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
+	mode := fixtureCompletes
+	if c.Wait {
+		mode = fixtureWaits
 	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), conformanceTimeout)
-		defer cancel()
-		if closeErr := runtime.Close(ctx); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	mode := recoveryComplete
-	if scenario.Wait {
-		mode = recoveryWait
-	}
-	leaf := newRecoveryDefinition(t, mode)
-	program, err := runtime.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: leaf, Revision: "one", Configuration: leaf.mode})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for level := range scenario.Depth {
+	program := newFixtureDefinition(t, mode).bind(t, nil)
+	for level := range c.Depth {
 		lowest := level == 0
 		definition := newChildDefinition(t, program)
-		definition.duplicate, definition.reuse = lowest && scenario.Duplicate, lowest && scenario.Reuse
-		program, err = runtime.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition, Children: []run.Program[run.Payload, run.Payload]{program}, Revision: "one", Configuration: scenario})
+		definition.duplicate, definition.reuse = lowest && c.Duplicate, lowest && c.Reuse
+		parent, err := conformanceBuild.Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition, Children: []run.Program[run.Payload, run.Payload]{program}, Revision: "one", Configuration: c})
 		if err != nil {
 			t.Fatal(err)
 		}
+		program = parent
 	}
-	return runtime, program
+	return program
 }
 
 type childDefinition struct {

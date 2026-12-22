@@ -77,7 +77,7 @@ func publicConformanceFailures() []conformanceFailure {
 		{"store grants an unauthorized replay policy", "crash stepped after append", "replayed step differs from committed transition", brokenStoreSuite(authorizeReplay)},
 		{"store rewrites successful settlement", "crash effect_settled after append", "recovered outcome=failed", brokenStoreSuite(rewriteSettlement)},
 		{"history read drops its first entry", "read yields history after a position", "read after 0", brokenStoreSuite(dropFirstHistoryEntry)},
-		{"committed checkpoint disappears", "checkpoint recovery keeps the same local wait", "checkpoint barrier did not commit its recovery baseline", brokenStoreSuite(hideCheckpoint)},
+		{"committed checkpoint disappears", "checkpoint recovery keeps the same local wait", "checkpoint barrier did not commit its recovery segment", brokenStoreSuite(hideCheckpoint)},
 		{"accepted signal receipt disappears", "signal receipts survive recovery", "recovered signal retry accepted=true", brokenStoreSuite(omitSignalReceipt)},
 		{"accepted start declaration changes", "start retries do not activate another writer", "conflicts with committed intent", brokenStoreSuite(rewriteStartedInput)},
 		{"observation read fails after a step", "local waits have no handshake", "probe cannot read committed steps", brokenStoreSuite(refuseSteppedLoad)},
@@ -94,10 +94,10 @@ func publicConformanceFailures() []conformanceFailure {
 		{"restore changes captured state", "restored captured", "restored state", changedRestoredStateSuite},
 		{"rejection lacks classification", "rejected declared", "returned an unclassified error", unclassifiedRejectionSuite},
 		{"nil resolver", "", "ProgramResolver conformance Resolver is nil", func(t *testing.T) { RunProgramResolverConformance(t, ProgramResolverConformanceConfig{}) }},
-		{"resolver returns invalid binding", "exact references resolve to their binding", "resolver returned an invalid Program", invalidResolvedProgramSuite},
+		{"resolver returns invalid binding", "repeated exact references resolve to their binding", "resolver returned an invalid Program", invalidResolvedProgramSuite},
 		{"resolver falls back by name", "a name collision does not resolve", "by name", nameFallbackSuite},
 		{"resolver admits unknown references", "unknown references are rejected", "answered unknown reference", unknownReferenceSuite},
-		{"resolver changes interleaved binding", "repeated and interleaved lookups agree", "round 0: runtest: resolver answered", changedResolvedProgramSuite},
+		{"resolver changes interleaved binding", "repeated exact references resolve to their binding", "runtest: resolver answered", changedResolvedProgramSuite},
 		{"concurrent resolver panics", "concurrent lookups agree", "ProgramResolver.Resolve", panickingResolverSuite},
 	}
 }
@@ -331,7 +331,7 @@ func invalidDescriptorSuite(t *testing.T) {
 
 func changingDescriptorSuite(t *testing.T) {
 	definition, config := failingDefinitionConfig(t)
-	other := newRecoveryDefinition(t, recoveryComplete).Descriptor()
+	other := newFixtureDefinition(t, fixtureCompletes).Descriptor()
 	var calls atomic.Uint32
 	config.Definition = &definitionProbe{describe: func() run.Descriptor {
 		if calls.Add(1) == 1 {
