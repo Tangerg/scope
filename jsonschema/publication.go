@@ -1,6 +1,7 @@
 package jsonschema
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"math/big"
@@ -59,6 +60,10 @@ func absorb(owner, member *reflection.Schema) ([]*reflection.Schema, bool) {
 	merged, rest := *owner, *member
 	remaining := rest.AllOf
 	rest.AllOf = nil
+	tighterCount(&merged.MinLength, &rest.MinLength, 1)
+	tighterCount(&merged.MaxLength, &rest.MaxLength, -1)
+	tighterCount(&merged.MinItems, &rest.MinItems, 1)
+	tighterCount(&merged.MaxItems, &rest.MaxItems, -1)
 	absorbed := same(&merged.Type, &rest.Type) &&
 		same(&merged.Format, &rest.Format) &&
 		same(&merged.Pattern, &rest.Pattern) &&
@@ -71,10 +76,6 @@ func absorb(owner, member *reflection.Schema) ([]*reflection.Schema, bool) {
 		tighterNumber(&merged.ExclusiveMinimum, &rest.ExclusiveMinimum, 1) &&
 		tighterNumber(&merged.Maximum, &rest.Maximum, -1) &&
 		tighterNumber(&merged.ExclusiveMaximum, &rest.ExclusiveMaximum, -1) &&
-		tighterCount(&merged.MinLength, &rest.MinLength, 1) &&
-		tighterCount(&merged.MaxLength, &rest.MaxLength, -1) &&
-		tighterCount(&merged.MinItems, &rest.MinItems, 1) &&
-		tighterCount(&merged.MaxItems, &rest.MaxItems, -1) &&
 		reflect.ValueOf(rest).IsZero()
 	if !absorbed {
 		return nil, false
@@ -129,26 +130,14 @@ func tighterNumber(into, from *json.Number, keep int) bool {
 	return true
 }
 
-func tighterCount(into, from **uint64, keep int) bool {
+func tighterCount(into, from **uint64, keep int) {
 	if *from == nil {
-		return true
+		return
 	}
-	if *into == nil || compareCount(**from, **into) == keep {
+	if *into == nil || cmp.Compare(**from, **into) == keep {
 		*into = *from
 	}
 	*from = nil
-	return true
-}
-
-func compareCount(left, right uint64) int {
-	switch {
-	case left > right:
-		return 1
-	case left < right:
-		return -1
-	default:
-		return 0
-	}
 }
 
 // definitionLabels names each definition by its Go type name, qualified by

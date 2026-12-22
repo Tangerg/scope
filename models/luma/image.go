@@ -271,16 +271,13 @@ func (i *ImageModel) downloadOutput(ctx context.Context, rawURL string) ([]byte,
 	if len(data) == 0 {
 		return nil, "", fmt.Errorf("%w: download is empty", image.ErrInvalidResponse)
 	}
-	mimeType := ""
 	contentType := strings.TrimSpace(response.Header.Get(headerContentType))
-	if contentType != "" {
-		mediaType, parseErr := media.ParseType(contentType)
-		if parseErr != nil {
-			return nil, "", fmt.Errorf("%w: download content type: %w", image.ErrInvalidResponse, parseErr)
-		}
-		mimeType = string(mediaType)
-	} else {
-		mimeType = http.DetectContentType(data)
+	if contentType == "" {
+		return data, http.DetectContentType(data), nil
 	}
-	return data, mimeType, nil
+	mimeType, err := media.ParseType(contentType)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: download content type: %w", image.ErrInvalidResponse, err)
+	}
+	return data, string(mimeType), nil
 }
