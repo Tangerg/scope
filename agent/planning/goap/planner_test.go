@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -219,6 +220,95 @@ func TestPlannerCountsCheaperReplacementNodes(t *testing.T) {
 			t.Fatalf("limit=%d plan=%v found=%t error=%v", limit, plan, found, err)
 		}
 	}
+}
+
+// The Planner packs states its own way; the Action and WorldState rules decide
+// whether that packing lost or invented a route.
+func TestPlannerMatchesExhaustiveSearchOverActionPredictions(t *testing.T) {
+	const keys, problems = 5, 2000
+	planned, unreachable := 0, 0
+	for seed := range uint64(problems) {
+		random := rand.New(rand.NewPCG(seed, 0))
+		draw := func(chance float64) []planning.Condition {
+			var drawn []planning.Condition
+			for key := range keys {
+				if random.Float64() < chance {
+					truth := []planning.Truth{planning.TruthFalse, planning.TruthTrue}[random.IntN(2)]
+					drawn = append(drawn, condition(t, fmt.Sprintf("fact.%d", key), truth))
+				}
+			}
+			return drawn
+		}
+		var actions []planning.Action
+		for index := range 6 {
+			base := float64(random.IntN(4))
+			candidate, err := planning.NewAction(planning.ActionConfig{
+				Name: fmt.Sprintf("action.%d", index), Description: "Change random facts.",
+				Preconditions: draw(0.3), Effects: draw(0.4),
+				Cost: func(state planning.WorldState) (float64, error) {
+					if state.Truth("fact.0") == planning.TruthUnknown {
+						return base + 2, nil
+					}
+					return base, nil
+				},
+			})
+			if err == nil {
+				actions = append(actions, candidate)
+			}
+		}
+		wanted := draw(0.4)
+		if len(wanted) == 0 {
+			continue
+		}
+		problem := mustProblem(t, world(t, draw(0.6)...), goal(t, wanted...), actions...)
+		want, reachable := cheapestPredictedCost(t, problem)
+		plan, found, err := goap.New(goap.Config{}).Plan(t.Context(), problem)
+		if err != nil || found != reachable {
+			t.Fatalf("seed %d: found=%t error=%v, want found=%t", seed, found, err, reachable)
+		}
+		if !found {
+			unreachable++
+			continue
+		}
+		if len(plan.Actions()) > 1 {
+			planned++
+		}
+		if got := evaluatedCost(t, problem, plan); got != want {
+			t.Fatalf("seed %d: plan %v costs %v, want %v", seed, plan.Actions(), got, want)
+		}
+	}
+	if unreachable < problems/20 || planned < problems/20 {
+		t.Fatalf("compared %d plans and %d unreachable goals; the comparison is one-sided", planned, unreachable)
+	}
+}
+
+func cheapestPredictedCost(t *testing.T, problem planning.Problem) (float64, bool) {
+	t.Helper()
+	initial := problem.InitialState()
+	costs := map[string]float64{initial.Key(): 0}
+	cheapest := math.Inf(1)
+	for pending := []planning.WorldState{initial}; len(pending) > 0; pending = pending[1:] {
+		source := pending[0]
+		reached := costs[source.Key()]
+		if problem.Goal().SatisfiedBy(source) {
+			cheapest = min(cheapest, reached)
+		}
+		for action := range problem.Actions() {
+			next, applicable := action.Predict(source)
+			if !applicable {
+				continue
+			}
+			edge, err := action.Cost(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if known, seen := costs[next.Key()]; !seen || reached+edge < known {
+				costs[next.Key()] = reached + edge
+				pending = append(pending, next)
+			}
+		}
+	}
+	return cheapest, !math.IsInf(cheapest, 1)
 }
 
 func condition(t testing.TB, key string, truth planning.Truth) planning.Condition {

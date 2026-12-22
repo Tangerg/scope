@@ -11,39 +11,35 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Paths retain the chosen actions and their cost after the frontier releases the world states.
-type path struct {
-	previous *path
-	action   string
-	cost     float64
+// A node is one route to a state. Nodes outlive the frontier, so each holds the
+// packed state and never a WorldState.
+type node struct {
+	previous   *node
+	transition *transition
+	state      string
+	cost       float64
+	order      uint64
 }
 
-func (p *path) plan(ctx context.Context) (planning.Plan, error) {
+func (n *node) plan(ctx context.Context) (planning.Plan, error) {
 	var names []string
-	for step := p; step.previous != nil; step = step.previous {
+	for step := n; step.previous != nil; step = step.previous {
 		if err := ctx.Err(); err != nil {
 			return planning.Plan{}, err
 		}
-		names = append(names, step.action)
+		names = append(names, step.transition.action.Name())
 	}
 	slices.Reverse(names)
 	return planning.NewPlan(names...)
 }
 
-type searchNode struct {
-	state planning.WorldState
-	key   string
-	path  *path
-	order uint64
-}
-
-type frontier []*searchNode
+type frontier []*node
 
 func (f frontier) Len() int { return len(f) }
 
 func (f frontier) Less(left, right int) bool {
-	if f[left].path.cost != f[right].path.cost {
-		return f[left].path.cost < f[right].path.cost
+	if f[left].cost != f[right].cost {
+		return f[left].cost < f[right].cost
 	}
 	return f[left].order < f[right].order
 }
@@ -52,7 +48,7 @@ func (f frontier) Swap(left, right int) {
 	f[left], f[right] = f[right], f[left]
 }
 
-func (f *frontier) Push(value any) { *f = append(*f, value.(*searchNode)) }
+func (f *frontier) Push(value any) { *f = append(*f, value.(*node)) }
 
 func (f *frontier) Pop() any {
 	old := *f
@@ -64,46 +60,47 @@ func (f *frontier) Pop() any {
 }
 
 type search struct {
-	problem           planning.Problem
+	space             searchSpace
 	maxExpansions     run.Quota
 	maxGeneratedNodes run.Quota
 	frontier          frontier
-	best              map[string]*path
+	best              map[string]*node
+	successor         []byte
 	nextOrder         uint64
 	expansions        uint64
 }
 
-func newSearch(problem planning.Problem, maxExpansions, maxGeneratedNodes run.Quota) *search {
+func newSearch(space searchSpace, maxExpansions, maxGeneratedNodes run.Quota) *search {
 	s := &search{
-		problem: problem, maxExpansions: maxExpansions,
-		maxGeneratedNodes: maxGeneratedNodes, best: make(map[string]*path),
+		space: space, maxExpansions: maxExpansions,
+		maxGeneratedNodes: maxGeneratedNodes, best: make(map[string]*node),
 	}
-	start := problem.InitialState()
-	s.push(start, start.Key(), &path{})
+	s.push(&node{state: space.start()})
 	return s
 }
 
-func (s *search) push(state planning.WorldState, key string, route *path) {
-	s.best[key] = route
-	heap.Push(&s.frontier, &searchNode{state: state, key: key, path: route, order: s.nextOrder})
+func (s *search) push(route *node) {
+	route.order = s.nextOrder
 	s.nextOrder++
+	s.best[route.state] = route
+	heap.Push(&s.frontier, route)
 }
 
-func (s *search) run(ctx context.Context) (*path, error) {
+func (s *search) run(ctx context.Context) (*node, error) {
 	for s.frontier.Len() > 0 {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		current := heap.Pop(&s.frontier).(*searchNode)
-		if current.path != s.best[current.key] {
+		current := heap.Pop(&s.frontier).(*node)
+		if current != s.best[current.state] {
 			continue
 		}
 		if !s.maxExpansions.Allows(s.expansions, 1) {
 			return nil, ErrExpansionLimitReached
 		}
 		s.expansions++
-		if s.problem.Goal().SatisfiedBy(current.state) {
-			return current.path, nil
+		if holds(current.state, s.space.goal) {
+			return current, nil
 		}
 		if err := s.expand(ctx, current); err != nil {
 			return nil, err
@@ -112,68 +109,45 @@ func (s *search) run(ctx context.Context) (*path, error) {
 	return nil, nil
 }
 
-func (s *search) expand(ctx context.Context, current *searchNode) error {
-	for action := range s.problem.Actions() {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		nextState, applicable := action.Predict(current.state)
-		if !applicable || nextState.Equal(current.state) {
+func (s *search) expand(ctx context.Context, current *node) error {
+	source, err := s.space.world(current.state)
+	if err != nil {
+		return err
+	}
+	for index := range s.space.transitions {
+		transition := &s.space.transitions[index]
+		if !transition.advances(current.state) {
 			continue
 		}
-		edgeCost, err := action.Cost(current.state)
-		if err != nil {
-			return fmt.Errorf("goap: Action %q at state %q: %w", action.Name(), current.key, err)
+		edgeCost, costErr := transition.action.Cost(source)
+		if costErr != nil {
+			return fmt.Errorf("goap: Action %q at state %q: %w", transition.action.Name(), source.Key(), costErr)
 		}
 		if cancelErr := ctx.Err(); cancelErr != nil {
 			return cancelErr
 		}
-		if err := s.relax(action, current.path, nextState, edgeCost); err != nil {
-			return err
+		if relaxErr := s.relax(current, transition, edgeCost); relaxErr != nil {
+			return relaxErr
 		}
 	}
 	return nil
 }
 
-func (s *search) relax(action planning.Action, previous *path, state planning.WorldState, edgeCost float64) error {
+func (s *search) relax(previous *node, transition *transition, edgeCost float64) error {
 	cost := previous.cost + edgeCost
 	if math.IsInf(cost, 0) {
-		return fmt.Errorf("%w: Action %q overflows cumulative cost", planning.ErrInvalidActionCost, action.Name())
+		return fmt.Errorf("%w: Action %q overflows cumulative cost", planning.ErrInvalidActionCost, transition.action.Name())
 	}
-	key := state.Key()
-	if best := s.best[key]; best != nil && cost >= best.cost {
+	s.successor = append(s.successor[:0], previous.state...)
+	for _, effect := range transition.effects {
+		s.successor[effect.variable] = effect.truth
+	}
+	if best := s.best[string(s.successor)]; best != nil && cost >= best.cost {
 		return nil
 	}
 	if !s.maxGeneratedNodes.Allows(s.nextOrder, 1) {
 		return ErrGenerationLimitReached
 	}
-	s.push(state, key, &path{previous: previous, action: action.Name(), cost: cost})
+	s.push(&node{previous: previous, transition: transition, state: string(s.successor), cost: cost})
 	return nil
-}
-
-// Every unsatisfied goal fact needs at least one producer. A matching
-// prediction can still have unreachable preconditions.
-func hasGoalProducers(ctx context.Context, problem planning.Problem) (bool, error) {
-	initial := problem.InitialState()
-	missing := make(map[planning.Condition]struct{})
-	for required := range problem.Goal().Conditions() {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		if initial.Truth(required.Key()) != required.Truth() {
-			missing[required] = struct{}{}
-		}
-	}
-	for action := range problem.Actions() {
-		for effect := range action.Effects() {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-			delete(missing, effect)
-			if len(missing) == 0 {
-				return true, nil
-			}
-		}
-	}
-	return len(missing) == 0, ctx.Err()
 }

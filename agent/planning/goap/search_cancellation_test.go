@@ -34,15 +34,15 @@ func TestGoalProducerScanObservesCancellationInsideEffects(t *testing.T) {
 	if _, found, planErr := New(Config{}).Plan(cancellationAfterChecks(t, 8), problem); !errors.Is(planErr, context.Canceled) || found {
 		t.Fatalf("Planner lost preflight cancellation: found=%t error=%v", found, planErr)
 	}
-	if produced, err := hasGoalProducers(cancellationAfterChecks(t, 8), problem); !errors.Is(err, context.Canceled) || produced {
-		t.Fatalf("producer scan ignored cancellation: produced=%t error=%v", produced, err)
+	if _, reachable, err := newSearchSpace(cancellationAfterChecks(t, 8), problem); !errors.Is(err, context.Canceled) || reachable {
+		t.Fatalf("producer scan ignored cancellation: reachable=%t error=%v", reachable, err)
 	}
 }
 
 func TestReconstructionStopsWithoutReturningPartialPlan(t *testing.T) {
-	route := &path{}
+	route := &node{}
 	for range 32 {
-		route = &path{previous: route, action: "action.advance"}
+		route = &node{previous: route, transition: &transition{}}
 	}
 	if plan, err := route.plan(cancellationAfterChecks(t, 8)); !errors.Is(err, context.Canceled) || len(plan.Actions()) != 0 {
 		t.Fatalf("reconstruction returned a partial plan: %v, %v", plan, err)

@@ -122,3 +122,28 @@ func BenchmarkPlannerSatisfiedEffects(b *testing.B) {
 		})
 	}
 }
+
+// Independent goal facts can be produced in any order, so the search visits
+// every subset of them before the last one completes the goal.
+func BenchmarkPlannerIndependentGoals(b *testing.B) {
+	for _, count := range []int{4, 8, 12} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			var facts []planning.Condition
+			var actions []planning.Action
+			for i := range count {
+				fact := condition(b, fmt.Sprintf("fact.%03d", i), planning.TruthTrue)
+				facts = append(facts, fact)
+				actions = append(actions, action(b, fmt.Sprintf("produce.%03d", i), nil, []planning.Condition{fact}, 1))
+			}
+			problem := mustProblem(b, planning.WorldState{}, goal(b, facts...), actions...)
+			planner := goap.New(goap.Config{})
+			b.ReportAllocs()
+			for b.Loop() {
+				plan, found, err := planner.Plan(b.Context(), problem)
+				if !found || err != nil || len(plan.Actions()) != count {
+					b.Fatalf("unexpected plan: found=%t err=%v", found, err)
+				}
+			}
+		})
+	}
+}
