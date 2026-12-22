@@ -154,12 +154,22 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 	}
 	op, done := s.operation(ctx)
 	defer done()
-	// The root lock serializes creation and every later CAS append; a fresh
-	// READ COMMITTED statement after it sees the head the previous holder wrote.
-	tx, err := s.pool.BeginTx(op, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
-	if err != nil {
-		return err
-	}
+	// The root lock serializes creation and every later CAS append. One round
+	// trip carries the begin, the lock and the head query, yet READ COMMITTED
+	// still gives each statement its own snapshot: the head query sees the head
+	// the previous lock holder wrote.
+	var head run.LSN
+	var epoch run.Epoch
+	opening := new(pgx.Batch)
+	opening.BeginTx(pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	opening.Queue(rootLockSQL, s.log, batch.Root().String(), rootLockSeed)
+	opening.Queue("SELECT l.lsn::text,l.epoch::text FROM "+s.log+" l WHERE l.root=$1 ORDER BY l.lsn DESC LIMIT 1", batch.Root().String()).QueryRow(func(row pgx.Row) error {
+		var scanErr error
+		head, epoch, scanErr = scanHead(row)
+		return scanErr
+	})
+	opened := s.pool.SendBatch(op, opening)
+	tx := opened.Tx()
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.timeout)
 		defer cancel()
@@ -167,12 +177,8 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 			err = errors.Join(err, rollbackErr)
 		}
 	}()
-	if _, lockErr := tx.Exec(op, rootLockSQL, s.log, batch.Root().String(), rootLockSeed); lockErr != nil {
-		return lockErr
-	}
-	head, epoch, err := s.head(op, tx, batch.Root())
-	if err != nil {
-		return err
+	if openErr := opened.Close(); openErr != nil {
+		return openErr
 	}
 	var existing []run.EncodedEntry
 	if batch.After() < head {
@@ -209,11 +215,11 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 	return tx.Commit(op)
 }
 
-// head reads the coordinates of the last committed entry, which is the only
+// scanHead reads the coordinates of the last committed entry, which is the only
 // record of where the tree's log ends and which writer Epoch holds it.
-func (s *Store) head(ctx context.Context, tx pgx.Tx, root run.ProcessID) (run.LSN, run.Epoch, error) {
+func scanHead(row pgx.Row) (run.LSN, run.Epoch, error) {
 	var positionText, epochText string
-	err := tx.QueryRow(ctx, "SELECT l.lsn::text,l.epoch::text FROM "+s.log+" l WHERE l.root=$1 ORDER BY l.lsn DESC LIMIT 1", root.String()).Scan(&positionText, &epochText)
+	err := row.Scan(&positionText, &epochText)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, 0, nil
 	}
