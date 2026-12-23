@@ -62,7 +62,8 @@ func TestCoordinatesWithoutDirectionAreRejected(t *testing.T) {
 }
 
 func TestCoordinatesRoundAtDestinationPrecision(t *testing.T) {
-	wire := []byte(`[1.00000005960464477539062500000001,-0]`)
+	const aboveFloat32Midpoint = "1.00000005960464477539062500000001"
+	wire := []byte("[" + aboveFloat32Midpoint + ",-0]")
 	var narrow vector.Coordinates[float32]
 	if err := jsonv2.Unmarshal(wire, &narrow); err != nil {
 		t.Fatal(err)

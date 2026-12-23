@@ -85,11 +85,11 @@ func (p Pair) DotProduct() vectorstore.Score {
 	left, right := p.left.values, p.right.values
 	_, largestExponent := math.Frexp(math.MaxFloat64)
 	_, smallestExponent := math.Frexp(math.SmallestNonzeroFloat64)
-	precision := uint(2*(largestExponent-smallestExponent+1) + bits.Len(uint(len(left))))
+	exactPrecision := uint(2*(largestExponent-smallestExponent+1) + bits.Len(uint(len(left))))
 	var a, b, product big.Float
-	product.SetPrec(precision)
-	sum := new(big.Float).SetPrec(precision)
-	next := new(big.Float).SetPrec(precision)
+	product.SetPrec(exactPrecision)
+	sum := new(big.Float).SetPrec(exactPrecision)
+	next := new(big.Float).SetPrec(exactPrecision)
 	for index := range left {
 		next.Add(sum, product.Mul(a.SetFloat64(left[index]), b.SetFloat64(right[index])))
 		sum, next = next, sum

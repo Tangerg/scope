@@ -36,7 +36,7 @@ func Is(err, target error) bool {
 	return false
 }
 
-//nolint:errorlint // Each node owns one scope; see Find.
+//nolint:errorlint // errors.Unwrap stops at every join.
 func cause(err error) error {
 	switch wrapped := err.(type) {
 	case interface{ Unwrap() error }:

@@ -14,9 +14,9 @@ import (
 // It retains at most two result limits of hits: the nearest so far, followed
 // by the challengers seen since they were last sorted.
 type Ranking struct {
-	options SearchOptions
-	hits    []SearchResult
-	full    bool
+	options   SearchOptions
+	hits      []SearchResult
+	hasCutoff bool
 }
 
 func NewRanking(options SearchOptions) *Ranking { return &Ranking{options: options} }
@@ -29,12 +29,12 @@ func (r *Ranking) Add(doc *document.Document, score Score) error {
 	}
 	hit := SearchResult{Document: doc, Score: score}
 	limit := r.options.ResultLimit()
-	if score < r.options.MinScore || r.full && hit.compare(r.hits[limit-1]) >= 0 {
+	if score < r.options.MinScore || r.hasCutoff && hit.compare(r.hits[limit-1]) >= 0 {
 		return nil
 	}
 	if len(r.hits)/2 >= limit {
 		r.reduce(limit)
-		r.full = true
+		r.hasCutoff = true
 	}
 	r.hits = append(r.hits, hit)
 	return nil

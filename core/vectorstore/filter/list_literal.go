@@ -117,19 +117,19 @@ func (l ListLiteral) numberValues() (any, error) {
 	}
 }
 
-func newList(values []Literal, start, end Position) ListLiteral {
-	for i, value := range values {
+func newList(owned []Literal, start, end Position) ListLiteral {
+	for i, value := range owned {
 		if err := value.validate(); err != nil {
 			return ListLiteral{invalid: err}
 		}
 		if value.IsNull() {
 			return ListLiteral{invalid: fmt.Errorf("filter: list elements cannot be NULL at %s", value.Start())}
 		}
-		if !value.IsSameKind(values[0]) {
-			return ListLiteral{invalid: fmt.Errorf("filter: list element %d has kind %s, expected %s at %s", i, value.kind, values[0].kind, value.Start())}
+		if !value.IsSameKind(owned[0]) {
+			return ListLiteral{invalid: fmt.Errorf("filter: list element %d has kind %s, expected %s at %s", i, value.kind, owned[0].kind, value.Start())}
 		}
 	}
-	return ListLiteral{values: values, start: start, end: end}
+	return ListLiteral{values: owned, start: start, end: end}
 }
 
 func (l ListLiteral) validate() error {

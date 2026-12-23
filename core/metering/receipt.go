@@ -34,7 +34,10 @@ func (Source) JSONSchemaEnum() []string {
 	return []string{string(Generation), string(Summary), string(Decision), string(Retrieval), string(ToolSearch), string(Embedding)}
 }
 
-const maxIDBytes = 512
+const (
+	maxIDBytes          = 512
+	generationNamespace = ""
+)
 
 // Receipt identifies one underlying call. Reusing the same provider-assigned
 // identity lets multiple projections refer to a single chargeable invocation.
@@ -108,7 +111,7 @@ func Chat(source Source, binding string, response *chat.Response) Receipt {
 func GenerationReceipt(call string, response *chat.Response) Receipt {
 	r, _ := chatReceipt(Generation, response)
 	if call != "" {
-		r.ID = identity("", call)
+		r.ID = identity(generationNamespace, call)
 	}
 	return r
 }
@@ -130,7 +133,7 @@ func DecisionCall(binding string, response *coredecision.Response) Receipt {
 }
 
 func providerIdentity(binding, id string) string {
-	if binding == "" || id == "" {
+	if binding == generationNamespace || id == "" {
 		return rand.Text()
 	}
 	return identity(binding, id)
