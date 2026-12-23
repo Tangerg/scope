@@ -10,16 +10,14 @@ import (
 
 var ErrInvalidExecutionState = errors.New("run: invalid execution state")
 
-// ExecutionState is an immutable envelope owned by one Execution Strategy. The
-// Runtime persists and returns Payload without interpreting it. Its zero value
-// is invalid.
+// ExecutionState is what an Execution saves of itself: a value under a kind
+// that names its format. The Runtime does not interpret it. The zero value is
+// invalid.
 type ExecutionState struct {
 	kind    string
 	payload Payload
 }
 
-// NewExecutionState freezes a Strategy value under its kind. Existing
-// payloads retain their canonical bytes, including an explicit JSON null.
 func NewExecutionState[T any](kind string, value T) (ExecutionState, error) {
 	if !QualifiedName(kind).Valid() {
 		return ExecutionState{}, fmt.Errorf("%w: kind must be a lowercase qualified name", ErrInvalidExecutionState)
@@ -35,8 +33,8 @@ func (e ExecutionState) Kind() string { return e.kind }
 
 func (e ExecutionState) Payload() Payload { return e.payload }
 
-// Decode checks the Strategy kind before decoding its payload into T. Unknown
-// object members are rejected.
+// Decode returns the value. Another kind or an unknown object member is an
+// error.
 func (e ExecutionState) Decode[T any](kind string) (T, error) {
 	if !e.Valid() || e.kind != kind {
 		var value T

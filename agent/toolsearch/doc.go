@@ -1,4 +1,3 @@
-// Package toolsearch implements reusable search policies for Interaction's
-// frozen deferred tool directory. The ToolSet binds the executable tools and
-// admits search results. A search policy receives names and descriptions.
+// Package toolsearch provides interaction.ToolSearchers that rank deferred
+// tools by keyword, by vector, or with a decision model.
 package toolsearch

@@ -19,18 +19,14 @@ func ValidDescription(description string) bool {
 
 var ErrInvalidDescriptor = errors.New("run: invalid descriptor")
 
-// DescriptorConfig contains the complete static contract of a Definition.
-// Executable implementation and frozen configuration identity belong to a
-// Program, not this contract.
 type DescriptorConfig struct {
 	Name         string            `json:"name"`
 	Description  string            `json:"description"`
 	InputSchema  jsonschema.Schema `json:"input_schema"`
 	OutputSchema jsonschema.Schema `json:"output_schema"`
 
-	// SignalSchema declares unaddressed Host input. The zero value rejects all
-	// unaddressed Signals. Addressed replies belong to their external wait;
-	// Runtime-owned protocol frames never pass through this schema.
+	// SignalSchema describes the Signals that name no Wait. The zero value
+	// rejects them all.
 	SignalSchema jsonschema.Schema `json:"signal_schema"`
 }
 
@@ -57,15 +53,13 @@ func (d DescriptorConfig) freeze() (Descriptor, error) {
 	return Descriptor{contract: d, digest: digest}, nil
 }
 
-// Descriptor is an immutable Definition contract. It contains no executable
-// behavior or Program configuration.
+// Descriptor is the name, description, and schemas of a Program. It is
+// immutable.
 type Descriptor struct {
 	contract DescriptorConfig
 	digest   Digest
 }
 
-// NewDescriptor supplies the default only for a local declaration. A persisted
-// descriptor must carry the exact signal policy its digest was computed from.
 func NewDescriptor(config DescriptorConfig) (Descriptor, error) {
 	if !config.SignalSchema.Valid() {
 		config.SignalSchema = unsatisfiableSchema
@@ -81,19 +75,20 @@ func (d Descriptor) InputSchema() jsonschema.Schema { return d.contract.InputSch
 
 func (d Descriptor) OutputSchema() jsonschema.Schema { return d.contract.OutputSchema }
 
-// SignalSchema returns the unaddressed input contract; false rejects all input.
+// SignalSchema describes the Signals that name no Wait. The schema false
+// rejects them all.
 func (d Descriptor) SignalSchema() jsonschema.Schema { return d.contract.SignalSchema }
 
 func (d Descriptor) Digest() Digest { return d.digest }
 
 func (d Descriptor) Valid() bool { return d.digest.Valid() }
 
-// AdmitInput returns input checked against this program's input contract.
+// AdmitInput returns input if it satisfies the input schema.
 func (d Descriptor) AdmitInput(input Payload) (Payload, error) {
 	return d.admit(input, d.contract.InputSchema)
 }
 
-// AdmitOutput returns output checked against this program's result contract.
+// AdmitOutput returns output if it satisfies the output schema.
 func (d Descriptor) AdmitOutput(output Payload) (Payload, error) {
 	return d.admit(output, d.contract.OutputSchema)
 }
@@ -109,7 +104,8 @@ func (d Descriptor) admit(value Payload, schema jsonschema.Schema) (Payload, err
 	return checked, nil
 }
 
-// AdmitSignal checks unaddressed input. Addressed answers use [Wait.AdmitAnswer].
+// AdmitSignal returns payload if it satisfies the signal schema.
+// [Wait.AdmitAnswer] checks a Signal that names a Wait.
 func (d Descriptor) AdmitSignal(payload Payload) (Payload, error) {
 	if !d.Valid() {
 		return Payload{}, ErrInvalidDescriptor

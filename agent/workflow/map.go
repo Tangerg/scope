@@ -12,26 +12,21 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// MapConfig declares a bounded homogeneous item fan-out. The Stage input is
-// []I, each child consumes one I and produces one O, and the Stage output is
-// []O in item order. I and O only declare those contracts: a Map hands JSON
-// values between children without decoding them.
+// MapConfig declares a Map from []I to []O. Child takes an I and returns an O.
 type MapConfig[I, O any] struct {
-	// ID is unique within the Workflow and remains stable across restoration.
 	ID string
 
 	Child run.ChildBinding
 
-	// MaxConcurrency is the positive number of items that may run at once. The
-	// next one starts as soon as a running one ends.
+	// MaxConcurrency bounds the items that run at once and must be positive.
 	MaxConcurrency uint32
 
-	// MaxItems is the positive maximum accepted input length.
+	// MaxItems bounds the length of the input and must be positive.
 	MaxItems uint32
 }
 
-// Map constructs the Stage that runs Child once per input item. Empty input is
-// valid and produces an empty []O without starting any child.
+// Map returns the Stage that runs Child once for each item and outputs the
+// results in the order of the items. An empty input starts no child.
 func Map[I, O any](config MapConfig[I, O]) (Stage, error) {
 	child, limit := config.Child, config.MaxItems
 	if !run.QualifiedName(config.ID).Valid() || !child.Valid() ||

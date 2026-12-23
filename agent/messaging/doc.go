@@ -1,11 +1,8 @@
-// Package messaging delivers intermediate input across ownership boundaries.
-// [Compile] turns one host-bound [Deliverer] into a Program that delivers its
-// [Message], so any strategy sends one by starting a child. The Program is an
-// operation whose SignalID derives from its EffectID; the recipient's log owns
-// deduplication. Strategies signaling their own children use
-// run.NewChildSignalEffect instead.
+// Package messaging sends a Signal to a process the sender does not own.
+// [Compile] returns the Program that delivers a [Message], so any Program sends
+// one by starting a child. To send a Signal to a child of its own, a Program
+// uses run.NewChildSignalEffect.
 //
-// The Deliverer authorizes sender and recipient, validates the receiver's contract,
-// and keeps the destination stable across replay. A duplicate admission is a
-// successful delivery. No cross-tree transaction or attested origin is implied.
+// The ID of the Signal derives from the Effect that delivers it, so the
+// recipient's log drops a repeated delivery.
 package messaging

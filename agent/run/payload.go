@@ -13,28 +13,19 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// MaxPayloadBytes is the maximum encoded JSON size of an individual Agent
-// input, output, Effect, Signal, or settlement payload. Both the supplied bytes
-// and the canonical encoding must fit. Canonical payloads use RFC 7493 JSON,
-// omit whitespace, sort object names by UTF-16 code units (RFC 8785 section
-// 3.2.3), preserve number literals verbatim, and escape <, >, &, U+2028 and
-// U+2029. Strings otherwise use their shortest JSON encoding. Digests over
-// payloads and persisted payload bytes use this form; this is not RFC 8785
-// number canonicalization.
+// MaxPayloadBytes bounds the JSON of a Payload, both as given and in canonical
+// form.
 const MaxPayloadBytes = 64 << 20
 
 var ErrInvalidPayload = errors.New("run: invalid payload")
 
-// ErrPayloadTooLarge reports an encoding over MaxPayloadBytes, letting a caller
-// that reuses this encoding as an admission bound tell an undeliverable payload
-// from an otherwise invalid one.
+// ErrPayloadTooLarge reports JSON larger than MaxPayloadBytes.
 var ErrPayloadTooLarge = errors.New("run: payload exceeds the maximum encoded size")
 
-// Payload is an immutable canonical JSON value. Its zero value is invalid and
-// marks an absent optional payload, which an explicit JSON null is not.
-// Constructors own the normalized JSON and share immutable values. Descriptor
-// schemas define its role as Process input or final output; streamed Deltas
-// never become final output implicitly.
+// Payload is an immutable JSON value in canonical form: RFC 7493 JSON without
+// whitespace, with object names sorted by UTF-16 code units (RFC 8785 section
+// 3.2.3), numbers spelled as given, and <, >, &, U+2028, and U+2029 escaped.
+// The zero value is no payload at all, which is not JSON null.
 type Payload struct {
 	data    json.RawMessage
 	checked jsonschema.WeakSchema
@@ -44,9 +35,8 @@ func ParsePayload(data json.RawMessage) (Payload, error) {
 	return normalizePayload(nil, data, MaxPayloadBytes)
 }
 
-// EncodePayload strictly encodes a typed value. A Payload is already canonical.
-// Invalid UTF-8 and duplicate JSON names are rejected, including custom codec
-// output. Custom codecs are responsible for preserving their source values.
+// EncodePayload rejects invalid UTF-8 and duplicate object names, also in the
+// output of a custom marshaler.
 func EncodePayload[T any](value T) (Payload, error) {
 	if p, ok := any(value).(Payload); ok {
 		if !p.Valid() {
@@ -61,8 +51,8 @@ func EncodePayload[T any](value T) (Payload, error) {
 	return normalizePayload(data[:0], data, MaxPayloadBytes)
 }
 
-// Decode rejects unknown struct fields. Numbers in any retain their exact
-// spelling as [json.Number]. Failure returns the zero value of T.
+// Decode rejects unknown object members. A number decoded into an any is a
+// [json.Number].
 func (p Payload) Decode[T any]() (T, error) {
 	var result T
 	if target, ok := any(&result).(*Payload); ok {
@@ -79,9 +69,8 @@ func (p Payload) Decode[T any]() (T, error) {
 	return value, nil
 }
 
-// CheckedAgainst returns the same canonical value admitted by schema.
-// Reuse the returned Payload across boundaries with the same contract.
-// Decoding from JSON always starts without a prior check.
+// CheckedAgainst returns p if it satisfies schema. Checking the result against
+// the same schema again costs nothing.
 func (p Payload) CheckedAgainst(schema jsonschema.Schema) (Payload, error) {
 	if p.checked.Value().Equal(schema) {
 		return p, nil
@@ -95,18 +84,16 @@ func (p Payload) CheckedAgainst(schema jsonschema.Schema) (Payload, error) {
 
 func (p Payload) digest() Digest { return ComputeDigest(p.data) }
 
-// JSON returns an independently owned JSON representation.
+// JSON returns a copy of the canonical form.
 func (p Payload) JSON() json.RawMessage { return bytes.Clone(p.data) }
 
-// Equal reports whether both payloads hold the same canonical JSON. Every
-// constructor normalizes its input, so equal values have identical bytes; two
-// absent payloads are equal.
+// Equal reports whether both have the same canonical form. Two zero Payloads
+// are equal.
 func (p Payload) Equal(other Payload) bool { return bytes.Equal(p.data, other.data) }
 
 func (p Payload) Valid() bool { return len(p.data) > 0 }
 
-// Size is the length of the canonical encoding, the measure MaxPayloadBytes and
-// every derived admission bound limit.
+// Size returns the length of the canonical form.
 func (p Payload) Size() int { return len(p.data) }
 
 func (Payload) JSONSchemaModel() any { return json.RawMessage{} }

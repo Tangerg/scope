@@ -5,27 +5,23 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Config grants the coordinator and workers their exact programs and resource
-// authority. Input and output schemas come from Compile's type parameters.
-// The coordinator and worker bindings enter the Program identity through
-// the static child set. The configuration records the role of each binding.
 type Config struct {
 	Name        string
 	Description string
-	// Coordinator must accept Turn and return Decision with exactly their
-	// jsonschema.For contracts. It may itself be any Strategy.
+	// Coordinator takes a [Turn] and returns a [Decision].
 	Coordinator run.ChildBinding
 	Workers     []run.ChildBinding
-	// MaxTurns is unlimited by default; a finite zero cannot admit the first turn.
+	// MaxTurns bounds the turns of the coordinator. The zero value is
+	// unlimited, and a limit of zero is an error.
 	MaxTurns run.Quota
-	// MaxTasks counts every task attempt, including rejected starts. It is
-	// unlimited by default; a finite zero forbids worker starts.
+	// MaxTasks bounds the tasks requested, including those whose start is
+	// rejected. The zero value is unlimited, and a limit of zero forbids tasks.
 	MaxTasks run.Quota
-	// MaxConcurrentTasks counts admitted tasks until their drained outcomes
-	// have been observed.
+	// MaxConcurrentTasks bounds the tasks that have not ended. It must be
+	// positive.
 	MaxConcurrentTasks uint32
-	// MaxControlsPerTurn bounds each Decision's controls independently of
-	// cumulative work.
+	// MaxControlsPerTurn bounds the controls of one Decision. It must be
+	// positive.
 	MaxControlsPerTurn uint32
 }
 

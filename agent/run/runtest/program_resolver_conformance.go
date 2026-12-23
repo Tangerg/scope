@@ -15,14 +15,12 @@ import (
 type ProgramResolverConformanceConfig struct {
 	Resolver run.ProgramResolver
 
-	// Resolvable lists every Program the resolver must return for that
-	// Program's own reference. At least one is required. The suite derives
-	// its name-collision probes from these, so a resolver that falls back by
-	// name is detected without the caller constructing the collision.
+	// Resolvable are the Programs the resolver returns for their own
+	// references. At least one is required.
 	Resolvable []run.Program[run.Payload, run.Payload]
 
-	// Unresolvable lists references the resolver must reject. It may be empty;
-	// the derived collision probes already exercise rejection.
+	// Unresolvable are references the resolver rejects, besides those that
+	// share only the name of a resolvable Program.
 	Unresolvable []run.ProgramRef
 }
 
@@ -57,15 +55,10 @@ func (p ProgramResolverConformanceConfig) Validate() error {
 	return nil
 }
 
-// RunProgramResolverConformance verifies the behavior a ProgramResolver
-// promises but no build checks: exact reference matching, rejection of a
-// reference that only shares a name, rejection of unknown references, and
-// lookups that stay independent of their order, repetition, and concurrency.
-//
-// Boundedness, absence of remote input/output, and absence of Process
-// re-entry cannot be observed from outside an implementation and remain the
-// implementation's own tests. Run this suite under -race so the concurrency
-// case can report a data race.
+// RunProgramResolverConformance checks that a ProgramResolver returns a Program
+// only for its exact reference, in any order, repeatedly, and concurrently. Run
+// it with the race detector. It cannot check that a lookup is bounded and does
+// no I/O.
 func RunProgramResolverConformance(t *testing.T, config ProgramResolverConformanceConfig) {
 	t.Helper()
 	if err := config.Validate(); err != nil {

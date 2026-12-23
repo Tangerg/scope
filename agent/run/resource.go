@@ -8,12 +8,12 @@ import (
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
-// ErrResourceLimitExceeded reports a designed execution bound, not a Runtime defect.
+// ErrResourceLimitExceeded reports a Budget or TreeLimits without room for what
+// a process asks.
 var ErrResourceLimitExceeded = NewClassifiedError(FailureKindExecution, "runtime.resource.limit_exceeded", "run: resource limit exceeded")
 
-// ErrCounterExhausted reports exhausted numeric identity or accounting space,
-// independently of the Host's quota policy. Work stops before a counter wraps.
-// Strategies exhausting their own counters report this same sentinel.
+// ErrCounterExhausted reports a counter that would overflow, whatever the
+// quotas allow. A Program whose own counter would overflow returns it too.
 var ErrCounterExhausted = NewClassifiedError(FailureKindExecution, "runtime.counter.exhausted", "run: counter exhausted")
 
 const (
@@ -22,8 +22,8 @@ const (
 	defaultMaxActiveChildren  uint32 = 16
 )
 
-// ProcessProgress keeps the two cumulative counts that outlive their
-// source records. An unknown settlement remains pending until resolved.
+// ProcessProgress counts the committed Steps of a process and its Effects with
+// a definite outcome.
 type ProcessProgress struct {
 	CommittedSteps   uint64 `json:"committed_steps" jsonwire:"required"`
 	CompletedEffects uint64 `json:"completed_effects" jsonwire:"required"`
@@ -46,8 +46,8 @@ func (p ProcessProgress) usage(pending int, signals, activeChildren uint64) Usag
 	}
 }
 
-// Counters are projections of committed records; transient delta delivery cannot
-// change durable usage. Each decoded counter must be present, including zero.
+// Usage counts what a process has used. Its JSON encoding requires every
+// counter.
 type Usage struct {
 	CommittedSteps   uint64 `json:"committed_steps" jsonwire:"required"`
 	PreparedEffects  uint64 `json:"prepared_effects" jsonwire:"required"`
@@ -72,15 +72,12 @@ func (u Usage) add(other Usage) (Usage, error) {
 	}, nil
 }
 
-// AddRecord counts one committed record toward a historical total.
 func (u Usage) AddRecord(record Record) (Usage, error) {
 	_, increment := UsageFromRecord(record)
 	return u.add(increment)
 }
 
-// UsageFromRecord projects the contribution owned by one committed record.
-// History and observers retain charges for processes already reaped. A
-// live process can derive its own totals directly from the current state.
+// UsageFromRecord returns the usage of record and the process charged for it.
 func UsageFromRecord(record Record) (ProcessID, Usage) {
 	switch value := record.(type) {
 	case Stepped:
@@ -101,10 +98,9 @@ func UsageFromRecord(record Record) (ProcessID, Usage) {
 	return ProcessID{}, Usage{}
 }
 
-// Budget grants cumulative work authority. Zero quotas are unlimited. A finite
-// parent permanently charges child grants, including unused child work. An
-// unlimited parent grants either kind without a finite debit. Each dimension
-// is independent; a finite parent cannot grant an unlimited child quota.
+// Budget bounds the work of a process and its descendants. A zero Quota is
+// unlimited. What a process with a finite Quota grants a child is charged to it
+// for good, used or not, and it cannot grant an unlimited one.
 type Budget struct {
 	Steps    Quota `json:"steps" jsonwire:"required"`
 	Effects  Quota `json:"effects" jsonwire:"required"`
@@ -149,13 +145,14 @@ func sumFits(limit uint64, quantities ...uint64) bool {
 	return true
 }
 
-// Root Started owns the resolved policy. Child records never repeat these
-// limits. MaxPendingMessages bounds the answers a process holds or awaits, and an
-// Effect reserves its answer before dispatch. The queued Signals that name no wait
-// have that bound to themselves, so they neither fail a Step nor keep an answer out.
-// A Step over MaxRecordBytes fails its process, and an outcome over it settles
-// Unknown. A checkpoint covers the whole tree, so one over its limit stops the
-// writer.
+// TreeLimits bounds a tree. A zero Quota is unlimited, and any other zero
+// selects the value of [DefaultTreeLimits].
+//
+// MaxPendingMessages bounds the answers a process holds or awaits, including
+// those of its pending Effects, and separately its queued Signals that name no
+// Wait. A Step larger than MaxRecordBytes fails its process, and an outcome
+// larger than that settles Unknown. A Checkpoint larger than MaxCheckpointBytes
+// stops the writer.
 type TreeLimits struct {
 	MaxRecordBytes     Quota  `json:"max_record_bytes" jsonwire:"required"`
 	MaxCheckpointBytes Quota  `json:"max_checkpoint_bytes" jsonwire:"required"`
@@ -171,8 +168,7 @@ func (t *TreeLimits) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(t))
 }
 
-// DefaultTreeLimits returns conservative structured-concurrency and mailbox
-// bounds; cumulative counts and record bytes remain unlimited.
+// DefaultTreeLimits returns the limits a zero TreeLimits selects.
 func DefaultTreeLimits() TreeLimits {
 	return TreeLimits{
 		MaxPendingMessages: defaultMaxPendingMessages,

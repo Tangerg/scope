@@ -6,19 +6,15 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// Output is the final semantic Interaction result. Exactly one completion is
-// present: ModelResponse when the model produced a final response without
-// requesting another tool round, or DirectToolResults when every call in one
-// model-requested batch targeted a DirectResultTool and returned successfully.
-// ModelResponse is accumulated independently of best-effort stream Delta
-// delivery, so it remains complete after delta loss or snapshot restoration.
+// Output is the result of an Interaction. Exactly one of ModelResponse and
+// DirectToolResults is set: the final response of the model, or the results of
+// a response whose every call was to a [DirectResultTool].
 type Output struct {
 	ModelResponse *chat.Response `json:"model_response,omitzero"`
 
-	// DirectToolResults preserves model ToolCall order.
+	// DirectToolResults keep the order of the calls.
 	DirectToolResults []chat.ToolResult `json:"direct_tool_results,omitempty"`
 
-	// ModelCalls is the number of model Effects issued by this Interaction.
 	ModelCalls uint64 `json:"model_calls"`
 }
 

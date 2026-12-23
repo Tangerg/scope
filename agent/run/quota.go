@@ -7,10 +7,9 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Quota is an immutable optional upper bound. Its zero value is unlimited;
-// NewQuota constructs a finite bound, including zero. A Quota is policy, never
-// a usage counter or a reservation. Its JSON object preserves this distinction:
-// {"maximum":null} is unlimited and {"maximum":0} permits no work.
+// Quota is an upper bound. The zero value is unlimited, and NewQuota(0) allows
+// nothing. In JSON, {"maximum":null} is unlimited and {"maximum":0} allows
+// nothing.
 type Quota struct {
 	maximum uint64
 	limited bool
@@ -18,11 +17,11 @@ type Quota struct {
 
 func NewQuota(maximum uint64) Quota { return Quota{maximum: maximum, limited: true} }
 
-// Maximum returns the finite upper bound, or false for an unlimited quota.
+// Maximum returns the bound, or false if q is unlimited.
 func (q Quota) Maximum() (uint64, bool) { return q.maximum, q.limited }
 
-// Allows reports whether all quantities fit together, without unsigned overflow.
-// Unlimited quotas impose no bound; callers still own counter and identity overflow.
+// Allows reports whether the sum of quantities is within the bound. The sum
+// does not overflow.
 func (q Quota) Allows(quantities ...uint64) bool {
 	return !q.limited || sumFits(q.maximum, quantities...)
 }

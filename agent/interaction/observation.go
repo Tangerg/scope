@@ -7,21 +7,19 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// DispatchIntent describes the declared operation of an Interaction dispatcher
-// Effect. DecodeDispatchIntent returns a PreparationIntent, ModelCallIntent,
-// or ToolCallIntent, each detached from the committed effect.
+// DispatchIntent is what an interaction Effect asks its dispatcher to do: a
+// [PreparationIntent], a [ModelCallIntent], or a [ToolCallIntent].
 type DispatchIntent interface{ dispatchIntent() }
 
-// PreparationIntent identifies the model call a context preparation serves.
+// PreparationIntent identifies the model call whose context is prepared.
 type PreparationIntent struct{ Sequence uint64 }
 
 func (PreparationIntent) dispatchIntent() {}
 
-// ModelCallIntent identifies one model call. The committed sequence
-// preserves child identity even in a filtered history. PreparedBy identifies
-// the preparation within the same process, or is zero if none was applied.
-// Annotation is the context preparer's committed note for the host.
-// [HistoryProjection.ModelCalls] rebuilds the request from the history.
+// ModelCallIntent identifies one model call. Sequence counts the model calls of
+// the process from one. PreparedBy is the preparation the call uses, zero
+// without one, and Annotation is what that preparation left for the Host.
+// [HistoryProjection.ModelCalls] has the request.
 type ModelCallIntent struct {
 	Sequence   uint64             `json:"model_call_sequence"`
 	PreparedBy run.EffectPosition `json:"prepared_by,omitzero"`
@@ -40,11 +38,10 @@ func (m ModelCallIntent) validate() error {
 	return nil
 }
 
-// ToolCallIntent is the call a committed tool Effect dispatches.
-// ModelCallSequence and ToolCallIndex name its place in the model responses of
-// the process, where a provider's call ID may repeat. ContinuationOf is the
-// Effect of the original call when this Effect resumes it with requested
-// input, and zero for the original dispatch.
+// ToolCallIntent identifies the tool call an Effect runs. ModelCallSequence and
+// ToolCallIndex locate the call in the model responses of its process, where a
+// provider may repeat a call ID. ContinuationOf is the Effect that started the
+// call when this Effect resumes it with input, and zero otherwise.
 type ToolCallIntent struct {
 	ModelCallSequence uint64        `json:"model_call_sequence"`
 	ToolCallIndex     uint32        `json:"tool_call_index"`
@@ -76,8 +73,8 @@ func toolCallIntents(sequence uint64, response *chat.Message) []ToolCallIntent {
 	return intents
 }
 
-// DecodeDispatchIntent decodes the one declared operation. Framework effects
-// do not use this protocol and return a nil intent.
+// DecodeDispatchIntent returns what effect asks for, or nil for an Effect that
+// has no dispatcher, such as a child start.
 func DecodeDispatchIntent(effect run.Effect) (DispatchIntent, error) {
 	if effect.Target() != run.EffectTargetDispatcher {
 		return nil, nil

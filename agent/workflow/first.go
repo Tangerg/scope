@@ -8,23 +8,20 @@ import (
 )
 
 type FirstConfig struct {
-	// ID is unique within the Workflow and remains stable across restoration.
 	ID string
 
-	// Branches is a non-empty list in stable declaration order. Every branch
-	// accepts one input schema and produces one output schema.
+	// Branches have the same input and output schemas. At least one is
+	// required.
 	Branches []Branch
 
-	// MaxConcurrency is the positive number of branches that may run at once. The
-	// next one starts as soon as a running one ends without an output, so a
-	// MaxConcurrency of one makes each branch the fallback of the one before it.
+	// MaxConcurrency bounds the branches that run at once and must be positive.
+	// With one, each branch is the fallback of the one before it.
 	MaxConcurrency uint32
 }
 
-// First constructs the Stage that runs its Branches on the current value until
-// one completes, and outputs what that one returned. The branches still running
-// are canceled, and the Stage waits for them to end. When no branch completes,
-// the Workflow fails as any other Stage would.
+// First returns the Stage that runs Branches on the current value until one
+// completes, and outputs what that one returned. It cancels the others and
+// waits for them to end. If none completes, the Workflow fails.
 func First(config FirstConfig) (Stage, error) {
 	if !run.QualifiedName(config.ID).Valid() || len(config.Branches) == 0 || uint64(len(config.Branches)) > math.MaxUint32 ||
 		!config.Branches[0].Child.Valid() || config.MaxConcurrency == 0 || uint64(config.MaxConcurrency) > uint64(len(config.Branches)) {

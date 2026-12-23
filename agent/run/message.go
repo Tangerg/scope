@@ -20,23 +20,20 @@ var (
 	ErrSignalConflict = errors.New("run: signal identity conflict")
 )
 
-// Message answers something a Step awaits. A Completion names the Effect it
-// settles, a Signal the wait it answers. A child start is answered by exactly
-// one message that names the child: its Exit, or the StartRejection of a start that
-// never produced a process. A successful start alone delivers nothing, because
-// its parent already knows the child it declared.
+// Message answers something a process awaits: a [Completion] an Effect, a
+// [Signal] a Wait, and an [Exit] or a [StartRejection] the start of a child. A
+// child that starts sends nothing until it exits.
 type Message interface{ awaited() any }
 
-// SignalConfig specifies a delivery and its idempotency key.
-// A zero Wait addresses the process directly.
+// SignalConfig describes a Signal. A zero Wait names none.
 type SignalConfig struct {
 	ID      SignalID `json:"id"`
 	Wait    WaitKey  `json:"wait,omitzero"`
 	Payload Payload  `json:"payload"`
 }
 
-// Signal is an immutable message. Reuse it across retries to confirm the
-// original receipt without re-encoding or hashing the payload again.
+// Signal is an immutable message to a process. Delivering it again, with the
+// same ID and payload, has no effect.
 type Signal struct {
 	receipt SignalReceipt
 	payload Payload
@@ -90,10 +87,8 @@ func (s *Signal) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 
 func (Signal) JSONSchemaModel() any { return SignalConfig{} }
 
-// SignalReceipt identifies an admitted signal after its payload leaves the
-// inbox. PayloadDigest covers only the canonical Payload bytes. ID and
-// Wait participate directly in equality. An addressed receipt also closes
-// its WaitKey for the life of the log.
+// SignalReceipt is what the log keeps of a Signal after its payload has left
+// the Inbox.
 type SignalReceipt struct {
 	ID            SignalID `json:"id"`
 	Wait          WaitKey  `json:"wait,omitzero"`
@@ -207,9 +202,8 @@ type Exit struct {
 func (e Exit) awaited() any { return e.Child }
 func (e Exit) Valid() bool  { return e.Child.Valid() && e.Termination.Valid() }
 
-// StartRejection reports that Child was never started, so it has no Exit. Its
-// Failure keeps the classification of the authority or bound that refused it,
-// such as [ErrCapabilityDenied] or [ErrResourceLimitExceeded].
+// StartRejection reports that Child did not start. The Failure is classified by
+// its cause, such as [ErrCapabilityDenied] or [ErrResourceLimitExceeded].
 type StartRejection struct {
 	Child   ProcessID `json:"child"`
 	Failure Failure   `json:"failure"`
@@ -233,17 +227,16 @@ func validMessage(message Message) bool {
 	}
 }
 
-// Inbox is an immutable delivery. Its Messages answer what the process awaits, and
-// one Step receives and consumes them. A Signal without a wait answers nothing: it
-// stays queued, visible to every Step, until one consumes it with
-// [Transition.ConsumeSignals].
+// Inbox is what one Step receives. The Step consumes the Messages, which answer
+// what the process awaits. A Signal that names no Wait stays in the Inbox of
+// every later Step until one takes it with [Transition.ConsumeSignals].
 type Inbox struct {
 	messages []Message
 	signals  []Signal
 }
 
-// NewInbox admits message values in delivery order for a host-constructed Turn.
-// It refuses two answers to one thing.
+// NewInbox returns the Inbox of a Turn that a Host constructs itself. Two
+// answers to one thing are an error.
 func NewInbox(messages ...Message) (Inbox, error) {
 	var inbox Inbox
 	for _, message := range messages {
@@ -264,7 +257,8 @@ func NewInbox(messages ...Message) (Inbox, error) {
 // Messages returns the answers in the order they were committed.
 func (i Inbox) Messages() []Message { return slices.Clone(i.messages) }
 
-// Signals visits the queued Signals that name no wait, in admission order.
+// Signals yields the Signals that name no Wait, in the order they were
+// admitted.
 func (i Inbox) Signals() iter.Seq[Signal] { return slices.Values(i.signals) }
 
 func (i Inbox) empty() bool { return len(i.messages) == 0 && len(i.signals) == 0 }

@@ -7,7 +7,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// Input excludes executable Tools: the Program fixes their ToolSet authority.
+// Input starts an Interaction. The Program supplies the tools.
 type Input struct {
 	Messages []chat.Message `json:"messages"`
 

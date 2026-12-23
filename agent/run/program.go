@@ -16,28 +16,24 @@ import (
 
 var ErrInvalidProgram = errors.New("run: invalid program")
 
-// BindingConfig declares one Program. [Build.Bind] freezes its canonical JSON,
-// including Configuration. Revision must identify the opaque callbacks the Definition's
-// Steps run, because replay depends on them. A Dispatcher allows external
-// Effects, so adding or removing one changes the [ProgramRef], including for
-// recovery; replacing its implementation does not.
+// BindingConfig declares a Program. The [ProgramRef] depends on the Descriptor,
+// the JSON of Configuration, Revision, and Children, and on whether there are a
+// Dispatcher and a TerminationGrace, but not on which. Revision names the
+// callbacks Steps run; see [github.com/Tangerg/scope/agent].
 type BindingConfig struct {
 	Definition Definition
-	// Children lists this parent's static programs. Binding freezes the set
-	// and rejects independent bindings for one ProgramRef with ErrInvalidProgram,
-	// so bind a shared child once and reuse its Program in each role.
-	// Copies and calls to Erase share a binding. Order and repeated uses of
-	// the same binding do not affect the set's digest.
+	// Children are the Programs this one can start, in any order. Two Programs
+	// bound separately with the same ProgramRef are an error, so bind a shared
+	// child once.
 	Children      []Program[Payload, Payload]
 	Dispatcher    Dispatcher
 	Revision      string
 	Configuration any
-	// TerminationGrace lets a process clean up before a cancellation or a
-	// deadline ends it: its next [Turn] carries the Termination, its dispatches
-	// in flight are canceled, and the Runtime ends it once this long has passed.
-	// A recovered process has the whole grace again. With zero, before the first
-	// Step commits, and for [Handle.Kill], a process ends at once. Declaring a
-	// grace or none changes the ProgramRef; its length does not.
+	// TerminationGrace is how long the process may clean up before a
+	// cancellation or a deadline ends it. Its next [Turn] carries the
+	// Termination, and its dispatches in flight are canceled. After recovery it
+	// has the whole time again. Without a grace, before the first committed
+	// Step, or after [Handle.Kill], the process ends at once.
 	TerminationGrace time.Duration
 }
 
@@ -47,8 +43,8 @@ type Build string
 
 func (b Build) Valid() bool { return ValidDescription(string(b)) }
 
-// Bind freezes config into a Program whose input and output ports are I and O.
-// Payload accepts any port schema.
+// Bind returns the Program config declares, with input I and output O. Their
+// schemas must equal those of the Descriptor; a [Payload] fits any schema.
 func (b Build) Bind[I, O any](config BindingConfig) (Program[I, O], error) {
 	bound, err := b.bind(config)
 	if err != nil {
@@ -144,9 +140,8 @@ func checkPort[T any](declared jsonschema.Schema) error {
 	return nil
 }
 
-// Program is a typed view of one immutable binding. Each call to Bind creates
-// a distinct binding, even when the declarations yield the same ProgramRef.
-// The zero value is unbound.
+// Program is a Definition bound to a Build, with input I and output O. It is
+// immutable. The zero value is unbound.
 type Program[I, O any] struct {
 	_ [0]func(I) O
 	*binding
@@ -161,7 +156,7 @@ type binding struct {
 	children   childPrograms
 }
 
-// Erase preserves the same frozen binding for heterogeneous child graphs.
+// Erase returns the same Program with [Payload] as its input and output.
 func (p Program[I, O]) Erase() Program[Payload, Payload] {
 	return Program[Payload, Payload]{binding: p.binding}
 }
@@ -187,7 +182,6 @@ func (p Program[I, O]) Definition() Definition {
 	return p.definition
 }
 
-// Valid reports whether a Build bound this program.
 func (p Program[I, O]) Valid() bool {
 	return p.binding != nil
 }

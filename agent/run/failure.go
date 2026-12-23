@@ -12,21 +12,18 @@ import (
 
 var ErrInvalidFailure = errors.New("run: invalid failure")
 
-// FailureKind stays independent of retryability so classifying a failure
-// cannot silently select a recovery or business policy.
+// FailureKind is the source of a failure. It does not say whether to retry.
 type FailureKind string
 
 const (
 	FailureKindInvalid FailureKind = ""
-	// FailureKindExecution reports a Strategy error or an exhausted execution bound.
+	// FailureKindExecution is an error of the Program or an exhausted limit.
 	FailureKindExecution FailureKind = "execution"
-	// FailureKindContract reports an invalid protocol value or authority violation.
+	// FailureKindContract is an invalid value or a missing capability.
 	FailureKindContract FailureKind = "contract"
-	// FailureKindExternal reports a Host boundary error without a contained panic.
+	// FailureKindExternal is an error from outside the Program.
 	FailureKindExternal FailureKind = "external"
-	// FailureKindPanic reports a contained callback panic when that boundary produces
-	// a Failure. Storage and API errors retain CallbackPanicError instead. This kind
-	// does not establish an external operation's outcome or authorize replay.
+	// FailureKindPanic is a panic in a callback.
 	FailureKindPanic FailureKind = "panic"
 )
 
@@ -51,9 +48,8 @@ func (f FailureKind) terminationCause() TerminationCause {
 	}
 }
 
-// FailureClassification is the stable, diagnostic-free part of a Failure.
-// Observations carry only this part, so they can be recorded and aggregated
-// without exposing diagnostic text.
+// FailureClassification is a Failure without its message, which can contain
+// sensitive text.
 type FailureClassification struct {
 	kind FailureKind
 	code string
@@ -67,9 +63,8 @@ func (f FailureClassification) Valid() bool {
 	return f.kind != FailureKindInvalid
 }
 
-// Failure records diagnostic under f as NormalizeDiagnostic renders it, so any
-// error's text forms a Failure. Callers remain responsible for excluding
-// secrets. The zero classification records an invalid Failure.
+// Failure returns a Failure with this classification and the message
+// NormalizeDiagnostic makes of diagnostic.
 func (f FailureClassification) Failure(diagnostic string) Failure {
 	return Failure{classification: f, message: NormalizeDiagnostic(diagnostic)}
 }
@@ -81,10 +76,7 @@ func (f FailureClassification) causedBy(err error) Failure {
 	return f.Failure(err.Error())
 }
 
-// NewFailureClassification declares a classification under which a Strategy or
-// Dispatcher records Failures, and which a Host matches by equality with
-// Failure.Classification. An invalid kind or code is a programming error and
-// panics.
+// NewFailureClassification panics if kind or code is invalid.
 func NewFailureClassification(kind FailureKind, code string) FailureClassification {
 	classification, err := admitClassification(kind, code)
 	if err != nil {
@@ -100,9 +92,8 @@ func admitClassification(kind FailureKind, code string) (FailureClassification, 
 	return FailureClassification{kind: kind, code: code}, nil
 }
 
-// Failure separates stable codes from diagnostic text so wording changes cannot
-// alter control flow. Its bounded UTF-8 message must survive snapshot JSON and
-// must exclude secrets.
+// Failure is why a process or an Effect failed. Compare its Classification, not
+// its message. The message is recorded and must not contain secrets.
 type Failure struct {
 	classification FailureClassification
 	message        string
@@ -114,17 +105,15 @@ func (f Failure) Code() string { return f.classification.code }
 
 func (f Failure) Message() string { return f.message }
 
-// String renders the code beside the diagnostic, so distinct failures stay
-// apart wherever a Failure becomes text.
 func (f Failure) String() string { return f.classification.code + ": " + f.message }
 
 func (f Failure) Classification() FailureClassification { return f.classification }
 
 func (f Failure) Valid() bool { return f.classification.Valid() }
 
-// Err returns f as an error that keeps its classification, so a callback that
-// returns it, or wraps it, fails its own Process under f's code. It returns nil
-// for the zero Failure.
+// Err returns f as an error that keeps its classification: a callback that
+// returns or wraps it fails its process with the code of f. It returns nil for
+// the zero Failure.
 func (f Failure) Err() error {
 	if !f.Valid() {
 		return nil

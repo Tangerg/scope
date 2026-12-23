@@ -10,11 +10,8 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// DelegateConfig exposes one exact child Program as a model-selectable
-// Interaction capability. Name and Description are written for the model;
-// lifecycle identity and resource authority remain frozen Framework values.
 type DelegateConfig struct {
-	// Name is the provider-compatible model Tool name.
+	// Name is the tool name the model calls; see [chat.ValidateToolName].
 	Name string
 
 	Description string
@@ -22,16 +19,13 @@ type DelegateConfig struct {
 	Child run.ChildBinding
 }
 
-// Delegate is an immutable, model-visible binding to one exact managed child
-// Program. It is a composition value owned by Interaction, not an
-// executable Tool or a second Process-start entry point.
+// Delegate offers the model a child Program as a tool. A call starts the child,
+// and the child's output is the tool result.
 type Delegate struct {
 	definition tool.Definition
 	child      run.ChildBinding
 }
 
-// NewDelegate fixes the target at construction; model selection cannot change
-// its Program, budget, or capabilities.
 func NewDelegate(config DelegateConfig) (Delegate, error) {
 	if !config.Child.Valid() {
 		return Delegate{}, fmt.Errorf("%w: Child is unbound", ErrInvalidDelegate)
@@ -52,8 +46,6 @@ func NewDelegate(config DelegateConfig) (Delegate, error) {
 	return Delegate{definition: definition, child: config.Child}, nil
 }
 
-// Valid reports whether d came from NewDelegate, which admits the complete
-// model contract once.
 func (d Delegate) Valid() bool { return d.child.Valid() }
 
 func (d Delegate) validateResultOutput(output tool.Output) error {
@@ -103,8 +95,8 @@ func (d Delegate) childSpec(sequence uint64, call chat.ToolCall) (run.ChildSpec,
 
 const delegateChildKeyNamespace = "interaction.delegate"
 
-// DelegateChildKey is the key under which the model call with that sequence
-// starts the child its toolCall delegates to, so a Host can find that child.
+// DelegateChildKey returns the key of the child that toolCall starts when the
+// model makes it in the model call with that sequence.
 func DelegateChildKey(modelCallSequence uint64, toolCall chat.ToolCall) (run.ChildKey, error) {
 	if modelCallSequence == 0 {
 		return run.ChildKey{}, fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)

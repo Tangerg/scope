@@ -49,12 +49,10 @@ func steerMessages(signal run.Signal) ([]chat.Message, error) {
 	return messages, validateSteerMessages(messages)
 }
 
-// NewSteerSignal wraps user messages as an unaddressed Signal. It never cancels
-// work in flight: it stays in the [run.Inbox], deduplicated and ordered, until the
-// next model request consumes it, however many Tool calls or input waits settle
-// first. A resumed Process therefore sees the same guidance. A Process that ends
-// first never consumes it, so accepting a steer does not promise that it is read:
-// [run.Transition.ConsumedSignals] in the history names the ones that were.
+// NewSteerSignal returns a Signal that adds user messages to a running
+// Interaction. It cancels no work: the next model request carries the messages.
+// A process that ends first never reads them. [run.Transition.ConsumedSignals]
+// names the Signals that were read.
 func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, error) {
 	if !id.Valid() {
 		return run.Signal{}, fmt.Errorf("%w: SignalID is required", ErrInvalidSteer)

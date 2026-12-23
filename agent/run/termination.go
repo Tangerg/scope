@@ -51,12 +51,8 @@ func (t TerminationCause) status() Status {
 	}
 }
 
-// Termination is the immutable result of applying the terminal priority matrix.
-// Only the Runtime creates terminal facts from validated control intents and
-// Step outcomes; callers obtain this observation from Result or decode it.
-// Failure owns failed causes and diagnostics, Output owns completion, and
-// the remaining control causes own their reason. Status is always derived
-// from the cause.
+// Termination is how a process ended: with an Output, a Failure, or the Reason
+// of whoever ended it. Only the Runtime creates one.
 type Termination struct {
 	correlationID string
 	cause         TerminationCause
@@ -65,8 +61,8 @@ type Termination struct {
 	output        Payload
 }
 
-// ValidTerminationReason reports whether reason can explain why a Process
-// ends without completing, such as the reason of a cancellation request.
+// ValidTerminationReason reports whether [Handle.Cancel] and [Handle.Kill]
+// accept reason.
 func ValidTerminationReason(reason string) bool {
 	return validBoundedText(reason, maxTerminationReasonBytes)
 }
@@ -84,7 +80,8 @@ func (t Termination) Cause() TerminationCause {
 	}
 }
 
-// Reason returns a bounded diagnostic reason. Completion has an empty reason.
+// Reason returns the message of a Failure, or why the process was ended. It is
+// empty for a completed process.
 func (t Termination) Reason() string {
 	if t.failure.Valid() {
 		return t.failure.Message()
@@ -92,18 +89,17 @@ func (t Termination) Reason() string {
 	return t.reason
 }
 
-// CorrelationID identifies the cancellation that determined the outcome, when supplied.
+// CorrelationID returns that of the [Cancellation] that ended the process, if
+// any.
 func (t Termination) CorrelationID() string { return t.correlationID }
 
-// Output returns the final semantic result only for StatusCompleted. A
-// present JSON null is a completed output.
+// Output returns the output of a completed process, which can be JSON null.
 func (t Termination) Output() (Payload, bool) { return t.output, t.output.Valid() }
 
 func (t Termination) Failure() (Failure, bool) {
 	return t.failure, t.failure.Valid()
 }
 
-// Valid rejects the zero Termination.
 func (t Termination) Valid() bool {
 	return t.cause != TerminationCauseInvalid || t.failure.Valid() || t.output.Valid()
 }

@@ -69,8 +69,7 @@ func (p ProcessID) String() string { return p.path }
 func (p ProcessID) compare(other ProcessID) int { return strings.Compare(p.path, other.path) }
 func (p ProcessID) Valid() bool                 { return p.path != "" }
 
-// IsRoot reports whether p names a tree's root process. A missing ID
-// has no ancestors either, but cannot own a log.
+// IsRoot reports whether p is the root of a tree. The zero ProcessID is not.
 func (p ProcessID) IsRoot() bool { return p.Valid() && p.Root() == p }
 
 func (p ProcessID) Root() ProcessID {
@@ -96,7 +95,7 @@ func (p ProcessID) Key() (ChildKey, bool) {
 	return ChildKey{identity{key}}, found
 }
 
-// Depth counts p's ancestors, so a root process has depth zero.
+// Depth returns the number of ancestors of p.
 func (p ProcessID) Depth() uint32 { return uint32(strings.Count(p.path, pathSeparator)) }
 
 func (p ProcessID) Child(key ChildKey) (ProcessID, error) {
@@ -106,8 +105,7 @@ func (p ProcessID) Child(key ChildKey) (ProcessID, error) {
 	return ProcessID{path: p.path + pathSeparator + key.String()}, nil
 }
 
-// Contains reports whether other lies in the subtree rooted at p. The relation
-// is reflexive: a process contains itself.
+// Contains reports whether other is p or a descendant of p.
 func (p ProcessID) Contains(other ProcessID) bool {
 	suffix, matched := strings.CutPrefix(other.path, p.path)
 	return p.Valid() && matched && (suffix == "" || strings.HasPrefix(suffix, pathSeparator))
@@ -147,9 +145,9 @@ func (s *SignalID) UnmarshalText(data []byte) error {
 	return err
 }
 
-// WaitKey binds one question, its answer schema and its byte limit for the life
-// of the log. Withdrawing the wait stops admission but keeps that contract for
-// reintroduction. An answered key never reopens: a new question needs a new key.
+// WaitKey names one question of a process for the life of its log. A process
+// that withdraws a Wait can offer it again, unchanged, under the same key. A
+// key that was answered cannot be used again.
 type WaitKey struct{ identity }
 
 func ParseWaitKey(value string) (WaitKey, error) {
@@ -167,9 +165,8 @@ func (w *WaitKey) UnmarshalText(data []byte) error {
 
 func (w WaitKey) ID(owner ProcessID) WaitID { return WaitID{Process: owner, Key: w} }
 
-// WaitID identifies one Wait in a tree, because processes choose their WaitKeys
-// independently. Its text form is the canonical process/key path accepted by
-// ParseWaitID.
+// WaitID is a WaitKey with the process that chose it. ParseWaitID accepts its
+// text form.
 type WaitID struct {
 	Process ProcessID
 	Key     WaitKey
@@ -217,11 +214,8 @@ func (w *WaitID) UnmarshalText(data []byte) error {
 
 func (WaitID) JSONSchemaModel() any { return "" }
 
-// ChildKey names one child within its parent and is never reused during the
-// parent's lifetime, because that would reuse Effect identities. The set of
-// started keys therefore grows unless TreeLimits.MaxChildren bounds it. A Step
-// that names a started or undecided child again violates its contract; only a
-// key whose [StartRejection] was consumed can be declared once more.
+// ChildKey names a child within its parent. A parent cannot use a key again,
+// except one whose [StartRejection] it has received.
 type ChildKey struct{ identity }
 
 func ParseChildKey(value string) (ChildKey, error) {
@@ -229,10 +223,8 @@ func ParseChildKey(value string) (ChildKey, error) {
 	return ChildKey{id}, err
 }
 
-// DeriveChildKey names the child a Strategy starts at one logical position of
-// its own progress, so every replay of that Step addresses the same child.
-// Each part is length-prefixed before hashing: distinct part lists can never
-// derive one key, whatever bytes a part contains.
+// DeriveChildKey returns a key for parts within namespace. Different lists of
+// parts have different keys, whatever bytes the parts contain.
 func DeriveChildKey(namespace string, parts ...string) (ChildKey, error) {
 	hash := sha256.New()
 	for _, part := range parts {
@@ -253,8 +245,8 @@ func (c *ChildKey) UnmarshalText(data []byte) error {
 	return err
 }
 
-// EffectPosition identifies a declaration within a process. A position
-// uses the same step/index suffix as the full EffectID.
+// EffectPosition identifies an Effect within its process: the Step that
+// declared it and its index there.
 type EffectPosition struct {
 	Step  uint64
 	Index uint32
@@ -266,7 +258,7 @@ func (e EffectPosition) ID(owner ProcessID) EffectID {
 	return EffectID{Process: owner, Step: e.Step, Index: e.Index}
 }
 
-// Compare orders two declarations within the same process by Step and index.
+// Compare orders positions by Step and then by index.
 func (e EffectPosition) Compare(other EffectPosition) int {
 	return cmp.Or(cmp.Compare(e.Step, other.Step), cmp.Compare(e.Index, other.Index))
 }
@@ -322,8 +314,8 @@ func (e *EffectPosition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 
 func (EffectPosition) JSONSchemaModel() any { return "" }
 
-// EffectID identifies one intent. Its JSON form is the same canonical
-// process/step/index path accepted by ParseEffectID.
+// EffectID is an EffectPosition with the process that declared the Effect.
+// ParseEffectID accepts its text form.
 type EffectID struct {
 	Process ProcessID
 	Step    uint64
@@ -334,14 +326,12 @@ func (e EffectID) Position() EffectPosition { return EffectPosition{Step: e.Step
 
 func (e EffectID) Valid() bool { return e.Process.Valid() && e.Position().Valid() }
 
-// Compare is the canonical Effect order: by process path, then by declaration
-// within the process. Checkpoints, inspection and recovery list Effects in it.
+// Compare orders IDs by process and then by position.
 func (e EffectID) Compare(other EffectID) int {
 	return cmp.Or(e.Process.compare(other.Process), e.Position().Compare(other.Position()))
 }
 
-// Precedes reports whether e was declared before other by the same process.
-// Effects of different processes have no declaration order.
+// Precedes reports whether the same process declared e before other.
 func (e EffectID) Precedes(other EffectID) bool {
 	return e.Process == other.Process && e.Position().Compare(other.Position()) < 0
 }
@@ -394,8 +384,8 @@ func (e *EffectID) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 
 func (EffectID) JSONSchemaModel() any { return "" }
 
-// Epoch fences writers: each Activated advances it and belongs to one writer,
-// and a Store rejects any batch appended under an older one.
+// Epoch counts the writers of a tree. Each Activated starts a new one, and a
+// Store rejects a batch of an older one.
 type Epoch uint64
 
 func (e Epoch) after(record Record) Epoch {
@@ -405,8 +395,7 @@ func (e Epoch) after(record Record) Epoch {
 	return e
 }
 
-// LSN is a record's 1-based position in its tree's log, and therefore also a
-// resumable observation cursor.
+// LSN is the position of a record in the log of its tree, starting at one.
 type LSN uint64
 
 const (

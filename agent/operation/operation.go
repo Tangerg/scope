@@ -8,33 +8,31 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Request is one attempt at the call. EffectID stays the same when the Runtime
-// repeats the attempt, so it is the key an [Idempotent] call hands to the
-// external system.
+// Request is one attempt at the call. A repeated attempt has the same EffectID,
+// which an [Idempotent] call passes to the external system as its key.
 type Request[I any] struct {
 	EffectID run.EffectID
 	Input    I
 }
 
-// Func performs the call. It must honor ctx, and concurrent processes call it
-// concurrently.
+// Func makes the call. Calls of different processes run concurrently.
 //
-// An invocation.Failure establishes a definite outcome: the call failed, or
-// never ran. Any other error, including an output outside the output schema,
-// leaves the outcome Unknown unless the call is [ReadOnly].
+// An error leaves the outcome Unknown, as does an output that the output schema
+// rejects, unless the error is an invocation.Failure or the call is [ReadOnly].
 type Func[I, O any] func(ctx context.Context, request Request[I]) (O, error)
 
-// Safety states what a call may leave behind outside the log. It decides both
-// whether the Runtime may repeat the call and what an error proves.
+// Safety states what a call may leave behind, which decides whether the Runtime
+// may repeat it.
 type Safety uint8
 
 const (
-	// AtMostOnce calls never repeat unless a Host resolves their outcome.
+	// AtMostOnce calls never repeat.
 	AtMostOnce Safety = iota
-	// Idempotent calls leave one result however often one EffectID repeats.
+	// Idempotent calls have one effect however often they repeat with one
+	// EffectID.
 	Idempotent
-	// ReadOnly calls leave nothing behind. They may repeat, and every error is
-	// a definite failure because there is no external outcome to establish.
+	// ReadOnly calls leave nothing behind. They may repeat, and any error is a
+	// definite failure.
 	ReadOnly
 )
 
@@ -49,18 +47,17 @@ func (s Safety) replay() run.ReplayPolicy {
 	}
 }
 
-// Budget is what one call consumes, however often its attempt repeats. A parent
-// with a finite budget grants it to each operation it starts.
+// Budget is what one call consumes, however often it repeats. A parent with a
+// finite budget grants it to each operation it starts.
 func Budget() run.Budget {
 	return run.Budget{Steps: run.NewQuota(2), Effects: run.NewQuota(1), Messages: run.NewQuota(1)}
 }
 
 type Config[I, O any] struct {
-	Name        string
-	Description string
-	Perform     Func[I, O]
-	Safety      Safety
-	// RequiredCapabilities must be granted to the process that makes the call.
+	Name                 string
+	Description          string
+	Perform              Func[I, O]
+	Safety               Safety
 	RequiredCapabilities run.CapabilitySet
 }
 

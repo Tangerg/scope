@@ -12,43 +12,41 @@ import (
 
 type invocationKey struct{}
 
-// ModelInvocation identifies the committed Effect behind a model call.
+// ModelInvocation identifies the Effect behind a model call.
 type ModelInvocation struct {
 	Effect run.EffectRequest
 	intent ModelCallIntent
 	sent   modelOperand
 }
 
-// ModelInvocationFromContext returns the interaction dispatch enclosing a model
-// call or stream. The context carries provenance, never authority to settle it.
+// ModelInvocationFromContext returns the invocation in the context of a
+// chat.Model or chat.Streamer call.
 func ModelInvocationFromContext(ctx context.Context) (ModelInvocation, bool) {
 	current, ok := ctx.Value(invocationKey{}).(ModelInvocation)
 	return current, ok
 }
 
-// Intent returns the committed identity of the call.
 func (m ModelInvocation) Intent() ModelCallIntent { return m.intent }
 
-// Request returns the request the Interaction sent, independent of changes a
-// model decorator makes to its own input. It is nil for an unbound invocation.
+// Request returns a copy of the request the Interaction sent, before a model
+// decorator changed it. It is nil for the zero ModelInvocation.
 func (m ModelInvocation) Request() *chat.Request { return m.sent.request.Clone() }
 
-// Steers identifies the steering Signals whose messages this call is the first
-// to carry, in the order it carries them.
+// Steers returns the steering Signals whose messages this call is the first to
+// carry, in the order it carries them.
 func (m ModelInvocation) Steers() []run.SignalID { return slices.Clone(m.sent.steers) }
 
-// ToolInvocationFromContext returns the enclosing interaction Tool dispatch.
-// For reconciliation outside the callback, use [ToolInvocationFromRequest].
+// ToolInvocationFromContext returns the invocation in the context of a Tool
+// call. Outside that call, use [ToolInvocationFromRequest].
 func ToolInvocationFromContext(ctx context.Context) (ToolInvocation, bool) {
 	current, ok := ctx.Value(invocationKey{}).(ToolInvocation)
 	return current, ok
 }
 
-// ToolInvocation is the durable identity of one tool call Effect. A resumed
-// call keeps the identity of the Effect that first requested input, so every
-// continuation of one logical call shares its idempotency key.
+// ToolInvocation identifies one attempt at a tool call. The continuations of a
+// call that asked for input share its Reference and IdempotencyKey.
 type ToolInvocation struct {
-	// Effect is the request this attempt dispatches.
+	// Effect is the request of this attempt.
 	Effect run.EffectRequest
 	intent ToolCallIntent
 }
@@ -74,15 +72,15 @@ func newToolInvocation(request run.EffectRequest, intent ToolCallIntent) (ToolIn
 	return ToolInvocation{Effect: request, intent: intent}, nil
 }
 
-// ModelCallSequence and ToolCallIndex are the place of the call in the model
-// responses of its process.
+// ModelCallSequence and ToolCallIndex locate the call in the model responses of
+// its process.
 func (t ToolInvocation) ModelCallSequence() uint64 { return t.intent.ModelCallSequence }
 
 func (t ToolInvocation) ToolCallIndex() uint32 { return t.intent.ToolCallIndex }
 
 func (t ToolInvocation) ToolCall() chat.ToolCall { return t.intent.Call }
 
-// Reference is the Effect that started the logical call.
+// Reference is the Effect that started the call.
 func (t ToolInvocation) Reference() run.EffectID {
 	if t.intent.ContinuationOf.Valid() {
 		return t.intent.ContinuationOf
@@ -90,10 +88,8 @@ func (t ToolInvocation) Reference() run.EffectID {
 	return t.Effect.ID()
 }
 
-// IdempotencyKey is the key the Tool receives in its Admission. Hosts use it to
-// find the external record of a call whose outcome the runtime cannot know.
-// It digests the call's Reference so a Tool forwarding it to a third party
-// discloses no process path or step.
+// IdempotencyKey is the key the Tool receives in its Admission. It is a digest
+// of Reference, so it tells a third party nothing about the process.
 func (t ToolInvocation) IdempotencyKey() tool.IdempotencyKey { return idempotencyKey(t.Reference()) }
 
 func idempotencyKey(reference run.EffectID) tool.IdempotencyKey {

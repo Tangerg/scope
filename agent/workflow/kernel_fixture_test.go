@@ -13,7 +13,6 @@ func testTurn(step uint64) run.Turn {
 	return run.Turn{Process: process, Step: step, At: time.Unix(int64(step), 0).UTC()}
 }
 
-// answer names a member of a batch and how its child ended.
 type answer struct {
 	member  string
 	outcome string
@@ -23,8 +22,6 @@ func refused(code string) string {
 	return `{"failure":{"kind":"external","code":"` + code + `","message":"refused"}}`
 }
 
-// stepThrough restores the Stage before every Step and returns what each Step
-// decided. A Step after a cancellation also receives its receipts.
 func stepThrough(t *testing.T, stage Stage, input run.Payload, answers ...[]answer) []run.Transition {
 	t.Helper()
 	definition := mustDefinition(t, "test.batch", stage)

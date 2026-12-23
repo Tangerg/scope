@@ -13,20 +13,18 @@ const (
 	inputGateWaitKey   = "coordination.input"
 )
 
-// InputGateConfig declares one question and the answer it admits.
 type InputGateConfig struct {
 	Name        string
 	Description string
-	// RequestSchema and AnswerSchema state the contract of a port whose type is
-	// run.Payload. Any other port type already declares its schema.
+	// RequestSchema and AnswerSchema are needed only for a port of type
+	// run.Payload. The zero value derives the schema from any other type.
 	RequestSchema  jsonschema.Schema
 	AnswerSchema   jsonschema.Schema
 	MaxAnswerBytes int
 }
 
-// CompileInputGate returns the Program that publishes its input as one local
-// Wait and completes with the admitted answer. A new question needs a new gate
-// process.
+// CompileInputGate returns the Program that publishes its input as a question
+// and completes with the answer. Each process asks once.
 func CompileInputGate[Q, A any](build run.Build, config InputGateConfig) (run.Program[Q, A], error) {
 	var zero run.Program[Q, A]
 	question, err := portSchema[Q](config.RequestSchema)

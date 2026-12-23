@@ -7,10 +7,9 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Config declares one Workflow. Stages execute in declaration order and must
-// have exactly matching adjacent schemas. Revision identifies callbacks that
-// cannot be inspected. Configuration records their captured settings;
-// structural stage settings belong to the graph.
+// Config declares a Workflow. The output schema of a Stage equals the input
+// schema of the next one. Revision names the callbacks of the Stages, and
+// Configuration holds the settings they capture.
 type Config struct {
 	Name          string
 	Description   string

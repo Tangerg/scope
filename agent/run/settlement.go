@@ -11,8 +11,8 @@ import (
 
 var ErrInvalidSettlement = NewClassifiedError(FailureKindContract, "runtime.settlement.invalid", "run: invalid effect settlement")
 
-// SettlementStatus records whether an Effect definitely succeeded, definitely
-// failed, or has an unknown external result. Unknown never implies safe retry.
+// SettlementStatus is the outcome of an Effect. Unknown means that the work may
+// or may not have happened.
 type SettlementStatus string
 
 const (
@@ -30,14 +30,10 @@ func (s SettlementStatus) Valid() bool { return slices.Contains(s.JSONSchemaEnum
 
 func (s SettlementStatus) String() string { return enum.String(s) }
 
-// Settlement is the immutable final fact for one Effect. The Effect it answers
-// owns the EffectID, so a Settlement is addressed by where it is returned or
-// recorded rather than by a copy of that identity. Status owns whether the
-// Effect definitely succeeded, definitely failed, or remains unknown.
-// A definite failure may include domain evidence. An unknown result has
-// either dispatcher evidence (including explicit JSON null) or an interruption
-// explaining why no evidence was obtained. Only definite results become
-// Completion messages.
+// Settlement is the outcome of an Effect. A success has a Payload; a failure
+// has a Failure and maybe a Payload; an Unknown outcome has a Payload from the
+// Dispatcher or an Interruption. Only a definite outcome reaches the process,
+// as a [Completion].
 type Settlement struct {
 	status  SettlementStatus
 	payload Payload
@@ -66,11 +62,8 @@ func NewFailedSettlement(failure Failure, details Payload) (Settlement, error) {
 
 func (s Settlement) Status() SettlementStatus { return s.status }
 
-// Payload returns domain evidence. It is absent for an interruption and
-// may be absent for a definite failure.
 func (s Settlement) Payload() Payload { return s.payload }
 
-// Failure reports only a definite failure of the Effect.
 func (s Settlement) Failure() (Failure, bool) {
 	if s.status != SettlementStatusFailed {
 		return Failure{}, false
@@ -78,8 +71,7 @@ func (s Settlement) Failure() (Failure, bool) {
 	return s.failure, true
 }
 
-// Interruption explains why the result could not be established. It
-// neither proves that the Effect failed nor authorizes another attempt.
+// Interruption returns why an Unknown outcome has no Payload.
 func (s Settlement) Interruption() (Failure, bool) {
 	if s.status != SettlementStatusUnknown {
 		return Failure{}, false
@@ -87,7 +79,6 @@ func (s Settlement) Interruption() (Failure, bool) {
 	return s.failure, s.failure.Valid()
 }
 
-// Valid distinguishes the zero value from an admitted settlement.
 func (s Settlement) Valid() bool { return s.status != SettlementStatusInvalid }
 
 func interruptedSettlement(failure Failure) Settlement {

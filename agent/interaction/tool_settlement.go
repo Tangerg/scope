@@ -11,9 +11,8 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// ToolOutcome classifies one committed tool call. Every projection of a tool
-// settlement reads it rather than re-deriving it from the settlement's parts.
-// The outcomes of a result the model received are its ResultDisposition.
+// ToolOutcome is the outcome of a tool Effect. If the call has a result for the
+// model, it equals the ResultDisposition.
 type ToolOutcome string
 
 const (
@@ -22,8 +21,8 @@ const (
 	ToolOutcomeFailed                    = ToolOutcome(ResultFailed)
 	ToolOutcomeRejected                  = ToolOutcome(ResultRejected)
 	ToolOutcomeInputRequired ToolOutcome = "input_required"
-	// ToolOutcomeDispatchFailed means dispatch failed definitely; no result
-	// reached the model.
+	// ToolOutcomeDispatchFailed means that the call failed definitely and has
+	// no result for the model.
 	ToolOutcomeDispatchFailed ToolOutcome = "dispatch_failed"
 	ToolOutcomeUnknown        ToolOutcome = "unknown"
 )
@@ -39,7 +38,7 @@ func (t ToolOutcome) Valid() bool {
 
 func (t ToolOutcome) String() string { return enum.String(t) }
 
-// DecodeToolSettlement projects the committed outcome for call.
+// DecodeToolSettlement decodes the outcome of the tool Effect that runs call.
 func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
 	if err := call.Validate(); err != nil {
 		return ToolSettlement{}, fmt.Errorf("%w: tool call: %w", ErrInvalidProtocol, err)
@@ -51,7 +50,8 @@ func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettl
 	return executed.toolSettlement(call), nil
 }
 
-// ToolSettlement is a detached projection of a committed tool Effect.
+// ToolSettlement is the outcome of a tool Effect. Evidence is the output
+// observed of a call whose outcome is unknown.
 type ToolSettlement struct {
 	Outcome    ToolOutcome        `json:"outcome"`
 	Result     *chat.ToolResult   `json:"result,omitzero"`

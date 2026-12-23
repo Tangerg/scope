@@ -7,9 +7,7 @@ import (
 
 const maxQualifiedNameBytes = 128
 
-// QualifiedName is a lowercase dotted identifier carried on the wire. Valid
-// owns its grammar; JSONSchemaPattern projects the same compiled grammar for
-// schema generation.
+// QualifiedName is a lowercase dotted identifier.
 type QualifiedName string
 
 func (QualifiedName) JSONSchemaPattern() string { return qualifiedNamePattern.String() }

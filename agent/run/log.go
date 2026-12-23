@@ -14,32 +14,28 @@ var (
 	ErrNondeterministicStep = errors.New("run: replayed step differs from committed transition")
 )
 
-// Store owns one append-only log per root tree. Recovery and history are
-// separate reads so neither pays for the other's range: Load skips the prefix
-// covered by the newest checkpoint, and Read is incremental. An immutable
-// Batch may be retained directly. Load and Read return caller-owned entries.
+// Store keeps one append-only log for each tree. It may keep the Batch it is
+// given. The caller owns what Load and Read return.
 type Store interface {
-	// Append is the only operation that advances a tree. It must atomically
-	// compare the writer Epoch and the head position before extending the log,
-	// and acknowledge a byte-identical retry of an applied batch.
+	// Append adds batch to its log if [Batch.Admit] allows it. The check and
+	// the append are one atomic operation.
 	Append(ctx context.Context, batch Batch) error
-	// Load returns the recovery segment: the newest Checkpoint entry and every
-	// entry after it, or the whole log when it holds no Checkpoint.
+	// Load returns the newest Checkpoint and every entry after it, or the whole
+	// log if it has none. It returns false for an unknown tree.
 	Load(ctx context.Context, root ProcessID) (Log, bool, error)
-	// Read yields the committed entries after position in order. It reads one
-	// consistent snapshot and ends at that snapshot's head.
+	// Read yields the entries after position after, in order, from one
+	// consistent snapshot of the log.
 	Read(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error]
 }
 
-// Log is a contiguous segment of one tree's log that begins at the tree's
-// Start or at a Checkpoint, so it can be folded without what precedes it.
+// Log is a contiguous part of the log of one tree. It starts at the root's
+// Started or at a Checkpoint.
 type Log struct {
 	Root    ProcessID `json:"root"`
 	Entries []Entry   `json:"entries"`
 }
 
-// Complete reports whether the log begins at the tree's Start rather than at a
-// Checkpoint, which history projections require.
+// Complete reports whether the log starts at the root's Started.
 func (l Log) Complete() bool {
 	return len(l.Entries) > 0 && l.Root.IsRoot() && l.Entries[0].startsTree(l.Root)
 }
@@ -120,11 +116,10 @@ func (l Log) Clone() (Log, error) {
 	return Log{Root: l.Root, Entries: cloneEntries(l.Entries)}, nil
 }
 
-// Walk visits each committed entry and returns the final root inspection.
-// A Step's visitor receives what the Step consumed. Other records consume
-// nothing. A visitor may stop the walk by returning an error.
-// Use accumulated results only after Walk succeeds: a later entry can
-// invalidate the segment.
+// Walk calls visit for each entry and returns the final state of the root. The
+// Inbox holds what the Step of a Stepped consumed, and is empty for any other
+// record. Discard the results of visit if Walk returns an error, because a
+// later entry can prove the log invalid.
 func (l Log) Walk(visit func(Entry, Inbox) error) (ProcessInspection, error) {
 	state, err := l.fold(visit)
 	if err != nil {
@@ -149,17 +144,15 @@ func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
 	return state, nil
 }
 
-// Fold follows one append-only history. It is bound to one Store and
-// tree for its lifetime. Detached Logs cannot prove a common prefix and
-// are read independently with Log.Walk. A Fold is not safe for concurrent use.
+// Fold reads the log of one tree incrementally. It is not safe for concurrent
+// use.
 type Fold struct {
 	state *treeState
 	store boundedStore
 }
 
-// Advance visits only entries committed since the previous successful read.
-// As with Log.Walk, discard accumulated results on error. A failed Fold
-// cannot be advanced again.
+// Advance calls visit, as Log.Walk does, for the entries committed since the
+// last call. After an error the Fold cannot advance again.
 func (f *Fold) Advance(ctx context.Context, visit func(Entry, Inbox) error) error {
 	if f.state == nil {
 		return ErrInvalidLog
@@ -174,7 +167,7 @@ func (f *Fold) Advance(ctx context.Context, visit func(Entry, Inbox) error) erro
 	return err
 }
 
-// Head is the position of the last applied entry, zero for an empty Fold.
+// Head returns the position of the last entry read, or zero.
 func (f *Fold) Head() LSN {
 	if f.state == nil {
 		return 0
@@ -182,7 +175,7 @@ func (f *Fold) Head() LSN {
 	return f.state.head
 }
 
-// Inspect projects the folded tree as Log.Inspect would project the same log.
+// Inspect returns the state of the tree after the last entry read.
 func (f *Fold) Inspect() (TreeInspection, error) {
 	if f.state == nil {
 		return TreeInspection{}, ErrInvalidLog
@@ -198,8 +191,8 @@ func (l Log) Inspect() (TreeInspection, error) {
 	return state.inspect(), nil
 }
 
-// Usage requires the complete prefix because checkpoints omit reaped
-// processes. A recovery segment cannot certify the tree's historical total.
+// Usage returns the usage of the whole tree. The log must be Complete, because
+// a Checkpoint omits the usage of children that have left the tree.
 func (l Log) Usage() (Usage, error) {
 	if err := l.Validate(); err != nil {
 		return Usage{}, err

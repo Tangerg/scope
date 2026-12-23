@@ -35,10 +35,8 @@ func (s StageKind) Valid() bool {
 
 func (s StageKind) String() string { return enum.String(s) }
 
-// Stage is one immutable operation of a Workflow. Every kind is the same
-// operation: open a batch of children on the current value, then finish what
-// came of them into the next one. Only this package constructs a Stage, which
-// keeps the execution algebra closed.
+// Stage is one step of a Workflow. Its ID is unique within the Workflow. Only
+// the constructors of this package make one.
 type Stage struct {
 	shape        StageTopology
 	children     []Branch
@@ -111,13 +109,12 @@ func (s Stage) topology() StageTopology {
 	return projected
 }
 
-// TransformFunc is a bounded, deterministic, side-effect-free reduction. It
-// runs inside the Step and is replayed on recovery, so it takes no context.
-// External work, and computation long enough to need cancellation, belongs in
-// a Call stage, whose child Process does it once as a recorded Effect.
+// TransformFunc computes the next value. It keeps the rules for Step callbacks
+// of [github.com/Tangerg/scope/agent].
 type TransformFunc[I, O any] func(input I) (O, error)
 
-// Transform constructs one typed pure Stage, which runs no child.
+// Transform returns the Stage that applies transform to the current value. It
+// runs no child.
 func Transform[I, O any](id string, transform TransformFunc[I, O]) (Stage, error) {
 	if !run.QualifiedName(id).Valid() || transform == nil {
 		return Stage{}, fmt.Errorf("%w: transform %q requires a qualified ID and a function", ErrInvalidStage, id)
@@ -158,7 +155,7 @@ func conclude[T any](schema jsonschema.Schema, value T) (outcome, error) {
 	return outcome{value: payload}, nil
 }
 
-// Call constructs the Stage that runs child on the current value.
+// Call returns the Stage that runs child on the current value.
 func Call(id string, child run.ChildBinding) (Stage, error) {
 	if !run.QualifiedName(id).Valid() || !child.Valid() {
 		return Stage{}, fmt.Errorf("%w: call %q requires a qualified ID and a bound child", ErrInvalidStage, id)

@@ -9,37 +9,34 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// LoopPredicate is the completion test evaluated after each successful body
-// child Process. Like TransformFunc it runs inside the replayed Step, so it
-// must be bounded, deterministic and side-effect-free, and it takes no context.
+// LoopPredicate reports whether a Loop ends after an iteration that returned
+// value. It keeps the rules for Step callbacks of
+// [github.com/Tangerg/scope/agent].
 type LoopPredicate[T any] func(value T) (bool, error)
 
-// LoopResult is the exact semantic output of a Loop Stage. Satisfied is false
-// when MaxIterations was exhausted; that outcome is still a valid completion.
+// LoopResult is the output of a Loop. Satisfied is false if MaxIterations ended
+// the Loop.
 type LoopResult[T any] struct {
-	// Value is the output of the last completed body iteration.
-	Value T `json:"value"`
-	// Iterations counts completed body iterations; a Loop always runs one.
+	// Value is the output of the last iteration.
+	Value      T      `json:"value"`
 	Iterations uint64 `json:"iterations"`
 	Satisfied  bool   `json:"satisfied"`
 }
 
 type LoopConfig[T any] struct {
-	// ID is unique within the Workflow and remains stable across restoration.
 	ID string
 
 	Body run.ChildBinding
 
-	// MaxIterations bounds body child Processes. Its zero value is unlimited;
-	// a finite zero is rejected because a Loop runs its body at least once.
+	// MaxIterations bounds the iterations. The zero value is unlimited, and a
+	// limit of zero is an error.
 	MaxIterations run.Quota
 
 	Until LoopPredicate[T]
 }
 
-// Loop constructs the Stage that runs Body on its own output, at least once,
-// until the Until predicate holds. Body must accept and produce exactly T; the
-// Stage itself produces LoopResult[T].
+// Loop returns the Stage that runs Body on the current value, and then on its
+// own output, until Until reports true. Body takes and returns a T.
 func Loop[T any](config LoopConfig[T]) (Stage, error) {
 	body, limit, until := config.Body, config.MaxIterations, config.Until
 	if !run.QualifiedName(config.ID).Valid() || !body.Valid() || !limit.Allows(1) || until == nil {

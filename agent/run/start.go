@@ -14,8 +14,8 @@ type StartID struct {
 	Key   string `json:"key"`
 }
 
-// Valid reports whether a Host may submit the identity. The foreground scope
-// belongs to Runtime.Run, whose random keys must not collide with Host keys.
+// Valid reports whether a Host may use s. Its Scope must not be "run", which
+// belongs to Runtime.Run.
 func (s StartID) Valid() bool { return s.wellFormed() && s.Scope != foregroundStartScope }
 
 func (s StartID) wellFormed() bool { return validIdentity(s.Scope) && validIdentity(s.Key) }
@@ -31,12 +31,11 @@ func (s StartID) Root() ProcessID {
 type StartRequest[I any] struct {
 	ID    StartID
 	Input I
-	// Deadline ends the process as timed out once it is reached, whichever writer
-	// then holds the tree. It is part of the intent, so a retry repeats it. Zero
-	// sets none. A parent gives its child the Timeout of a [ChildBinding] instead.
+	// Deadline ends the process as timed out, whichever Runtime writes the tree
+	// by then. Zero sets none. A retry must repeat it.
 	Deadline time.Time
-	// RequireExisting reconnects to a prior acceptance with the same intent.
-	// If the log is absent, Start returns ErrTreeNotFound without admitting work.
+	// RequireExisting returns the process an earlier request started, or
+	// ErrTreeNotFound if there is none, and never starts one.
 	RequireExisting bool
 }
 

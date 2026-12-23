@@ -49,16 +49,14 @@ func Continue(effects ...Effect) (Transition, error) {
 	return Transition{kind: TransitionKindContinue, effects: slices.Clone(effects)}.admit()
 }
 
-// Yield declares effects in dispatch order and waits as a set keyed by
-// WaitKey. Waits are exposed and persisted in key order.
+// Yield asks for the next Step once a message arrives. The effects start in
+// order, and waits are the questions the process offers until then.
 func Yield(effects []Effect, waits ...Wait) (Transition, error) {
 	return yield(time.Time{}, effects, waits)
 }
 
-// YieldUntil is a Yield that the instant wakeAt also ends: the next Step starts
-// once a message arrives or its [Turn] is not before wakeAt. The instant belongs
-// to this Yield alone, so a Step that still needs it declares it again. It
-// survives recovery, and one that passed meanwhile wakes the process at once.
+// YieldUntil is a Yield that also ends at wakeAt, even if that passes before a
+// recovery. The instant does not carry over to the next Yield.
 func YieldUntil(wakeAt time.Time, effects []Effect, waits ...Wait) (Transition, error) {
 	if wakeAt.IsZero() {
 		return Transition{}, fmt.Errorf("%w: an instant to wake at is required", ErrInvalidTransition)
@@ -80,12 +78,12 @@ func Fail(failure Failure) (Transition, error) {
 	return Transition{kind: TransitionKindFail, failure: failure}.admit()
 }
 
-// Terminate ends the process with the Termination its [Turn] carried, once any
-// cleanup is done. It is invalid in a Step whose Turn carried none.
+// Terminate ends the process with the RequestedTermination of its [Turn]. It is
+// invalid if the Turn has none.
 func Terminate() Transition { return Transition{kind: TransitionKindTerminate} }
 
-// ConsumeSignals returns t also taking these Signals out of the [Inbox] its
-// [Turn] carried, which must name them in that Inbox's order.
+// ConsumeSignals returns t with these Signals taken out of the [Inbox]. They
+// are named in the order of the Inbox.
 func (t Transition) ConsumeSignals(ids ...SignalID) (Transition, error) {
 	t.consumedSignals = slices.Concat(t.consumedSignals, ids)
 	return t.admit()
@@ -100,7 +98,6 @@ func (t Transition) WakeAt() time.Time           { return t.wakeAt }
 func (t Transition) Output() (Payload, bool)     { return t.output, t.output.Valid() }
 func (t Transition) Failure() (Failure, bool)    { return t.failure, t.failure.Valid() }
 
-// Valid distinguishes the zero value from an admitted Transition.
 func (t Transition) Valid() bool { return t.kind != TransitionKindInvalid }
 
 func (t Transition) termination() (Termination, bool) {

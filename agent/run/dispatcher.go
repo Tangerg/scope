@@ -30,7 +30,6 @@ type EffectPolicy struct {
 
 func (e EffectPolicy) Valid() bool { return e.Replay.Valid() }
 
-// Equal compares the replay guarantee and every required capability.
 func (e EffectPolicy) Equal(other EffectPolicy) bool {
 	return e.Replay == other.Replay && e.RequiredCapabilities.Equal(other.RequiredCapabilities)
 }
@@ -62,30 +61,25 @@ func (e EffectRequest) Epoch() Epoch           { return e.epoch }
 func (e EffectRequest) ProgramRef() ProgramRef { return e.program }
 func (e EffectRequest) Effect() Effect         { return e.effect }
 
-// Operand is the value the Execution supplied as an [OperandSource]. Only a
-// dispatch carries one: an inspected Effect has nothing but its payload.
+// Operand returns what the Execution supplied as an [OperandSource]. It is nil
+// outside a dispatch.
 func (e EffectRequest) Operand() any { return e.operand }
 
 func (e EffectRequest) Valid() bool {
 	return e.id.Valid() && e.epoch > 0 && e.program.Valid() && e.effect.Valid()
 }
 
-// DeltaEmitter publishes one observational increment of the Effect being
-// dispatched. The Runtime always supplies one; increments no Host consumes are
-// discarded, so a Dispatcher never checks whether anyone listens.
+// DeltaEmitter publishes progress of the Effect being dispatched. It is never
+// nil and drops what no Host receives.
 type DeltaEmitter func(Payload)
 
 func discardDelta(Payload) {}
 
-// Dispatcher performs the dispatcher Effects its Program's Steps declare. The
-// Runtime calls Dispatch with a live context and a valid EffectRequest for an
-// Effect its Program's Execution declared, so a Dispatcher checks only that
-// the Effect payload belongs to its own protocol. The Effect's policy was
-// committed with the Step; a Dispatcher cannot change it.
+// Dispatcher performs the dispatcher Effects of a Program. The Runtime calls
+// it, also concurrently, only with Effects that Program declared.
 //
-// Dispatch must distinguish a definite result from interruption: an error
-// leaves the outcome unknown. A work context canceled by local writer shutdown
-// has ErrWriterStopped as its cause; this is not a durable business failure.
+// An error leaves the outcome Unknown. If the writer stops, the context is
+// canceled with the cause ErrWriterStopped, which is no outcome of the process.
 type Dispatcher interface {
 	Dispatch(ctx context.Context, request EffectRequest, emit DeltaEmitter) (Settlement, error)
 }
@@ -96,12 +90,10 @@ func (d DispatcherFunc) Dispatch(ctx context.Context, request EffectRequest, emi
 	return d(ctx, request, emit)
 }
 
-// DispatchMiddleware decorates every dispatch a Runtime performs; see
-// Config.DispatchMiddlewares. It runs inside the Effect, so it may perform
-// I/O, annotate the context, or settle without calling next, as a cache does.
-// The Runtime validates what it returns exactly as it validates a
-// Dispatcher's. A dispatch repeated under ReplayPolicySameIdentity runs it
-// again, so observing middleware tolerates repeated calls for one EffectID.
+// DispatchMiddleware decorates a Dispatcher; see Config.DispatchMiddlewares. It
+// may do I/O, change the context, or settle an Effect without calling next. It
+// can run several times for one EffectID, because an Effect can be dispatched
+// again.
 type DispatchMiddleware func(next Dispatcher) Dispatcher
 
 func decorate(dispatcher Dispatcher, middlewares []DispatchMiddleware) Dispatcher {

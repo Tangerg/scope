@@ -7,9 +7,6 @@ import (
 	"sync"
 )
 
-// MemoryStore keeps each tree's log for the lifetime of the store value. It
-// implements the complete Store contract, so it is a faithful stand-in for a
-// durable backend in tests and single-process hosts.
 type MemoryStore struct {
 	mu   sync.Mutex
 	logs map[ProcessID]*memoryLog

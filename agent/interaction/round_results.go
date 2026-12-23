@@ -25,9 +25,8 @@ func (r ResultDisposition) Valid() bool {
 
 func (r ResultDisposition) String() string { return enum.String(r) }
 
-// RoundResults holds what became of the calls one model response proposed, in
-// proposal order. A missing outcome never authorizes a retry, and an input
-// request does not establish a final result.
+// RoundResults holds the results of the calls of one model response, in the
+// order of the calls. A call without a result may have run.
 type RoundResults struct {
 	model    run.EffectID
 	sequence uint64
@@ -39,8 +38,8 @@ func (r RoundResults) ModelEffectID() run.EffectID { return r.model }
 func (r RoundResults) ModelCallSequence() uint64   { return r.sequence }
 func (r RoundResults) CallCount() uint32           { return uint32(len(r.calls)) }
 
-// Reference returns the Effect that started the call at index. A call the
-// interaction rejected has a result and no Effect.
+// Reference returns the Effect that started the call at index, or false for a
+// call that was rejected or has not started.
 func (r RoundResults) Reference(index uint32) (run.EffectID, bool) {
 	if uint64(index) >= uint64(len(r.calls)) {
 		return run.EffectID{}, false
@@ -106,8 +105,8 @@ func (r roundCall) answer() chat.ToolResult {
 	}
 }
 
-// ResultEntry is one settled call. Reference is zero when the interaction
-// rejected the call instead of starting it.
+// ResultEntry is a call with its result. Reference is zero for a call the
+// Interaction rejected.
 type ResultEntry struct {
 	Reference     run.EffectID      `json:"reference,omitzero"`
 	ToolCallIndex uint32            `json:"tool_call_index"`

@@ -10,8 +10,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Batch is the immutable append proposed by one writer. Its entries and
-// their exact storage bytes are fixed together before any Store sees them.
+// Batch is an immutable sequence of entries that one writer appends to a log.
 type Batch struct {
 	root    ProcessID
 	epoch   Epoch
@@ -24,10 +23,10 @@ type batchEntry struct {
 	body json.RawMessage
 }
 
-// NewBatch snapshots records after the given log position under the writer's
-// current epoch. A tree starts at position and epoch zero, with the root
-// Started followed by its first Activated. The root declaration bounds its
-// own creation batch. For later appends the Runtime owns the tree limits.
+// NewBatch returns the batch that appends records after position after in the
+// log of root. Epoch is the current one of the writer. A new log has position
+// and epoch zero, and its first batch starts with the root's Started and the
+// first Activated. Any later Activated is a batch of its own.
 func NewBatch(root ProcessID, epoch Epoch, after LSN, records ...Record) (Batch, error) {
 	var limits TreeLimits
 	if len(records) != 0 {
@@ -71,7 +70,6 @@ func (b Batch) Epoch() Epoch    { return b.epoch }
 func (b Batch) After() LSN      { return b.after }
 func (b Batch) Head() LSN       { return b.after + LSN(len(b.entries)) }
 
-// HasRecord tests for a log fact without copying or encoding the batch.
 func (b Batch) HasRecord(kind RecordKind) bool {
 	for _, entry := range b.entries {
 		if entry.Record.recordKind() == kind {
@@ -81,8 +79,7 @@ func (b Batch) HasRecord(kind RecordKind) bool {
 	return false
 }
 
-// RecordBytes reports the total encoded record body size used for byte
-// admission, excluding store-specific framing.
+// RecordBytes returns the total size of the encoded record bodies.
 func (b Batch) RecordBytes() int {
 	var size int
 	for _, entry := range b.entries {
@@ -91,7 +88,7 @@ func (b Batch) RecordBytes() int {
 	return size
 }
 
-// Entries returns independently owned entries for readers of domain facts.
+// Entries returns a copy of the entries.
 func (b Batch) Entries() []Entry {
 	entries := make([]Entry, len(b.entries))
 	for i, entry := range b.entries {
@@ -100,8 +97,7 @@ func (b Batch) Entries() []Entry {
 	return entries
 }
 
-// EncodedEntries returns independently owned bytes for a durable Store.
-// An append writes these bytes without re-encoding the records.
+// EncodedEntries returns a copy of the entries as a Store writes them.
 func (b Batch) EncodedEntries() []EncodedEntry {
 	entries := make([]EncodedEntry, len(b.entries))
 	for i, entry := range b.entries {
@@ -110,11 +106,12 @@ func (b Batch) EncodedEntries() []EncodedEntry {
 	return entries
 }
 
-// Admit compares the current writer and log head under the Store's append
-// lock. For an occupied range, existing must carry the exact persisted
-// entries in order. An identical retry by the current writer succeeds without
-// writing again. Any other batch of a fenced writer is an [ErrEpochConflict],
-// and one that does not extend the head is an [ErrPositionConflict].
+// Admit decides whether a Store may append b to a log with the given epoch and
+// head. Existing holds the stored entries at the positions of b, in order. If
+// they equal b, Admit returns true: b is a retry and must not be written again.
+// A batch of a superseded writer is an [ErrEpochConflict], and one that does
+// not extend the head is an [ErrPositionConflict]. The Store holds the lock of
+// the append during the call.
 func (b Batch) Admit(current Epoch, head LSN, existing []EncodedEntry) (retry bool, err error) {
 	switch {
 	case !b.Valid():

@@ -18,13 +18,13 @@ var (
 	ErrInvalidCompletionDecision = errors.New("interaction: invalid completion decision")
 )
 
-// ErrModelResponseTooLarge rejects a canonical settlement that exceeds its
-// budget. Complete generation remains observable, but its Effect stays unknown.
-// Oversize replacement context fails before the model is called.
+// ErrModelResponseTooLarge reports a model response or prepared context larger
+// than Config.MaxResponseBytes. A model call that returned such a response is
+// Unknown.
 var ErrModelResponseTooLarge = errors.New("interaction: model response exceeds byte limit")
 
-// ErrModelStreamTooLarge stops consumption before an encoded delta exceeds the
-// stream admission budget. Observed generation cannot establish non-execution.
+// ErrModelStreamTooLarge reports a stream larger than
+// StreamModelConfig.MaxStreamBytes. The model call is Unknown.
 var ErrModelStreamTooLarge = errors.New("interaction: encoded model response deltas exceed stream byte limit")
 
 var (
@@ -39,8 +39,8 @@ var (
 		"interaction.protocol.invalid",
 		"interaction: invalid protocol",
 	)
-	// ErrInvalidModelResponse rejects the whole Step, so a structurally valid
-	// response that violates Interaction constraints never enters its state.
+	// ErrInvalidModelResponse reports a valid chat.Response the Interaction
+	// cannot use.
 	ErrInvalidModelResponse = run.NewClassifiedError(
 		run.FailureKindExternal,
 		"interaction.model.response_invalid",
@@ -48,28 +48,26 @@ var (
 	)
 )
 
-// These classify every Failure an Interaction records without a Step error:
-// on a failed Transition or on the failed settlement of one of its Effects.
-// Either way the Failure becomes the Interaction's termination, so a Host
-// matches it with failure.Classification() == FailureX. The Step errors above
-// expose the same comparison through their Classification method.
+// The classifications of the failures that end an Interaction, other than those
+// of the errors above. Compare them with the Classification of the run.Failure
+// in the Termination.
 var (
-	// FailureToolCallsNotCompleted differs from ErrInvalidModelResponse: the
-	// Step commits and consumes the model result, and none of its Tool calls
-	// executes.
+	// FailureToolCallsNotCompleted reports a response that has tool calls but
+	// finished for neither chat.FinishReasonToolCalls nor
+	// chat.FinishReasonLength. None of the calls ran.
 	FailureToolCallsNotCompleted = run.NewFailureClassification(run.FailureKindExternal, "interaction.model.tool_calls_not_completed")
 	FailureModelFailed           = run.NewFailureClassification(run.FailureKindExternal, "interaction.model.failed")
 	FailureModelNotExecuted      = run.NewFailureClassification(run.FailureKindExternal, "interaction.model.not_executed")
-	// FailureContextRejected reports a definite rejection by the ContextPreparer.
+	// FailureContextRejected reports a definite failure of the ContextPreparer.
 	FailureContextRejected = run.NewFailureClassification(run.FailureKindExternal, "interaction.context.rejected")
-	// FailureDispatchRejected reports an Effect the Interaction dispatcher
-	// cannot serve, such as one whose collaborator is not configured.
+	// FailureDispatchRejected reports an Effect the dispatcher cannot serve,
+	// such as one whose collaborator is not configured.
 	FailureDispatchRejected          = run.NewFailureClassification(run.FailureKindContract, "interaction.dispatch.rejected")
 	FailureToolAdvertisementInvalid  = run.NewFailureClassification(run.FailureKindContract, "interaction.tool.advertisement_invalid")
 	FailureCompletionDecisionInvalid = run.NewFailureClassification(run.FailureKindContract, "interaction.completion.decision_invalid")
 	FailureCompletionValidatorFailed = run.NewFailureClassification(run.FailureKindExecution, "interaction.completion.validator_failed")
 	FailureContextPolicyFailed       = run.NewFailureClassification(run.FailureKindExecution, "interaction.context.policy_failed")
 	FailureModelCallLimitExceeded    = run.NewFailureClassification(run.FailureKindExecution, "interaction.model.call_limit_exceeded")
-	// FailureOutputTooLarge reports a final Output too large to deliver.
+	// FailureOutputTooLarge reports an Output larger than run.MaxPayloadBytes.
 	FailureOutputTooLarge = run.NewFailureClassification(run.FailureKindExecution, "interaction.output.too_large")
 )

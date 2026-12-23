@@ -11,13 +11,10 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-// DefaultMaxStreamBytes keeps stream admission bounded independently of
-// the final settlement size, including streams that never finish.
 const DefaultMaxStreamBytes = 64 << 20
 
-// ModelSource is how an Interaction obtains each model response. CallModel and
-// StreamModel are its only forms, so a configuration names exactly one way to
-// reach the model and carries only the settings that way uses.
+// ModelSource is how an Interaction calls its model: [CallModel] or
+// [StreamModel].
 type ModelSource interface {
 	respond(ctx context.Context, request *chat.Request, emit run.DeltaEmitter) (*chat.Response, error)
 	validate() error
@@ -27,7 +24,6 @@ type ModelSource interface {
 
 type callModel struct{ model chat.Model }
 
-// CallModel obtains each response from one complete model call.
 func CallModel(model chat.Model) ModelSource { return callModel{model: model} }
 
 func (c callModel) respond(ctx context.Context, request *chat.Request, _ run.DeltaEmitter) (response *chat.Response, err error) {
@@ -51,9 +47,8 @@ func (c callModel) supportsDiscovery(mode chat.ToolDiscoveryMode) bool {
 
 type StreamModelConfig struct {
 	Streamer chat.Streamer
-	// MaxStreamBytes bounds cumulative Scope-encoded ModelResponseDelta payloads
-	// before accumulation, independently of MaxResponseBytes. Zero uses
-	// DefaultMaxStreamBytes.
+	// MaxStreamBytes bounds the encoded size of all deltas of one response.
+	// Zero selects DefaultMaxStreamBytes.
 	MaxStreamBytes int
 }
 
@@ -62,8 +57,8 @@ type streamModel struct {
 	maxStreamBytes int
 }
 
-// StreamModel obtains each response by accumulating a stream whose deltas the
-// Runtime publishes as they arrive.
+// StreamModel accumulates each response from a stream and publishes every delta
+// as it arrives.
 func StreamModel(config StreamModelConfig) ModelSource {
 	limit := config.MaxStreamBytes
 	if limit == 0 {

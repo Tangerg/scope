@@ -26,8 +26,8 @@ func declaredEffect[I, O any](program run.Program[I, O], request run.EffectReque
 	return definition, envelope, nil
 }
 
-// SettleModelResult validates an investigated model response against the exact
-// bound program and original effect. The effective input is already frozen.
+// SettleModelResult returns the settlement that gives an Unknown model call the
+// response a Host found.
 func SettleModelResult[I, O any](program run.Program[I, O], request run.EffectRequest, response *chat.Response) (run.Settlement, error) {
 	definition, _, err := declaredEffect(program, request, operationModelCall)
 	if err != nil {
@@ -36,10 +36,9 @@ func SettleModelResult[I, O any](program run.Program[I, O], request run.EffectRe
 	return definition.settle(resultEnvelope{ModelResult: response})
 }
 
-// SettlePreparedContext records an investigated preparation for a context
-// effect without repeating the preparer or the model. The Runtime checks it
-// against the conversation the preparation was offered when the Host resolves
-// the effect.
+// SettlePreparedContext returns the settlement that gives an Unknown context
+// preparation the result a Host found. The Runtime checks it against the
+// conversation when the Host resolves the Effect.
 func SettlePreparedContext[I, O any](program run.Program[I, O], request run.EffectRequest, prepared PreparedContext) (run.Settlement, error) {
 	definition, _, err := declaredEffect(program, request, operationPrepare)
 	if err != nil {
@@ -51,8 +50,9 @@ func SettlePreparedContext[I, O any](program run.Program[I, O], request run.Effe
 	return definition.settlePreparedContext(nil, prepared, nil)
 }
 
-// SettleToolResult admits investigated output for the exact Tool in request.
-// The bound discovery projection derives any disclosure from that output.
+// SettleToolResult returns the settlement that gives an Unknown tool call the
+// result a Host found. The output of a [DiscoveryTool] discloses the same tools
+// as in a live call.
 func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectRequest, result tool.Result, disposition ResultDisposition) (run.Settlement, error) {
 	definition, envelope, err := declaredEffect(program, request, operationToolCall)
 	if err != nil {

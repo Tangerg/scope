@@ -54,9 +54,6 @@ func checkStoredLogs(t testing.TB, store *MemoryStore) {
 	}
 }
 
-// checkCheckpoints proves that a Checkpoint can stand for the records before it:
-// a recorded one equals its prefix folded, and a log cut wherever a Checkpoint
-// may stand continues to the same tree.
 func checkCheckpoints(t testing.TB, log Log) {
 	t.Helper()
 	whole := treeFacts(t, must(log.fold(nil)))
@@ -112,8 +109,6 @@ func wireOf(t testing.TB, value any) []byte {
 	return encoded
 }
 
-// materialized is the Checkpoint a writer records at state, read back from its
-// wire form, with a stand-in for each opaque ExecutionState.
 func materialized(t testing.TB, state *treeState) Checkpoint {
 	t.Helper()
 	var checkpoint Checkpoint
@@ -131,7 +126,6 @@ func materialized(t testing.TB, state *treeState) Checkpoint {
 	return must(DecodeRecord(kind, body)).(Checkpoint)
 }
 
-// compacted replaces log by the Checkpoint that stands for it.
 func compacted(t testing.TB, log Log) Log {
 	t.Helper()
 	return Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: materialized(t, must(log.fold(nil)))}}}

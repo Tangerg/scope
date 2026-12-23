@@ -30,22 +30,22 @@ type CleanupInput[I any] struct {
 type CleanupConfig struct {
 	Name        string
 	Description string
-	// Body declares the ports of the compiled Program.
+	// Body gives the compiled Program its input and output types.
 	Body run.ChildBinding
 	// Cleanup takes a [CleanupInput]. Its output is discarded.
 	Cleanup run.ChildBinding
-	// Grace is the [run.BindingConfig] TerminationGrace of the compiled Program.
-	// It covers both the end of a canceled body and its cleanup.
+	// Grace is the TerminationGrace of the compiled Program; see
+	// [run.BindingConfig]. It covers both the end of a canceled Body and its
+	// cleanup.
 	Grace time.Duration
 }
 
-// CompileCleanup returns the Program that runs Body and then Cleanup however
-// Body ended, including by the cancellation or deadline of the Program itself,
-// which first cancels Body. Only a kill, an elapsed Grace, or a Body that never
-// started skips Cleanup.
+// CompileCleanup returns the Program that runs Body and then Cleanup, however
+// Body ended. A cancellation or deadline of the Program cancels Body first.
+// Only a kill, an elapsed Grace, or a Body that never started skips Cleanup.
 //
-// The Program ends as Body did. A failed cleanup replaces a completed or
-// canceled Body, and never the failure of Body itself.
+// The Program ends as Body did. A failed Cleanup replaces the completion or
+// cancellation of Body, but never its failure.
 func CompileCleanup[I, O any](build run.Build, config CleanupConfig) (run.Program[I, O], error) {
 	var zero run.Program[I, O]
 	if !config.Body.Valid() || !config.Cleanup.Valid() || config.Grace <= 0 {

@@ -12,13 +12,14 @@ import (
 )
 
 type KeywordSearcherConfig struct {
-	// Limit caps returned tools. Zero uses eight.
+	// Limit bounds the tools returned. Zero selects a default.
 	Limit      int
 	CacheIndex bool
 }
 
-// KeywordSearcher ranks exact word matches with name matches weighted above
-// description matches. Equal scores are ordered by exact tool name.
+// KeywordSearcher ranks tools by the words they share with the query. A word in
+// the name counts more than one in the description. Tools with equal scores are
+// in the order of their names.
 type KeywordSearcher struct {
 	limit int
 	cache *directoryIndex[keywordIndex]
@@ -62,8 +63,7 @@ func (k KeywordSearcher) Search(ctx context.Context, query string, directory int
 	return names, metering.FromContext(ctx).RecordLocal(metering.ToolSearch)
 }
 
-// ClearIndex evicts only the search projection. Committed disclosures live
-// in the Interaction transcript and remain available under its context policy.
+// ClearIndex drops the cached index. The next search builds a new one.
 func (k KeywordSearcher) ClearIndex() {
 	k.cache.clear()
 }

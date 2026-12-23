@@ -13,7 +13,7 @@ const digestPrefix = "sha256:"
 
 var ErrInvalidDigest = errors.New("run: invalid digest")
 
-// Digest is a canonical SHA-256 content identity. Its zero value is invalid.
+// Digest is a SHA-256 digest. The zero value is invalid.
 type Digest struct{ identity }
 
 func ParseDigest(value string) (Digest, error) {
@@ -28,8 +28,6 @@ func ParseDigest(value string) (Digest, error) {
 	return Digest{identity{value: value}}, nil
 }
 
-// Hashes identify canonical bytes. Protocol owners must normalize equivalent
-// JSON before hashing so representation details cannot create another identity.
 func ComputeDigest(data []byte) Digest {
 	sum := sha256.Sum256(data)
 	return digestFromSum(sum[:])

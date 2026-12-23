@@ -10,8 +10,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Condition is one immutable known truth requirement or prediction.
-// TruthUnknown is absence from a WorldState, so no Condition holds it.
+// Condition is a key with a known truth. It is never TruthUnknown.
 type Condition struct {
 	key   string
 	truth Truth

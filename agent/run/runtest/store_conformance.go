@@ -12,8 +12,7 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// RunStoreConformance uses a fresh store for each case so another case cannot
-// accidentally supply the head or fencing evidence the implementation omits.
+// RunStoreConformance checks a run.Store. It calls factory once for each case.
 func RunStoreConformance(t *testing.T, factory func(*testing.T) run.Store) {
 	t.Helper()
 	if factory == nil {

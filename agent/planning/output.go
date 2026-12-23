@@ -9,21 +9,19 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Outcome is the Planning-owned semantic reason a Goal-directed execution
-// completed. It does not add states to the common Process lifecycle.
+// Outcome is the reason Planning completed.
 type Outcome string
 
 const (
 	OutcomeInvalid Outcome = ""
-	// OutcomeAchieved means the latest observed WorldState satisfies the Goal.
+	// OutcomeAchieved means that the last observed WorldState satisfies the
+	// Goal.
 	OutcomeAchieved Outcome = "achieved"
-	// OutcomeUnreachable means the initial complete planning search found no plan.
+	// OutcomeUnreachable means that the first search found no plan.
 	OutcomeUnreachable Outcome = "unreachable"
-	// OutcomeStuck means that after attempted Actions a further planning pass
-	// found no plan to the Goal.
+	// OutcomeStuck means that a search after an attempt found no plan.
 	OutcomeStuck Outcome = "stuck"
-	// OutcomeExhausted means the Action attempt limit admitted no further
-	// attempt, so no further planning pass ran.
+	// OutcomeExhausted means that MaxActionAttempts allowed no further attempt.
 	OutcomeExhausted Outcome = "exhausted"
 )
 
@@ -35,18 +33,17 @@ func (o Outcome) Valid() bool { return slices.Contains(o.JSONSchemaEnum(), strin
 
 func (o Outcome) String() string { return enum.String(o) }
 
-// AttemptStatus records the observed result of one selected Action attempt.
+// AttemptStatus is the result of one attempt at an Action.
 type AttemptStatus string
 
 const (
 	AttemptInvalid AttemptStatus = ""
-	// AttemptSucceeded means execution succeeded and reobservation established
-	// every predicted effect.
+	// AttemptSucceeded means that every predicted effect was observed.
 	AttemptSucceeded AttemptStatus = "succeeded"
-	// AttemptFailed means the Action's child ended without completing.
+	// AttemptFailed means that the child did not complete.
 	AttemptFailed AttemptStatus = "failed"
-	// AttemptUnconfirmed means execution reported success but reobservation did
-	// not establish every predicted effect.
+	// AttemptUnconfirmed means that the child completed but not every predicted
+	// effect was observed.
 	AttemptUnconfirmed AttemptStatus = "unconfirmed"
 )
 
@@ -58,8 +55,7 @@ func (a AttemptStatus) Valid() bool { return slices.Contains(a.JSONSchemaEnum(),
 
 func (a AttemptStatus) String() string { return enum.String(a) }
 
-// Attempt is one final, portable Action-attempt fact. Only a failed attempt
-// has a Diagnostic: an unconfirmed attempt is fully explained by its Status.
+// Attempt is one attempt at an Action. Only a failed one has a Diagnostic.
 type Attempt struct {
 	ActionName run.QualifiedName `json:"action_name"`
 	Status     AttemptStatus     `json:"status"`
@@ -82,17 +78,15 @@ func (a Attempt) Validate() error {
 	return nil
 }
 
-// Output is the final semantic Planning result. WorldState is the last complete
-// observation and Attempts preserve selection order. No field is derived from
-// Event or Delta history.
+// Output is the result of Planning. WorldState is the last observation, and
+// Attempts are in the order they were made.
 type Output struct {
 	Outcome    Outcome    `json:"outcome"`
 	WorldState WorldState `json:"world_state"`
 	Attempts   []Attempt  `json:"attempts"`
 }
 
-// PlanningPasses counts calls to Planner: every attempt followed one pass, and
-// an unreachable or stuck result followed one more pass that found no plan.
+// PlanningPasses returns the number of searches the Planner made.
 func (o Output) PlanningPasses() uint64 {
 	passes := uint64(len(o.Attempts))
 	if o.Outcome == OutcomeUnreachable || o.Outcome == OutcomeStuck {
@@ -101,9 +95,8 @@ func (o Output) PlanningPasses() uint64 {
 	return passes
 }
 
-// Validate checks the outcome against the ordered attempt facts. Goal
-// satisfaction, Action membership, and admission policy require the owning
-// definition. A repeated Action name is a valid fact, even after a failed attempt.
+// Validate checks Attempts and that they are consistent with Outcome. It cannot
+// check them against the Goal and the Actions.
 func (o Output) Validate() error {
 	if !o.Outcome.Valid() {
 		return fmt.Errorf("%w: unknown Outcome", ErrInvalidOutput)
@@ -133,7 +126,7 @@ func validateAttempts(attempts []Attempt) error {
 	return nil
 }
 
-// JSON Schema counts characters; Validate enforces the complete UTF-8 byte bound.
+// JSON Schema counts characters. Validate enforces the limit in UTF-8 bytes.
 func (Attempt) JSONSchemaConstraints() jsonschema.Constraints {
 	return jsonschema.Constraints{Properties: map[string]jsonschema.Constraints{"diagnostic": {MinLength: new(uint64(1)), MaxLength: new(uint64(run.MaxDiagnosticBytes))}}}
 }

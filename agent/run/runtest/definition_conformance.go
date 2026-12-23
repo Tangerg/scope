@@ -21,20 +21,20 @@ var (
 	errConformanceExecutionsShareState = errors.New("runtest: executions share mutable state")
 )
 
-// DefinitionConformanceConfig supplies representative cases, not a proof that
-// arbitrary Definition code never reads hidden input or performs I/O.
+// DefinitionConformanceConfig holds the Steps [RunDefinitionConformance] runs.
+// The first ones start a process with Input.
 type DefinitionConformanceConfig struct {
 	Definition  run.Definition
 	Input       run.Payload
 	InitialTurn run.Turn
-	// FollowingTurns exercises the original instance and each restored copy
-	// through a representative multi-Step suffix.
+	// FollowingTurns continue the process of InitialTurn.
 	FollowingTurns []run.Turn
 	RestoredCases  []ExecutionConformanceCase
 	RejectedCases  []RejectedStepConformanceCase
 }
 
-// ExecutionConformanceCase continues a process that has committed a Step.
+// ExecutionConformanceCase continues a process from Point, its state after a
+// committed Step.
 type ExecutionConformanceCase struct {
 	Name           string
 	Point          run.RestorePoint
@@ -42,29 +42,22 @@ type ExecutionConformanceCase struct {
 	FollowingTurns []run.Turn
 }
 
-// RejectedStepConformanceCase requires a stable domain classification instead
-// of the generic execution.step.failed fallback. A Point without State rejects
-// the first Step of a process started with its Input.
+// RejectedStepConformanceCase is a Step that must fail with a
+// [run.ClassifiedError]. A Point without State runs the first Step of a process
+// started with its Input.
 type RejectedStepConformanceCase struct {
-	Name  string
-	Point run.RestorePoint
-	Turn  run.Turn
-	// FailureKind and FailureCode are the exact persisted classification.
+	Name        string
+	Point       run.RestorePoint
+	Turn        run.Turn
 	FailureKind run.FailureKind
 	FailureCode string
 }
 
-// RunDefinitionConformance verifies descriptor stability, concurrent Start
-// isolation, exact Snapshot/Restore, byte-equivalent Step results, and stable
-// rejection classifications for the supplied representative cases. Like the
-// Runtime, it takes the first Snapshot after a committed Step.
-//
-// All configured turns are validated before the Definition runs. Restore and
-// Step inherit the test context; each Step receives a child context canceled
-// when that call returns. RestoredCases and the fresh turns must
-// describe successful Steps; RejectedCases describe domain violations and
-// assert the exact Failure the Definition persists for them. Cancellation paths
-// remain ordinary tests owned by the Definition implementation.
+// RunDefinitionConformance checks that the Descriptor does not change, that
+// Executions started at once share no state, that a restored Execution takes
+// the same Steps as the original, and that rejected Steps fail with the given
+// classification. It does not test cancellation, and cannot prove that a
+// Definition does no I/O.
 func RunDefinitionConformance(t *testing.T, config DefinitionConformanceConfig) {
 	t.Helper()
 	if err := config.Validate(); err != nil {

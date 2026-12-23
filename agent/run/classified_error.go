@@ -5,34 +5,26 @@ import (
 	"errors"
 )
 
-// ClassifiedError is a sentinel that owns the Failure kind and code persisted
-// when an error wrapping it leaves Execution.Step, so no separate mapping can
-// disagree with the declaration.
+// ClassifiedError is a sentinel error that classifies the Failure of a process
+// whose Step returns an error that wraps it.
 type ClassifiedError struct {
 	failure Failure
 }
 
-// NewClassifiedError declares one sentinel together with the Failure the Runtime
-// persists when Execution.Step returns an error wrapping it; the persisted
-// message is the complete wrapped diagnostic. An invalid kind or code is a
-// programming error and panics.
+// NewClassifiedError panics if kind or code is invalid.
 func NewClassifiedError(kind FailureKind, code, message string) *ClassifiedError {
 	return &ClassifiedError{failure: NewFailureClassification(kind, code).Failure(message)}
 }
 
 func (c *ClassifiedError) Error() string { return c.failure.Message() }
 
-// Classification is what a Host compares with Failure.Classification to
-// recognize this sentinel in a recorded Failure.
 func (c *ClassifiedError) Classification() FailureClassification {
 	return c.failure.Classification()
 }
 
-// StepFailure reports the Failure the Runtime persists when Execution.Step
-// returns an error wrapping a ClassifiedError. Its message includes the complete
-// wrapped diagnostic. It reports false for an error the Runtime records as
-// execution.step.failed, and for cancellation and contained panics, whose
-// classifications the Runtime owns.
+// StepFailure returns the Failure of a process whose Step returns err. It
+// returns false if err wraps no ClassifiedError, and for a cancellation or a
+// contained panic.
 func StepFailure(err error) (Failure, bool) {
 	if sealed, ok := errors.AsType[*callbackError](err); ok {
 		return sealed.step, sealed.step.Valid()

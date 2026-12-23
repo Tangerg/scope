@@ -10,17 +10,17 @@ import (
 
 const outputFormatFeedback = "Return a complete value that conforms to the requested output format."
 
-// OutputContract binds a model request format to the decoder that admits
-// completions. Its zero value leaves format selection to the input.
+// OutputContract is the output format of every model call and the check of the
+// final response. The zero value leaves the format to Input.
 type OutputContract struct {
 	format *chat.OutputFormat
 	check  func(*chat.Response) error
 }
 
-// TypedOutput fixes format for every model call, including prepared requests
-// and retries. Invalid values prompt correction within MaxModelCalls. Provider
-// refusals and incomplete responses are terminal. Decode a successful
-// ModelResponse with the same format to obtain T.
+// TypedOutput asks for format in every model call. A value that does not match
+// goes back to the model for correction, within MaxModelCalls. A refusal or an
+// incomplete response fails the Interaction. Decode Output.ModelResponse with
+// the same format to obtain T.
 func TypedOutput[T any](format chatclient.Format[T]) OutputContract {
 	return OutputContract{
 		format: new(format.Contract()),

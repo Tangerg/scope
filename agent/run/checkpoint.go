@@ -9,15 +9,10 @@ import (
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
-// Checkpoint materializes every acknowledged record before it. Recovery starts
-// from the newest one without reading its prefix, so it is the authority for
-// that prefix rather than a cache to be checked against it; it can only be
-// written by the fenced writer that folded the prefix. Only this record carries
-// opaque ExecutionState.
+// Checkpoint is the state of a tree after every record before it. Recovery
+// starts at the newest one and does not read what precedes it.
 //
-// Its lists are sets: the members stand in ascending order of the key that names
-// them, so a key cannot have two values. An Inbox keeps the order of delivery
-// instead, and holds one answer to each thing awaited.
+// Its lists are sorted by the key of their members, and no key occurs twice.
 type Checkpoint struct {
 	Processes []ProcessCheckpoint `json:"processes"`
 }
@@ -81,10 +76,10 @@ func (c Checkpoint) clone() Checkpoint {
 	return c
 }
 
-// ReapedChild retains the history position for answer retries, the grant still
-// charged to its parent, the descendants still counted against the tree limit,
-// and the Unknown Effects its subtree exited with, which no later record can
-// resolve or reach.
+// ReapedChild is what a Checkpoint keeps of a child that has left the tree.
+// SpawnLSN is where the log starts to describe it. Budget stays charged to the
+// parent, and Descendants stay counted in TreeLimits.MaxTreeProcesses. Unknown
+// lists the Effects its subtree exited with Unknown.
 type ReapedChild struct {
 	Key         ChildKey         `json:"key"`
 	SpawnLSN    LSN              `json:"spawn_lsn"`
@@ -109,8 +104,7 @@ func (r ReapedChild) clone() ReapedChild {
 	return r
 }
 
-// UnknownEffects are the Effects one Process left Unknown when it exited, with
-// the Program that still validates their resolution.
+// UnknownEffects are the Effects a process exited with Unknown.
 type UnknownEffects struct {
 	Process ProcessID          `json:"process"`
 	Program ProgramRef         `json:"program"`
@@ -130,12 +124,11 @@ func (r *ReapedChild) UnmarshalJSON(data []byte) error {
 
 type ProcessCheckpoint struct {
 	Started Started `json:"started"`
-	// SpawnLSN belongs to the child until reaping. The root has no parent spawn.
+	// SpawnLSN is the position of the process's Spawned, or zero for the root.
 	SpawnLSN LSN            `json:"spawn_lsn,omitzero"`
 	State    ExecutionState `json:"state,omitzero"`
 	Inbox    Inbox          `json:"inbox" jsonwire:"required"`
-	// PriorReceipts covers signals that have left the inbox, including
-	// undelivered messages discarded by termination. IDs are disjoint.
+	// PriorReceipts are the receipts of the Signals that have left Inbox.
 	PriorReceipts      []SignalReceipt    `json:"prior_receipts" jsonwire:"required"`
 	ReapedChildren     []ReapedChild      `json:"reaped_children" jsonwire:"required"`
 	Waits              []WaitCheckpoint   `json:"waits" jsonwire:"required"`
@@ -146,8 +139,8 @@ type ProcessCheckpoint struct {
 	WakeAt             time.Time          `json:"wake_at,omitzero"`
 	TerminationRequest TerminationRequest `json:"termination_request,omitzero"`
 	Terminal           Termination        `json:"terminal,omitzero"`
-	// ExitedAt is the only fact an Exit adds to its Terminal; the process and
-	// termination it would repeat already have their owners above.
+	// ExitedAt is zero while a process with a Terminal waits for its subtree to
+	// exit.
 	ExitedAt time.Time `json:"exited_at,omitzero"`
 }
 
@@ -215,9 +208,9 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 	return p
 }
 
-// TerminationRequest is the Termination a graceful process was asked for and has
-// not answered yet. Step is the first Step whose Turn carried it, zero while no
-// Step has: Effects declared earlier are canceled and never dispatched again.
+// TerminationRequest is what a process with a TerminationGrace was asked to end
+// with. Step is the first Step that received the request, or zero before that.
+// Effects of earlier Steps are canceled and never dispatched again.
 type TerminationRequest struct {
 	Termination Termination `json:"termination"`
 	Step        uint64      `json:"step,omitzero"`
@@ -246,8 +239,8 @@ func (t TerminationRequest) admits(step Stepped) bool {
 	return step.Terminating && t.Valid() || !step.Terminating && t.Step == 0
 }
 
-// WaitCheckpoint keeps a contract across withdrawal and while its answer
-// is queued. After consumption only the SignalReceipt closes the key.
+// WaitCheckpoint is a Wait whose answer the process has not received. Pending
+// is false while the process has withdrawn it.
 type WaitCheckpoint struct {
 	Wait    Wait `json:"wait"`
 	Pending bool `json:"pending" jsonwire:"required"`
@@ -262,8 +255,8 @@ func (w *WaitCheckpoint) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(w))
 }
 
-// A pending effect has no outcome before dispatch. A definite outcome
-// removes it, leaving only unknown outcomes in the pending set.
+// EffectCheckpoint is an Effect without a definite outcome. Outcome is set once
+// it has settled Unknown.
 type EffectCheckpoint struct {
 	Position EffectPosition `json:"position"`
 	Effect   Effect         `json:"effect"`

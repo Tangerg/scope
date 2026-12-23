@@ -19,12 +19,13 @@ const maxShortlist = 32
 type RerankerConfig struct {
 	Model     decision.Model
 	Threshold decision.Probability
-	// Shortlist defaults to keyword search. Only its matches reach the model.
+	// Shortlist selects the tools the model judges. Nil selects a
+	// KeywordSearcher.
 	Shortlist interaction.ToolSearcher
 }
 
-// Reranker orders a shortlist by the applicability its decision model estimates,
-// and drops the tools below Threshold.
+// Reranker orders a shortlist by the probability a decision model gives each
+// tool, and drops the tools below Threshold.
 type Reranker struct {
 	model     decision.Model
 	threshold decision.Probability

@@ -20,23 +20,22 @@ type Config struct {
 	Build           Build
 	ProgramResolver ProgramResolver
 	ProcessAdmitter ProcessAdmitter
-	// Deltas receives best-effort increments: a full channel drops them, and
-	// they never change committed results. Keep it open until Close returns.
+	// Deltas receives the progress Dispatchers publish. A full channel drops
+	// it. Keep the channel open until Close returns.
 	Deltas       chan<- Delta
 	Budget       Budget
 	TreeLimits   TreeLimits
 	Capabilities CapabilitySet
-	// Tree-wide snapshots cannot read an Execution during its Step. At this
-	// interval, new Steps wait for existing Steps to drain; controls and
-	// settlements stay live.
+	// CheckpointInterval is the number of Steps of a tree between two
+	// Checkpoints. Zero selects a default. New Steps of the tree wait for a
+	// Checkpoint that is due.
 	CheckpointInterval uint64
 	StoreTimeout       time.Duration
-	// DispatchMiddlewares decorate every dispatcher Effect of every Program
-	// this Runtime runs, root or child: its first dispatch, its redispatch
-	// during recovery, and ReplayUnknownEffect. Framework Effects, such as a
-	// child start, are not dispatched and never reach them. The first is
-	// outermost and nil entries are skipped. The Runtime applies them for each
-	// dispatch, so state shared across dispatches lives outside the Dispatcher
+	// DispatchMiddlewares decorate every dispatch of every Program: the first
+	// one, one after recovery, and one of ReplayUnknownEffect. Effects that
+	// start, signal, or cancel a child are not dispatched. The first middleware
+	// is outermost, and nil ones are skipped. They are applied anew for each
+	// dispatch, so state shared between dispatches lives outside the Dispatcher
 	// a middleware returns.
 	DispatchMiddlewares []DispatchMiddleware
 }
@@ -73,8 +72,7 @@ func (c Config) resolve() (Config, error) {
 	return c, nil
 }
 
-// Runtime runs Programs of one Build against one Store. Its configuration never
-// changes after New; only the registry of the trees it writes does.
+// Runtime runs Programs of one Build with one Store.
 type Runtime struct {
 	config  Config
 	store   boundedStore
@@ -94,13 +92,13 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	return r, nil
 }
 
-// Build returns the Build this Runtime runs, which binds the Programs it accepts.
 func (r *Runtime) Build() Build { return r.config.Build }
 
-// Start admits a root process and returns once its log owns it, detaching the
-// work from ctx. Retrying with the same StartID and intent reconnects to the
-// accepted process, and another intent is a [StartConflictError]. A duplicate
-// Start never takes over another writer; [Runtime.Recover] does.
+// Start starts a root process and returns once the log holds it. The process
+// does not depend on ctx. A retry with the same StartID and request returns the
+// process already started, whichever Runtime writes it; a different request is
+// a [StartConflictError]. A process without a writer needs [Runtime.Recover] to
+// continue.
 func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], request StartRequest[I]) (*Handle[O], error) {
 	if !request.ID.Valid() {
 		return nil, ErrInvalidStartID
@@ -117,15 +115,14 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 	return &Handle[O]{runtime: r, id: request.ID.Root()}, nil
 }
 
-// Run waits for the result. When ctx is canceled the Runtime ends the process,
-// as timed out if a deadline ended ctx, and Run returns once it has exited, so a
-// TerminationGrace or a dispatch that ignores its context delays it. Without
-// cancellation it can wait indefinitely for an answer or resolution of an
-// unknown effect. When intervention is expected, use [Runtime.Start], follow
-// committed changes with [Runtime.Watch] and call [Handle.Await] for the final
-// result. An interrupted Run releases its local writer and returns a
-// [WriterError] that carries the identity to inspect, or to recover when its
-// Store failed.
+// Run starts a root process and waits for its output. If ctx is canceled, the
+// Runtime cancels the process, or ends it as timed out if a deadline ended ctx,
+// and Run returns once it has exited, which a TerminationGrace or a dispatch
+// can delay.
+//
+// Run cannot answer a Wait or resolve an Unknown Effect; use [Runtime.Start]
+// when that may be needed. An interrupted Run returns a [WriterError], which
+// names the process.
 func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], input I) (O, error) {
 	var zero O
 	payload, err := program.Descriptor().EncodeInput(input)
@@ -223,11 +220,10 @@ func (r *Runtime) attach(writer *treeWriter) error {
 	return nil
 }
 
-// Recover takes over the tree at root under a new writer Epoch, which fences
-// the previous writer. Of several Runtimes that take over at once one succeeds
-// and the others get [ErrEpochConflict]. It returns [ErrTreeActive] while this
-// Runtime still writes the tree and [ErrTreeNotFound] when the Store holds no
-// log for it. [Runtime.VerifyRecovery] checks a log without taking over.
+// Recover takes over the tree at root and continues it. The previous writer can
+// append no more. If several Runtimes take over at once, one succeeds and the
+// others get an [ErrEpochConflict]. While this Runtime writes the tree, Recover
+// returns [ErrTreeActive], and for an unknown tree [ErrTreeNotFound].
 func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], root ProcessID) (*Handle[O], error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -265,9 +261,8 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	return &Handle[O]{runtime: r, id: root}, nil
 }
 
-// VerifyRecovery reports whether Recover would accept log for program. It
-// replays log exactly as Recover does but neither claims the tree nor activates
-// a writer, so the current writer keeps its Epoch.
+// VerifyRecovery reports whether Recover would accept log for program, without
+// taking over the tree.
 func (r *Runtime) VerifyRecovery[I, O any](ctx context.Context, program Program[I, O], log Log) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -279,9 +274,8 @@ func (r *Runtime) VerifyRecovery[I, O any](ctx context.Context, program Program[
 	return err
 }
 
-// Process addresses any process in the Store, of a tree this Runtime writes or
-// not. It reads nothing, so it cannot tell whether the process exists;
-// [Runtime.Inspect] lists the processes a tree retains.
+// Process returns the Handle of any process in the Store, whether or not this
+// Runtime writes its tree. It does not check that the process exists.
 func (r *Runtime) Process(id ProcessID) *Handle[Payload] {
 	return &Handle[Payload]{runtime: r, id: id}
 }
@@ -311,9 +305,8 @@ func (r *Runtime) await(ctx context.Context, id ProcessID) (Result[Payload], err
 	}
 }
 
-// Inspect projects the tree's recovery segment from the Store, so it reports the
-// newest state any writer acknowledged, including trees another Runtime writes.
-// A missing root returns ErrTreeNotFound.
+// Inspect returns the newest committed state of the tree at root, whichever
+// Runtime writes it. An unknown tree is an ErrTreeNotFound.
 func (r *Runtime) Inspect(ctx context.Context, root ProcessID) (TreeInspection, error) {
 	state, err := r.store.committedState(ctx, root)
 	if err != nil {
@@ -322,9 +315,8 @@ func (r *Runtime) Inspect(ctx context.Context, root ProcessID) (TreeInspection, 
 	return state.inspect(), nil
 }
 
-// Watch yields the current committed inspection, then one inspection per new
-// Store.Read snapshot until the root exits. A slow reader may skip intermediate
-// heads. Reads start at the previous head and require no writer ownership.
+// Watch yields the committed state of the tree at root, and then each newer
+// state until the root exits. A slow reader skips states in between.
 func (r *Runtime) Watch(ctx context.Context, root ProcessID) iter.Seq2[TreeInspection, error] {
 	return func(yield func(TreeInspection, error) bool) {
 		err := r.watch(ctx, root, func(state *treeState) bool { return yield(state.inspect(), nil) })
@@ -362,12 +354,9 @@ func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeSta
 	return nil
 }
 
-// Follow yields root's committed entries after the given LSN, across writers
-// and recovery. A terminal tree may acquire later writer epochs without another
-// Exit, so the first pull fixes its committed head as the endpoint; further
-// recovery cannot extend it. Following an active tree ends after the snapshot
-// containing the root's exit. Local commits wake readers; other writers are
-// polled, with each read starting after the last delivered position.
+// Follow yields the committed entries of the tree at root after position after,
+// whichever Runtime writes them, and ends with the root's exit. If the root has
+// exited already, Follow ends at what is the head when it begins.
 func (r *Runtime) Follow(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
 	return func(yield func(Entry, error) bool) {
 		through, err := r.terminalHead(ctx, root, after)
@@ -407,8 +396,8 @@ func (r *Runtime) terminalHead(ctx context.Context, root ProcessID, position LSN
 	return openEnded, nil
 }
 
-// Close stops every local writer and joins its work, leaving the logs to be
-// recovered. No tree can start here afterwards.
+// Close stops the writers of this Runtime and waits for their work. The trees
+// can be recovered elsewhere. The Runtime can start none afterwards.
 func (r *Runtime) Close(ctx context.Context) error { return r.writers.close(ctx) }
 
 func (r *Runtime) validateProgram(program Program[Payload, Payload]) error {
@@ -463,16 +452,14 @@ func (r *Runtime) segments(ctx context.Context, root ProcessID, after, through L
 	}
 }
 
-// History reads the complete log of root's tree, for projections that need
-// facts a checkpoint no longer carries, such as settled tool rounds.
+// History returns the complete log of the tree at root.
 func (r *Runtime) History(ctx context.Context, root ProcessID) (Log, error) {
 	log, _, err := r.store.history(ctx, root, openEnded, nil)
 	return log, err
 }
 
-// Fold reads a complete history as Log.Walk does, then keeps a cursor on
-// the same Store and root. Advance reads only new entries, including across
-// writer takeovers. A failed visit invalidates the whole projection.
+// Fold reads the complete log of the tree at root as Log.Walk does, and returns
+// a Fold that continues from its end.
 func (r *Runtime) Fold(ctx context.Context, root ProcessID, visit func(Entry, Inbox) error) (*Fold, error) {
 	_, state, err := r.store.history(ctx, root, openEnded, visit)
 	if err != nil {

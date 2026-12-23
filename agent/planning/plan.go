@@ -9,10 +9,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Plan is an immutable ordered Action sequence. Its cost belongs to the Actions
-// a Problem evaluates, never to the Planner's answer. An empty Plan is valid and
-// answers an already satisfied Goal; the Planner's separate found result
-// distinguishes it from no solution.
+// Plan is an immutable sequence of Action names. The empty Plan is valid: it is
+// the answer for a Goal that is already satisfied.
 type Plan struct {
 	actions []string
 }
@@ -30,7 +28,6 @@ func planFromOwned(actions []string) (Plan, error) {
 	return Plan{actions: actions}, nil
 }
 
-// Actions returns an independently owned slice of Action names in execution order.
 func (p Plan) Actions() []string { return slices.Clone(p.actions) }
 
 func (p *Plan) MarshalJSONTo(encoder *jsontext.Encoder) error {

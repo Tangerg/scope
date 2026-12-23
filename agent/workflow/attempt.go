@@ -9,9 +9,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Attempt constructs the Stage that runs child on the current value and outputs
-// how that went. The Workflow goes on whether child completed, failed, was
-// stopped, or never started.
+// Attempt returns the Stage that runs child on the current value and outputs an
+// [AttemptResult], however child ends.
 func Attempt[I any](id string, child run.ChildBinding) (Stage, error) {
 	if !run.QualifiedName(id).Valid() || !child.Valid() {
 		return Stage{}, fmt.Errorf("%w: attempt %q requires a qualified ID and a bound child", ErrInvalidStage, id)

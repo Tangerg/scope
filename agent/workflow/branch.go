@@ -8,10 +8,9 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Branch names one child among the several a Switch selects from and a First or
-// Fork runs.
+// Branch is one of the children of a Switch, First, or Fork.
 type Branch struct {
-	// ID is unique within the Stage and remains stable across restoration.
+	// ID is unique within the Stage.
 	ID    string
 	Child run.ChildBinding
 }

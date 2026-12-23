@@ -11,32 +11,25 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-// Deliverer admits one Signal to the supplied concrete recipient. The
-// implementation owns destination authority and payload validation, preserves
-// the recipient across replay, and uses atomic single-Signal admission. Sender
-// is the process that performs the delivery; its Parent is the process that
-// started it. A nil error confirms that this exact Signal was admitted, either
-// by this call or an earlier identical delivery. New and duplicate admissions
-// share the same acknowledgment contract; the mailbox owns admission accounting.
+// Deliverer sends signal to recipient if sender may do so. Sender is the
+// process of the messaging Program; its parent is the process that started it.
 //
-// An error cannot prove that neither this attempt nor a previous one was
-// admitted, so it leaves the delivery Unknown. Only a Deliverer that reconciled the
-// recipient's authoritative receipts returns an invocation.Failure. Calls must
-// honor ctx, be bounded and concurrency-safe. Retention must preserve identity
-// conflicts and admission evidence for the entire replay obligation.
+// A nil error means that recipient admitted this Signal, now or in an earlier
+// call with the same arguments. An error leaves the delivery Unknown, unless it
+// is an invocation.Failure established from the recipient's own receipts. Calls
+// may run concurrently.
 type Deliverer interface {
 	Deliver(ctx context.Context, sender, recipient run.ProcessID, signal run.Signal) error
 }
 
-// Config binds the only delivery authority the Program uses.
 type Config struct {
 	Name        string
 	Description string
 	Deliverer   Deliverer
 }
 
-// Compile returns the Program that delivers its input. Several recipients are
-// several deliveries, each with its own process and visible outcome.
+// Compile returns the Program that delivers its input. Each recipient takes a
+// child of its own.
 func Compile(build run.Build, config Config) (run.Program[Message, Receipt], error) {
 	if lo.IsNil(config.Deliverer) {
 		return run.Program[Message, Receipt]{}, fmt.Errorf("%w: messaging requires a Deliverer", run.ErrInvalidProgram)

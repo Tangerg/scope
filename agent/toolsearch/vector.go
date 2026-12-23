@@ -14,8 +14,8 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
 )
 
-// VectorEncoder binds both sides of one embedding space. A rag/vector.Encoder
-// supplies this contract and meters both catalog and query embeddings.
+// VectorEncoder embeds tools and queries in one vector space. The Encoder of
+// package rag/vector implements it.
 type VectorEncoder interface {
 	Space() vectorstore.SpaceID
 	EncodeDocuments(context.Context, []string) ([][]float64, error)
@@ -28,8 +28,8 @@ type VectorSearcherConfig struct {
 	MinScore vectorstore.Score
 }
 
-// VectorSearcher ranks the current directory by cosine similarity. Its cached index
-// contains only names and descriptions from one authorized snapshot.
+// VectorSearcher ranks tools by cosine similarity. It caches the index of one
+// directory.
 type VectorSearcher struct {
 	encoder VectorEncoder
 	options vectorstore.SearchOptions
@@ -118,8 +118,7 @@ func (v *VectorSearcher) build(ctx context.Context, directory interaction.ToolDi
 	return index, nil
 }
 
-// ClearIndex detaches the current directory immediately. In-flight callers
-// can finish with their own snapshot without repopulating the cleared index.
+// ClearIndex drops the cached index. Searches in progress still use it.
 func (v *VectorSearcher) ClearIndex() {
 	v.cache.clear()
 }

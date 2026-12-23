@@ -1,7 +1,5 @@
 package run
 
-// committedProcess is what the log alone knows of one process. Only a process its
-// tree still retains can admit anything more.
 type committedProcess struct {
 	retained *processState
 	limits   TreeLimits

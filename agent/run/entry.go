@@ -15,14 +15,13 @@ type Entry struct {
 	Record Record
 }
 
-// ProcessStart identifies a process to readers that need no input or grant.
 type ProcessStart struct {
 	Process ProcessID
 	Program ProgramRef
 	At      time.Time
 }
 
-// Start reports the process started by this entry, root or child.
+// Start returns the process that starts with this entry, if one does.
 func (e Entry) Start() (ProcessStart, bool) {
 	switch record := e.Record.(type) {
 	case Started:
@@ -34,8 +33,8 @@ func (e Entry) Start() (ProcessStart, bool) {
 	}
 }
 
-// ValidateFor checks the record, its tree and the coordinates an entry of
-// this kind can occupy. Continuity and replay still require the owning Log.
+// ValidateFor checks an entry of the log of root by itself. A [Log] checks that
+// its entries follow from one another.
 func (e Entry) ValidateFor(root ProcessID) error {
 	if !root.IsRoot() {
 		return ErrInvalidLog
@@ -102,7 +101,7 @@ func (e Entry) admitMember(root ProcessID) error {
 	return nil
 }
 
-// Clone detaches the entry from every value its record shares with the caller.
+// Clone returns a copy that shares no value with e.
 func (e Entry) Clone() (Entry, error) {
 	if !knownRecord(e.Record) {
 		return Entry{}, ErrInvalidLog
@@ -147,8 +146,8 @@ func (e *Entry) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// EncodedEntry holds the LSN, Epoch, Kind and exact Body read or written by
-// a Store. The body is the complete record JSON, independent of the envelope.
+// EncodedEntry is an Entry as a Store keeps it. Body is the JSON encoding of
+// the record.
 type EncodedEntry entryWire[Epoch, json.RawMessage]
 
 func (e *EncodedEntry) MarshalJSONTo(encoder *jsontext.Encoder) error {
@@ -184,7 +183,7 @@ func (e Entry) encoded() (EncodedEntry, error) {
 	return EncodedEntry{LSN: e.LSN, Epoch: e.Epoch, Kind: kind, Body: body}, nil
 }
 
-// Decode admits a standalone record. Its log owns continuity and tree membership.
+// Decode checks the record but not its place in a log; see [Entry.ValidateFor].
 func (e EncodedEntry) Decode() (Entry, error) {
 	if e.LSN == 0 {
 		return Entry{}, ErrInvalidLog

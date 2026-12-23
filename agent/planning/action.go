@@ -11,21 +11,17 @@ import (
 
 const defaultActionCost = 1
 
-// CostFunc must be pure, deterministic, concurrency-safe, and bounded. A Planner
-// cannot interrupt a callback that does not return. Invalid costs fail the search.
+// CostFunc returns the cost of performing an Action in source: a finite number,
+// zero or more. It keeps the rules for Step callbacks of
+// [github.com/Tangerg/scope/agent].
 type CostFunc func(source WorldState) (float64, error)
 
-// FixedCost defers validation until an Action evaluates the cost so fixed and
-// dynamic costs share one error contract.
 func FixedCost(value float64) CostFunc {
 	return func(WorldState) (float64, error) { return value, nil }
 }
 
-// ActionConfig contains one Action's complete predictive planning semantics.
-// External execution is deliberately absent and is bound separately by a
-// managed Planning definition.
 type ActionConfig struct {
-	// Name is the stable lower-case qualified Action identity.
+	// Name is a [run.QualifiedName].
 	Name string
 
 	Description string
@@ -34,12 +30,12 @@ type ActionConfig struct {
 
 	Effects []Condition
 
-	// Cost computes the non-negative search edge cost. Nil defaults to 1.
+	// Cost may be nil, which costs 1.
 	Cost CostFunc
 }
 
-// Action is an immutable predictive operation used only by Planners. It does
-// not execute I/O and is not a model Tool.
+// Action describes when a step of a plan applies and what it is predicted to
+// change. An [ActionBinding] names the Program that performs it.
 type Action struct {
 	name          string
 	description   string
@@ -84,19 +80,18 @@ func (a Action) Name() string { return a.name }
 
 func (a Action) Description() string { return a.description }
 
-// Preconditions yields each requirement in key order.
+// Preconditions yields the preconditions in key order.
 func (a Action) Preconditions() iter.Seq[Condition] { return slices.Values(a.preconditions) }
 
-// Effects yields each prediction in key order.
+// Effects yields the predicted effects in key order.
 func (a Action) Effects() iter.Seq[Condition] { return slices.Values(a.effects) }
 
 func (a Action) Applicable(state WorldState) bool {
 	return a.Valid() && state.Satisfies(a.preconditions...)
 }
 
-// Cost evaluates the Action's predicted edge cost against source. Panics,
-// errors, negative values, and non-finite values are returned as
-// ErrInvalidActionCost.
+// Cost returns the cost of a in source. A panic, an error, or an invalid cost
+// of the CostFunc is ErrInvalidActionCost.
 func (a Action) Cost(source WorldState) (cost float64, err error) {
 	if !a.Valid() {
 		return 0, fmt.Errorf("%w: invalid Action", ErrInvalidActionCost)
@@ -118,9 +113,8 @@ func (a Action) Cost(source WorldState) (cost float64, err error) {
 	return cost, nil
 }
 
-// Predict returns the successor of an applicable Action. If its preconditions
-// do not hold or the Action is invalid, it returns the source and false.
-// Only a Sensor observes the effects of external execution.
+// Predict returns source with the effects of a. If a does not apply to source,
+// it returns source and false.
 func (a Action) Predict(source WorldState) (WorldState, bool) {
 	if !a.Applicable(source) {
 		return source, false

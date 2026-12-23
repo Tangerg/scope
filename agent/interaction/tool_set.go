@@ -12,8 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// ToolEntry offers the model either a Tool or a Delegate, with an
-// interaction-specific loading policy.
+// ToolEntry offers the model either a Tool or a Delegate.
 type ToolEntry struct {
 	Tool     tool.Tool
 	Delegate Delegate
@@ -21,28 +20,27 @@ type ToolEntry struct {
 }
 
 type ToolSetConfig struct {
-	// Revision identifies the concurrency policies of the Tools, the only Tool
-	// declarations Steps run. It is required exactly when a Tool declares one.
+	// Revision names the concurrency policies of the Tools. It is required
+	// exactly when a Tool has one.
 	Revision string
-	// Entries are everything the model may call, in the order it reads them.
-	// Tools are bound as given; decorate them with tool.Wrap first. Declarations
-	// are read through tool.As, so they survive decoration.
+	// Entries are in the order the model reads them. Declarations such as
+	// [ConcurrentTool] are read through tool.As, so they survive decoration.
 	Entries []ToolEntry
-	// Discovery optionally exposes a search of this ToolSet's deferred entries.
+	// Discovery lets the model find deferred entries.
 	Discovery DiscoveryConfig
-	// RequiredCapabilities are the grants every Effect of a Tool requires. A
-	// Delegate's child holds the Capabilities of its own binding.
+	// RequiredCapabilities are required by every call of a Tool. A Delegate's
+	// child has the capabilities of its own binding.
 	RequiredCapabilities run.CapabilitySet
-	// MaxConcurrentCalls bounds the active calls of Tools declared safe to
-	// overlap. Zero means one; a Tool without a declaration executes alone.
+	// MaxConcurrentCalls bounds the active calls of [ConcurrentTool] Tools.
+	// Zero means one.
 	MaxConcurrentCalls int
-	// MaxConcurrentDelegates bounds the active delegated children. Its zero
-	// value is unlimited; a finite zero is rejected.
+	// MaxConcurrentDelegates bounds the active children. The zero value is
+	// unlimited, and a limit of zero is an error.
 	MaxConcurrentDelegates run.Quota
 }
 
-// ToolSet freezes what the model may call and the policy that admits,
-// schedules and executes those calls. The zero ToolSet offers nothing.
+// ToolSet is an immutable set of Tools and Delegates. The zero ToolSet has
+// none.
 type ToolSet struct {
 	bindings *toolBindings
 	revision string
@@ -110,7 +108,6 @@ func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 	return ToolSet{bindings: bindings, revision: config.Revision}, nil
 }
 
-// Valid rejects the zero ToolSet, which binds no entry.
 func (t ToolSet) Valid() bool { return t.bindings != nil }
 
 func (t ToolSet) configuration() toolConfiguration {

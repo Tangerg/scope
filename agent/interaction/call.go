@@ -5,8 +5,8 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// ModelCall is one model call a history committed. Request is what the model
-// was sent; Settlement is the last outcome, or nil while the call has none.
+// ModelCall is one model call of a history. Request is what the Interaction
+// sent. Settlement is the last outcome, or nil while there is none.
 type ModelCall struct {
 	EffectID run.EffectID `json:"effect_id"`
 	ModelCallIntent
@@ -22,10 +22,10 @@ func (m ModelCall) Clone() ModelCall {
 	return m
 }
 
-// ToolCall is one Tool Effect a history committed: the original dispatch of a
-// proposed call, or one continuation of it. Settlement is the last outcome, or
-// nil while the Effect has none. A call to a Delegate starts a child instead;
-// see [HistoryProjection.DelegateAttributions].
+// ToolCall is one tool Effect of a history: the dispatch of a proposed call or
+// a continuation of it. Settlement is the last outcome, or nil while there is
+// none. A call to a Delegate starts a child instead; see
+// [HistoryProjection.DelegateAttributions].
 type ToolCall struct {
 	EffectID run.EffectID `json:"effect_id"`
 	ToolCallIntent
@@ -39,8 +39,7 @@ func (t ToolCall) Clone() ToolCall {
 	return t
 }
 
-// Outcome is the committed classification of the call, or ToolOutcomeInvalid
-// while it has no settlement.
+// Outcome returns the outcome of Settlement, or ToolOutcomeInvalid without one.
 func (t ToolCall) Outcome() ToolOutcome {
 	if t.Settlement == nil {
 		return ToolOutcomeInvalid

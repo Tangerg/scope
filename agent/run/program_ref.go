@@ -11,8 +11,7 @@ import (
 
 var ErrInvalidProgramRef = errors.New("run: invalid program reference")
 
-// ProgramRef identifies a frozen declaration across executions and recovery.
-// Its digest is derived from the same declaration written to the log.
+// ProgramRef identifies a Program by the digest of its declaration.
 type ProgramRef struct {
 	declaration programDeclaration
 	digest      Digest

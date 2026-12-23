@@ -6,56 +6,44 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Config describes one Interaction. Cumulative quotas default to unlimited;
-// the Host retains cancellation and capacity controls.
 type Config struct {
 	Name        string
 	Description string
 	Model       ModelSource
-	// MaxModelCalls bounds model Effects in one Interaction. Its zero value is
-	// unlimited; a finite zero is rejected because an Interaction needs a model call.
+	// MaxModelCalls bounds the model calls of one Interaction. The zero value
+	// is unlimited, and a limit of zero is an error.
 	MaxModelCalls run.Quota
-	// MaxResponseBytes bounds each prepared-context and model-result
-	// settlement. Zero uses the runtime payload limit; a limit below the
-	// smallest complete model response is rejected.
+	// MaxResponseBytes bounds the encoded result of each model call and context
+	// preparation. Zero selects run.MaxPayloadBytes, and a limit that cannot
+	// hold the smallest response is an error.
 	MaxResponseBytes int
-	// Tools is everything the model may call, Tools and Delegates alike.
+	// Tools are the Tools and Delegates the model may call.
 	Tools ToolSet
-	// ContextPolicy optionally rewrites the retained context before each model
-	// call. Nil keeps WorkingContext unchanged.
-	ContextPolicy ContextPolicy
-	// ContextPreparer, when set, prepares the model context as an external
-	// Effect before each model call PreparationTrigger selects.
+	// A nil ContextPolicy leaves the context unchanged.
+	ContextPolicy   ContextPolicy
 	ContextPreparer ContextPreparer
 	// PreparationTrigger requires a ContextPreparer. Nil selects every call.
 	PreparationTrigger PreparationTrigger
-	// Output optionally fixes a typed format. It requires a finite MaxModelCalls
-	// and a Revision covering the decoder. Input and PreparedContext.Request
-	// must then leave Options.OutputFormat unset.
+	// Output sets a typed output format. It requires a finite MaxModelCalls,
+	// and Input and PreparedContext.Request must then leave
+	// Options.OutputFormat unset.
 	Output OutputContract
-	// CompletionValidator optionally verifies a proposed final semantic output
-	// against the current WorkingContext and accumulated typed Delegate
-	// Artifacts. It runs only after Output accepts the completion. Without one,
-	// no Delegate Artifact is retained beyond the round that produced it.
+	// CompletionValidator runs only on a completion that Output accepts.
 	CompletionValidator CompletionValidator
-	// Revision identifies the Step-side callbacks the Interaction runs and
-	// replays: the Output decoder, ContextPolicy, PreparationTrigger and
-	// CompletionValidator. It is required exactly when one of them is set.
-	// Declarative configuration is digested automatically, the ToolSet carries
-	// its own Revision, and Effect-side collaborators, such as the model, the
-	// ContextPreparer, Tool execution and middleware, do not affect replay.
+	// Revision names the Step callbacks: the decoder of Output, ContextPolicy,
+	// PreparationTrigger, and CompletionValidator. It is required exactly when
+	// one of them is set. Tools has a Revision of its own.
 	Revision string
 }
 
-// ValidateProgram returns run.ErrInvalidProgram unless Compile bound program.
-// Another strategy can share Input and Output without recording a conversation.
+// ValidateProgram returns run.ErrInvalidProgram unless program came from
+// [Compile]. Other Programs can have the same input and output types.
 func ValidateProgram(program run.Program[Input, Output]) error {
 	_, err := definitionOf(program)
 	return err
 }
 
-// Compile freezes the real model loop, binds its child programs and checks its
-// Go input/output against the same schemas used at dispatch and recovery.
+// Compile returns the Program that runs the model and tool loop of config.
 func Compile(build run.Build, config Config) (run.Program[Input, Output], error) {
 	var zero run.Program[Input, Output]
 	callbacks := config.Output.format != nil || config.ContextPolicy != nil || config.PreparationTrigger != nil || config.CompletionValidator != nil

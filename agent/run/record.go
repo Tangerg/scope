@@ -16,8 +16,8 @@ func recordedNow() time.Time { return recordedTime(time.Now()) }
 
 func recordedTime(at time.Time) time.Time { return at.UTC().Round(0) }
 
-// RecordKind is the storage discriminator of a Record; a Store persists it
-// beside the encoded body so DecodeRecord can restore the exact variant.
+// RecordKind names the type of a Record. A Store keeps it beside the encoded
+// body for [DecodeRecord].
 type RecordKind string
 
 const (
@@ -34,16 +34,15 @@ const (
 	RecordKindExecutionFailed  RecordKind = "execution_failed"
 )
 
-// Record is the closed set of facts a tree's log holds. Only this package
-// implements it, so a Store can rely on EncodeRecord and DecodeRecord alone.
+// Record is one fact in the log of a tree. Its types are those of this package,
+// one for each RecordKind.
 type Record interface {
 	recordKind() RecordKind
 	process() ProcessID
 	valid() bool
 }
 
-// Started declares the root of a log. A checkpoint also retains this
-// materialized declaration for each child it must resume.
+// Started starts the root of a tree. In a Checkpoint it describes any process.
 type Started struct {
 	Process      ProcessID     `json:"process"`
 	Program      ProgramRef    `json:"program"`
@@ -75,8 +74,8 @@ func (s Started) validDeclaration() bool {
 	return s.Process.Valid() && s.Limits == (TreeLimits{}) && (s.Deadline.IsZero() || s.Deadline.After(s.At))
 }
 
-// IntentDigest is derived from the accepted declaration. Persisting a separately
-// writable digest would let a stale cache accept a conflicting idempotent Start.
+// IntentDigest is the digest of everything a [StartRequest] asks for. Two
+// requests with one StartID agree if their digests do.
 func (s Started) IntentDigest() (Digest, error) {
 	if err := validateRecord(s); err != nil {
 		return Digest{}, err
@@ -93,11 +92,8 @@ type startIntent struct {
 	Deadline     time.Time
 }
 
-// Spawned starts a child and settles its parent's start Effect. The path
-// identifies the parent and child key. Position selects the exact declaration
-// that owns the input and grant. The Program identifies the child to observers
-// reading from this position. The parent receives the child's Exit, not a
-// message for this record.
+// Spawned starts a child. Process names the parent and the ChildKey, and
+// Position the Effect of the parent that holds the input and the grants.
 type Spawned struct {
 	Process  ProcessID      `json:"process"`
 	Program  ProgramRef     `json:"program"`
@@ -109,12 +105,11 @@ func (Spawned) recordKind() RecordKind { return RecordKindSpawned }
 func (s Spawned) process() ProcessID   { return s.Process }
 func (s Spawned) valid() bool          { return s.EffectID().Valid() && s.Program.Valid() && !s.At.IsZero() }
 
-// EffectID names the parent's Effect that started the child.
+// EffectID returns the Effect of the parent that started the child.
 func (s Spawned) EffectID() EffectID { return s.Process.parentEffect(s.Position) }
 
-// ChildCanceled acknowledges the parent's cancellation of a direct child.
-// The named Effect supplies the reason. An already exited child keeps its
-// outcome, but still acknowledges the request.
+// ChildCanceled settles the Effect with which a parent canceled a child. A
+// child that had exited keeps its outcome.
 type ChildCanceled struct {
 	Process  ProcessID      `json:"process"`
 	Position EffectPosition `json:"position"`
@@ -125,18 +120,16 @@ func (ChildCanceled) recordKind() RecordKind { return RecordKindChildCanceled }
 func (c ChildCanceled) process() ProcessID   { return c.Process }
 func (c ChildCanceled) valid() bool          { return c.EffectID().Valid() && !c.At.IsZero() }
 
-// EffectID names the parent's Effect that canceled the child.
+// EffectID returns the Effect of the parent that canceled the child.
 func (c ChildCanceled) EffectID() EffectID { return c.Process.parentEffect(c.Position) }
 
-// EffectSettled projects the success delivered to the parent's inbox.
+// EffectSettled returns the settlement the parent receives.
 func (c ChildCanceled) EffectSettled() EffectSettled {
 	return EffectSettled{ID: c.EffectID(), Outcome: appliedSettlement(), At: c.At}
 }
 
-// Activated advances the log to the next Epoch and names the writer that holds
-// it. The resulting epoch is an entry coordinate, never a second input supplied
-// by the writer. Every activation carries its own Writer, so a Store can tell a
-// writer that retries its activation from another that races it.
+// Activated starts the next Epoch. Every activation has a Writer of its own, so
+// a Store can tell its retry from the activation of another writer.
 type Activated struct {
 	Writer string `json:"writer"`
 }
@@ -157,12 +150,10 @@ func (SignalAdmitted) recordKind() RecordKind { return RecordKindSignalAdmitted 
 func (s SignalAdmitted) process() ProcessID   { return s.Process }
 func (s SignalAdmitted) valid() bool          { return s.Process.Valid() && s.Signal.Valid() && !s.At.IsZero() }
 
-// Stepped commits one Step. Its Transition is the only encoding of the
-// Effects the Step declared: committing it is the intent to perform them, and
-// it is appended before any of them is dispatched. The other fields recreate the
-// Turn it was given: Messages and Signals count what its Inbox held, and
-// Terminating reports whether it carried the Termination the process had been
-// asked for.
+// Stepped commits the Transition of one Step, before any Effect it declares is
+// dispatched. The other fields restore the Turn: Messages and Signals count
+// what its Inbox held, and Terminating reports whether it had a
+// RequestedTermination.
 type Stepped struct {
 	Process     ProcessID  `json:"process"`
 	Step        uint64     `json:"step"`
@@ -195,7 +186,7 @@ func (s Stepped) conform(program Descriptor) (Stepped, error) {
 	return s, nil
 }
 
-// Intents yields declared Effects in order under their committed identities.
+// Intents yields the Effects the Step declared, in order.
 func (s Stepped) Intents() iter.Seq[EffectIntent] {
 	return func(yield func(EffectIntent) bool) {
 		turn := Turn{Process: s.Process, Step: s.Step}
@@ -207,8 +198,7 @@ func (s Stepped) Intents() iter.Seq[EffectIntent] {
 	}
 }
 
-// EffectIntent is an Effect a committed Step declared, under its identity. It
-// is derived from Stepped and is never a log record of its own.
+// EffectIntent is an Effect with its ID.
 type EffectIntent struct {
 	ID     EffectID `json:"id"`
 	Effect Effect   `json:"effect"`
@@ -253,10 +243,10 @@ func (e ExecutionFailed) valid() bool {
 	return e.Process.Valid() && e.Failure.Valid() && !e.At.IsZero()
 }
 
-// ControlKind names the command a Host gave a process. The Runtime gives two
-// itself: a deadline when the Deadline or Timeout a process was started with or
-// the context of [Runtime.Run] expires, and an expiry when a process outlives
-// its TerminationGrace.
+// ControlKind is a command a Host gives a process. Two come from the Runtime: a
+// deadline when the Deadline or Timeout of a process or the context of
+// [Runtime.Run] expires, and an expiry when a process outlives its
+// TerminationGrace.
 type ControlKind string
 
 const (
@@ -289,8 +279,8 @@ func (c ControlKind) admits(reason, correlationID string) bool {
 	return c.Valid() && ValidTerminationReason(reason)
 }
 
-// ControlRequested records a Host command. Requests made by a parent
-// originate in its Step and take effect through ChildCanceled.
+// ControlRequested gives a process a command. A parent cancels its child with a
+// [ChildCanceled] instead.
 type ControlRequested struct {
 	Process       ProcessID   `json:"process"`
 	Kind          ControlKind `json:"kind"`

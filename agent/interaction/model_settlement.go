@@ -10,8 +10,8 @@ import (
 	"github.com/Tangerg/scope/core/metering"
 )
 
-// ModelOutcome belongs to the complete model invocation, including middleware.
-// ModelOutcomeFailed says nothing about token use.
+// ModelOutcome is the outcome of a model call, including its middleware. A
+// failed call may still have used tokens.
 type ModelOutcome string
 
 const (
@@ -33,8 +33,8 @@ func (m ModelOutcome) Valid() bool {
 
 func (m ModelOutcome) String() string { return enum.String(m) }
 
-// DecodeModelSettlement projects a committed model outcome, including an
-// interruption that supplied no dispatcher evidence.
+// DecodeModelSettlement decodes the outcome of a model call Effect, including
+// one recorded for an interrupted call.
 func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 	model, err := operationModelCall.read(outcome)
 	if err != nil {
@@ -43,11 +43,10 @@ func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 	return model.modelSettlement(), nil
 }
 
-// ModelSettlement is a detached projection of the committed Effect settlement.
-// Response retains generation even when postprocessing failed or is uncertain;
-// its presence cannot prove middleware success. Only ModelOutcomeNotExecuted
-// establishes that no provider work ran. Receipts are the auxiliary calls of
-// this attempt.
+// ModelSettlement is the outcome of a model call. A failed or unknown call may
+// have a Response, because middleware can fail after the model has answered.
+// Only ModelOutcomeNotExecuted means that the model did not run. Receipts are
+// the auxiliary usage of this attempt.
 type ModelSettlement struct {
 	Outcome    ModelOutcome       `json:"outcome"`
 	Response   *chat.Response     `json:"response,omitzero"`

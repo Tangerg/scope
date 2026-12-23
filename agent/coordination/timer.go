@@ -15,10 +15,10 @@ const timerStateKind = "coordination.timer"
 type TimerConfig[T any] struct {
 	Name        string
 	Description string
-	// Until returns the instant to wait for, given when the timer started and the
-	// value it holds. The timer calls it once, in its first Step, so it must be
-	// bounded, deterministic and side-effect-free. An instant that has passed ends
-	// the wait at once, and the zero one is an error.
+	// Until returns the instant to wait for, given when the timer started and
+	// the value it holds. It is called once, in the first Step, and keeps the
+	// rules for Step callbacks of [github.com/Tangerg/scope/agent]. An instant
+	// that has passed ends the wait at once, and a zero one is an error.
 	Until func(started time.Time, value T) time.Time
 	// Revision identifies Until.
 	Revision string

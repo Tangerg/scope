@@ -5,91 +5,82 @@ import (
 	"time"
 )
 
-// Definition and Execution perform no external I/O. Their inputs contain every
-// fact needed to replay a Step, including the time, so any other clock,
-// randomness and Host context values must not influence a transition. Each
-// restored transition is checked against its log.
-// The Runtime calls Start only with input that satisfies the Descriptor's input
-// schema, so Start validates only what that schema cannot express. Until its
-// first Step commits, a process is nothing but that input: recovery starts it
-// again and calls Restore only for a process that has progress to resume.
+// Definition starts and restores the Executions of a Program. Its methods and
+// those of Execution do no I/O and depend only on their arguments: not on
+// another clock, on randomness, or on values of the context. Recovery runs
+// Steps again and compares each Transition with the log.
+//
+// Start receives only input that satisfies the Descriptor's input schema.
+// Recovery calls Start again for a process without a committed Step and Restore
+// for any other.
 type Definition interface {
-	// Descriptor supplies the contract at bind time. The resulting Program owns it.
+	// Descriptor is called once, by [Build.Bind].
 	Descriptor() Descriptor
 	Start(input Payload) (Execution, error)
 	Restore(ctx context.Context, point RestorePoint) (Execution, error)
 }
 
-// RestorePoint joins Strategy state to the facts the log already owns: the
-// process that is restored and the Input it started with, which Start has
-// admitted. State is what Snapshot returned after a committed Step of the same
-// Program, so Restore decodes it and rebuilds what follows from it.
+// RestorePoint is where Restore resumes a process. State is the last Snapshot
+// of an Execution of the same Program.
 type RestorePoint struct {
 	Process ProcessID
 	Input   Payload
 	State   ExecutionState
 }
 
-// ResolutionValidator checks a definite outcome that replaces an Unknown
-// against the original dispatcher Effect and its last unknown result.
-// The Runtime checks both host and redispatched resolutions before committing
-// them. operand is the value an [OperandSource] gave the Effect, or nil once its
-// process has terminated.
-// Validation must be bounded and free of I/O and side effects.
+// ResolutionValidator is a Definition that can reject the definite outcome of
+// an Unknown Effect, whether a Host or another dispatch supplies it. Unknown is
+// the last Unknown outcome. Operand is what an [OperandSource] gave the Effect,
+// or nil if the process has ended. The method is bounded and has no side
+// effects.
 type ResolutionValidator interface {
 	ValidateResolution(effect Effect, operand any, unknown, resolution Settlement) error
 }
 
-// OperandSource lets an Execution hand its Dispatcher the input it already
-// holds, so the Effect payload can record only what changed. The Runtime asks
-// once per dispatcher Effect, after the Step that declares it and after Restore,
-// and never while a Step runs. The value stays in this process: it is neither
-// recorded nor compared, so it must be immutable and follow from the state.
-// An Effect that may repeat must have its operand after Restore as well, and an
-// Execution that wraps another must forward this method.
+// OperandSource is an Execution that passes values to its Dispatcher without
+// recording them. The Runtime asks for the Operand of each dispatcher Effect
+// after the Step that declares it and after Restore, never during a Step. The
+// value is immutable and follows from the state of the Execution, also after
+// Restore for an Effect that may be dispatched again. An Execution that wraps
+// another forwards Operand.
 type OperandSource interface {
 	Operand(effect EffectID) any
 }
 
-// Execution is single-use past a failure: once Step or Snapshot returns an
-// error, or Step returns a Transition the Runtime rejects, the Runtime ends the
-// Process and never calls either on that Execution again. Step may therefore
-// mutate its state before it fails; it needs no rollback. A Complete, Fail or
-// Terminate Transition is likewise the Execution's last: its state is never stepped,
-// snapshotted or restored again, so an Execution records no finished phase.
-// Snapshot follows a committed Step, so it records no unstarted phase either.
+// Execution is the state of one process between Steps. The Runtime makes one
+// call at a time. After an error, a Transition the Runtime rejects, or one that
+// ends the process, it makes no further call, so a failed Step need not undo
+// its changes. Snapshot is called only after a committed Step.
 type Execution interface {
 	Step(ctx context.Context, turn Turn) (Transition, error)
 	Snapshot() (ExecutionState, error)
 }
 
-// Turn is what the Runtime delivers to one Step. A delivered Turn is Valid:
-// its Signals were admitted and everything else was committed, so
-// a Step checks only that each message answers something it awaits.
+// Turn is the input of one Step. Its Signals satisfy the Descriptor's signal
+// schema and everything else in it is committed, so a Step checks only that
+// each message answers something it awaits.
 type Turn struct {
 	Process ProcessID
 	Step    uint64
-	// At is when the Step started and the only clock it may read. It follows the
-	// writer's wall clock, so a clock change or another writer can move it back.
+	// At is when the Step started, by the wall clock of the writer. It can be
+	// earlier than that of the previous Turn.
 	At    time.Time
 	Inbox Inbox
-	// RequestedTermination is what the process has been asked to end with. It
-	// stays zero unless the Program declares a TerminationGrace, and once set it
-	// is in every later Turn. The process may still declare Effects, start
-	// children and yield. It ends itself with [Terminate], or with [Complete] or
-	// [Fail] when it has an outcome of its own. Until then its children run on:
-	// it alone cancels them.
+	// RequestedTermination is what the process has been asked to end with. Only
+	// a Program with a TerminationGrace receives it, and then in every later
+	// Turn. The process may still declare Effects, start children, and yield.
+	// Its children run until it cancels them. It ends with [Terminate], or with
+	// [Complete] or [Fail] if it has an outcome of its own.
 	RequestedTermination Termination
 }
 
-// EffectID is the identity the Runtime gives the Effect at index in the
-// Transition this Step returns. A Step that records an Effect's identity in
-// its state names it here before the Runtime commits it.
+// EffectID returns the ID of the Effect at index in the Transition this Step
+// returns.
 func (t Turn) EffectID(index uint32) EffectID {
 	return EffectID{Process: t.Process, Step: t.Step, Index: index}
 }
 
-// NextEffectID is the identity of the Effect a Step appends after effects.
+// NextEffectID returns the ID of the Effect a Step appends to effects.
 func (t Turn) NextEffectID(effects []Effect) EffectID {
 	return t.EffectID(uint32(len(effects)))
 }

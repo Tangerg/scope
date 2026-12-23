@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/metering"
 )
 
-// UsageEntry attributes one usage receipt to the Effect that first reported it.
+// UsageEntry is a usage receipt and the Effect that first reported it.
 type UsageEntry struct {
 	EffectID run.EffectID     `json:"effect_id"`
 	Receipt  metering.Receipt `json:"receipt"`
@@ -63,8 +63,8 @@ func validateReceiptOrder(receipts []metering.Receipt) error {
 	return nil
 }
 
-// DecodePreparationReceipts returns the usage recorded during one attempt
-// to prepare context, even when the preparation itself did not succeed.
+// DecodePreparationReceipts returns the usage of one context preparation,
+// whatever its outcome.
 func DecodePreparationReceipts(outcome run.Settlement) ([]metering.Receipt, error) {
 	preparation, err := operationPrepare.read(outcome)
 	return preparation.Receipts, err

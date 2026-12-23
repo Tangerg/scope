@@ -10,8 +10,8 @@ import (
 
 var ErrInvalidStatus = errors.New("run: invalid status")
 
-// Status is the complete common lifecycle state of a Process. Strategy-specific
-// conditions such as a Planning no-plan result do not add common statuses.
+// Status is the state of a process. A draining process has ended and waits for
+// its descendants to exit.
 type Status string
 
 const (
@@ -38,7 +38,7 @@ func (Status) JSONSchemaEnum() []string {
 		string(StatusCompleted), string(StatusFailed), string(StatusCanceled), string(StatusTimedOut), string(StatusKilled)}
 }
 
-// Terminal reports whether the Process may never transition again.
+// Terminal reports whether the process has exited.
 func (s Status) Terminal() bool {
 	switch s {
 	case StatusCompleted, StatusFailed, StatusCanceled, StatusTimedOut, StatusKilled:

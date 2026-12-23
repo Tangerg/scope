@@ -13,26 +13,23 @@ const (
 	adaptOutputStage = "output"
 )
 
-// AdaptConfig names an adapted Program and the authority its child receives.
-// Revision and Configuration identify the two mapping callbacks exactly as
-// [Config] does for any Transform.
+// AdaptConfig describes the adapted Program. Revision and Configuration
+// identify the two mappings, as in [Config].
 type AdaptConfig struct {
 	Name          string
 	Description   string
 	Revision      string
 	Configuration any
 
-	// Timeout bounds the child as [run.ChildBinding] describes.
-	Timeout time.Duration
-	// Budget is permanently allocated from the parent when the child starts.
+	// Timeout, Budget, and Capabilities are those of the child's
+	// [run.ChildBinding].
+	Timeout      time.Duration
 	Budget       run.Budget
 	Capabilities run.CapabilitySet
 }
 
-// Adapt fits child to another role's ports: input maps I to the child's input,
-// output maps the child's output to O. The result is an ordinary Workflow of
-// one Transform, one Call, and one Transform, so it adds no execution
-// semantics of its own.
+// Adapt gives child another input and output. The new Program maps its input
+// with input, runs child, and maps the result with output.
 func Adapt[I, A, B, O any](
 	build run.Build,
 	config AdaptConfig,

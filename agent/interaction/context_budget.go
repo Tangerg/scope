@@ -12,13 +12,13 @@ import (
 
 type BudgetedPreparerConfig struct {
 	Budget chat.RequestBudget
-	// Reducer prepares a replacement when the full request exceeds its budget.
+	// Reducer prepares a replacement for a request over Budget. Without a
+	// Reducer, such a request fails the preparation.
 	Reducer ContextPreparer
 }
 
-// BudgetedPreparer holds every request it prepares to a budget and asks its
-// optional Reducer only about one that exceeds it. A replacement is counted
-// again, as the request it sends.
+// BudgetedPreparer keeps every request within a budget. It leaves a request
+// that fits unchanged and fails a replacement that does not.
 type BudgetedPreparer struct{ config BudgetedPreparerConfig }
 
 var _ ContextPreparer = (*BudgetedPreparer)(nil)

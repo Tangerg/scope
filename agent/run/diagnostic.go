@@ -15,8 +15,8 @@ func validBoundedText(text string, limit int) bool {
 	return text != "" && len(text) <= limit && utf8.ValidString(text) && strings.TrimSpace(text) == text
 }
 
-// NormalizeDiagnostic makes arbitrary external text non-empty, trimmed UTF-8
-// within MaxDiagnosticBytes. Callers remain responsible for excluding secrets.
+// NormalizeDiagnostic turns any text into non-empty, trimmed UTF-8 within
+// MaxDiagnosticBytes. It does not remove secrets.
 func NormalizeDiagnostic(message string) string {
 	message = strings.TrimSpace(strings.ToValidUTF8(message, "\ufffd"))
 	if len(message) > MaxDiagnosticBytes {

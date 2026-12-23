@@ -8,23 +8,22 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// SwitchSelector returns the ID of the Branch to run for the current value.
-// Like TransformFunc it runs inside the replayed Step, so it must be bounded,
-// deterministic and side-effect-free, and it takes no context.
+// SwitchSelector returns the ID of the Branch to run. It keeps the rules for
+// Step callbacks of [github.com/Tangerg/scope/agent].
 type SwitchSelector[I any] func(input I) (branchID string, err error)
 
 type SwitchConfig[I any] struct {
-	// ID is unique within the Workflow and remains stable across restoration.
 	ID string
 
 	Select SwitchSelector[I]
 
-	// Branches is a non-empty list in stable declaration order.
+	// Branches take an I and have the same output schema. At least one is
+	// required.
 	Branches []Branch
 }
 
-// Switch constructs the Stage that runs the one Branch its selector names.
-// Every Branch must accept I and produce one exactly matching output schema.
+// Switch returns the Stage that runs the Branch its selector names on the
+// current value.
 func Switch[I any](config SwitchConfig[I]) (Stage, error) {
 	if !run.QualifiedName(config.ID).Valid() || config.Select == nil || len(config.Branches) == 0 || !config.Branches[0].Child.Valid() {
 		return Stage{}, fmt.Errorf("%w: switch %q requires a qualified ID, a Select function and bound Branches", ErrInvalidStage, config.ID)

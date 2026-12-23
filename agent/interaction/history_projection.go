@@ -13,10 +13,9 @@ import (
 	"github.com/Tangerg/scope/core/metering"
 )
 
-// HistoryProjection is a concurrent, read-only view of what the Interactions
-// of one history committed: the conversation of each, every model and tool
-// call with its outcome, the delegated children and the reported usage. It
-// retains no execution or acknowledgment authority.
+// HistoryProjection holds what the Interactions of one log committed: their
+// conversations, model and tool calls with outcomes, delegated children, and
+// usage. It is immutable and safe for concurrent use.
 type HistoryProjection struct {
 	conversations map[run.ProcessID]*conversation
 	models        []*recordedModelCall
@@ -27,11 +26,9 @@ type HistoryProjection struct {
 	reported      []UsageEntry
 }
 
-// ProjectHistory reads the complete history of one tree and projects the
-// processes that run the given Interaction Programs. A dispatch records only
-// what the log does not hold yet, so this needs the history from its Start.
-// It reads committed facts and never judges them: [run.Runtime.VerifyRecovery]
-// proves that a Program wrote a log.
+// ProjectHistory reads the processes of log that run one of interactions. The
+// log must be complete from its first record. ProjectHistory does not check
+// that these Programs wrote it; [run.Runtime.VerifyRecovery] does.
 func ProjectHistory(log run.Log, interactions ...run.ProgramRef) (*HistoryProjection, error) {
 	if !log.Complete() {
 		return nil, fmt.Errorf("%w: a projection requires the complete history", ErrInvalidProtocol)
@@ -52,32 +49,30 @@ func ProjectHistory(log run.Log, interactions ...run.ProgramRef) (*HistoryProjec
 }
 
 // Conversation returns the messages process added to its Input, in the order
-// its history commits them: responses, tool results, corrections and steering.
-// It is what happened rather than what a model call was sent, so context
-// policies and preparations leave it alone. The Step that consumes a steer adds
-// its messages, even when no model call follows; a steer the process never
-// consumed is not part of the conversation. A call without a result is
-// answered by an error that says whether it started, so the messages complete
-// every exchange at any point of the history, however the process ended.
+// the log commits them: responses, tool results, corrections, and steering. It
+// does not show what a context policy or preparation changed for a model call,
+// nor steering that the process never consumed. A call without a result is
+// answered by an error that says whether the call started, so every tool
+// exchange is complete.
 func (h *HistoryProjection) Conversation(process run.ProcessID) []chat.Message {
 	return h.conversations[process].messages()
 }
 
-// ModelCalls returns every model call in the order the history commits them.
-// The calls of one projection share their values; clone one before changing it.
+// ModelCalls returns every model call in the order of the log. The calls share
+// their values with h; clone one before changing it.
 func (h *HistoryProjection) ModelCalls() []ModelCall {
 	return lo.Map(h.models, func(call *recordedModelCall, _ int) ModelCall { return call.ModelCall })
 }
 
-// ToolCalls returns every Tool Effect in the order the history commits them.
-// The calls of one projection share their values; clone one before changing it.
+// ToolCalls returns every tool Effect in the order of the log. The calls share
+// their values with h; clone one before changing it.
 func (h *HistoryProjection) ToolCalls() []ToolCall { return lo.FromSlicePtr(h.tools) }
 
-// UsageEntries returns the usage the history proves, ordered by Effect and
-// receipt identity: each auxiliary receipt once, however many attempts
-// reported it, and one generation for every settled model call that may have
-// run. A generation keeps the counts an unknown outcome observed when its
-// resolution reports none. Evidence that contradicts itself is an error.
+// UsageEntries returns the recorded usage, ordered by Effect and receipt ID:
+// each auxiliary receipt once, however many attempts reported it, and one
+// receipt for every settled model call that may have run. If the resolution of
+// an Unknown call reports no counts, its receipt keeps those observed before.
+// Receipts that contradict each other are an error.
 func (h *HistoryProjection) UsageEntries() ([]UsageEntry, error) {
 	reported := slices.Clone(h.reported)
 	for _, call := range h.models {
@@ -107,7 +102,7 @@ func (h *HistoryProjection) UsageEntries() ([]UsageEntry, error) {
 }
 
 // SettledResults returns the rounds with at least one settled call, in the
-// order the history commits their proposals.
+// order of the log.
 func (h *HistoryProjection) SettledResults() []RoundResults {
 	var results []RoundResults
 	for _, round := range h.rounds {
@@ -118,14 +113,14 @@ func (h *HistoryProjection) SettledResults() []RoundResults {
 	return results
 }
 
-// DelegateAttributions returns the started delegate children and the proposed
-// calls that own them.
+// DelegateAttributions returns the proposed call of every delegated child that
+// started.
 func (h *HistoryProjection) DelegateAttributions() []DelegateAttribution {
 	return slices.Clone(h.delegates)
 }
 
-// ToolAttribution returns the model call proposal a committed Tool Effect or
-// a continuation of it executes.
+// ToolAttribution returns the proposed call that effect runs or continues. It
+// returns false when effect is not a tool Effect of h.
 func (h *HistoryProjection) ToolAttribution(effect run.EffectID) (ToolAttribution, bool) {
 	call, ok := h.calls[effect]
 	if !ok {

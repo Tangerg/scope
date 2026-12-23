@@ -8,9 +8,8 @@ import (
 	"github.com/Tangerg/scope/agent/internal/enum"
 )
 
-// Truth is the three-valued truth of one observed condition. TruthUnknown is
-// not a synonym for TruthFalse: it means the current WorldState establishes
-// neither known value. The zero value is invalid; callers must choose explicitly.
+// Truth is the truth of one condition. TruthUnknown means that the condition
+// was not observed, which is not TruthFalse. The zero value is invalid.
 type Truth string
 
 const (
@@ -19,8 +18,8 @@ const (
 	TruthTrue    Truth = "true"
 )
 
-// JSONSchemaEnum lists the known values. TruthUnknown is absence and is never
-// serialized.
+// JSONSchemaEnum omits TruthUnknown, which is never encoded: an unknown
+// condition is absent.
 func (Truth) JSONSchemaEnum() []string { return []string{string(TruthFalse), string(TruthTrue)} }
 
 func (t Truth) known() bool { return slices.Contains(t.JSONSchemaEnum(), string(t)) }

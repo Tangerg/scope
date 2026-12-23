@@ -13,15 +13,14 @@ type Mode string
 
 const (
 	ModeUndecided Mode = ""
-	// ModeContinue starts the next turn after control receipts, while tasks run.
+	// ModeContinue starts the next turn once the controls have their receipts,
+	// while tasks run.
 	ModeContinue Mode = "continue"
-	// ModeWait starts the next turn after at least one more task ends, whether it
-	// exits or its start is rejected.
+	// ModeWait starts the next turn once one more task has ended, or its start
+	// was rejected.
 	ModeWait Mode = "wait"
 )
 
-// JSONSchemaEnum lists the decided modes. A completing Decision omits the
-// member, so the undecided zero value never appears on the wire.
 func (Mode) JSONSchemaEnum() []string { return []string{string(ModeContinue), string(ModeWait)} }
 
 func (m Mode) decided() bool { return slices.Contains(m.JSONSchemaEnum(), string(m)) }
@@ -35,9 +34,8 @@ func (m Mode) String() string {
 	return enum.String(m)
 }
 
-// TaskRequest starts a new bounded execution of a configured worker. To follow
-// up on a completed task, choose a new Key and carry the previous result in
-// Input. Terminal Processes are immutable; continuation has a new lifecycle.
+// TaskRequest starts a worker. To follow up on a task that has ended, start
+// another one with a new Key and the earlier result in its Input.
 type TaskRequest struct {
 	Key    run.ChildKey `json:"key"`
 	Worker string       `json:"worker"`
@@ -58,8 +56,8 @@ func (t TaskRequest) spec(worker run.ChildBinding) (run.ChildSpec, error) {
 	return spec, nil
 }
 
-// Task shows how a request stands. Process is present while its child runs;
-// afterwards exactly one of Outcome and Rejection is.
+// Task is the state of a request. Process is set while the child runs, and then
+// exactly one of Outcome and Rejection.
 type Task struct {
 	Request   TaskRequest     `json:"request"`
 	Process   run.ProcessID   `json:"process,omitzero"`
@@ -67,29 +65,26 @@ type Task struct {
 	Rejection run.Failure     `json:"rejection,omitzero"`
 }
 
-// Control targets a task from an earlier decision. Exactly one of Signal and
-// CancelReason is present. Signal uses the recipient's own input contract and
-// caller-stable identity; cancellation is intent, not proof of resource release.
-// A task may exit, or its start be rejected, during the coordinator turn; the
-// runtime then decides the control's receipt without invalidating the decision.
+// Control sends a Signal to a task of an earlier Decision or cancels it;
+// exactly one of Signal and CancelReason is set. The task may end first, which
+// fails the Control but not the Decision.
 type Control struct {
 	Task         run.ChildKey `json:"task"`
 	Signal       run.Signal   `json:"signal,omitzero"`
 	CancelReason string       `json:"cancel_reason,omitempty"`
 }
 
-// ControlReceipt pairs a control with its settlement, which is absent until the
-// Runtime decides it.
+// ControlReceipt is a Control with its outcome. Result is absent until there is
+// one.
 type ControlReceipt struct {
 	Control Control        `json:"control"`
 	Result  run.Settlement `json:"result,omitzero"`
 }
 
-// Turn is the coordinator's complete portable input. Tasks are cumulative and
-// request ordered. Controls contains the previous decision's control receipts.
-// State is explicit working memory; a Decision replaces it in full. Workers
-// exposes the exact configured input/output contracts without execution grants.
-// Facts arriving while this turn runs are visible in the following turn.
+// Turn is the input of the coordinator. Tasks holds every task so far, in the
+// order they were requested, and Controls the receipts of the previous
+// Decision. State is what that Decision returned. Anything that happens during
+// this turn appears in the next one.
 type Turn struct {
 	Number   uint64           `json:"number"`
 	State    run.Payload      `json:"state"`
@@ -98,11 +93,10 @@ type Turn struct {
 	Controls []ControlReceipt `json:"controls"`
 }
 
-// Decision is the coordinator's output contract. The entire batch is validated
-// before any action is declared. A present Output completes the collaboration
-// and cancels unfinished descendants; it admits no Mode or actions. Otherwise
-// Mode chooses how the next turn starts. An explicit JSON null is a present
-// Output. Input and Output retain the configured domain schemas.
+// Decision is the output of the coordinator. It is validated as a whole before
+// any of it takes effect. With an Output, which can be JSON null, the team
+// completes and cancels unfinished tasks; Mode, Tasks, and Controls must then
+// be empty. Otherwise Mode says when the next turn starts.
 type Decision struct {
 	Mode     Mode          `json:"mode,omitzero"`
 	State    run.Payload   `json:"state"`

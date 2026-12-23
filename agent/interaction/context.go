@@ -8,17 +8,14 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// ContextPolicy rewrites the retained context before each model call from the
-// request that call would send, Tool definitions included, and returns the
-// replacement messages. It runs inside the Step and is replayed on recovery,
-// so it must be deterministic and bounded, perform no I/O, and neither mutate
-// nor retain request. Revision covers it. Use ContextPreparer for retrieval or
-// model-based summaries.
+// ContextPolicy returns the messages that replace the retained context before a
+// model call. The request is the one that call would send, tool definitions
+// included. It keeps the rules for Step callbacks of
+// [github.com/Tangerg/scope/agent].
 type ContextPolicy func(request *chat.Request) ([]chat.Message, error)
 
-// ContextInvocation binds a preparation to its original model request.
-// Its Effect identifies the preparation. Its Epoch fences the external
-// writes of a superseded writer.
+// ContextInvocation is one preparation of the context of a model call. Effect
+// identifies the preparation.
 type ContextInvocation struct {
 	Effect run.EffectRequest
 
@@ -26,7 +23,8 @@ type ContextInvocation struct {
 	definition *definition
 }
 
-// Sequence returns the prospective model-call sequence, or zero if unbound.
+// Sequence is the sequence of the model call, or zero for the zero
+// ContextInvocation.
 func (c ContextInvocation) Sequence() uint64 {
 	if c.offered == nil {
 		return 0
@@ -34,8 +32,8 @@ func (c ContextInvocation) Sequence() uint64 {
 	return c.offered.sequence
 }
 
-// Request returns an independent copy of the original request, or nil for an
-// unbound invocation.
+// Request returns a copy of the request the call would send, or nil for the
+// zero ContextInvocation.
 func (c ContextInvocation) Request() *chat.Request {
 	if c.offered == nil {
 		return nil
@@ -43,8 +41,8 @@ func (c ContextInvocation) Request() *chat.Request {
 	return c.offered.offer(c.definition, nil).Clone()
 }
 
-// RequestFor projects the independent request this preparation would send,
-// including the tools disclosed by the retained messages.
+// RequestFor returns a copy of the request the call would send with prepared,
+// including the tools its messages disclose.
 func (c ContextInvocation) RequestFor(prepared PreparedContext) (*chat.Request, error) {
 	retained, err := c.admit(prepared)
 	if err != nil {
@@ -63,17 +61,17 @@ func (c ContextInvocation) admit(prepared PreparedContext) (modelRequest, error)
 	return prepared.admit(c.definition, *c.offered)
 }
 
-// PreparedContext describes the changes made by one preparation. The zero
-// value keeps the checked request intact.
+// PreparedContext is the result of one preparation. The zero value changes
+// nothing.
 type PreparedContext struct {
-	// Messages replaces the retained conversation. Nil keeps the messages
-	// presented to the preparer. An explicit replacement must be nonempty.
+	// Messages replaces the retained conversation. Nil keeps it, and an empty
+	// non-nil slice is an error.
 	Messages []chat.Message
-	// Request overrides messages and options for this call alone. It inherits
-	// the retained tools and any program-bound output format. It must leave
-	// that format unset and preserve the retained context's replay records.
+	// Request replaces the messages and options of this call alone. The Program
+	// still supplies the tools and a typed output format, and the messages must
+	// keep the replay records of the retained context.
 	Request *Input
-	// Annotation is opaque Host data exposed on the resulting model call intent.
+	// Annotation is data for the Host, returned in ModelCallIntent.
 	Annotation run.Payload
 }
 
@@ -110,16 +108,14 @@ func (p PreparedContext) admit(d *definition, offered modelRequest) (modelReques
 	return offered, nil
 }
 
-// ContextPreparer rewrites the retained context through external work, such as
-// a model summary, as its own recorded Effect before a model call. Steering
-// received during preparation revises the input: the superseded preparation is
-// discarded, and the same model-call sequence gets a new preparation Effect
-// with a different identity.
+// ContextPreparer prepares the context of a model call with external work, such
+// as a summary, in an Effect of its own. Steering received meanwhile discards
+// the preparation and starts another one, in another Effect, for the same model
+// call.
 type ContextPreparer interface {
-	// PrepareContext runs inside the recorded Effect. An error leaves the Effect
-	// Unknown unless an invocation.Failure establishes a definite outcome for
-	// the complete preparation, including any work it handed to another preparer.
-	// Joining that failure with an independent transport error keeps it Unknown.
+	// PrepareContext leaves its Effect Unknown when it returns an error, unless
+	// that is an invocation.Failure that establishes the outcome of all the
+	// work done, including that of another preparer it called.
 	PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error)
 }
 
@@ -129,9 +125,7 @@ func (c ContextPreparerFunc) PrepareContext(ctx context.Context, invocation Cont
 	return c(ctx, invocation)
 }
 
-// PreparationTrigger decides, before each model call, whether the
-// ContextPreparer prepares its context. It receives the call's sequence and the
-// request the call would send. It runs inside the Step and is replayed on
-// recovery, so it must be deterministic and bounded, neither mutate nor retain
-// its arguments, and capture neither the preparer nor any backend.
+// PreparationTrigger decides whether to prepare the context of a model call,
+// given the sequence of the call and the request it would send. It keeps the
+// rules for Step callbacks of [github.com/Tangerg/scope/agent].
 type PreparationTrigger func(sequence uint64, request *chat.Request) bool

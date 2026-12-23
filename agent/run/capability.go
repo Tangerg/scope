@@ -12,13 +12,13 @@ import (
 
 var ErrInvalidCapability = errors.New("run: invalid capability")
 
-// ErrCapabilityDenied reports authority a Process was not granted: an Effect
-// that requires it, or a child start that would pass it on.
+// ErrCapabilityDenied reports an Effect or a child start that needs a
+// capability the process was not granted.
 var ErrCapabilityDenied = NewClassifiedError(FailureKindContract, "runtime.capability.denied", "run: capability denied")
 
-// Capability is one stable qualified authority name understood by a
-// Program's dispatcher or another external boundary. The Framework only
-// enforces possession and attenuation; it does not assign product meaning.
+// Capability names an authority a process can be granted. A process can pass
+// only its own capabilities to a child. What a capability permits is up to
+// those who require it.
 type Capability struct{ name string }
 
 func ParseCapability(name string) (Capability, error) {
@@ -52,8 +52,8 @@ func (c *Capability) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// CapabilitySet is an immutable, sorted set of authority names. Its zero value
-// is the valid empty set, encoded as an empty JSON array. JSON null is invalid.
+// CapabilitySet is an immutable set of capabilities. The zero value is empty.
+// Its JSON encoding is an array, and null is invalid.
 type CapabilitySet struct{ values []Capability }
 
 func NewCapabilitySet(capabilities ...Capability) (CapabilitySet, error) {
@@ -68,7 +68,7 @@ func NewCapabilitySet(capabilities ...Capability) (CapabilitySet, error) {
 	return CapabilitySet{values: values}, nil
 }
 
-// Values returns an independently owned, sorted capability slice.
+// Values returns the capabilities in sorted order.
 func (c CapabilitySet) Values() []Capability { return slices.Clone(c.values) }
 
 func (c CapabilitySet) Contains(capability Capability) bool {
@@ -79,7 +79,6 @@ func (c CapabilitySet) Contains(capability Capability) bool {
 	return found
 }
 
-// Equal reports whether both sets grant exactly the same capabilities.
 func (c CapabilitySet) Equal(other CapabilitySet) bool { return slices.Equal(c.values, other.values) }
 
 func (c CapabilitySet) Allows(requested CapabilitySet) bool { return c.admit(requested) == nil }
@@ -99,8 +98,7 @@ func (c *CapabilitySet) MarshalJSONTo(encoder *jsontext.Encoder) error {
 
 func (CapabilitySet) JSONSchemaModel() any { return []Capability{} }
 
-// UnmarshalJSONFrom rejects duplicate grants and null; ordering is normalized.
-// Construction accepts duplicates because its arguments describe a set.
+// UnmarshalJSONFrom accepts any order but no duplicates.
 func (c *CapabilitySet) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	values, err := jsoncodec.Decode[[]Capability](decoder)
 	if err != nil {

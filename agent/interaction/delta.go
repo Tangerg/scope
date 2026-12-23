@@ -9,25 +9,20 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// Delta is one observational increment an interaction Effect published: a
-// ModelResponseDelta from a model call or a ToolProgressDelta from a tool call.
-// The set is closed, so a host routes its whole Delta stream through ParseDelta
-// and a type switch. No Delta restores a call or establishes its result.
+// Delta is a [ModelResponseDelta] or a [ToolProgressDelta]. It shows progress
+// and never establishes a result.
 type Delta interface{ interactionDelta() }
 
-// ModelResponseDelta is one validated provider-neutral streaming increment.
 type ModelResponseDelta struct {
 	delta chat.ResponseDelta
 }
 
 func (ModelResponseDelta) interactionDelta() {}
 
-// ResponseDelta returns an independently owned transport increment.
 func (m ModelResponseDelta) ResponseDelta() *chat.ResponseDelta {
 	return m.delta.Clone()
 }
 
-// ToolProgressDelta is one validated progress report of a tool call.
 type ToolProgressDelta struct {
 	progress tool.Progress
 }
@@ -36,8 +31,8 @@ func (ToolProgressDelta) interactionDelta() {}
 
 func (t ToolProgressDelta) Progress() tool.Progress { return t.progress }
 
-// ParseDelta decodes a Delta an interaction Effect published. It rejects the
-// payloads other dispatchers publish as well as invalid ones.
+// ParseDelta decodes a Delta published by an interaction Effect. The payload of
+// any other dispatcher is an error.
 func ParseDelta(payload run.Payload) (Delta, error) {
 	wire, err := payload.Decode[deltaWire]()
 	if err != nil {

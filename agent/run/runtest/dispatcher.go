@@ -16,17 +16,14 @@ var (
 	ErrEffectMismatch        = errors.New("runtest: effect does not match script")
 )
 
-// ScriptedCall describes one expected Dispatcher call and its deterministic
-// stream and outcome. ExpectedEffect is optional; when present, the complete
-// immutable Effect must match. The outcome is exactly one of Settlement and
-// Error, and either follows the emitted Deltas.
+// ScriptedCall is one expected dispatch. Its result is either Settlement or
+// Error. If ExpectedEffect is valid, the Effect must equal it.
 type ScriptedCall struct {
 	ExpectedEffect *run.Effect
-	// Deltas are emitted in declaration order before the final outcome.
+	// Deltas are emitted in order, before the result.
 	Deltas     []run.Payload
 	Settlement run.Settlement
-	// Error makes Dispatch return an indeterminate external error.
-	Error error
+	Error      error
 }
 
 func (s ScriptedCall) validate() error {
@@ -63,21 +60,18 @@ func (s ScriptedCall) answer(request run.EffectRequest, emit run.DeltaEmitter) (
 }
 
 type ScriptedDispatcherConfig struct {
-	// Calls are consumed in actual Dispatch order.
+	// Calls are used in the order of the dispatches.
 	Calls []ScriptedCall
 }
 
-// ScriptedDispatcher is a concurrency-safe finite Dispatcher fixture. It
-// records every request that reaches script consumption and fails calls made
-// beyond or contrary to the configured script.
+// ScriptedDispatcher fails a dispatch that does not match its script or comes
+// after the end of it. It is safe for concurrent use.
 type ScriptedDispatcher struct {
 	mu       sync.Mutex
 	calls    []ScriptedCall
 	requests []run.EffectRequest
 }
 
-// NewScriptedDispatcher copies the script so callers cannot change expectations
-// while dispatch is running.
 func NewScriptedDispatcher(config ScriptedDispatcherConfig) (*ScriptedDispatcher, error) {
 	calls := make([]ScriptedCall, len(config.Calls))
 	for index, call := range config.Calls {
@@ -111,15 +105,15 @@ func (s *ScriptedDispatcher) consume(request run.EffectRequest) (ScriptedCall, e
 	return s.calls[next], nil
 }
 
-// Requests returns consumed Dispatch requests in actual call order, including
-// requests that mismatch or exceed the script.
+// Requests returns the requests in the order of the dispatches, including
+// failed ones.
 func (s *ScriptedDispatcher) Requests() []run.EffectRequest {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.requests)
 }
 
-// Remaining returns how many scripted calls no Dispatch has consumed.
+// Remaining returns the number of scripted calls not used yet.
 func (s *ScriptedDispatcher) Remaining() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

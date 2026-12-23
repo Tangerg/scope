@@ -10,11 +10,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// WorldState is an immutable, canonical observation of known condition truths.
-// Missing conditions read as TruthUnknown. Its zero value is the empty state. Every
-// value is valid: constructors and decoding establish invariants, and
-// observations never expose mutable storage.
-// Its JSON representation requires an explicit conditions array, even when empty.
+// WorldState is an immutable set of known conditions. The zero value is empty.
+// Its JSON encoding requires the conditions array, even when empty.
 type WorldState struct {
 	conditions []Condition
 }
@@ -31,7 +28,7 @@ func worldStateFromOwned(conditions []Condition) (WorldState, error) {
 	return WorldState{conditions: values}, nil
 }
 
-// Conditions yields each fact in key order.
+// Conditions yields the known conditions in key order.
 func (w WorldState) Conditions() iter.Seq[Condition] { return slices.Values(w.conditions) }
 
 func (w WorldState) Truth(key string) Truth {
@@ -53,8 +50,8 @@ func (w WorldState) Satisfies(requirements ...Condition) bool {
 	return true
 }
 
-// Apply returns a new state with predicted effects layered over this state.
-// The receiver is never mutated. The last effect for a repeated key wins.
+// Apply returns w with effects added. The last of several effects with one key
+// wins.
 func (w WorldState) Apply(effects ...Condition) (WorldState, error) {
 	values := slices.Clone(effects)
 	for index, effect := range values {
@@ -101,7 +98,6 @@ func (w WorldState) applyAdmitted(effects []Condition) WorldState {
 	return WorldState{conditions: conditions}
 }
 
-// Equal reports whether both states have the same known truths.
 func (w WorldState) Equal(other WorldState) bool {
 	if len(w.conditions) != len(other.conditions) {
 		return false
@@ -112,7 +108,7 @@ func (w WorldState) Equal(other WorldState) bool {
 	return slices.Equal(w.conditions, other.conditions)
 }
 
-// Key returns a stable identity derived only from canonical known truths.
+// Key returns a string that is the same exactly for equal states.
 func (w WorldState) Key() string {
 	var size int
 	for _, condition := range w.conditions {

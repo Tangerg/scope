@@ -10,31 +10,25 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// ForkReducer combines the Fork's input with its branch outputs in
-// declaration order; branches therefore return only what they add. Like
-// TransformFunc it runs inside the replayed Step, so it must be bounded,
-// deterministic and side-effect-free, takes no context, and must never retain
-// the slice.
+// ForkReducer combines the input of a Fork with the outputs of its branches, in
+// the order of Branches. It keeps the rules for Step callbacks of
+// [github.com/Tangerg/scope/agent].
 type ForkReducer[I, B, O any] func(input I, branchOutputs []B) (O, error)
 
 type ForkConfig[I, B, O any] struct {
-	// ID is unique within the Workflow and remains stable across restoration.
 	ID string
 
-	// Branches is a non-empty list in stable declaration order. Every branch
-	// accepts I and produces B.
+	// Branches take an I and return a B. At least one is required.
 	Branches []Branch
 
-	// MaxConcurrency is the positive number of branches that may run at once.
-	// The next one starts as soon as a running one ends.
+	// MaxConcurrency bounds the branches that run at once and must be positive.
 	MaxConcurrency uint32
 
 	Reduce ForkReducer[I, B, O]
 }
 
-// Fork constructs the Stage that runs every Branch on the current value and
-// reduces their outputs. Branches share one contract; heterogeneous work can be
-// wrapped by child Workflows that expose it.
+// Fork returns the Stage that runs every Branch on the current value and
+// reduces their outputs.
 func Fork[I, B, O any](config ForkConfig[I, B, O]) (Stage, error) {
 	if !run.QualifiedName(config.ID).Valid() || len(config.Branches) == 0 || uint64(len(config.Branches)) > math.MaxUint32 ||
 		config.MaxConcurrency == 0 || uint64(config.MaxConcurrency) > uint64(len(config.Branches)) || config.Reduce == nil {

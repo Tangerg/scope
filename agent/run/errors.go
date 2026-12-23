@@ -9,8 +9,8 @@ import (
 var (
 	ErrInvalidConfig = errors.New("run: invalid runtime configuration")
 	ErrClosed        = errors.New("run: runtime is closed")
-	// ErrWriterStopped is the work context's cancellation cause when its local
-	// writer ends. It does not declare cancellation of the durable Process.
+	// ErrWriterStopped is the cause of a context canceled because the writer of
+	// the tree in this Runtime stopped. The process itself is not canceled.
 	ErrWriterStopped         = errors.New("run: local writer stopped")
 	ErrProcessNotFound       = errors.New("run: process not found")
 	ErrProcessNotActive      = errors.New("run: process has no active local writer")
@@ -23,14 +23,12 @@ var (
 	ErrInvalidProcessControl = errors.New("run: invalid process control")
 )
 
-// ErrEffectOutcomeUnknown reports an Effect whose result nobody established: a
-// recovery that may not repeat it, or a replay that ended Unknown again.
+// ErrEffectOutcomeUnknown reports an Effect that recovery may not dispatch
+// again, or whose next dispatch settled Unknown too.
 var ErrEffectOutcomeUnknown = NewClassifiedError(FailureKindExternal, "runtime.effect.outcome_unknown", "run: effect outcome remains unknown")
 
-// WriterError reports that a local writer stopped before its tree exited, so it
-// is also an [ErrProcessNotActive]. It carries what recovery needs: the root, the
-// writer's Epoch, the last acknowledged position and the Effects still pending
-// there.
+// WriterError reports that the writer in this Runtime stopped before its tree
+// exited, and where. It is also an [ErrProcessNotActive].
 type WriterError struct {
 	root    ProcessID
 	epoch   Epoch

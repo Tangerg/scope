@@ -5,27 +5,25 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// ToolAttribution identifies the model call proposal an Effect executes.
+// ToolAttribution identifies the proposed call a tool Effect runs.
 type ToolAttribution struct {
 	reference   run.EffectID
 	modelEffect run.EffectID
 	proposed    ToolCallIntent
 }
 
-// Reference is the Effect that first dispatched the call; a continuation of
-// the call shares it.
+// Reference is the Effect that started the call. Continuations of the call
+// share it.
 func (t ToolAttribution) Reference() run.EffectID     { return t.reference }
 func (t ToolAttribution) ModelEffectID() run.EffectID { return t.modelEffect }
 func (t ToolAttribution) ModelCallSequence() uint64   { return t.proposed.ModelCallSequence }
 func (t ToolAttribution) ToolCallIndex() uint32       { return t.proposed.ToolCallIndex }
 func (t ToolAttribution) ToolCall() chat.ToolCall     { return t.proposed.Call }
 
-// Valid reports whether t came from a HistoryProjection, which builds it only
-// from a proposed call and the committed Effect that executes it.
 func (t ToolAttribution) Valid() bool { return t.reference.Valid() }
 
-// DelegateAttribution is the proposal a delegated child answers, whose
-// Reference is the committed start of that child.
+// DelegateAttribution identifies the proposed call a delegated child answers.
+// Its Reference is the Effect that started the child.
 type DelegateAttribution struct {
 	ToolAttribution
 	processID run.ProcessID

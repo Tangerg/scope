@@ -15,15 +15,15 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// ErrInvalidConfig rejects a Store configuration or a namespace that cannot name
-// a schema.
+// ErrInvalidConfig reports a [Config] that lacks a required field, or a name
+// that cannot be the name of a schema.
 var ErrInvalidConfig = errors.New("postgres: invalid configuration")
 
 const rootLockSeed int64 = 0
 
 const rootLockSQL = "SELECT pg_advisory_xact_lock(hashtextextended(jsonb_build_array($1::text,$2::text)::text,$3))"
 
-// Execer runs the Host's statements in the transaction of an append.
+// Execer runs statements in the transaction of an append.
 type Execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
@@ -31,13 +31,15 @@ type Execer interface {
 type execOnly struct{ Execer }
 
 type Config struct {
-	Pool    *pgxpool.Pool
-	Schema  string
+	Pool   *pgxpool.Pool
+	Schema string
+	// Timeout limits each operation, such as one whole Read. It must be
+	// positive.
 	Timeout time.Duration
-	// Project writes what the Host derives from a batch in the transaction that
-	// appends it, so both commit or neither does. An acknowledged retry does not
-	// repeat it. Its only effects are the statements it runs: anything else would
-	// survive a rollback.
+	// Project runs statements of the caller in the transaction that appends
+	// batch, so both commit or neither does. It does not run again for a batch
+	// that is already stored. It must have no other effects, because a rollback
+	// does not undo them.
 	Project func(ctx context.Context, tx Execer, batch run.Batch) error
 }
 
@@ -73,8 +75,8 @@ func New(ctx context.Context, config Config) (*Store, error) {
 	return &Store{pool: config.Pool, log: log, timeout: config.Timeout, project: config.Project, shutdown: lifetime, stop: stop}, nil
 }
 
-// Close cancels storage operations without deleting the durable log. The Host
-// joins its runtimes before closing the shared pool.
+// Close cancels the running operations and makes later ones fail. The pool
+// stays open.
 func (s *Store) Close() { s.stop() }
 
 func (s *Store) operation(ctx context.Context) (context.Context, func()) {

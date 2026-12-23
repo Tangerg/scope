@@ -7,20 +7,18 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// AttemptResult is what an Attempt outputs: the value its child was given and
-// how that went, because whatever follows a failure acts on the same value
-// again. At most one of Termination and Rejection is set, the latter for a child
-// that never started. Neither is set for a child not attempted yet, which lets a
-// Loop start from one.
+// AttemptResult is the output of an [Attempt]: the value its child was given
+// and how that ended. Rejection is set if the child did not start, and
+// Termination otherwise. Neither is set in the value with which a [Loop] of
+// Attempts starts.
 type AttemptResult[I any] struct {
 	Input       I               `json:"input"`
 	Termination run.Termination `json:"termination,omitzero"`
 	Rejection   run.Failure     `json:"rejection,omitzero"`
 }
 
-// Output decodes what a completed child returned. The error of any other child
-// keeps the classification a [Call] of it would fail the Workflow with, so a
-// callback that returns the error fails the Workflow in the same way.
+// Output decodes the output of a completed child. For any other child, it
+// returns the error with which a [Call] of the child would fail the Workflow.
 func (a AttemptResult[I]) Output[O any]() (O, error) {
 	var zero O
 	var answer child.Invocation

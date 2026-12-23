@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-// Problem is immutable and contains only predictive planning data.
+// Problem is the immutable input of a Planner.
 type Problem struct {
 	initial WorldState
 	goal    Goal
@@ -37,7 +37,7 @@ func (p Problem) InitialState() WorldState { return p.initial }
 
 func (p Problem) Goal() Goal { return p.goal }
 
-// Actions yields the available actions in declaration order.
+// Actions yields the actions in the order they were given.
 func (p Problem) Actions() iter.Seq[Action] { return slices.Values(p.actions) }
 
 func (p Problem) Action(name string) (Action, bool) {
@@ -51,9 +51,9 @@ func (p Problem) Action(name string) (Action, bool) {
 
 func (p Problem) Valid() bool { return p.goal.Valid() }
 
-// EvaluatePlan returns the cost of an applicable Action sequence whose
-// predicted final state satisfies the Goal. Cancellation is checked between
-// actions and after each bounded Cost callback.
+// EvaluatePlan returns the cost of plan. A plan with an action that does not
+// apply, or that does not end in a state satisfying the Goal, is
+// ErrInvalidPlan.
 func (p Problem) EvaluatePlan(ctx context.Context, plan Plan) (float64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err

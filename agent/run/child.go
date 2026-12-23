@@ -19,12 +19,12 @@ type ProgramResolver interface {
 	Resolve(ProgramRef) (Program[Payload, Payload], error)
 }
 
-// ChildBinding fixes the program and delegated resources before a strategy
-// chooses a particular child identity and input.
+// ChildBinding is a Program with the resources granted to each child that runs
+// it.
 type ChildBinding struct {
 	Program Program[Payload, Payload]
-	// Timeout ends the child as timed out once it has run this long, as the
-	// Deadline of a [StartRequest] ends a root. Zero sets none.
+	// Timeout ends the child as timed out once it has run this long. Zero sets
+	// no limit.
 	Timeout      time.Duration
 	Budget       Budget
 	Capabilities CapabilitySet
@@ -32,8 +32,8 @@ type ChildBinding struct {
 
 func (c ChildBinding) Valid() bool { return c.Program.Valid() && c.Timeout >= 0 }
 
-// MarshalJSONTo encodes the Program's reference and the delegated resources, so
-// a parent declares the binding itself in its BindingConfig.Configuration.
+// MarshalJSONTo encodes the ProgramRef and the granted resources, so a
+// ChildBinding can be part of a BindingConfig.Configuration.
 func (c *ChildBinding) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &struct {
 		Program      ProgramRef    `json:"program"`
@@ -81,8 +81,6 @@ func (c ChildSpec) started(process ProcessID, at time.Time) Started {
 	return started
 }
 
-// Equal reports whether both specs start the same child: one key, Program,
-// input, Timeout and resource grant.
 func (c ChildSpec) Equal(other ChildSpec) bool {
 	return c.Key == other.Key && c.Program == other.Program && c.Timeout == other.Timeout && c.Budget == other.Budget &&
 		c.Capabilities.Equal(other.Capabilities) && c.Input.Equal(other.Input)
@@ -136,8 +134,8 @@ func NewChildStartEffect(spec ChildSpec) (Effect, error) {
 	return Effect{operation: &spec}, nil
 }
 
-// NewChildSignalEffect delivers signal to a direct child, under the same rule
-// for an undecided start as [NewChildCancelEffect].
+// NewChildSignalEffect sends signal to a child of the process. For a child
+// whose start is undecided, see [NewChildCancelEffect].
 func NewChildSignalEffect(child ProcessID, signal Signal) (Effect, error) {
 	return (&childSignal{Child: child, Signal: signal}).effect()
 }
@@ -149,10 +147,10 @@ func (c *childSignal) effect() (Effect, error) {
 	return Effect{operation: c}, nil
 }
 
-// NewChildCancelEffect cancels a direct child. The child's start may still be
-// undecided, even declared by the same Step; the cancellation applies once the
-// start is decided. A child that already ended keeps its outcome. The Step that
-// learns how the child ended has the Completion too, if no earlier one had.
+// NewChildCancelEffect cancels a child of the process. The start of the child
+// may still be undecided, even declared by the same Step; the Effect then waits
+// for the decision. A child that has ended keeps its outcome. The process
+// receives the Completion no later than the end of the child.
 func NewChildCancelEffect(child ProcessID, reason string) (Effect, error) {
 	return (&childCancellation{Child: child, Reason: reason}).effect()
 }

@@ -30,8 +30,9 @@ func namespace(name string) (string, error) {
 
 func logRelation(schema string) string { return schema + ".log" }
 
-// SchemaSQL returns strict DDL for an existing, Host-owned namespace. There is
-// no IF NOT EXISTS: an incompatible or pre-existing store must not be blessed.
+// SchemaSQL returns the statements that create the tables of a [Store] in the
+// schema name, which must exist. They fail if there is already a table of that
+// name.
 func SchemaSQL(name string) (string, error) {
 	schema, err := namespace(name)
 	if err != nil {

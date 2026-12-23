@@ -16,7 +16,7 @@ type GoalConfig struct {
 	Conditions []Condition
 }
 
-// Goal is an immutable set of desired condition truths.
+// Goal is an immutable set of conditions to reach.
 type Goal struct {
 	name        string
 	description string
@@ -44,7 +44,7 @@ func (g Goal) Name() string { return g.name }
 
 func (g Goal) Description() string { return g.description }
 
-// Conditions yields each requirement in key order.
+// Conditions yields the conditions in key order.
 func (g Goal) Conditions() iter.Seq[Condition] { return slices.Values(g.conditions) }
 
 func (g Goal) SatisfiedBy(state WorldState) bool {

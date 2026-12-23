@@ -20,12 +20,13 @@ const (
 )
 
 type DiscoveryConfig struct {
-	// Mode selects a native protocol. With the zero mode, Searcher may provide
-	// portable discovery. Client mode requires Searcher or a bound DiscoveryTool
-	// exposed as chat.ToolSearchName.
+	// Mode selects the native discovery of a provider. With the zero Mode, the
+	// model calls an ordinary search tool that uses Searcher. Client mode
+	// requires a Searcher or an entry named chat.ToolSearchName that is a
+	// DiscoveryTool.
 	Mode   chat.ToolDiscoveryMode
 	Groups []chat.ToolGroup
-	// Searcher provides portable or client-executed search over the frozen directory.
+	// Searcher must be nil in hosted mode.
 	Searcher ToolSearcher
 }
 
@@ -56,8 +57,9 @@ func freezeDiscovery(manifest toolManifest, config DiscoveryConfig) (*chat.ToolD
 	return discovery.Clone(), nil
 }
 
-// ToolSearcher returns ranked names from the directory. A successful empty
-// slice is a search miss. A ToolSet accepts up to 32 distinct hits.
+// ToolSearcher returns the names of the tools in directory that match query,
+// best first. No match is an empty result without an error. A ToolSet accepts
+// at most 32 distinct names.
 type ToolSearcher interface {
 	Search(ctx context.Context, query string, directory ToolDirectory) ([]string, error)
 }

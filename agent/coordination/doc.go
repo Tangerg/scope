@@ -1,3 +1,3 @@
-// Package coordination compiles bounded coordination primitives into ordinary
-// Programs, each with its own typed constructor.
+// Package coordination provides Programs that ask a question, wait for an
+// instant, or clean up after another Program.
 package coordination

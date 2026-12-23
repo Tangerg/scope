@@ -23,7 +23,8 @@ func (e EffectTarget) Valid() bool { return e == EffectTargetFramework || e == E
 
 func (e EffectTarget) String() string { return enum.String(e) }
 
-// Effect holds one immutable operation. Only its wire form has optional fields.
+// Effect is an immutable operation a Step asks for: a call of the Program's
+// Dispatcher, or the start, signaling, or cancellation of a child.
 type Effect struct {
 	operation effectOperation
 }
@@ -45,8 +46,8 @@ func (d *dispatcherCall) equalOperation(other effectOperation) bool {
 	return ok && d.Payload.Equal(call.Payload) && d.Policy.Equal(call.Policy)
 }
 
-// NewDispatcherEffect declares an external operation for the Program's
-// Dispatcher together with the replay policy and capabilities it requires.
+// NewDispatcherEffect returns the Effect that passes payload to the Dispatcher
+// of the Program.
 func NewDispatcherEffect(payload Payload, policy EffectPolicy) (Effect, error) {
 	return (&dispatcherCall{Payload: payload, Policy: policy}).effect()
 }
@@ -72,8 +73,8 @@ func (e Effect) Target() EffectTarget {
 	}
 }
 
-// Policy returns the policy a dispatcher Effect declared. Framework Effects
-// are the kernel's own and always repeat under their identity.
+// Policy returns the policy of a dispatcher Effect. Any other Effect can be
+// performed again under its ID.
 func (e Effect) Policy() EffectPolicy {
 	if call, ok := e.operation.(*dispatcherCall); ok {
 		return call.Policy
@@ -103,7 +104,6 @@ func (e Effect) cancelsChild() bool {
 	return ok
 }
 
-// ChildStart reports the child a framework Effect starts.
 func (e Effect) ChildStart() (ChildSpec, bool) {
 	if start, ok := e.operation.(*ChildSpec); ok {
 		return *start, true
@@ -147,8 +147,7 @@ func (e *Effect) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// Equal compares the declared operations without re-encoding payloads.
-// A zero Effect cannot supply evidence of a committed operation.
+// Equal reports whether both Effects are valid and ask for the same operation.
 func (e Effect) Equal(other Effect) bool {
 	return e.Valid() && e.operation.equalOperation(other.operation)
 }
