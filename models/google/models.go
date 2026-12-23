@@ -58,7 +58,7 @@ const (
 )
 
 func protocolClient(apiKey, baseURL string, httpClient *http.Client) protocol.ClientConfig {
-	return protocol.ClientConfig{APIKey: apiKey, BaseURL: baseURL, HTTPClient: httpClient}
+	return protocol.ClientConfig{APIKey: apiKey, BaseURL: cmp.Or(baseURL, DefaultBaseURL), HTTPClient: httpClient}
 }
 
 type ChatConfig struct {
