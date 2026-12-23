@@ -278,3 +278,22 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+type refusingReader struct{ refusal error }
+
+func (r refusingReader) Read(context.Context, ReadInput) (ReadOutput, error) {
+	return ReadOutput{}, r.refusal
+}
+
+func TestReadToolKeepsTheFailureItsBackendEstablished(t *testing.T) {
+	refusal, err := toolcontract.NewFailure(toolcontract.FailureConfig{
+		Kind: toolcontract.FailureKindRejected, Cause: os.ErrNotExist, Output: toolcontract.NewTextOutput("retired by its owner"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = invokeTestTool(t.Context(), mustReadTool(t, refusingReader{refusal: refusal}), `{"path":"file.txt"}`)
+	if failure, definite := toolcontract.ClassifyFailure(err); !definite || failure != refusal {
+		t.Fatalf("backend failure was replaced: %v", err)
+	}
+}

@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,5 +102,23 @@ func TestMissingAliasParentsAreValidatedBeforeMutation(t *testing.T) {
 		if err != nil || len(entries) != 0 {
 			t.Fatalf("alias validation mutated directory: %v %v", entries, err)
 		}
+	}
+}
+
+func TestDanglingParentIsRefusedBeforeAnyFileCommits(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink("absent", filepath.Join(root, "dangling")); err != nil {
+		t.Skip(err)
+	}
+	patch := ""
+	for _, path := range []string{"first", "dangling/second"} {
+		patch += "--- /dev/null\n+++ " + path + "\n@@ -0,0 +1 @@\n+new\n"
+	}
+	result, err := mustLocalExecutor(t, root).ApplyPatch(t.Context(), ApplyPatchRequest{Patch: patch})
+	if err == nil || len(result.Files) != 0 {
+		t.Fatalf("dangling parent was admitted: %+v %v", result, err)
+	}
+	if _, statErr := os.Lstat(filepath.Join(root, "first")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("an earlier file committed: %v", statErr)
 	}
 }

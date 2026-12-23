@@ -22,9 +22,6 @@ var correctableLookups = []struct {
 }
 
 func lookupError(operation, path string, cause error) error {
-	if _, definite := toolcontract.ClassifyFailure(cause); definite {
-		return cause
-	}
 	reason, correctable := lookupReason(cause)
 	cause = fmt.Errorf("%s: %w", operation, cause)
 	if !correctable {

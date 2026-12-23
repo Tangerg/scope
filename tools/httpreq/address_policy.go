@@ -66,7 +66,7 @@ func (a addressPolicy) control(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-func (a addressPolicy) transport() *http.Transport {
+func (a addressPolicy) directTransport() *http.Transport {
 	dialer := &net.Dialer{Control: a.control}
 	return &http.Transport{DialContext: dialer.DialContext, ForceAttemptHTTP2: true, IdleConnTimeout: idleConnTimeout}
 }

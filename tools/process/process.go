@@ -135,7 +135,7 @@ func (p *Process) Start() error {
 		return ErrStarted
 	}
 	if err := p.command.Start(); err != nil {
-		p.complete(finished, err)
+		p.completeLocked(finished, err)
 		return err
 	}
 	p.state = running
@@ -164,7 +164,7 @@ func (p *Process) Wait() (Result, error) {
 func (p *Process) Close() error {
 	p.mu.Lock()
 	if p.state == ready {
-		p.complete(closed, ErrClosed)
+		p.completeLocked(closed, ErrClosed)
 		p.mu.Unlock()
 		return nil
 	}
@@ -190,10 +190,10 @@ func (p *Process) reap() {
 	if p.command.ProcessState != nil {
 		p.result.ExitCode = p.command.ProcessState.ExitCode()
 	}
-	p.complete(finished, errors.Join(err, cleanupErr))
+	p.completeLocked(finished, errors.Join(err, cleanupErr))
 }
 
-func (p *Process) complete(terminal state, err error) {
+func (p *Process) completeLocked(terminal state, err error) {
 	p.cancel()
 	p.state = terminal
 	p.result.CancellationObserved = p.lifetime.Err() != nil

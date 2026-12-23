@@ -67,7 +67,7 @@ func TestCancellationTerminatesBackgroundChild(t *testing.T) {
 			t.Fatal(err)
 		}
 		state, inspectErr := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(childPID)).Output()
-		if inspectErr == nil && strings.HasPrefix(strings.TrimSpace(string(state)), "Z") {
+		if zombie := inspectErr == nil && strings.HasPrefix(strings.TrimSpace(string(state)), "Z"); zombie {
 			return
 		}
 		select {

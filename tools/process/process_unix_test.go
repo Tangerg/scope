@@ -317,7 +317,7 @@ func assertTerminated(t *testing.T, pid int) {
 			t.Fatal(err)
 		}
 		output, _ := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
-		if strings.HasPrefix(strings.TrimSpace(string(output)), "Z") {
+		if zombie := strings.HasPrefix(strings.TrimSpace(string(output)), "Z"); zombie {
 			return
 		}
 		select {

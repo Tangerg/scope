@@ -140,6 +140,8 @@ func (t *Tool) limitFailure(cause error) error {
 	return bounded
 }
 
+const textPlaceholder = "x"
+
 func encodedSize(output tool.Output) (int, error) {
 	output.Content = slices.Clone(output.Content)
 	extra := 0
@@ -147,8 +149,8 @@ func encodedSize(output tool.Output) (int, error) {
 		block := &output.Content[i]
 		if block.Text != "" {
 			_, size := textSpan(block.Text, math.MaxInt)
-			block.Text = "x"
-			extra += size - len(block.Text)
+			block.Text = textPlaceholder
+			extra += size - len(textPlaceholder)
 		}
 	}
 	encoded, err := jsonv2.Marshal(output)

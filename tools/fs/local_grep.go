@@ -23,9 +23,9 @@ import (
 )
 
 const (
-	maximumGrepFileBytes = 32 << 20
-	grepOutputBudget     = 1 << 20
-	grepBatchFiles       = 128
+	maximumGrepFileBytes   = 32 << 20
+	maximumGrepOutputBytes = 1 << 20
+	grepBatchFiles         = 128
 )
 
 type grepSearch struct {
@@ -55,7 +55,7 @@ func newGrepSearch(ctx context.Context, root *os.Root, in GrepRequest) (*grepSea
 	}
 	return &grepSearch{
 		ctx: ctx, root: root, expression: expression, glob: in.FileGlob, mode: mode,
-		before: in.BeforeContextLines, after: in.AfterContextLines, limit: limit, budget: grepOutputBudget,
+		before: in.BeforeContextLines, after: in.AfterContextLines, limit: limit, budget: maximumGrepOutputBytes,
 	}, nil
 }
 
@@ -179,7 +179,7 @@ func (g *grepSearch) file(path string) fileMatches {
 		return fileMatches{count: len(lines), lines: lines}
 	}
 	var found fileMatches
-	for range g.matches(text) {
+	for range g.matchedLines(text) {
 		found.count++
 		if g.mode == GrepOutputFilesWithMatches {
 			break
@@ -209,7 +209,7 @@ func (g *grepSearch) read(path string) (_ string, err error) {
 	return text, nil
 }
 
-func (g *grepSearch) matches(text string) iter.Seq2[int, int] {
+func (g *grepSearch) matchedLines(text string) iter.Seq2[int, int] {
 	return func(yield func(int, int) bool) {
 		for start := 0; start < len(text); {
 			match := g.expression.FindStringIndex(text[start:])
@@ -251,7 +251,7 @@ func (g *grepSearch) lines(text string) []matchedLine {
 			reported = from + 1
 		}
 	}
-	for from, to := range g.matches(text) {
+	for from, to := range g.matchedLines(text) {
 		line += strings.Count(text[offset:from], "\n")
 		offset = from
 		if source == nil {
@@ -262,7 +262,7 @@ func (g *grepSearch) lines(text string) []matchedLine {
 		surround(max(reported, line-g.before), line)
 		report(line, text[from:to], GrepLineMatch)
 		reported = line + 1 + strings.Count(text[from:to], "\n")
-		if len(found) > g.limit || size > grepOutputBudget {
+		if len(found) > g.limit || size > maximumGrepOutputBytes {
 			return found
 		}
 	}

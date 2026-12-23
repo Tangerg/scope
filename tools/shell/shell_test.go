@@ -4,6 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -47,14 +48,16 @@ func TestLocalExecutor_Run_Timeout(t *testing.T) {
 
 func TestLocalExecutor_Run_Dir(t *testing.T) {
 	skipWithoutShell(t)
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	exec := mustLocalExecutor(t, LocalExecutorConfig{Directory: dir})
 	out, err := exec.Run(t.Context(), Input{Cmd: "pwd"})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	got := strings.TrimSpace(string(out.Stdout))
-	if !strings.HasSuffix(got, strings.TrimPrefix(dir, "/private")) && got != dir {
+	if got := strings.TrimSpace(string(out.Stdout)); got != dir {
 		t.Errorf("pwd = %q, want it to run in Dir %q", got, dir)
 	}
 }

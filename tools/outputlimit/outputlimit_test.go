@@ -112,6 +112,20 @@ func TestSmallResultPreservesItsOutputWithoutArchiving(t *testing.T) {
 	}
 }
 
+func TestBoundedDefinitionDoesNotPromiseTheOriginalDetails(t *testing.T) {
+	inner, err := tool.NewFunc(tool.FuncConfig{Name: "count"}, func(context.Context, struct{}) (int, error) { return 1, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded, err := outputlimit.New(outputlimit.Config{Tool: inner, MaxBytes: 256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inner.Definition().OutputSchema.Valid() || bounded.Definition().OutputSchema.Valid() {
+		t.Fatal("a result that may be clipped still declares the original schema")
+	}
+}
+
 func TestLongErrorOutputRemainsADefiniteFailure(t *testing.T) {
 	cause := errors.New("rejected")
 	inner, err := tool.NewFunc(tool.FuncConfig{Name: "quote"}, func(context.Context, struct{}) (string, error) {

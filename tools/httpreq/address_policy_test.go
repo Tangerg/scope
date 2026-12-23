@@ -46,6 +46,7 @@ func TestAddressPolicyAdmitsOnlyPublicAndAllowedNetworks(t *testing.T) {
 		{"fd00::1", false},
 		{"fec0::1", false},
 		{"64:ff9b::7f00:1", false},
+		{"64:ff9b::7f00:1%en0", false},
 		{"64:ff9b:1::a00:1", false},
 		{"2001::1", false},
 		{"2002:7f00:1::1", false},
@@ -119,5 +120,15 @@ func TestRedirectCannotReachAnAddressOutsidePolicy(t *testing.T) {
 	}
 	if hits.Load() != 0 {
 		t.Fatal("the redirect reached an address outside policy")
+	}
+}
+
+func TestOwnTransportNeverConnectsThroughAProxy(t *testing.T) {
+	policy, err := newAddressPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy.directTransport().Proxy != nil {
+		t.Fatal("a proxy would choose the destination beyond the address policy")
 	}
 }

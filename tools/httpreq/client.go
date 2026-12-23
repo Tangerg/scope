@@ -34,7 +34,7 @@ func NewClient(config ClientConfig) (*Client, error) {
 		*transport = *config.HTTPClient
 	}
 	if lo.IsNil(transport.Transport) {
-		transport.Transport = policy.addresses.transport()
+		transport.Transport = policy.addresses.directTransport()
 	}
 	hostRedirect := transport.CheckRedirect
 	transport.CheckRedirect = func(req *http.Request, via []*http.Request) error {

@@ -483,8 +483,8 @@ func TestLocalExecutor_Grep_BoundsOversizeLine(t *testing.T) {
 		t.Fatal("a match line beyond the output budget was not reported as truncated")
 	}
 	for _, line := range out.Lines {
-		if len(line.Content.Bytes()) > grepOutputBudget {
-			t.Fatalf("returned a %d-byte line past the %d-byte budget", len(line.Content.Bytes()), grepOutputBudget)
+		if len(line.Content.Bytes()) > maximumGrepOutputBytes {
+			t.Fatalf("returned a %d-byte line past the %d-byte budget", len(line.Content.Bytes()), maximumGrepOutputBytes)
 		}
 	}
 }
