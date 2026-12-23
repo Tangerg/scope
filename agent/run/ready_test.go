@@ -31,7 +31,7 @@ func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 	stop := Termination{cause: TerminationCauseHostCancellation, reason: "stop"}
 	for _, p := range []*processState{last, middle} {
 		p.terminate(stop)
-		writer.stopSubtree(p)
+		writer.reconsider(p)
 	}
 	if writer.next() != middle || writer.next() != last || writer.next() != nil {
 		t.Fatal("terminal processes did not drain once in queue order")

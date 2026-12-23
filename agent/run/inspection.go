@@ -8,9 +8,12 @@ type PendingEffect struct {
 }
 
 type ProcessInspection struct {
-	ID          ProcessID
-	Program     ProgramRef
-	Status      Status
+	ID      ProcessID
+	Program ProgramRef
+	Status  Status
+	// Paused reports a pause of this process itself, the one [Handle.Resume] ends
+	// here. Status is StatusPaused under a paused ancestor as well.
+	Paused      bool
 	Termination Termination
 	Usage       Usage
 	StartedAt   time.Time

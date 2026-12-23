@@ -62,30 +62,31 @@ func answerSignal(wait WaitKey, payload Payload) (Signal, error) {
 	return NewSignal(SignalConfig{ID: SignalID{identity{value: ComputeDigest([]byte(wait.String())).hex()}}, Wait: wait, Payload: payload})
 }
 
+// Pause holds this process and all its descendants, including children started
+// later, before their next Step. Work already dispatched settles, and Signals
+// are still admitted. A process asked to terminate is no longer held, and
+// neither is anything below it, so that it can clean up.
 func (h *Handle[O]) Pause(ctx context.Context, reason string) error {
 	return h.control(ctx, h.id, controlCommand{kind: ControlKindPause, reason: reason})
 }
 
-// TryQuiesce pauses every live member in one commit and returns history up
-// to that cut. It returns false without changing the tree if the observed
-// head moved or a step, child start, external dispatch or requested termination
-// can still advance it.
-// Unknown effects remain unknown and need no synthetic settlement.
-func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, reason string) (Log, bool, error) {
+// TryQuiesce pauses the tree if it is at rest in the state observed shows. It
+// reports false and changes nothing when the head has moved, or while a Step, a
+// child start, a dispatch or a requested termination is still open. Unknown
+// Effects do not count: they stay Unknown and need no synthetic settlement.
+func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, reason string) (bool, error) {
 	if !h.id.IsRoot() || observed.Root != h.id {
-		return Log{}, false, fmt.Errorf("%w: quiescing needs a root Handle and an inspection of its tree", ErrInvalidProcessControl)
+		return false, fmt.Errorf("%w: quiescing needs a root Handle and an inspection of its tree", ErrInvalidProcessControl)
 	}
 	if !ControlKindPause.admits(reason, "") {
-		return Log{}, false, fmt.Errorf("%w: invalid pause reason", ErrInvalidProcessControl)
+		return false, fmt.Errorf("%w: invalid pause reason", ErrInvalidProcessControl)
 	}
-	reply, err := h.request(ctx, h.id, quiesceCommand{head: observed.Head, reason: reason})
-	if err != nil || reply.head == 0 {
-		return Log{}, false, err
-	}
-	history, _, err := h.runtime.store.history(ctx, h.id, reply.head, nil)
-	return history, err == nil, err
+	response, err := h.request(ctx, h.id, quiesceCommand{head: observed.Head, reason: reason})
+	return response.accepted, err
 }
 
+// Resume ends the pause of this process. A descendant paused in its own right
+// stays paused, and an ancestor's pause can only be ended there.
 func (h *Handle[O]) Resume(ctx context.Context) error {
 	return h.control(ctx, h.id, controlCommand{kind: ControlKindResume})
 }

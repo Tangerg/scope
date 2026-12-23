@@ -131,7 +131,7 @@ func TestGraceBoundsCleanupAndKillSkipsIt(t *testing.T) {
 					if err := handle.Pause(t.Context(), "hold"); !errors.Is(err, ErrInvalidProcessControl) {
 						t.Fatalf("a pause outlasted the grace: %v", err)
 					}
-					if _, quiesced, err := handle.TryQuiesce(t.Context(), must(runtime.Inspect(t.Context(), handle.ID())), "hold"); quiesced || err != nil {
+					if quiesced, err := handle.TryQuiesce(t.Context(), must(runtime.Inspect(t.Context(), handle.ID())), "hold"); quiesced || err != nil {
 						t.Fatalf("a tree that will still end was quiesced: %v", err)
 					}
 					time.Sleep(testGrace / 2)

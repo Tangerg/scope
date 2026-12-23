@@ -40,6 +40,7 @@ type waitBinding struct {
 type processState struct {
 	done           chan struct{}
 	nextReady      *processState
+	parent         *processState
 	started        Started
 	inbox          Inbox
 	receipts       signalReceipts
@@ -83,7 +84,7 @@ func (p *processState) status() Status {
 		return p.terminal.Status()
 	case p.terminal.Valid():
 		return StatusDraining
-	case p.paused:
+	case p.held():
 		return StatusPaused
 	case p.yielded:
 		return StatusWaiting
@@ -92,11 +93,24 @@ func (p *processState) status() Status {
 	}
 }
 
+func (p *processState) ending() bool { return p.request.Valid() || p.terminal.Valid() }
+
+func (p *processState) held() bool {
+	for member := p; member != nil && !member.ending(); member = member.parent {
+		if member.paused {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *processState) control(control ControlRequested) {
 	switch control.Kind {
 	case ControlKindPause:
 		p.paused = true
-		p.inbox = p.inbox.clone()
+		for member := range p.subtree {
+			member.inbox = member.inbox.clone()
+		}
 	case ControlKindResume:
 		p.paused = false
 	case ControlKindExpire:
@@ -113,9 +127,12 @@ func (p *processState) admitControl(kind ControlKind) error {
 	var accepted bool
 	switch kind {
 	case ControlKindPause:
-		accepted = !p.terminal.Valid() && !p.request.Valid() && !p.paused
+		accepted = !p.ending() && !p.paused
 	case ControlKindResume:
-		accepted = !p.terminal.Valid() && p.paused
+		if !p.paused && p.held() {
+			return fmt.Errorf("%w: the pause belongs to an ancestor", ErrInvalidProcessControl)
+		}
+		accepted = p.paused
 	case ControlKindExpire:
 		accepted = p.request.Valid()
 	default:
@@ -143,7 +160,7 @@ func (p *processState) canStep(at time.Time) bool {
 	return !p.terminal.Valid() && (!p.yielded || !p.wakeAt.IsZero() && !at.Before(p.wakeAt))
 }
 
-func (p *processState) ready() bool { return !p.terminal.Valid() && !p.paused && !p.yielded }
+func (p *processState) ready() bool { return !p.terminal.Valid() && !p.yielded && !p.held() }
 
 func (p *processState) conformSignal(signal Signal) (Signal, error) {
 	var payload Payload
@@ -562,6 +579,7 @@ func (p *processState) retain(key ChildKey, child *processState) {
 		p.children = make(map[ChildKey]*processState)
 	}
 	p.children[key] = child
+	child.parent = p
 	if !child.exited() {
 		p.activeChildren++
 	}
@@ -647,7 +665,7 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 
 func (p *processState) inspect(epoch Epoch) ProcessInspection {
 	inspected := ProcessInspection{
-		ID: p.started.Process, Program: p.started.Program, Status: p.status(), Usage: p.usage(), StartedAt: p.started.At,
+		ID: p.started.Process, Program: p.started.Program, Status: p.status(), Paused: p.paused, Usage: p.usage(), StartedAt: p.started.At,
 		WakeAt: p.wakeAt, RequestedTermination: p.request.Termination,
 	}
 	if p.exited() {

@@ -235,23 +235,21 @@ func (t *treeWriter) wake(record Record) {
 	switch change := record.(type) {
 	case ChildCanceled:
 		t.enqueue(t.state.lookup(change.EffectID().Process))
-		t.stopSubtree(p)
+		t.reconsider(p)
 		return
 	case ControlRequested:
-		if change.Kind != ControlKindPause && change.Kind != ControlKindResume {
-			t.stopSubtree(p)
-			return
-		}
+		t.reconsider(p)
+		return
 	case Stepped, ExecutionFailed:
 		if p.terminal.Valid() {
-			t.stopSubtree(p)
+			t.reconsider(p)
 			return
 		}
 	}
 	t.enqueue(p)
 }
 
-func (t *treeWriter) stopSubtree(p *processState) {
+func (t *treeWriter) reconsider(p *processState) {
 	t.ready.reconsider()
 	for _, member := range p.orderedSubtree() {
 		t.cancelWork(member)
@@ -292,7 +290,7 @@ func (t *treeWriter) alarm(p *processState) time.Time {
 	if p.request.Valid() {
 		at = p.graceEnds
 	}
-	asleep := p.yielded && !p.paused && t.steps[p] == nil && !t.ready.holds(p)
+	asleep := p.yielded && !p.held() && t.steps[p] == nil && !t.ready.holds(p)
 	if asleep && !p.wakeAt.IsZero() && (at.IsZero() || p.wakeAt.Before(at)) {
 		return p.wakeAt
 	}
@@ -473,7 +471,7 @@ func (t *treeWriter) advance(p *processState) error {
 	if p.terminal.Valid() {
 		return t.exit(p)
 	}
-	if p.paused {
+	if p.held() {
 		return nil
 	}
 	at := recordedNow()
@@ -969,28 +967,33 @@ func (t *treeWriter) quiesce(request commandRequest, operation quiesceCommand) {
 		request.reply <- commandResponse{err: err}
 		return
 	}
-	if operation.head != t.state.head || !t.idle() || !t.ready.empty() {
+	root := t.state.rootProcess
+	if operation.head != t.state.head || !t.quiescent() {
 		request.reply <- commandResponse{}
 		return
 	}
-	pause := controlCommand{kind: ControlKindPause, reason: operation.reason}
-	var records []Record
-	for _, p := range t.state.rootProcess.orderedSubtree() {
-		if p.paused || p.terminal.Valid() {
-			continue
-		}
-		if p.request.Valid() {
-			request.reply <- commandResponse{}
-			return
-		}
-		member, err := pause.records(t, p)
-		if err != nil {
-			request.reply <- commandResponse{err: err}
-			return
-		}
-		records = append(records, member...)
+	if root.paused {
+		request.reply <- commandResponse{accepted: true}
+		return
+	}
+	records, err := controlCommand{kind: ControlKindPause, reason: operation.reason}.records(t, root)
+	if err != nil {
+		request.reply <- commandResponse{err: err}
+		return
 	}
 	request.reply <- t.commitRequested(request.ctx, records)
+}
+
+func (t *treeWriter) quiescent() bool {
+	if !t.idle() || !t.ready.empty() {
+		return false
+	}
+	for member := range t.state.rootProcess.subtree {
+		if member.request.Valid() {
+			return false
+		}
+	}
+	return true
 }
 
 func (t *treeWriter) commitRequested(ctx context.Context, records []Record) commandResponse {
@@ -1006,7 +1009,7 @@ func (t *treeWriter) appendRequested(ctx context.Context, records []frozenRecord
 		t.fail(err)
 		return undecided(t.stoppedError())
 	}
-	return commandResponse{head: t.state.head, accepted: len(records) > 0}
+	return commandResponse{accepted: len(records) > 0}
 }
 
 func (t *treeWriter) unknownEffect(p *processState, id EffectID) (effectState, error) {

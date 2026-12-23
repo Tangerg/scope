@@ -333,7 +333,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 				if callbacks.Load() != 2 || len(children) != 1 || children[0].Position.Index != 1 || children[0].Process != must(handle.ID().Child(second)) || !slices.Equal(rejected, []uint32{0}) {
 					t.Fatalf("grant reassigned: callbacks=%d children=%v rejected=%v", callbacks.Load(), children, rejected)
 				}
-				if got := must(result.Output()); got != 3 || result.Usage().AcceptedMessages != 3 {
+				if got := must(result.Output()); got != 2 || result.Usage().AcceptedMessages != 3 {
 					t.Fatalf("delivered %d, usage %+v", got, result.Usage())
 				}
 			})
