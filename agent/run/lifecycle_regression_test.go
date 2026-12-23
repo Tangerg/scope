@@ -185,8 +185,8 @@ func TestCancellationCauseUsesTheRequesterAndDescendantRelation(t *testing.T) {
 		want, descendant TerminationCause
 	}{
 		{"host child", child, ControlKindCancel, TerminationCauseHostCancellation, TerminationCauseParentCancellation},
-		{"host root deadline", root, ControlKindDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
-		{"host child deadline", child, ControlKindDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
+		{"root deadline", root, ControlKindDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
+		{"child timeout", child, ControlKindDeadline, TerminationCauseParentDeadline, TerminationCauseParentDeadline},
 		{"kill", root, ControlKindKill, TerminationCauseKill, TerminationCauseKill},
 	} {
 		t.Run(test.name, func(t *testing.T) {

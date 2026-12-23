@@ -38,6 +38,9 @@ func TestWorkflowRejectsUnrepresentableTypedContracts(t *testing.T) {
 		func() (Stage, error) {
 			return Map(MapConfig[int, chan int]{ID: "map", Child: run.ChildBinding{Program: child}, MaxConcurrency: 1, MaxItems: 1})
 		},
+		func() (Stage, error) { return Attempt[chan int]("attempt", run.ChildBinding{Program: child}) },
+		func() (Stage, error) { return Attempt[string]("attempt", run.ChildBinding{Program: child}) },
+		func() (Stage, error) { return Attempt[int]("attempt", run.ChildBinding{}) },
 		func() (Stage, error) {
 			return Loop(LoopConfig[chan int]{ID: "loop", Body: run.ChildBinding{Program: child}, Until: func(chan int) (bool, error) { return false, nil }})
 		},

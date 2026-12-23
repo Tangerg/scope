@@ -12,10 +12,11 @@ import (
 func TestChildUsesTheTermsOfItsOwnIntent(t *testing.T) {
 	log := integrityInitialLog(t)
 	root := log.Entries[0].Record.(Started)
-	first := ChildSpec{Key: must(ParseChildKey("first")), Program: root.Program, Input: root.Input, Budget: Budget{Steps: NewQuota(1)}}
+	first := ChildSpec{Key: must(ParseChildKey("first")), Program: root.Program, Input: root.Input, Timeout: time.Minute, Budget: Budget{Steps: NewQuota(1)}}
 	second := first
 	second.Key = must(ParseChildKey("second"))
 	second.Input = must(EncodePayload("different"))
+	second.Timeout = 0
 	second.Budget.Steps = NewQuota(3)
 	transition := must(Yield([]Effect{must(NewChildStartEffect(first)), must(NewChildStartEffect(second))}))
 	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: transition, At: root.At})
@@ -30,6 +31,9 @@ func TestChildUsesTheTermsOfItsOwnIntent(t *testing.T) {
 		state := must(decoded.fold(nil))
 		started := state.lookup(child).started
 		got := ChildSpec{Key: want.Key, Program: started.Program, Input: started.Input, Budget: started.Budget, Capabilities: started.Capabilities}
+		if !started.Deadline.IsZero() {
+			got.Timeout = started.Deadline.Sub(spawned.At)
+		}
 		if !got.Equal(want) {
 			t.Fatalf("intent %d got %+v, want %+v", index, got, want)
 		}

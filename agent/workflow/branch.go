@@ -8,8 +8,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Branch names one child among the several a Switch selects from or a Fork
-// runs.
+// Branch names one child among the several a Switch selects from and a First or
+// Fork runs.
 type Branch struct {
 	// ID is unique within the Stage and remains stable across restoration.
 	ID    string
@@ -21,8 +21,16 @@ func (b Branch) topology() BindingTopology {
 	return BindingTopology{
 		ID: b.ID, Program: b.Child.Program.Ref(),
 		InputSchema: descriptor.InputSchema(), OutputSchema: descriptor.OutputSchema(),
-		Budget: b.Child.Budget, Capabilities: b.Child.Capabilities,
+		TimeoutNS: b.Child.Timeout.Nanoseconds(), Budget: b.Child.Budget, Capabilities: b.Child.Capabilities,
 	}
+}
+
+func branchMembers(branches []Branch, input run.Payload) []member {
+	members := make([]member, len(branches))
+	for index := range branches {
+		members[index] = member{id: branches[index].ID, child: &branches[index].Child, input: input}
+	}
+	return members
 }
 
 func admitBranches(declared []Branch, input, output jsonschema.Schema) ([]Branch, error) {

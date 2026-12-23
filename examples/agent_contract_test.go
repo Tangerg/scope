@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,7 +16,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/jsonschema"
 )
 
 const contractBuild = "cross-strategy-contract"
@@ -27,19 +25,6 @@ func must[T any](value T, err error) T {
 		panic(err)
 	}
 	return value
-}
-
-type contractResolver struct {
-	programs []run.Program[run.Payload, run.Payload]
-}
-
-func (c *contractResolver) Resolve(reference run.ProgramRef) (run.Program[run.Payload, run.Payload], error) {
-	for _, program := range c.programs {
-		if program.Ref() == reference {
-			return program, nil
-		}
-	}
-	return run.Program[run.Payload, run.Payload]{}, fmt.Errorf("unresolved test program: %v", reference)
 }
 
 func contractInteraction(build run.Build, config interaction.Config, model chat.Model) run.Program[interaction.Input, interaction.Output] {
@@ -75,26 +60,32 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			store := run.NewMemoryStore()
-			resolver := new(contractResolver)
-			runtime := must(run.New(ctx, run.Config{Store: store, Build: contractBuild, ProgramResolver: resolver}))
+			runtime := must(run.New(ctx, run.Config{Store: store, Build: contractBuild}))
 			defer runtime.Close(context.WithoutCancel(ctx))
 			build := runtime.Build()
-			schema := must(jsonschema.For[string]())
-			gate := must(coordination.CompileInputGate[string, run.Payload](build, coordination.InputGateConfig{Name: "contract.winner", Description: "Wait for explicit completion.", AnswerSchema: schema}))
+			gate := must(coordination.CompileInputGate[string, string](build, coordination.InputGateConfig{Name: "contract.gate", Description: "Wait for explicit completion."}))
 			var loserCalls atomic.Int32
-			loser := contractInteraction(build, interaction.Config{Name: "contract.loser", Description: "Retain an unknown remote outcome.", MaxModelCalls: run.NewQuota(1)}, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			model := contractInteraction(build, interaction.Config{Name: "contract.model", Description: "Retain an unknown remote outcome.", MaxModelCalls: run.NewQuota(1)}, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 				loserCalls.Add(1)
 				return nil, errors.New("remote result lost")
 			}))
-			race := must(coordination.CompileFirstSuccess(build, coordination.FirstSuccessConfig{Name: "contract.competition", Description: "Drain every candidate before publishing a winner.", MaxCandidates: 2, Revision: "accept-completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
-			childBudget := run.Budget{Steps: run.NewQuota(16), Effects: run.NewQuota(8), Messages: run.NewQuota(16)}
-			candidates := []run.ChildSpec{
-				{Key: must(run.ParseChildKey("winner")), Program: gate.Ref(), Input: must(run.EncodePayload("finish")), Budget: childBudget},
-				{Key: must(run.ParseChildKey("loser")), Program: loser.Ref(), Input: must(run.EncodePayload(interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run"))}})), Budget: childBudget},
-			}
-			prepare := must(workflow.Transform("candidates", func(struct{}) ([]run.ChildSpec, error) { return candidates, nil }))
-			call := must(workflow.Call("race", run.ChildBinding{Program: race.Erase(), Budget: run.Budget{Steps: run.NewQuota(64), Effects: run.NewQuota(48), Messages: run.NewQuota(64)}}))
-			delegate := must(workflow.Compile[struct{}, coordination.FirstSuccessResult](build, workflow.Config{Name: "contract.composite", Description: "Publish a drained competition result.", Stages: []workflow.Stage{prepare, call}, Revision: "fixed-candidates"}))
+			leafBudget := run.Budget{Steps: run.NewQuota(16), Effects: run.NewQuota(8), Messages: run.NewQuota(16)}
+			branchBudget := run.Budget{Steps: run.NewQuota(32), Effects: run.NewQuota(24), Messages: run.NewQuota(32)}
+			winner := must(workflow.Adapt(build, workflow.AdaptConfig{Name: "contract.winner", Description: "Return the answer of the gate.", Revision: "gate", Budget: leafBudget}, gate,
+				func(struct{}) (string, error) { return "finish", nil },
+				func(answer string) (string, error) { return answer, nil },
+			))
+			loser := must(workflow.Adapt(build, workflow.AdaptConfig{Name: "contract.loser", Description: "Return what the model said.", Revision: "model", Budget: leafBudget}, model,
+				func(struct{}) (interaction.Input, error) {
+					return interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run"))}}, nil
+				},
+				func(interaction.Output) (string, error) { return "", errors.New("the lost model call completed") },
+			))
+			race := must(workflow.First(workflow.FirstConfig{ID: "race", MaxConcurrency: 2, Branches: []workflow.Branch{
+				{ID: "winner", Child: run.ChildBinding{Program: winner.Erase(), Budget: branchBudget}},
+				{ID: "loser", Child: run.ChildBinding{Program: loser.Erase(), Budget: branchBudget}},
+			}}))
+			delegate := must(workflow.Compile[struct{}, string](build, workflow.Config{Name: "contract.race", Description: "Drain the losing branch before returning.", Stages: []workflow.Stage{race}}))
 			delegateBudget := run.Budget{Steps: run.NewQuota(96), Effects: run.NewQuota(80), Messages: run.NewQuota(96)}
 			var rootCalls atomic.Int32
 			var program run.Program[run.Payload, run.Payload]
@@ -124,7 +115,6 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 				program = must(planning.Compile[struct{}](build, planning.Config{Name: "contract.parent", Description: "Sense only after child quiescence.", Goal: must(planning.NewGoal(planning.GoalConfig{Name: "goal.done", Description: "Complete the task.", Conditions: []planning.Condition{done}})), Actions: []planning.ActionBinding{binding}, Planner: goap.New(goap.Config{}), MaxActionAttempts: run.NewQuota(2), Revision: "sense-after-child", Sensor: run.ChildBinding{Program: sensor.Erase()}})).Erase()
 				input = must(run.EncodePayload(struct{}{}))
 			}
-			resolver.programs = []run.Program[run.Payload, run.Payload]{gate.Erase(), loser.Erase()}
 			handle := must(runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input}))
 			unknown := awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
 				settled, ok := record.(run.EffectSettled)
@@ -146,9 +136,10 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 					}
 				}
 			}
+			lost, _ := unknown.ID.Process.Parent()
 			awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
 				control, ok := record.(run.ChildCanceled)
-				return ok && control.Process == unknown.ID.Process
+				return ok && control.Process == lost
 			})
 			result := must(handle.Await(ctx))
 			if result.Termination().Status() != run.StatusCompleted || rootCalls.Load() != 2 || loserCalls.Load() != 1 {
@@ -160,13 +151,10 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			}
 			exits := make(map[run.ProcessID]run.LSN)
 			var unknownAt, parentContinuedAt run.LSN
-			var raceID, delegateID run.ProcessID
+			var delegateID run.ProcessID
 			for _, entry := range log.Entries {
 				switch record := entry.Record.(type) {
 				case run.Spawned:
-					if record.Program == race.Ref() {
-						raceID = record.Process
-					}
 					if record.Program == delegate.Ref() {
 						delegateID = record.Process
 					}
@@ -185,7 +173,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 					exits[record.Process] = entry.LSN
 				}
 			}
-			if unknownAt == 0 || exits[unknown.ID.Process] <= unknownAt || exits[unknown.ID.Process] >= exits[raceID] || exits[raceID] >= exits[delegateID] || exits[delegateID] >= parentContinuedAt || parentContinuedAt >= exits[handle.ID()] {
+			if unknownAt == 0 || exits[unknown.ID.Process] <= unknownAt || exits[unknown.ID.Process] >= exits[lost] || exits[lost] >= exits[delegateID] || exits[delegateID] >= parentContinuedAt || parentContinuedAt >= exits[handle.ID()] {
 				t.Fatalf("unknown=%d parent continued=%d exit order did not drain child subtrees: %v", unknownAt, parentContinuedAt, exits)
 			}
 		})

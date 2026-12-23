@@ -16,7 +16,9 @@ const (
 	StageKindInvalid   StageKind = ""
 	StageKindTransform StageKind = "transform"
 	StageKindCall      StageKind = "call"
+	StageKindAttempt   StageKind = "attempt"
 	StageKindSwitch    StageKind = "switch"
+	StageKindFirst     StageKind = "first"
 	StageKindFork      StageKind = "fork"
 	StageKindMap       StageKind = "map"
 	StageKindLoop      StageKind = "loop"
@@ -24,7 +26,7 @@ const (
 
 func (s StageKind) Valid() bool {
 	switch s {
-	case StageKindTransform, StageKindCall, StageKindSwitch, StageKindFork, StageKindMap, StageKindLoop:
+	case StageKindTransform, StageKindCall, StageKindAttempt, StageKindSwitch, StageKindFirst, StageKindFork, StageKindMap, StageKindLoop:
 		return true
 	default:
 		return false
@@ -34,9 +36,9 @@ func (s StageKind) Valid() bool {
 func (s StageKind) String() string { return enum.String(s) }
 
 // Stage is one immutable operation of a Workflow. Every kind is the same
-// operation: open a batch of children on the current value, then finish their
-// outputs into the next one. Only this package constructs a Stage, which keeps
-// the execution algebra closed.
+// operation: open a batch of children on the current value, then finish what
+// came of them into the next one. Only this package constructs a Stage, which
+// keeps the execution algebra closed.
 type Stage struct {
 	shape        StageTopology
 	children     []Branch
@@ -54,8 +56,19 @@ type cursor struct {
 type batch struct {
 	members        []member
 	maxConcurrency int
-	finish         func(ctx context.Context, outputs []run.Payload) (outcome, error)
+	need           need
+	finish         finishFunc
 }
+
+type need uint8
+
+const (
+	needEveryOutput need = iota
+	needFirstOutput
+	needAnswer
+)
+
+type finishFunc func(ctx context.Context, results []AttemptResult[run.Payload]) (outcome, error)
 
 type member struct {
 	id    string
@@ -69,9 +82,13 @@ type outcome struct {
 }
 
 func lone(child member, finish func(run.Payload) (outcome, error)) batch {
-	return batch{
-		members: []member{child}, maxConcurrency: 1,
-		finish: func(_ context.Context, outputs []run.Payload) (outcome, error) { return finish(outputs[0]) },
+	return batch{members: []member{child}, maxConcurrency: 1, finish: onOutput(finish)}
+}
+
+func onOutput(finish func(run.Payload) (outcome, error)) finishFunc {
+	return func(_ context.Context, results []AttemptResult[run.Payload]) (outcome, error) {
+		output, _ := results[0].Termination.Output()
+		return finish(output)
 	}
 }
 
@@ -121,7 +138,7 @@ func Transform[I, O any](id string, transform TransformFunc[I, O]) (Stage, error
 		shape:        StageTopology{ID: id, Kind: StageKindTransform, InputSchema: input, OutputSchema: output},
 		runsHostCode: true,
 		open: func(_ cursor, encoded run.Payload) (batch, error) {
-			return batch{finish: func(context.Context, []run.Payload) (outcome, error) {
+			return batch{finish: func(context.Context, []AttemptResult[run.Payload]) (outcome, error) {
 				value, err := encoded.Decode[I]()
 				if err != nil {
 					return outcome{}, err

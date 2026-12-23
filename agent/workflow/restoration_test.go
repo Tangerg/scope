@@ -185,7 +185,7 @@ func TestRestoreAdmitsOnlyAStateSomeStepYields(t *testing.T) {
 	}
 }
 
-func mustTermination(t *testing.T, wire string) run.Termination {
+func mustTermination(t testing.TB, wire string) run.Termination {
 	t.Helper()
 	var termination run.Termination
 	if err := jsonv2.Unmarshal([]byte(wire), &termination); err != nil {
@@ -204,79 +204,41 @@ func TestBatchRefillsUntilAChildEndsWithoutAnOutput(t *testing.T) {
 	if err := errors.Join(mapErr, forkErr); err != nil {
 		t.Fatal(err)
 	}
-	type answer struct {
-		member  int
-		outcome string
-	}
-	refused := func(code string) string {
-		return `{"failure":{"kind":"external","code":"` + code + `","message":"refused"}}`
-	}
 	for _, kind := range []struct {
-		stage Stage
-		input run.Payload
-		ids   []string
+		stage   Stage
+		input   run.Payload
+		a, b, c string
 	}{
-		{mapped, mustPayload(t, []int{7, 8, 9}), []string{"0", "1", "2"}},
-		{forked, mustPayload(t, 7), []string{"a", "b", "c"}},
+		{mapped, mustPayload(t, []int{7, 8, 9}), "0", "1", "2"},
+		{forked, mustPayload(t, 7), "a", "b", "c"},
 	} {
+		a, b, c := kind.a, kind.b, kind.c
 		for _, row := range []struct {
-			name   string
-			turns  [][]answer
-			starts []int
-			code   string
+			name    string
+			answers [][]answer
+			starts  []int
+			code    string
 		}{
-			{"every child completes", [][]answer{{{1, `{"output":2}`}}, {{2, `{"output":3}`}, {0, `{"output":1}`}}}, []int{1}, ""},
-			{"two slots free at once", [][]answer{{{1, `{"output":2}`}, {0, `{"output":1}`}}, {{2, `{"output":3}`}}}, []int{1}, ""},
-			{"the earliest declared failure wins", [][]answer{{{1, refused("test.second")}}, {{0, refused("test.first")}}}, []int{0}, "test.first"},
-			{"a running child still finishes", [][]answer{{{0, refused("test.first")}}, {{1, `{"output":2}`}}}, []int{0}, "test.first"},
-			{"a child ended by a control", [][]answer{{{0, `{"cause":"parent_cancellation","reason":"stopped"}`}, {1, `{"output":2}`}}}, nil, "workflow.child.not_completed"},
+			{"every child completes", [][]answer{{{b, `{"output":2}`}}, {{c, `{"output":3}`}, {a, `{"output":1}`}}}, []int{2, 1, 0}, ""},
+			{"two slots free at once", [][]answer{{{b, `{"output":2}`}, {a, `{"output":1}`}}, {{c, `{"output":3}`}}}, []int{2, 1, 0}, ""},
+			{"the earliest declared failure wins", [][]answer{{{b, refused("test.second")}}, {{a, refused("test.first")}}}, []int{2, 0, 0}, "test.first"},
+			{"a running child still finishes", [][]answer{{{a, refused("test.first")}}, {{b, `{"output":2}`}}}, []int{2, 0, 0}, "test.first"},
+			{"a child ended by a control", [][]answer{{{a, `{"cause":"parent_cancellation","reason":"stopped"}`}, {b, `{"output":2}`}}}, []int{2, 0}, "workflow.child.not_completed"},
 		} {
 			t.Run(string(kind.stage.shape.Kind)+"/"+row.name, func(t *testing.T) {
-				definition := mustDefinition(t, "test.batch", kind.stage)
-				execution, err := definition.Start(kind.input)
-				if err != nil {
-					t.Fatal(err)
+				decided := stepThrough(t, kind.stage, kind.input, row.answers...)
+				var starts []int
+				for _, transition := range decided {
+					starts = append(starts, transition.EffectCount())
 				}
-				transition, err := execution.Step(t.Context(), testTurn(1))
-				if err != nil || transition.EffectCount() != 2 {
-					t.Fatalf("started %d children, %v", transition.EffectCount(), err)
+				if !slices.Equal(starts, row.starts) {
+					t.Fatalf("started %v children, want %v", starts, row.starts)
 				}
-				for index, answers := range row.turns {
-					state, snapshotErr := execution.Snapshot()
-					if snapshotErr != nil {
-						t.Fatal(snapshotErr)
-					}
-					turn := testTurn(uint64(index) + 2)
-					if execution, err = definition.Restore(t.Context(), runtest.RestorePoint(kind.input, state, turn.Process)); err != nil {
-						t.Fatal(err)
-					}
-					var messages []run.Message
-					for _, answer := range answers {
-						key, keyErr := kind.stage.childKey(member{id: kind.ids[answer.member]})
-						process, childErr := turn.Process.Child(key)
-						if joined := errors.Join(keyErr, childErr); joined != nil {
-							t.Fatal(joined)
-						}
-						messages = append(messages, run.Exit{Child: process, Termination: mustTermination(t, answer.outcome)})
-					}
-					if turn.Inbox, err = run.NewInbox(messages...); err != nil {
-						t.Fatal(err)
-					}
-					if transition, err = execution.Step(t.Context(), turn); err != nil {
-						t.Fatal(err)
-					}
-					if index < len(row.starts) && (transition.Kind() != run.TransitionKindYield || transition.EffectCount() != row.starts[index]) {
-						t.Fatalf("turn %d is %s and started %d children", index, transition.Kind(), transition.EffectCount())
-					}
+				last := decided[len(decided)-1]
+				if failure, _ := last.Failure(); failure.Code() != row.code {
+					t.Fatalf("failure = %v, want %q", failure, row.code)
 				}
-				if failure, failed := transition.Failure(); failed || row.code != "" {
-					if failure.Code() != row.code {
-						t.Fatalf("failure = %v, want %s", failure, row.code)
-					}
-					return
-				}
-				output, completed := transition.Output()
-				if !completed || !output.Equal(mustPayload(t, []int{1, 2, 3})) {
+				if output, _ := last.Output(); row.code == "" && !output.Equal(mustPayload(t, []int{1, 2, 3})) {
 					t.Fatalf("output = %s", output.JSON())
 				}
 			})
@@ -299,22 +261,27 @@ func TestStepAcceptsOnlyTheAnswersItAwaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []uint64{1, 2} {
-		execution, err := definition.Start(mustPayload(t, 1))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if step > 1 {
-			if _, err = execution.Step(t.Context(), testTurn(1)); err != nil {
+	for _, unasked := range []run.Message{
+		run.Exit{Child: stranger, Termination: mustTermination(t, `{"output":1}`)},
+		run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustSettlement(t)},
+	} {
+		for _, step := range []uint64{1, 2} {
+			execution, err := definition.Start(mustPayload(t, 1))
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		turn := testTurn(step)
-		if turn.Inbox, err = run.NewInbox(run.Exit{Child: stranger, Termination: mustTermination(t, `{"output":1}`)}); err != nil {
-			t.Fatal(err)
-		}
-		if transition, err := execution.Step(t.Context(), turn); !errors.Is(err, ErrInvalidProtocol) || transition.Valid() {
-			t.Fatalf("Step %d accepted another child's exit: %v", step, err)
+			if step > 1 {
+				if _, err = execution.Step(t.Context(), testTurn(1)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			turn := testTurn(step)
+			if turn.Inbox, err = run.NewInbox(unasked); err != nil {
+				t.Fatal(err)
+			}
+			if transition, err := execution.Step(t.Context(), turn); !errors.Is(err, ErrInvalidProtocol) || transition.Valid() {
+				t.Fatalf("Step %d accepted %T it did not ask for: %v", step, unasked, err)
+			}
 		}
 	}
 }

@@ -53,15 +53,27 @@ func TestRestoreRejectsAChildWithoutItsInvocation(t *testing.T) {
 }
 
 func FuzzWorkflowRestoreRoundTrip(f *testing.F) {
-	definition, state := callRecord(f)
-	encoded, err := run.NewExecutionState(executionStateKind, state)
+	leaf := leafProgram(f, "increment", increment)
+	call, err := Call("call", run.ChildBinding{Program: leaf})
 	if err != nil {
 		f.Fatal(err)
 	}
+	definition := mustDefinition(f, "test.fuzz", call, mustFirst(f, "first", 2, leaf, leaf, leaf))
 	input := mustPayload(f, 1)
+	seed := func(state executionState, effects ...run.EffectPosition) run.RestorePoint {
+		encoded, err := run.NewExecutionState(executionStateKind, state)
+		if err != nil {
+			f.Fatal(err)
+		}
+		return runtest.RestorePoint(input, encoded, testTurn(1).Process, effects...)
+	}
+	open, done := child.Unbound(), child.Exited(mustTermination(f, `{"output":1}`))
+	calling := seed(executionState{Children: child.NewGroup(open)})
 	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind,
-		runtest.RestorePoint(input, encoded, testTurn(1).Process),
-		runtest.RestorePoint(input, withoutChildInvocation(f, encoded), testTurn(1).Process),
+		calling,
+		runtest.RestorePoint(input, withoutChildInvocation(f, calling.State), testTurn(1).Process),
+		seed(executionState{StageIndex: 1, Input: input, Children: child.NewGroup(open, open)}),
+		seed(executionState{StageIndex: 1, Input: input, Winner: new(uint32(1)), Children: child.NewGroup(open, done)}, testTurn(2).EffectID(0).Position()),
 	)
 }
 

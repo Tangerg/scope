@@ -92,7 +92,11 @@ func splitItems(array run.Payload, limit uint32) ([]run.Payload, error) {
 	return items, nil
 }
 
-func joinItems(_ context.Context, outputs []run.Payload) (outcome, error) {
+func joinItems(_ context.Context, results []AttemptResult[run.Payload]) (outcome, error) {
+	outputs := make([]run.Payload, len(results))
+	for index, result := range results {
+		outputs[index], _ = result.Termination.Output()
+	}
 	array, err := run.EncodePayload(outputs)
 	return outcome{value: array}, err
 }

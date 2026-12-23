@@ -6,12 +6,14 @@ import (
 )
 
 // BindingTopology is a function-free projection of one exact child binding.
-// ID is present only for a Branch of a Switch or Fork.
+// ID is present only for a Branch of a Switch, First or Fork.
 type BindingTopology struct {
 	ID           string            `json:"id,omitempty"`
 	Program      run.ProgramRef    `json:"program"`
 	InputSchema  jsonschema.Schema `json:"input_schema"`
 	OutputSchema jsonschema.Schema `json:"output_schema"`
+	// TimeoutNS is how long each child may run; it is absent when nothing bounds it.
+	TimeoutNS int64 `json:"timeout_ns,omitzero"`
 	// Budget is the non-renewable allocation for each child start.
 	Budget       run.Budget        `json:"budget"`
 	Capabilities run.CapabilitySet `json:"capabilities"`
@@ -26,7 +28,7 @@ type StageTopology struct {
 	OutputSchema jsonschema.Schema `json:"output_schema"`
 	// Bindings are exact child bindings in stable declaration order.
 	Bindings []BindingTopology `json:"bindings,omitempty"`
-	// MaxConcurrency bounds the children a Fork or Map runs at once.
+	// MaxConcurrency bounds the children a First, Fork or Map runs at once.
 	MaxConcurrency uint32 `json:"max_concurrency,omitzero"`
 	// MaxItems is the maximum accepted Map input length.
 	MaxItems uint32 `json:"max_items,omitzero"`

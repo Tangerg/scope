@@ -3,6 +3,7 @@ package run
 import (
 	jsonv2 "encoding/json/v2"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -61,6 +62,7 @@ func TestEqualityFollowsTheWireForm(t *testing.T) {
 		"child start key":     must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("other")), Program: spec.Program, Input: spec.Input})),
 		"child start program": must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: bind("two"), Input: spec.Input})),
 		"child start input":   must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: must(EncodePayload(1))})),
+		"child start timeout": must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: spec.Input, Timeout: time.Second})),
 		"child start budget":  must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: spec.Input, Budget: Budget{Steps: NewQuota(3)}})),
 		"child start grants":  must(NewChildStartEffect(otherCapabilities)),
 		"signal child":        must(NewChildSignalEffect(sibling, signal)),

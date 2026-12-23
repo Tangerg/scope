@@ -7,6 +7,8 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
+const reasonBranchLost = "another branch completed first"
+
 var failureChildNotCompleted = run.NewFailureClassification(run.FailureKindExternal, "workflow.child.not_completed")
 
 type execution struct {
@@ -29,6 +31,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 }
 
 func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition, error) {
+	decided := e.state.Winner != nil
 	for _, message := range turn.Inbox.Messages() {
 		if !e.state.accept(message) {
 			return run.Transition{}, ErrInvalidProtocol
@@ -40,28 +43,31 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 		}
 	}
 	for {
-		starts, err := e.refill(ctx, turn.Process)
+		effects, err := e.refill(ctx, turn.Process)
+		if err == nil && !decided && e.state.Winner != nil {
+			effects, err = e.cancelLosers()
+		}
 		if err != nil {
 			return run.Transition{}, err
 		}
 		if e.state.Children.Open() > 0 {
-			return run.Yield(starts)
+			return run.Yield(effects)
 		}
-		outputs, failure := e.outputs()
+		results, failure := e.results()
 		if failure.Valid() {
 			return run.Fail(failure)
 		}
-		result, err := e.state.batch.finish(ctx, outputs)
+		next, err := e.state.batch.finish(ctx, results)
 		if err != nil {
 			return run.Transition{}, err
 		}
 		switch {
-		case result.repeatAt != nil:
-			err = e.visit(*result.repeatAt, result.value)
+		case next.repeatAt != nil:
+			err = e.visit(*next.repeatAt, next.value)
 		case uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)):
-			return run.Complete(result.value)
+			return run.Complete(next.value)
 		default:
-			err = e.enter(e.state.StageIndex+1, result.value)
+			err = e.enter(e.state.StageIndex+1, next.value)
 		}
 		if err != nil {
 			return run.Transition{}, err
@@ -121,20 +127,40 @@ func (e *execution) refill(ctx context.Context, parent run.ProcessID) ([]run.Eff
 	return starts, ctx.Err()
 }
 
-func (e *execution) outputs() ([]run.Payload, run.Failure) {
-	outputs := make([]run.Payload, e.state.Children.Len())
+func (e *execution) cancelLosers() ([]run.Effect, error) {
+	var effects []run.Effect
+	for _, invocation := range e.state.Children.All() {
+		if invocation.Done() {
+			continue
+		}
+		effect, err := run.NewChildCancelEffect(invocation.Process(), reasonBranchLost)
+		if err != nil {
+			return nil, err
+		}
+		effects = append(effects, effect)
+	}
+	return effects, nil
+}
+
+func (e *execution) results() ([]AttemptResult[run.Payload], run.Failure) {
+	if winner := e.state.Winner; winner != nil {
+		return []AttemptResult[run.Payload]{e.state.result(int(*winner))}, run.Failure{}
+	}
+	results := make([]AttemptResult[run.Payload], e.state.Children.Len())
 	for position, invocation := range e.state.Children.All() {
+		results[position] = e.state.result(position)
+		if e.state.batch.need == needAnswer {
+			continue
+		}
 		subject := "child of Stage " + e.stage().shape.ID
 		if id := e.state.batch.members[position].id; id != "" {
 			subject = "child " + id + " of Stage " + e.stage().shape.ID
 		}
-		output, failure := invocation.Outcome(failureChildNotCompleted, subject)
-		if failure.Valid() {
+		if _, failure := invocation.Outcome(failureChildNotCompleted, subject); failure.Valid() {
 			return nil, failure
 		}
-		outputs[position] = output
 	}
-	return outputs, run.Failure{}
+	return results, run.Failure{}
 }
 
 var _ run.Execution = (*execution)(nil)

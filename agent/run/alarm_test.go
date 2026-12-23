@@ -180,3 +180,50 @@ func TestStartDeadlineSurvivesItsWriter(t *testing.T) {
 		}
 	})
 }
+
+func TestChildTimeoutSurvivesItsWriter(t *testing.T) {
+	for name, interval := range map[string]uint64{"log": 0, "checkpoint": 1} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				started, store := time.Now(), NewMemoryStore()
+				key := must(ParseChildKey("child"))
+				bounding := func(runtime *Runtime) Program[int, int] {
+					child := ChildBinding{Program: treeFixtureProgram(t, runtime, 0, true, false, Budget{}).Erase(), Timeout: time.Hour}
+					start := must(NewChildStartEffect(must(child.Spec(key, must(EncodePayload(0))))))
+					return must(runtime.Build().Bind[int, int](BindingConfig{
+						Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.bounding"), step: func(_ context.Context, turn Turn) (Transition, error) {
+							if turn.Step == 1 {
+								return Yield([]Effect{start})
+							}
+							return Complete(must(EncodePayload(0)))
+						}},
+						Children: []Program[Payload, Payload]{child.Program}, Revision: "bounding", Configuration: child,
+					}))
+				}
+				first := kernelRuntime(t, Config{Store: store, CheckpointInterval: interval})
+				handle := must(first.Start(t.Context(), bounding(first), StartRequest[int]{ID: hostStartID()}))
+				synctest.Wait()
+				if err := first.Close(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Minute)
+				second := kernelRuntime(t, Config{Store: store})
+				recovered := must(second.Recover(t.Context(), bounding(second), handle.ID()))
+				must(must(recovered.Await(t.Context())).Output())
+				if elapsed := time.Since(started); elapsed != time.Hour {
+					t.Fatalf("the child ran for %v", elapsed)
+				}
+				log := must(second.History(t.Context(), handle.ID()))
+				bounded := must(handle.ID().Child(key))
+				for _, entry := range log.Entries {
+					if exited, ok := entry.Record.(Exited); ok && exited.Process == bounded && exited.Termination.Cause() != TerminationCauseParentDeadline {
+						t.Fatalf("the child ended with %s", exited.Termination.Cause())
+					}
+				}
+				if err := second.VerifyRecovery(t.Context(), bounding(second), log); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
+}

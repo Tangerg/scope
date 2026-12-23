@@ -126,12 +126,11 @@ func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {
 
 func TestTeamControlsWaitForCancellationReceiptAndExit(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
-	deadline := time.Now().Add(time.Hour)
-	worker := must(coordination.CompileDeadline(runtime.Build(), coordination.DeadlineConfig{Name: "test.slow", Description: "Wait for later."})).Erase()
+	worker := must(coordination.CompileInputGate[string, string](runtime.Build(), coordination.InputGateConfig{Name: "test.slow", Description: "Wait for an answer nobody gives."})).Erase()
 	coordinator := transformed(t, runtime, "test.coordinator", func(turn Turn) (Decision, error) {
 		switch turn.Number {
 		case 1:
-			return Decision{Mode: ModeContinue, State: turn.State, Tasks: []TaskRequest{request("slow", "test.slow", deadline)}}, nil
+			return Decision{Mode: ModeContinue, State: turn.State, Tasks: []TaskRequest{request("slow", "test.slow", "anyone there?")}}, nil
 		case 2:
 			if len(turn.Tasks) != 1 || !turn.Tasks[0].Process.Valid() {
 				return Decision{}, errors.New("task was not admitted")

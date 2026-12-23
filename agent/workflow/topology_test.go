@@ -64,6 +64,17 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	attempt, err := Attempt[numberInput]("attempt", run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := First(FirstConfig{ID: "first", MaxConcurrency: 1, Branches: []Branch{
+		{ID: "primary", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities}},
+		{ID: "fallback", Child: run.ChildBinding{Program: alternateNumberChild, Budget: budget, Capabilities: capabilities}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	switcher, err := Switch(SwitchConfig[numberInput]{
 		ID:     "switch",
 		Select: func(numberInput) (string, error) { return "primary", nil },
@@ -109,6 +120,13 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 		{name: "call", stage: call, kind: StageKindCall, bindings: []expectedTopologyBinding{
 			{program: numberChild},
 		}},
+		{name: "attempt", stage: attempt, kind: StageKindAttempt, bindings: []expectedTopologyBinding{
+			{program: numberChild},
+		}},
+		{name: "first", stage: first, kind: StageKindFirst, bindings: []expectedTopologyBinding{
+			{id: "primary", program: numberChild},
+			{id: "fallback", program: alternateNumberChild},
+		}, parallel: 1},
 		{name: "switch", stage: switcher, kind: StageKindSwitch, bindings: []expectedTopologyBinding{
 			{id: "primary", program: numberChild},
 			{id: "fallback", program: alternateNumberChild},

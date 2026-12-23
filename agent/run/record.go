@@ -71,7 +71,7 @@ func (s Started) validDeclaration() bool {
 	if s.Process.IsRoot() {
 		return s.Limits.Valid()
 	}
-	return s.Process.Valid() && s.Limits == (TreeLimits{}) && s.Deadline.IsZero()
+	return s.Process.Valid() && s.Limits == (TreeLimits{}) && (s.Deadline.IsZero() || s.Deadline.After(s.At))
 }
 
 // IntentDigest is derived from the accepted declaration. Persisting a separately
@@ -247,8 +247,9 @@ func (e ExecutionFailed) valid() bool {
 }
 
 // ControlKind names the command a Host gave a process. The Runtime gives two
-// itself: a deadline when the start's Deadline or the context of [Runtime.Run]
-// expires, and an expiry when a process outlives its TerminationGrace.
+// itself: a deadline when the Deadline or Timeout a process was started with or
+// the context of [Runtime.Run] expires, and an expiry when a process outlives
+// its TerminationGrace.
 type ControlKind string
 
 const (
@@ -300,11 +301,13 @@ func (c ControlRequested) valid() bool {
 
 func (c ControlRequested) termination() Termination {
 	cause := TerminationCauseHostCancellation
-	switch c.Kind {
-	case ControlKindKill:
+	switch {
+	case c.Kind == ControlKindKill:
 		cause = TerminationCauseKill
-	case ControlKindDeadline:
+	case c.Kind == ControlKindDeadline && c.Process.IsRoot():
 		cause = TerminationCauseHostDeadline
+	case c.Kind == ControlKindDeadline:
+		cause = TerminationCauseParentDeadline
 	}
 	return Termination{cause: cause, reason: c.Reason, correlationID: c.CorrelationID}
 }

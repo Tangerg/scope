@@ -57,20 +57,17 @@ func Fork[I, B, O any](config ForkConfig[I, B, O]) (Stage, error) {
 		runsHostCode: true,
 		retainsInput: true,
 		open: func(_ cursor, encoded run.Payload) (batch, error) {
-			members := make([]member, len(branches))
-			for index := range branches {
-				members[index] = member{id: branches[index].ID, child: &branches[index].Child, input: encoded}
-			}
-			return batch{members: members, maxConcurrency: int(maxConcurrency), finish: func(ctx context.Context, outputs []run.Payload) (outcome, error) {
+			return batch{members: branchMembers(branches, encoded), maxConcurrency: int(maxConcurrency), finish: func(ctx context.Context, results []AttemptResult[run.Payload]) (outcome, error) {
 				value, err := encoded.Decode[I]()
 				if err != nil {
 					return outcome{}, err
 				}
-				contributions := make([]B, len(outputs))
-				for index, contributed := range outputs {
+				contributions := make([]B, len(results))
+				for index, result := range results {
 					if err = ctx.Err(); err != nil {
 						return outcome{}, err
 					}
+					contributed, _ := result.Termination.Output()
 					if contributions[index], err = contributed.Decode[B](); err != nil {
 						return outcome{}, fmt.Errorf("branch %q: %w", branches[index].ID, err)
 					}

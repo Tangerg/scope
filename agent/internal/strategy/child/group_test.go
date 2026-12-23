@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -66,6 +67,36 @@ func TestGroupRoutesEachAnswerOnceAcrossRestore(t *testing.T) {
 	absent := NewGroup(Invocation{})
 	if err := absent.Bind(t.Context(), parent, key); err == nil {
 		t.Fatal("a child without an obligation was restored")
+	}
+}
+
+func BenchmarkGroupAnswers(b *testing.B) {
+	key := func(position int) (run.ChildKey, error) { return run.ParseChildKey(fmt.Sprintf("task-%d", position)) }
+	for _, count := range []int{4, 64, 512} {
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			wire := must(jsonv2.Marshal(NewGroup(slices.Repeat([]Invocation{Unbound()}, count)...)))
+			exits := make([]run.Message, count)
+			for position := range exits {
+				exits[position] = run.Exit{Child: must(parent.Child(must(key(position)))), Termination: finished}
+			}
+			slices.Reverse(exits)
+			b.ReportAllocs()
+			for b.Loop() {
+				var restored Group
+				if err := jsonv2.Unmarshal(wire, &restored); err != nil {
+					b.Fatal(err)
+				}
+				if err := restored.Bind(b.Context(), parent, key); err != nil {
+					b.Fatal(err)
+				}
+				for _, exit := range exits {
+					restored.Accept(exit)
+				}
+				if restored.Open() != 0 {
+					b.Fatal("an answer reached no child")
+				}
+			}
+		})
 	}
 }
 

@@ -202,12 +202,14 @@ func FuzzSplitAndJoinItems(f *testing.F) {
 		if err != nil || len(items) != len(want) {
 			t.Fatalf("split %s: %d items, %v", array.JSON(), len(items), err)
 		}
+		results := make([]AttemptResult[run.Payload], len(items))
 		for index, item := range items {
 			if !bytes.Equal(item.JSON(), want[index]) {
 				t.Fatalf("item %d of %s = %s", index, array.JSON(), item.JSON())
 			}
+			results[index].Termination = mustTermination(t, fmt.Sprintf(`{"output":%s}`, item.JSON()))
 		}
-		joined, err := joinItems(t.Context(), items)
+		joined, err := joinItems(t.Context(), results)
 		if err != nil || !joined.value.Equal(array) {
 			t.Fatalf("join = %s, %v, want %s", joined.value.JSON(), err, array.JSON())
 		}

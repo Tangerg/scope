@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
@@ -23,7 +24,7 @@ func TestAdaptMapsAChildToAnotherRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapted, err := Adapt(build, AdaptConfig{
-		Name: "test.adapt", Description: "Render a doubled number.", Revision: "render-v1", Budget: mustBudget(t),
+		Name: "test.adapt", Description: "Render a doubled number.", Revision: "render-v1", Timeout: time.Minute, Budget: mustBudget(t),
 	}, child, func(input textValue) (numberInput, error) {
 		value, parseErr := strconv.Atoi(input.Text)
 		return numberInput{Value: value}, parseErr
@@ -32,6 +33,11 @@ func TestAdaptMapsAChildToAnotherRole(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	topology, err := TopologyOf(adapted)
+	if err != nil || topology.Stages[1].Bindings[0].TimeoutNS != time.Minute.Nanoseconds() || topology.Stages[1].Bindings[0].Budget != mustBudget(t) {
+		t.Fatalf("the child lost its bounds: %+v, %v", topology, err)
 	}
 
 	runtime, err := run.New(t.Context(), run.Config{Build: conformancetest.Build, Store: run.NewMemoryStore()})

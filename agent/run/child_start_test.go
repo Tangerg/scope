@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"testing/synctest"
 )
 
 func TestAStepCannotNameAClaimedChild(t *testing.T) {
@@ -104,6 +105,69 @@ func TestRecoveryAppliesAControlOnlyAfterItsChildStarts(t *testing.T) {
 			if len(kinds) < len(test.want) || !slices.Equal(kinds[:len(test.want)], test.want) {
 				t.Fatalf("recovered records %v, want them to begin with %v", kinds, test.want)
 			}
+		})
+	}
+}
+
+func TestTheStepThatLearnsHowAChildEndedHasItsCancellationReceipt(t *testing.T) {
+	key := must(ParseChildKey("child"))
+	for name, test := range map[string]struct {
+		denied, exited bool
+		answer         string
+	}{
+		"start undecided": {answer: "canceled"},
+		"start rejected":  {denied: true, answer: "rejected"},
+		"already exited":  {exited: true, answer: "completed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runtime := kernelRuntime(t, Config{ProcessAdmitter: ProcessAdmitterFunc(func(_ context.Context, admission ProcessAdmission) error {
+					if test.denied && !admission.ProcessID().IsRoot() {
+						return errors.New("denied")
+					}
+					return nil
+				})})
+				child := treeFixtureProgram(t, runtime, 0, !test.exited, false, Budget{}).Erase()
+				start := must(NewChildStartEffect(ChildSpec{Key: key, Program: child.Ref(), Input: must(EncodePayload(0))}))
+				finished := make(chan struct{})
+				var receipts int
+				var answer string
+				parent := must(runtime.Build().Bind[int, int](BindingConfig{
+					Children: []Program[Payload, Payload]{child},
+					Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.canceling"), step: func(_ context.Context, turn Turn) (Transition, error) {
+						for _, message := range turn.Inbox.Messages() {
+							switch value := message.(type) {
+							case Completion:
+								receipts++
+							case Exit:
+								answer = value.Termination.Status().String()
+							case StartRejection:
+								answer = "rejected"
+							}
+						}
+						cancel := must(NewChildCancelEffect(must(turn.Process.Child(key)), "no longer needed"))
+						switch {
+						case answer != "":
+							return Complete(must(EncodePayload(receipts)))
+						case turn.Step == 1 && test.exited:
+							return Continue(start)
+						case turn.Step == 1:
+							return Yield([]Effect{start, cancel})
+						case turn.Step == 2 && test.exited:
+							<-finished
+							return Yield([]Effect{cancel})
+						default:
+							return Yield(nil)
+						}
+					}}, Revision: "canceling",
+				}))
+				handle := must(runtime.Start(t.Context(), parent, StartRequest[int]{ID: hostStartID()}))
+				synctest.Wait()
+				close(finished)
+				if output := must(must(handle.Await(t.Context())).Output()); output != 1 || answer != test.answer {
+					t.Fatalf("a %s child was learned of with %d receipts", answer, output)
+				}
+			})
 		})
 	}
 }

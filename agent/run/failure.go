@@ -122,6 +122,16 @@ func (f Failure) Classification() FailureClassification { return f.classificatio
 
 func (f Failure) Valid() bool { return f.classification.Valid() }
 
+// Err returns f as an error that keeps its classification, so a callback that
+// returns it, or wraps it, fails its own Process under f's code. It returns nil
+// for the zero Failure.
+func (f Failure) Err() error {
+	if !f.Valid() {
+		return nil
+	}
+	return &ClassifiedError{failure: f}
+}
+
 func (f *Failure) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !f.Valid() {
 		return ErrInvalidFailure

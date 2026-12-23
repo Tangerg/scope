@@ -5,8 +5,8 @@
 // Every strategy owns only its business progress. The Runtime owns scheduling,
 // persistence, admission, cancellation, mailbox delivery, and reaping, and a
 // child's Exit is the only proof that its subtree has drained. A strategy rejects
-// unaddressed Signals and any Completion or Exit that does not match an
-// outstanding identity.
+// a message that answers no outstanding identity, and leaves a Signal that names
+// no Wait queued until it has a use for it.
 //
 // # Where to extend
 //
@@ -37,6 +37,8 @@
 //   - To accept or reject a final answer, set interaction.CompletionValidator.
 //     It runs in the Step.
 //   - To add an external call to a workflow, plan or team, bind an operation.
+//   - To bound how long a child may run, set run.ChildBinding.Timeout. To retry
+//     it, race it, or fall back to another, compose workflow Stages.
 //   - For tracing, metrics, call identity, or rate limiting across every Effect,
 //     register run.Config.DispatchMiddlewares.
 //   - To decorate persistence, wrap the run.Store given to run.New.

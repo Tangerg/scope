@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestStaticChildrenRequireOneBindingPerReference(t *testing.T) {
@@ -168,13 +169,13 @@ func TestChildBindingFreezesAuthorityIntoAnAdmittedChildSpec(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 	capabilities := must(NewCapabilitySet(must(ParseCapability("test.read"))))
-	binding := ChildBinding{Program: program.Erase(), Budget: Budget{Steps: NewQuota(3)}, Capabilities: capabilities}
+	binding := ChildBinding{Program: program.Erase(), Timeout: time.Minute, Budget: Budget{Steps: NewQuota(3)}, Capabilities: capabilities}
 	key := must(ParseChildKey("child"))
 	input := must(EncodePayload(1))
 	spec := must(binding.Spec(key, input))
-	binding.Budget.Steps = NewQuota(9)
+	binding.Timeout, binding.Budget.Steps = time.Hour, NewQuota(9)
 	binding.Capabilities = CapabilitySet{}
-	if !spec.Valid() || spec.Key != key || spec.Program != program.Ref() || spec.Budget.Steps != NewQuota(3) || !spec.Capabilities.Allows(capabilities) || !spec.Input.Equal(input) {
+	if !spec.Valid() || spec.Key != key || spec.Program != program.Ref() || spec.Timeout != time.Minute || spec.Budget.Steps != NewQuota(3) || !spec.Capabilities.Allows(capabilities) || !spec.Input.Equal(input) {
 		t.Fatal("child specification retained mutable binding authority")
 	}
 	for _, test := range []struct {
@@ -184,6 +185,7 @@ func TestChildBindingFreezesAuthorityIntoAnAdmittedChildSpec(t *testing.T) {
 		input   Payload
 	}{
 		{"missing binding", ChildBinding{}, key, input},
+		{"negative timeout", ChildBinding{Program: program.Erase(), Timeout: -1}, key, input},
 		{"missing identity", binding, ChildKey{}, input},
 		{"missing input", binding, key, Payload{}},
 	} {
@@ -210,15 +212,16 @@ func TestDeclaredChildBindingIdentifiesTheProgramAndItsGrant(t *testing.T) {
 			Configuration: binding,
 		})).Ref()
 	}
-	granted := ChildBinding{Program: child, Budget: Budget{Steps: NewQuota(3)}, Capabilities: read}
+	granted := ChildBinding{Program: child, Timeout: time.Minute, Budget: Budget{Steps: NewQuota(3)}, Capabilities: read}
 	original := parent(granted)
 	if original != parent(granted) {
 		t.Fatal("declaring one binding twice changed the parent reference")
 	}
 	for name, changed := range map[string]ChildBinding{
-		"program":      {Program: other, Budget: granted.Budget, Capabilities: read},
-		"budget":       {Program: child, Budget: Budget{Steps: NewQuota(4)}, Capabilities: read},
-		"capabilities": {Program: child, Budget: granted.Budget},
+		"program":      {Program: other, Timeout: granted.Timeout, Budget: granted.Budget, Capabilities: read},
+		"timeout":      {Program: child, Budget: granted.Budget, Capabilities: read},
+		"budget":       {Program: child, Timeout: granted.Timeout, Budget: Budget{Steps: NewQuota(4)}, Capabilities: read},
+		"capabilities": {Program: child, Timeout: granted.Timeout, Budget: granted.Budget},
 	} {
 		if parent(changed) == original {
 			t.Errorf("changing the child's %s kept the parent reference", name)

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -159,7 +161,7 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: must(EncodePayload(1))}))
 	effects := []Effect{
 		must(NewDispatcherEffect(must(ParsePayload([]byte(`{}`))), replayNever)),
-		must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("child")), Program: program.Ref(), Input: must(EncodePayload(0))})),
+		must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("child")), Program: program.Ref(), Input: must(EncodePayload(0)), Timeout: time.Minute})),
 		must(NewChildSignalEffect(child, signal)),
 		must(NewChildCancelEffect(child, "parent completed")),
 	}
@@ -189,7 +191,8 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 	if err := jsonv2.Unmarshal([]byte(mixed), &original); !errors.Is(err, ErrInvalidEffect) || !original.Equal(effects[1]) {
 		t.Fatalf("mixed effect changed the original operation or returned the wrong error: %v", err)
 	}
-	for _, raw := range []string{`{}`, `{"call":0,"child_start":{}}`, `{"operation":"wait","payload":{}}`, `{"child_signal":{"child":"root","signal":{}}}`, `{"child_cancel":{"child":"root","reason":" "}}`} {
+	negativeTimeout := strings.Replace(string(must(jsonv2.Marshal(effects[1]))), strconv.FormatInt(time.Minute.Nanoseconds(), 10), "-1", 1)
+	for _, raw := range []string{negativeTimeout, `{}`, `{"call":0,"child_start":{}}`, `{"operation":"wait","payload":{}}`, `{"child_signal":{"child":"root","signal":{}}}`, `{"child_cancel":{"child":"root","reason":" "}}`} {
 		var effect Effect
 		if err := jsonv2.Unmarshal([]byte(raw), &effect); err == nil {
 			t.Fatalf("invalid Effect accepted: %s", raw)

@@ -22,26 +22,30 @@ type ProgramResolver interface {
 // ChildBinding fixes the program and delegated resources before a strategy
 // chooses a particular child identity and input.
 type ChildBinding struct {
-	Program      Program[Payload, Payload]
+	Program Program[Payload, Payload]
+	// Timeout ends the child as timed out once it has run this long, as the
+	// Deadline of a [StartRequest] ends a root. Zero sets none.
+	Timeout      time.Duration
 	Budget       Budget
 	Capabilities CapabilitySet
 }
 
-func (c ChildBinding) Valid() bool { return c.Program.Valid() }
+func (c ChildBinding) Valid() bool { return c.Program.Valid() && c.Timeout >= 0 }
 
 // MarshalJSONTo encodes the Program's reference and the delegated resources, so
 // a parent declares the binding itself in its BindingConfig.Configuration.
 func (c *ChildBinding) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &struct {
 		Program      ProgramRef    `json:"program"`
+		TimeoutNS    int64         `json:"timeout_ns,omitzero"`
 		Budget       Budget        `json:"budget"`
 		Capabilities CapabilitySet `json:"capabilities"`
-	}{c.Program.Ref(), c.Budget, c.Capabilities})
+	}{c.Program.Ref(), c.Timeout.Nanoseconds(), c.Budget, c.Capabilities})
 }
 
 func (c ChildBinding) Spec(key ChildKey, input Payload) (ChildSpec, error) {
 	if !c.Valid() {
-		return ChildSpec{}, fmt.Errorf("%w: the binding has no Program", ErrInvalidChildStart)
+		return ChildSpec{}, fmt.Errorf("%w: a binding requires a Program and a Timeout that is not negative", ErrInvalidChildStart)
 	}
 	if !key.Valid() || !input.Valid() {
 		return ChildSpec{}, fmt.Errorf("%w: a key and an input are required", ErrInvalidChildStart)
@@ -52,28 +56,35 @@ func (c ChildBinding) Spec(key ChildKey, input Payload) (ChildSpec, error) {
 	}
 	return ChildSpec{
 		Key: key, Program: c.Program.Ref(), Input: input,
-		Budget: c.Budget, Capabilities: c.Capabilities,
+		Timeout: c.Timeout, Budget: c.Budget, Capabilities: c.Capabilities,
 	}, nil
 }
 
 type ChildSpec struct {
-	Key          ChildKey      `json:"key"`
-	Program      ProgramRef    `json:"program"`
-	Input        Payload       `json:"input"`
-	Budget       Budget        `json:"budget" jsonwire:"required"`
-	Capabilities CapabilitySet `json:"capabilities" jsonwire:"required"`
+	Key          ChildKey
+	Program      ProgramRef
+	Input        Payload
+	Timeout      time.Duration
+	Budget       Budget
+	Capabilities CapabilitySet
 }
 
-func (c ChildSpec) Valid() bool { return c.Key.Valid() && c.Program.Valid() && c.Input.Valid() }
+func (c ChildSpec) Valid() bool {
+	return c.Key.Valid() && c.Program.Valid() && c.Input.Valid() && c.Timeout >= 0
+}
 
 func (c ChildSpec) started(process ProcessID, at time.Time) Started {
-	return Started{Process: process, Program: c.Program, Input: c.Input, Budget: c.Budget, Capabilities: c.Capabilities, At: at}
+	started := Started{Process: process, Program: c.Program, Input: c.Input, Budget: c.Budget, Capabilities: c.Capabilities, At: at}
+	if c.Timeout != 0 {
+		started.Deadline = at.Add(c.Timeout)
+	}
+	return started
 }
 
 // Equal reports whether both specs start the same child: one key, Program,
-// input and resource grant.
+// input, Timeout and resource grant.
 func (c ChildSpec) Equal(other ChildSpec) bool {
-	return c.Key == other.Key && c.Program == other.Program && c.Budget == other.Budget &&
+	return c.Key == other.Key && c.Program == other.Program && c.Timeout == other.Timeout && c.Budget == other.Budget &&
 		c.Capabilities.Equal(other.Capabilities) && c.Input.Equal(other.Input)
 }
 
@@ -84,13 +95,22 @@ func (c *ChildSpec) equalOperation(other effectOperation) bool {
 	return ok && c.Equal(*start)
 }
 
+func (c *ChildSpec) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return jsoncodec.Encode(encoder, &childSpecWire{
+		Key: c.Key, Program: c.Program, Input: c.Input,
+		TimeoutNS: c.Timeout.Nanoseconds(), Budget: c.Budget, Capabilities: c.Capabilities,
+	})
+}
+
 func (c *ChildSpec) UnmarshalJSON(data []byte) error {
-	type wire ChildSpec
-	value, err := jsonwire.Decode[wire](data)
+	wire, err := jsonwire.Decode[childSpecWire](data)
 	if err != nil {
 		return err
 	}
-	candidate := ChildSpec(value)
+	candidate := ChildSpec{
+		Key: wire.Key, Program: wire.Program, Input: wire.Input,
+		Timeout: time.Duration(wire.TimeoutNS), Budget: wire.Budget, Capabilities: wire.Capabilities,
+	}
 	if !candidate.Valid() {
 		return ErrInvalidChildStart
 	}
@@ -98,9 +118,20 @@ func (c *ChildSpec) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (ChildSpec) JSONSchemaModel() any { return childSpecWire{} }
+
+type childSpecWire struct {
+	Key          ChildKey      `json:"key"`
+	Program      ProgramRef    `json:"program"`
+	Input        Payload       `json:"input"`
+	TimeoutNS    int64         `json:"timeout_ns,omitzero"`
+	Budget       Budget        `json:"budget" jsonwire:"required"`
+	Capabilities CapabilitySet `json:"capabilities" jsonwire:"required"`
+}
+
 func NewChildStartEffect(spec ChildSpec) (Effect, error) {
 	if !spec.Valid() {
-		return Effect{}, fmt.Errorf("%w: a key, a Program and an input are required", ErrInvalidChildStart)
+		return Effect{}, fmt.Errorf("%w: a key, a Program, an input and a Timeout that is not negative are required", ErrInvalidChildStart)
 	}
 	return Effect{operation: &spec}, nil
 }
@@ -120,7 +151,8 @@ func (c *childSignal) effect() (Effect, error) {
 
 // NewChildCancelEffect cancels a direct child. The child's start may still be
 // undecided, even declared by the same Step; the cancellation applies once the
-// start is decided.
+// start is decided. A child that already ended keeps its outcome. The Step that
+// learns how the child ended has the Completion too, if no earlier one had.
 func NewChildCancelEffect(child ProcessID, reason string) (Effect, error) {
 	return (&childCancellation{Child: child, Reason: reason}).effect()
 }

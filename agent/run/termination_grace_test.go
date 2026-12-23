@@ -452,7 +452,7 @@ func TestCheckpointRejectsContradictoryRequests(t *testing.T) {
 				declaration.Graceful = false
 				p.Started.Program = must(newProgramRef(declaration))
 			},
-			"deadline of a child": func(p *ProcessCheckpoint) {
+			"child that had no time": func(p *ProcessCheckpoint) {
 				p.Started.Process, p.Started.Limits, p.Started.Deadline = must(unasked.Child(must(ParseChildKey("child")))), TreeLimits{}, p.Started.At
 			},
 		} {

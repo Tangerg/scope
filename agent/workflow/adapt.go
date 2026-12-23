@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"errors"
+	"time"
 
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -21,6 +22,8 @@ type AdaptConfig struct {
 	Revision      string
 	Configuration any
 
+	// Timeout bounds the child as [run.ChildBinding] describes.
+	Timeout time.Duration
 	// Budget is permanently allocated from the parent when the child starts.
 	Budget       run.Budget
 	Capabilities run.CapabilitySet
@@ -38,7 +41,7 @@ func Adapt[I, A, B, O any](
 	output TransformFunc[B, O],
 ) (run.Program[I, O], error) {
 	inputStage, inputErr := Transform(adaptInputStage, input)
-	childStage, childErr := Call(adaptChildStage, run.ChildBinding{Program: child.Erase(), Budget: config.Budget, Capabilities: config.Capabilities})
+	childStage, childErr := Call(adaptChildStage, run.ChildBinding{Program: child.Erase(), Timeout: config.Timeout, Budget: config.Budget, Capabilities: config.Capabilities})
 	outputStage, outputErr := Transform(adaptOutputStage, output)
 	if err := errors.Join(inputErr, childErr, outputErr); err != nil {
 		return run.Program[I, O]{}, err

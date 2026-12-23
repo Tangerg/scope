@@ -33,7 +33,7 @@ type StartRequest[I any] struct {
 	Input I
 	// Deadline ends the process as timed out once it is reached, whichever writer
 	// then holds the tree. It is part of the intent, so a retry repeats it. Zero
-	// sets none. A Program bounds its children with [YieldUntil] instead.
+	// sets none. A parent gives its child the Timeout of a [ChildBinding] instead.
 	Deadline time.Time
 	// RequireExisting reconnects to a prior acceptance with the same intent.
 	// If the log is absent, Start returns ErrTreeNotFound without admitting work.

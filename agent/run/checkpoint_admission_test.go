@@ -376,6 +376,7 @@ func TestCheckpointRejectsAnInconsistentTree(t *testing.T) {
 		{"child capability exceeds parent", func(c *Checkpoint) {
 			c.Processes[1].Started.Capabilities = must(NewCapabilitySet(must(ParseCapability("test.external"))))
 		}},
+		{"child deadline no later than its start", func(c *Checkpoint) { c.Processes[1].Started.Deadline = c.Processes[1].Started.At }},
 		{"unlimited child below finite grant", func(c *Checkpoint) { c.Processes[0].Started.Budget.Steps = NewQuota(5) }},
 		{"retained grant and usage exceed parent", func(c *Checkpoint) {
 			c.Processes[0].Started.Budget.Steps, c.Processes[1].Started.Budget.Steps = NewQuota(2), NewQuota(2)
