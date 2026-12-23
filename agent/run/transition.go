@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -14,16 +15,17 @@ var ErrInvalidTransition = NewClassifiedError(FailureKindContract, "execution.tr
 type TransitionKind string
 
 const (
-	TransitionKindInvalid  TransitionKind = ""
-	TransitionKindContinue TransitionKind = "continue"
-	TransitionKindYield    TransitionKind = "yield"
-	TransitionKindComplete TransitionKind = "complete"
-	TransitionKindFail     TransitionKind = "fail"
+	TransitionKindInvalid   TransitionKind = ""
+	TransitionKindContinue  TransitionKind = "continue"
+	TransitionKindYield     TransitionKind = "yield"
+	TransitionKindComplete  TransitionKind = "complete"
+	TransitionKindFail      TransitionKind = "fail"
+	TransitionKindTerminate TransitionKind = "terminate"
 )
 
 func (t TransitionKind) Valid() bool {
 	switch t {
-	case TransitionKindContinue, TransitionKindYield, TransitionKindComplete, TransitionKindFail:
+	case TransitionKindContinue, TransitionKindYield, TransitionKindComplete, TransitionKindFail, TransitionKindTerminate:
 		return true
 	default:
 		return false
@@ -37,6 +39,7 @@ type Transition struct {
 	consumed int
 	effects  []Effect
 	waits    []Wait
+	wakeAt   time.Time
 	output   Payload
 	failure  Failure
 }
@@ -48,7 +51,22 @@ func Continue(consumed int, effects ...Effect) (Transition, error) {
 // Yield declares effects in dispatch order and waits as a set keyed by
 // WaitKey. Waits are exposed and persisted in key order.
 func Yield(consumed int, effects []Effect, waits ...Wait) (Transition, error) {
-	t := Transition{kind: TransitionKindYield, consumed: consumed, effects: slices.Clone(effects), waits: slices.Clone(waits)}
+	return yield(time.Time{}, consumed, effects, waits)
+}
+
+// YieldUntil is a Yield that the instant wakeAt also ends: the next Step starts
+// once a message arrives or its [Turn] is not before wakeAt. The instant belongs
+// to this Yield alone, so a Step that still needs it declares it again. It
+// survives recovery, and one that passed meanwhile wakes the process at once.
+func YieldUntil(wakeAt time.Time, consumed int, effects []Effect, waits ...Wait) (Transition, error) {
+	if wakeAt.IsZero() {
+		return Transition{}, fmt.Errorf("%w: an instant to wake at is required", ErrInvalidTransition)
+	}
+	return yield(recordedTime(wakeAt), consumed, effects, waits)
+}
+
+func yield(wakeAt time.Time, consumed int, effects []Effect, waits []Wait) (Transition, error) {
+	t := Transition{kind: TransitionKindYield, consumed: consumed, effects: slices.Clone(effects), waits: slices.Clone(waits), wakeAt: wakeAt}
 	slices.SortFunc(t.waits, Wait.compare)
 	return t.admit()
 }
@@ -61,11 +79,18 @@ func Fail(consumed int, failure Failure) (Transition, error) {
 	return Transition{kind: TransitionKindFail, consumed: consumed, failure: failure}.admit()
 }
 
+// Terminate ends the process with the Termination its [Turn] carried, once any
+// cleanup is done. It is invalid in a Step whose Turn carried none.
+func Terminate(consumed int) (Transition, error) {
+	return Transition{kind: TransitionKindTerminate, consumed: consumed}.admit()
+}
+
 func (t Transition) Kind() TransitionKind     { return t.kind }
 func (t Transition) Consumed() int            { return t.consumed }
 func (t Transition) EffectCount() int         { return len(t.effects) }
 func (t Transition) Effects() []Effect        { return slices.Clone(t.effects) }
 func (t Transition) Waits() []Wait            { return slices.Clone(t.waits) }
+func (t Transition) WakeAt() time.Time        { return t.wakeAt }
 func (t Transition) Output() (Payload, bool)  { return t.output, t.output.Valid() }
 func (t Transition) Failure() (Failure, bool) { return t.failure, t.failure.Valid() }
 
@@ -113,16 +138,22 @@ func (t Transition) admit() (Transition, error) {
 func (t Transition) validShape() bool {
 	switch t.kind {
 	case TransitionKindContinue:
-		return len(t.waits) == 0 && !t.output.Valid() && !t.failure.Valid()
+		return len(t.waits) == 0 && t.wakeAt.IsZero() && !t.output.Valid() && !t.failure.Valid()
 	case TransitionKindYield:
 		return !t.output.Valid() && !t.failure.Valid()
 	case TransitionKindComplete:
-		return t.output.Valid() && !t.failure.Valid() && len(t.effects) == 0 && len(t.waits) == 0
+		return t.output.Valid() && !t.failure.Valid() && t.declaresNothing()
 	case TransitionKindFail:
-		return t.failure.Valid() && !t.output.Valid() && len(t.effects) == 0 && len(t.waits) == 0
+		return t.failure.Valid() && !t.output.Valid() && t.declaresNothing()
+	case TransitionKindTerminate:
+		return !t.output.Valid() && !t.failure.Valid() && t.declaresNothing()
 	default:
 		return false
 	}
+}
+
+func (t Transition) declaresNothing() bool {
+	return len(t.effects) == 0 && len(t.waits) == 0 && t.wakeAt.IsZero()
 }
 
 func (t *Transition) MarshalJSONTo(encoder *jsontext.Encoder) error {
@@ -130,7 +161,7 @@ func (t *Transition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 		return ErrInvalidTransition
 	}
 	return jsoncodec.Encode(encoder, &transitionWire{
-		Kind: t.kind, Consumed: &t.consumed, Effects: t.effects, Waits: t.waits, Output: t.output, Failure: t.failure,
+		Kind: t.kind, Consumed: &t.consumed, Effects: t.effects, Waits: t.waits, WakeAt: t.wakeAt, Output: t.output, Failure: t.failure,
 	})
 }
 
@@ -142,7 +173,7 @@ func (t *Transition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if wire.Consumed == nil {
 		return ErrInvalidTransition
 	}
-	value, err := Transition{kind: wire.Kind, consumed: *wire.Consumed, effects: wire.Effects, waits: wire.Waits, output: wire.Output, failure: wire.Failure}.admit()
+	value, err := Transition{kind: wire.Kind, consumed: *wire.Consumed, effects: wire.Effects, waits: wire.Waits, wakeAt: wire.WakeAt, output: wire.Output, failure: wire.Failure}.admit()
 	if err != nil {
 		return err
 	}
@@ -153,7 +184,7 @@ func (t *Transition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 func (t Transition) equal(other Transition) bool {
 	return t.Valid() && other.Valid() && t.kind == other.kind && t.consumed == other.consumed &&
 		slices.EqualFunc(t.effects, other.effects, Effect.Equal) &&
-		slices.EqualFunc(t.waits, other.waits, Wait.equal) &&
+		slices.EqualFunc(t.waits, other.waits, Wait.equal) && t.wakeAt.Equal(other.wakeAt) &&
 		t.output.Equal(other.output) && t.failure == other.failure
 }
 
@@ -162,6 +193,7 @@ type transitionWire struct {
 	Consumed *int           `json:"consumed"`
 	Effects  []Effect       `json:"effects,omitempty"`
 	Waits    []Wait         `json:"waits,omitempty"`
+	WakeAt   time.Time      `json:"wake_at,omitzero"`
 	Output   Payload        `json:"output,omitzero"`
 	Failure  Failure        `json:"failure,omitzero"`
 }

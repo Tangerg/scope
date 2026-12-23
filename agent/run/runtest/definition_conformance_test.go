@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
@@ -214,7 +215,7 @@ func TestDefinitionConformanceValidatesEveryConfiguredTurn(t *testing.T) {
 }
 
 func definitionTurn(step uint64) run.Turn {
-	return run.Turn{Process: startID("definition").Root(), Step: step}
+	return run.Turn{Process: startID("definition").Root(), Step: step, At: time.Unix(int64(step), 0).UTC()}
 }
 
 type conformanceContextExecution struct {

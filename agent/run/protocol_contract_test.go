@@ -113,7 +113,7 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	if err := jsonv2.Unmarshal(wire, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if !(Turn{Process: root, Step: 2, Messages: restored}).Valid() {
+	if !(Turn{Process: root, Step: 2, At: recordedNow(), Messages: restored}).Valid() {
 		t.Fatal("valid typed messages did not survive persistence")
 	}
 	if _, ok := restored.At(0).(Signal); !ok {
@@ -231,7 +231,7 @@ func TestTransitionConstructionRejectsIncompleteDecisions(t *testing.T) {
 			}
 		})
 	}
-	for _, kind := range []TransitionKind{TransitionKindContinue, TransitionKindYield, TransitionKindComplete, TransitionKindFail} {
+	for _, kind := range []TransitionKind{TransitionKindContinue, TransitionKindYield, TransitionKindComplete, TransitionKindFail, TransitionKindTerminate} {
 		if !kind.Valid() || kind.String() != string(kind) {
 			t.Fatalf("valid transition vocabulary changed: %q", kind)
 		}

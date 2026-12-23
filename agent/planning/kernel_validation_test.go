@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
@@ -60,7 +61,7 @@ func validationConfig(t testing.TB) Config {
 }
 
 func validationTurn(step uint64, messages ...run.Message) run.Turn {
-	return run.Turn{Process: must(run.ParseProcessID("planning-validation")), Step: step, Messages: must(run.NewInbox(messages...))}
+	return run.Turn{Process: must(run.ParseProcessID("planning-validation")), Step: step, At: time.Unix(int64(step), 0).UTC(), Messages: must(run.NewInbox(messages...))}
 }
 
 func validationWorld(t testing.TB) WorldState {

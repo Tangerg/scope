@@ -119,6 +119,11 @@ func (t Termination) wellFormed() bool {
 	return ValidTerminationReason(t.reason) && (t.correlationID == "" || status == StatusCanceled && validIdentity(t.correlationID))
 }
 
+func (t Termination) requestable() bool {
+	status := t.cause.status()
+	return t.wellFormed() && (status == StatusCanceled || status == StatusTimedOut)
+}
+
 func (t *Termination) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
 		return ErrInvalidTermination

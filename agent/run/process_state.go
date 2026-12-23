@@ -54,6 +54,9 @@ type processState struct {
 	allocated      allocation
 	paused         bool
 	yielded        bool
+	wakeAt         time.Time
+	request        TerminationRequest
+	graceEnds      time.Time
 	terminal       Termination
 	exitedAt       time.Time
 	execution      Execution
@@ -97,8 +100,10 @@ func (p *processState) control(control ControlRequested) {
 		p.compactInbox()
 	case ControlKindResume:
 		p.paused = false
+	case ControlKindExpire:
+		p.terminate(p.request.Termination)
 	default:
-		p.terminate(control.termination())
+		p.requestTermination(control.termination())
 	}
 }
 
@@ -109,9 +114,11 @@ func (p *processState) admitControl(kind ControlKind) error {
 	var accepted bool
 	switch kind {
 	case ControlKindPause:
-		accepted = !p.terminal.Valid() && !p.paused
+		accepted = !p.terminal.Valid() && !p.request.Valid() && !p.paused
 	case ControlKindResume:
 		accepted = !p.terminal.Valid() && p.paused
+	case ControlKindExpire:
+		accepted = p.request.Valid()
 	default:
 		accepted = kind.Valid()
 	}
@@ -133,9 +140,11 @@ func (p *processState) drained() bool {
 	return true
 }
 
-func (p *processState) canStep() bool { return !p.terminal.Valid() && !p.yielded }
+func (p *processState) canStep(at time.Time) bool {
+	return !p.terminal.Valid() && (!p.yielded || !p.wakeAt.IsZero() && !at.Before(p.wakeAt))
+}
 
-func (p *processState) ready() bool { return !p.paused && p.canStep() }
+func (p *processState) ready() bool { return !p.terminal.Valid() && !p.paused && !p.yielded }
 
 func (p *processState) conformSignal(signal Signal) (Signal, error) {
 	var payload Payload
@@ -211,8 +220,10 @@ func (p *processState) inbox() Inbox {
 
 func (p *processState) deliver(message Message) {
 	p.messages = append(p.messages, message)
-	p.yielded = false
+	p.wake()
 }
+
+func (p *processState) wake() { p.yielded, p.wakeAt = false, time.Time{} }
 
 func (p *processState) compactInbox() {
 	if p.nextMessage == 0 {
@@ -239,7 +250,10 @@ func (p *processState) consume(messages Inbox) {
 }
 
 func (p *processState) verifyStep(ctx context.Context, stepped Stepped) (effectOperands, error) {
-	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: p.inbox().prefix(stepped.Delivered)}
+	turn := Turn{Process: stepped.Process, Step: stepped.Step, At: stepped.At, Messages: p.inbox().prefix(stepped.Delivered)}
+	if stepped.Terminating {
+		turn.RequestedTermination = p.request.Termination
+	}
 	transition, operands, err := stepExecution(ctx, p.execution, turn)
 	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
 		return nil, ctxErr
@@ -254,11 +268,17 @@ func (p *processState) advance(stepped Stepped) Inbox {
 	p.progress.CommittedSteps = stepped.Step
 	transition := stepped.Transition
 	consumed := p.inbox().prefix(transition.consumed)
-	if termination, ends := transition.termination(); ends {
+	if termination, ends := p.terminationBy(transition); ends {
 		p.terminate(termination)
 		return consumed
 	}
-	p.yielded = stepped.suspends(p.inbox())
+	p.wake()
+	if p.suspends(stepped) {
+		p.yielded, p.wakeAt = true, transition.wakeAt
+	}
+	if stepped.Terminating && p.request.Step == 0 {
+		p.request.Step = stepped.Step
+	}
 	p.consume(consumed)
 	if len(transition.waits) != 0 && p.waits == nil {
 		p.waits = make(map[WaitKey]waitBinding, len(transition.waits))
@@ -279,24 +299,63 @@ func (p *processState) admitFailure() error {
 	return nil
 }
 
+func (p *processState) terminationBy(transition Transition) (Termination, bool) {
+	if transition.kind == TransitionKindTerminate {
+		return p.request.Termination, true
+	}
+	return transition.termination()
+}
+
+func (p *processState) suspends(step Stepped) bool {
+	return step.Transition.kind == TransitionKindYield && step.Delivered == p.inbox().Len() && step.Terminating == p.request.Valid()
+}
+
+func (p *processState) requestTermination(termination Termination) {
+	if !p.exited() && p.terminal.accepts(termination.Cause()) && !p.defers(termination) {
+		p.terminate(termination)
+	}
+}
+
+func (p *processState) defers(termination Termination) bool {
+	if !p.graceful() || !termination.requestable() {
+		return false
+	}
+	if !p.request.Valid() {
+		p.request = TerminationRequest{Termination: termination}
+		p.paused = false
+		p.wake()
+	}
+	return true
+}
+
+func (p *processState) graceful() bool {
+	return p.started.Program.declaration.Graceful && !p.terminal.Valid() && p.progress.CommittedSteps != 0
+}
+
+func (p *processState) withdrawn(pos EffectPosition) bool {
+	return p.terminal.Valid() || p.request.withdraws(pos)
+}
+
 func (p *processState) terminate(termination Termination) {
+	p.drain(termination)
 	descendant := termination.descendant()
-	for member := range p.subtree {
-		next := termination
-		if member != p {
-			if termination.cause == TerminationCauseInvalid && member.terminal.Valid() {
-				continue
-			}
-			next = descendant
+	finished := termination.cause == TerminationCauseInvalid
+	unvisited := slices.Collect(maps.Values(p.children))
+	for len(unvisited) > 0 {
+		last := len(unvisited) - 1
+		member := unvisited[last]
+		unvisited = unvisited[:last]
+		if member.exited() || !member.terminal.accepts(descendant.Cause()) || finished && member.terminal.Valid() || member.defers(descendant) {
+			continue
 		}
-		if !member.exited() && member.terminal.accepts(next.Cause()) {
-			member.drain(next)
-		}
+		member.drain(descendant)
+		unvisited = slices.AppendSeq(unvisited, maps.Values(member.children))
 	}
 }
 
 func (p *processState) drain(termination Termination) {
 	p.terminal = termination
+	p.request = TerminationRequest{}
 	p.execution = nil
 	p.messages = nil
 	p.nextMessage = 0
@@ -315,7 +374,8 @@ func (p *processState) drain(termination Termination) {
 		}
 	}
 	p.waits = nil
-	p.paused, p.yielded = false, false
+	p.paused = false
+	p.wake()
 }
 
 func (p *processState) confirmSignal(effect Effect, outcome Settlement) error {
@@ -587,7 +647,7 @@ func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 	value := ProcessCheckpoint{
 		Started: p.started, SpawnLSN: p.spawnLSN, State: state, Inbox: p.inbox(), Progress: p.progress,
-		Paused: p.paused, Yielded: p.yielded, Terminal: p.terminal, ExitedAt: p.exitedAt,
+		Paused: p.paused, Yielded: p.yielded, WakeAt: p.wakeAt, TerminationRequest: p.request, Terminal: p.terminal, ExitedAt: p.exitedAt,
 	}
 	value.PriorReceipts = p.receipts.prior(value.Inbox)
 	value.ReapedChildren = slices.SortedFunc(maps.Values(p.reaped), func(a, b ReapedChild) int { return strings.Compare(a.Key.String(), b.Key.String()) })
@@ -597,7 +657,10 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 }
 
 func (p *processState) inspect(epoch Epoch) ProcessInspection {
-	inspected := ProcessInspection{ID: p.started.Process, Program: p.started.Program, Status: p.status(), Usage: p.usage(), StartedAt: p.started.At}
+	inspected := ProcessInspection{
+		ID: p.started.Process, Program: p.started.Program, Status: p.status(), Usage: p.usage(), StartedAt: p.started.At,
+		WakeAt: p.wakeAt, RequestedTermination: p.request.Termination,
+	}
 	if p.exited() {
 		inspected.Termination = p.terminal
 		inspected.FinishedAt = p.exitedAt
@@ -671,15 +734,18 @@ func (p *processState) orderedPending() []EffectCheckpoint {
 	return ordered
 }
 
-func hasWakeSource(effects int, children uint64, offered bool) bool {
-	return effects != 0 || children != 0 || offered
+func hasWakeSource(effects int, children uint64, offered bool, wakeAt time.Time) bool {
+	return effects != 0 || children != 0 || offered || !wakeAt.IsZero()
 }
 
 func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
-	if !p.canStep() || step.Step != p.progress.CommittedSteps+1 {
+	if !p.canStep(step.At) || step.Step != p.progress.CommittedSteps+1 || !p.request.admits(step) {
 		return ErrInvalidLog
 	}
 	transition, delivered := step.Transition, step.Delivered
+	if transition.kind == TransitionKindTerminate && !step.Terminating {
+		return fmt.Errorf("%w: no termination was requested", ErrInvalidTransition)
+	}
 	if delivered > p.inbox().Len() {
 		return ErrInvalidTransition
 	}
@@ -690,7 +756,7 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 	if slices.ContainsFunc(transition.effects, Effect.startsChild) && !p.distinctStarts(transition.effects, transition.consumed) {
 		return fmt.Errorf("%w: child key already names another child", ErrInvalidTransition)
 	}
-	if step.suspends(p.inbox()) && !hasWakeSource(len(p.pending)+len(transition.effects), p.activeChildren, len(transition.waits) != 0) {
+	if p.suspends(step) && !hasWakeSource(len(p.pending)+len(transition.effects), p.activeChildren, len(transition.waits) != 0, transition.wakeAt) {
 		return fmt.Errorf("%w: yield has no input or work to await", ErrInvalidTransition)
 	}
 	if err := p.admitWaits(transition.waits, delivered); err != nil {

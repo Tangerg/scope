@@ -334,7 +334,12 @@ func verifyExecutionStep(
 }
 
 func ends(transition run.Transition) bool {
-	return transition.Kind() == run.TransitionKindComplete || transition.Kind() == run.TransitionKindFail
+	switch transition.Kind() {
+	case run.TransitionKindComplete, run.TransitionKindFail, run.TransitionKindTerminate:
+		return true
+	default:
+		return false
+	}
 }
 
 // RestorePoint supplies the kernel side of a hand-written conformance case.

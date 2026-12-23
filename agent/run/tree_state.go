@@ -154,7 +154,7 @@ func (t *treeState) admitCancellation(canceled ChildCanceled) error {
 func (t *treeState) cancelChild(canceled ChildCanceled) {
 	parent := t.lookup(canceled.EffectID().Process)
 	cancel := parent.pending[canceled.Position].effect.operation.(*childCancellation)
-	t.lookup(canceled.Process).terminate(Termination{cause: TerminationCauseParentCancellation, reason: cancel.Reason})
+	t.lookup(canceled.Process).requestTermination(Termination{cause: TerminationCauseParentCancellation, reason: cancel.Reason})
 	parent.settle(canceled.EffectSettled())
 }
 

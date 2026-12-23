@@ -11,7 +11,9 @@ import (
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
-func recordedNow() time.Time { return time.Now().UTC() }
+func recordedNow() time.Time { return recordedTime(time.Now()) }
+
+func recordedTime(at time.Time) time.Time { return at.UTC().Round(0) }
 
 // RecordKind is the storage discriminator of a Record; a Store persists it
 // beside the encoded body so DecodeRecord can restore the exact variant.
@@ -48,6 +50,7 @@ type Started struct {
 	Budget       Budget        `json:"budget" jsonwire:"required"`
 	Capabilities CapabilitySet `json:"capabilities" jsonwire:"required"`
 	Limits       TreeLimits    `json:"limits,omitzero"`
+	Deadline     time.Time     `json:"deadline,omitzero"`
 	At           time.Time     `json:"at"`
 }
 
@@ -68,7 +71,7 @@ func (s Started) validDeclaration() bool {
 	if s.Process.IsRoot() {
 		return s.Limits.Valid()
 	}
-	return s.Process.Valid() && s.Limits == (TreeLimits{})
+	return s.Process.Valid() && s.Limits == (TreeLimits{}) && s.Deadline.IsZero()
 }
 
 // IntentDigest is derived from the accepted declaration. Persisting a separately
@@ -77,7 +80,7 @@ func (s Started) IntentDigest() (Digest, error) {
 	if err := validateRecord(s); err != nil {
 		return Digest{}, err
 	}
-	return digestJSON(startIntent{Program: s.Program, Input: s.Input, Budget: s.Budget, Limits: s.Limits, Capabilities: s.Capabilities})
+	return digestJSON(startIntent{Program: s.Program, Input: s.Input, Budget: s.Budget, Limits: s.Limits, Capabilities: s.Capabilities, Deadline: s.Deadline})
 }
 
 type startIntent struct {
@@ -86,6 +89,7 @@ type startIntent struct {
 	Budget       Budget
 	Limits       TreeLimits
 	Capabilities CapabilitySet
+	Deadline     time.Time
 }
 
 // Spawned starts a child and settles its parent's start Effect. The path
@@ -148,13 +152,16 @@ func (s SignalAdmitted) valid() bool          { return s.Process.Valid() && s.Si
 
 // Stepped commits one Step. Its Transition is the only encoding of the
 // Effects the Step declared: committing it is the intent to perform them, and
-// it is appended before any of them is dispatched.
+// it is appended before any of them is dispatched. The other fields recreate the
+// Turn it was given: Terminating reports whether that Turn carried the
+// Termination the process had been asked for.
 type Stepped struct {
-	Process    ProcessID  `json:"process"`
-	Step       uint64     `json:"step"`
-	Delivered  int        `json:"delivered" jsonwire:"required"`
-	Transition Transition `json:"transition"`
-	At         time.Time  `json:"at"`
+	Process     ProcessID  `json:"process"`
+	Step        uint64     `json:"step"`
+	At          time.Time  `json:"at"`
+	Delivered   int        `json:"delivered" jsonwire:"required"`
+	Terminating bool       `json:"terminating,omitzero"`
+	Transition  Transition `json:"transition"`
 }
 
 func (Stepped) recordKind() RecordKind { return RecordKindStepped }
@@ -180,10 +187,6 @@ func (s Stepped) conform(program Descriptor) (Stepped, error) {
 	}
 	s.Transition.output = output
 	return s, nil
-}
-
-func (s Stepped) suspends(inbox Inbox) bool {
-	return s.Transition.kind == TransitionKindYield && s.Delivered == inbox.Len()
 }
 
 // Intents yields declared Effects in order under their committed identities.
@@ -244,8 +247,9 @@ func (e ExecutionFailed) valid() bool {
 	return e.Process.Valid() && e.Failure.Valid() && !e.At.IsZero()
 }
 
-// ControlKind names the command a Host gave a process. A deadline is the
-// command the Runtime gives itself when the context it runs under expires.
+// ControlKind names the command a Host gave a process. The Runtime gives two
+// itself: a deadline when the start's Deadline or the context of [Runtime.Run]
+// expires, and an expiry when a process outlives its TerminationGrace.
 type ControlKind string
 
 const (
@@ -254,11 +258,12 @@ const (
 	ControlKindCancel   ControlKind = "cancel"
 	ControlKindKill     ControlKind = "kill"
 	ControlKindDeadline ControlKind = "deadline"
+	ControlKindExpire   ControlKind = "expire"
 )
 
 func (c ControlKind) Valid() bool {
 	switch c {
-	case ControlKindPause, ControlKindResume, ControlKindCancel, ControlKindKill, ControlKindDeadline:
+	case ControlKindPause, ControlKindResume, ControlKindCancel, ControlKindKill, ControlKindDeadline, ControlKindExpire:
 		return true
 	default:
 		return false
@@ -271,7 +276,7 @@ func (c ControlKind) admits(reason, correlationID string) bool {
 	if correlationID != "" && (c != ControlKindCancel || !validIdentity(correlationID)) {
 		return false
 	}
-	if c == ControlKindResume {
+	if c == ControlKindResume || c == ControlKindExpire {
 		return reason == ""
 	}
 	return c.Valid() && ValidTerminationReason(reason)

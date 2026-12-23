@@ -108,7 +108,7 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 		return nil, err
 	}
 	handle, err := r.startErased(ctx, context.WithoutCancel(ctx), program.Erase(), StartRequest[Payload]{
-		ID: request.ID, Input: input, RequireExisting: request.RequireExisting,
+		ID: request.ID, Input: input, Deadline: request.Deadline, RequireExisting: request.RequireExisting,
 	})
 	if err != nil {
 		return nil, err
@@ -116,12 +116,15 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 	return (*Handle[O])(handle), nil
 }
 
-// Run waits for the result and stops local work when ctx is canceled.
-// Without cancellation it can wait indefinitely for an answer or resolution
-// of an unknown effect. When intervention is expected, use [Runtime.Start],
-// follow committed changes with [Runtime.Watch] and call [Handle.Await] for
-// the final result. An interrupted Run releases its local writer and returns a
-// [WriterError] that carries the identity to recover.
+// Run waits for the result. When ctx is canceled the Runtime ends the process,
+// as timed out if a deadline ended ctx, and Run returns once it has exited, so a
+// TerminationGrace or a dispatch that ignores its context delays it. Without
+// cancellation it can wait indefinitely for an answer or resolution of an
+// unknown effect. When intervention is expected, use [Runtime.Start], follow
+// committed changes with [Runtime.Watch] and call [Handle.Await] for the final
+// result. An interrupted Run releases its local writer and returns a
+// [WriterError] that carries the identity to inspect, or to recover when its
+// Store failed.
 func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], input I) (O, error) {
 	var zero O
 	payload, err := program.Descriptor().EncodeInput(input)
@@ -134,7 +137,6 @@ func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], inpu
 	}
 	result, err := (*Handle[O])(handle).Await(ctx)
 	if handle.writer != nil {
-		handle.writer.stop()
 		<-handle.writer.done
 		r.writers.remove(handle.writer)
 	}
@@ -161,6 +163,9 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 	}
 	defer release()
 	started := Started{Process: root, Program: program.Ref(), Input: request.Input, Budget: r.config.Budget, Capabilities: r.config.Capabilities, Limits: r.config.TreeLimits, At: recordedNow()}
+	if !request.Deadline.IsZero() {
+		started.Deadline = recordedTime(request.Deadline)
+	}
 	intent, err := started.IntentDigest()
 	if err != nil {
 		return nil, err

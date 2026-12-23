@@ -3,6 +3,7 @@ package interaction
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
@@ -13,7 +14,7 @@ import (
 
 func testTurn(step uint64) run.Turn {
 	process, _ := run.ParseProcessID("interaction-test")
-	return run.Turn{Process: process, Step: step}
+	return run.Turn{Process: process, Step: step, At: time.Unix(int64(step), 0).UTC()}
 }
 
 func testPayload() run.Payload { return must(run.EncodePayload(testInput())) }

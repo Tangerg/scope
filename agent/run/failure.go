@@ -161,6 +161,7 @@ var (
 	failureChildAdmissionRejected = NewFailureClassification(FailureKindExternal, "runtime.child.admission.rejected")
 	failureChildRequestCanceled   = NewFailureClassification(FailureKindExecution, "runtime.child.request.canceled")
 	failureChildRequestInvalid    = NewFailureClassification(FailureKindContract, "runtime.child.request.invalid")
+	failureDispatchCanceled       = NewFailureClassification(FailureKindExecution, "runtime.dispatch.canceled")
 	failureDispatchFailed         = NewFailureClassification(FailureKindExternal, "runtime.dispatch.failed")
 	failureProcessSnapshotFailed  = NewFailureClassification(FailureKindExecution, "runtime.process.snapshot.failed")
 	failureProcessStartFailed     = NewFailureClassification(FailureKindExecution, "runtime.process.start.failed")

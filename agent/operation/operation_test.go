@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/operation"
@@ -300,7 +301,7 @@ func TestStepAcceptsOnlyTheCompletionOfItsCall(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	definition := compile(runtime, operation.AtMostOnce, func(context.Context, operation.Request[string]) (int, error) { return 0, nil }).Definition()
 	root := must(run.ParseProcessID("root"))
-	first := run.Turn{Process: root, Step: 1}
+	first := run.Turn{Process: root, Step: 1, At: time.Unix(1, 0).UTC()}
 	output := must(run.EncodePayload(7))
 	succeeded := must(run.NewSettlement(run.SettlementStatusSucceeded, output))
 	refusal := run.NewFailureClassification(run.FailureKindExternal, "test.refused").Failure("refused")
@@ -310,7 +311,7 @@ func TestStepAcceptsOnlyTheCompletionOfItsCall(t *testing.T) {
 	step := func(messages ...run.Message) (run.Transition, error) {
 		execution := must(definition.Start(must(run.EncodePayload("input"))))
 		must(execution.Step(t.Context(), first))
-		return execution.Step(t.Context(), run.Turn{Process: root, Step: 2, Messages: must(run.NewInbox(messages...))})
+		return execution.Step(t.Context(), run.Turn{Process: root, Step: 2, At: time.Unix(2, 0).UTC(), Messages: must(run.NewInbox(messages...))})
 	}
 	if value, completed := must(step(answer(0, succeeded))).Output(); !completed || !value.Equal(output) {
 		t.Fatalf("completed=%t output=%s", completed, value.JSON())
@@ -334,12 +335,12 @@ func TestDefinitionReplaysItsOnlyCall(t *testing.T) {
 	program := compile(conformancetest.Runtime(t, run.Config{}), operation.ReadOnly, func(context.Context, operation.Request[int]) (int, error) { return 0, nil })
 	definition := program.Definition()
 	process := must(run.ParseProcessID("operation-test"))
-	first := run.Turn{Process: process, Step: 1}
+	first := run.Turn{Process: process, Step: 1, At: time.Unix(1, 0).UTC()}
 	completion := func(effect run.EffectID) run.Completion {
 		return run.Completion{Effect: effect, Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.EncodePayload(9))))}
 	}
 	second := func(messages ...run.Message) run.Turn {
-		return run.Turn{Process: process, Step: 2, Messages: must(run.NewInbox(messages...))}
+		return run.Turn{Process: process, Step: 2, At: time.Unix(2, 0).UTC(), Messages: must(run.NewInbox(messages...))}
 	}
 	input := must(run.EncodePayload(1))
 	execution := must(definition.Start(input))

@@ -14,7 +14,7 @@ func TestGroupRoutesEachAnswerOnceAcrossRestore(t *testing.T) {
 	const count = 96
 	digest := run.ComputeDigest([]byte("worker"))
 	var program run.ProgramRef
-	if err := jsonv2.Unmarshal(fmt.Appendf(nil, `{"name":"test.worker","build":"test","contract":%[1]q,"configuration":%[1]q,"revision":"","children":%[1]q,"dispatch":false}`, digest), &program); err != nil {
+	if err := jsonv2.Unmarshal(fmt.Appendf(nil, `{"name":"test.worker","build":"test","contract":%[1]q,"configuration":%[1]q,"revision":"","children":%[1]q,"dispatch":false,"graceful":false}`, digest), &program); err != nil {
 		t.Fatal(err)
 	}
 	key := func(position int) (run.ChildKey, error) { return run.ParseChildKey(fmt.Sprintf("task-%d", position)) }

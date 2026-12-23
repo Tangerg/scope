@@ -10,7 +10,6 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
-	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
@@ -110,7 +109,7 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	}
 }
 
-func TestDeadlineReplaysAnInterruptedWait(t *testing.T) {
+func TestDeadlineKeepsItsInstantAcrossWriters(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := run.NewMemoryStore()
 		config := DeadlineConfig{Name: "test.deadline_restart", Description: "Keep the deadline across local writer shutdown."}
@@ -123,15 +122,8 @@ func TestDeadlineReplaysAnInterruptedWait(t *testing.T) {
 		}
 		replacement := conformancetest.Runtime(t, run.Config{Store: store})
 		recovered := must(replacement.Recover(t.Context(), must(CompileDeadline(replacement.Build(), config)), handle.ID()))
-		process, _ := must(replacement.Inspect(t.Context(), recovered.ID())).Process(handle.ID())
-		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
-			t.Fatalf("local writer shutdown settled the wait: %+v", process.PendingEffects)
-		}
-		if err := recovered.ReplayUnknownEffect(t.Context(), process.PendingEffects[0].Request.ID()); err != nil {
-			t.Fatal(err)
-		}
 		if output := must(must(recovered.Await(t.Context())).Output()); !output.Equal(deadline) || !time.Now().Equal(deadline) {
-			t.Fatalf("replayed wait completed at %v for deadline %v", time.Now(), output)
+			t.Fatalf("recovered wait completed at %v for deadline %v", time.Now(), output)
 		}
 	})
 }
@@ -155,11 +147,6 @@ func TestDeadlineEndsWithItsInstantOrItsProcess(t *testing.T) {
 		}
 		if status := must(handle.Await(t.Context())).Termination().Status(); status != run.StatusCanceled || !time.Now().Equal(now) {
 			t.Fatalf("canceled wait ended %s at %v", status, time.Now())
-		}
-		stopped, stop := context.WithCancelCause(t.Context())
-		stop(run.ErrWriterStopped)
-		if reached, err := waitUntil(stopped, operation.Request[time.Time]{Input: past}); err != nil || !reached.Equal(past) {
-			t.Fatalf("writer stop obscured a reached deadline: %v, %v", reached, err)
 		}
 	})
 }

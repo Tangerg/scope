@@ -83,4 +83,5 @@ type programDeclaration struct {
 	Revision      string `json:"revision" jsonwire:"required"`
 	Children      Digest `json:"children"`
 	Dispatch      bool   `json:"dispatch" jsonwire:"required"`
+	Graceful      bool   `json:"graceful" jsonwire:"required"`
 }

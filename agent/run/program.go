@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/samber/lo"
 
@@ -31,6 +32,13 @@ type BindingConfig struct {
 	Dispatcher    Dispatcher
 	Revision      string
 	Configuration any
+	// TerminationGrace lets a process clean up before a cancellation or a
+	// deadline ends it: its next [Turn] carries the Termination, its dispatches
+	// in flight are canceled, and the Runtime ends it once this long has passed.
+	// A recovered process has the whole grace again. With zero, before the first
+	// Step commits, and for [Handle.Kill], a process ends at once. Declaring a
+	// grace or none changes the ProgramRef; its length does not.
+	TerminationGrace time.Duration
 }
 
 // Build identifies the code a Host runs. A Program starts and recovers only on
@@ -65,6 +73,9 @@ func (b Build) bind(config BindingConfig) (*binding, error) {
 	if config.Dispatcher != nil && lo.IsNil(config.Dispatcher) {
 		return nil, errors.New("dispatcher is typed nil")
 	}
+	if config.TerminationGrace < 0 {
+		return nil, errors.New("termination grace must not be negative")
+	}
 	descriptor, err := invokeCallback("Definition.Descriptor", func() (Descriptor, error) {
 		return config.Definition.Descriptor(), nil
 	})
@@ -86,6 +97,7 @@ func (b Build) bind(config BindingConfig) (*binding, error) {
 	reference, err := newProgramRef(programDeclaration{
 		Name: descriptor.Name(), Build: b, Contract: descriptor.Digest(),
 		Configuration: configuration.digest(), Revision: config.Revision, Children: childDigest, Dispatch: config.Dispatcher != nil,
+		Graceful: config.TerminationGrace > 0,
 	})
 	if err != nil {
 		return nil, err
@@ -95,6 +107,7 @@ func (b Build) bind(config BindingConfig) (*binding, error) {
 		descriptor: descriptor,
 		definition: config.Definition,
 		dispatcher: config.Dispatcher,
+		grace:      config.TerminationGrace,
 		children:   children,
 	}, nil
 }
@@ -144,6 +157,7 @@ type binding struct {
 	descriptor Descriptor
 	definition Definition
 	dispatcher Dispatcher
+	grace      time.Duration
 	children   childPrograms
 }
 

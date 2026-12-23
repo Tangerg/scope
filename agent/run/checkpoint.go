@@ -74,7 +74,7 @@ func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 		parentID, _ := id.Parent()
 		parent := state.lookup(parentID)
 		key, _ := id.Key()
-		if parent == nil || parent.hasStarted(key) || parent.terminal.Valid() && !captured.Terminal.Valid() {
+		if parent == nil || parent.hasStarted(key) || parent.terminal.Valid() && !captured.Terminal.Valid() && !captured.TerminationRequest.Valid() {
 			return nil, ErrInvalidLog
 		}
 		parent.retain(key, captured.process())
@@ -176,14 +176,16 @@ type ProcessCheckpoint struct {
 	Inbox    Inbox          `json:"inbox" jsonwire:"required"`
 	// PriorReceipts covers signals that have left the inbox, including
 	// undelivered messages discarded by termination. IDs are disjoint.
-	PriorReceipts  []SignalReceipt    `json:"prior_receipts" jsonwire:"required"`
-	ReapedChildren []ReapedChild      `json:"reaped_children" jsonwire:"required"`
-	Waits          []WaitCheckpoint   `json:"waits" jsonwire:"required"`
-	Pending        []EffectCheckpoint `json:"pending" jsonwire:"required"`
-	Progress       ProcessProgress    `json:"progress" jsonwire:"required"`
-	Paused         bool               `json:"paused" jsonwire:"required"`
-	Yielded        bool               `json:"yielded" jsonwire:"required"`
-	Terminal       Termination        `json:"terminal,omitzero"`
+	PriorReceipts      []SignalReceipt    `json:"prior_receipts" jsonwire:"required"`
+	ReapedChildren     []ReapedChild      `json:"reaped_children" jsonwire:"required"`
+	Waits              []WaitCheckpoint   `json:"waits" jsonwire:"required"`
+	Pending            []EffectCheckpoint `json:"pending" jsonwire:"required"`
+	Progress           ProcessProgress    `json:"progress" jsonwire:"required"`
+	Paused             bool               `json:"paused" jsonwire:"required"`
+	Yielded            bool               `json:"yielded" jsonwire:"required"`
+	WakeAt             time.Time          `json:"wake_at,omitzero"`
+	TerminationRequest TerminationRequest `json:"termination_request,omitzero"`
+	Terminal           Termination        `json:"terminal,omitzero"`
 	// ExitedAt is the only fact an Exit adds to its Terminal; the process and
 	// termination it would repeat already have their owners above.
 	ExitedAt time.Time `json:"exited_at,omitzero"`
@@ -219,7 +221,18 @@ func (p ProcessCheckpoint) valid(retained uint64, limits TreeLimits) bool {
 	if p.Terminal.Valid() && (p.Paused || p.Yielded || p.Inbox.Len() != 0) {
 		return false
 	}
+	if !p.WakeAt.IsZero() && !p.Yielded || p.TerminationRequest.Valid() && !p.validRequest() {
+		return false
+	}
 	return p.ExitedAt.IsZero() || p.Terminal.Valid()
+}
+
+func (p ProcessCheckpoint) validRequest() bool {
+	request := p.TerminationRequest
+	if !p.Started.Program.declaration.Graceful || p.Terminal.Valid() || p.Paused || p.Yielded && request.unseen() {
+		return false
+	}
+	return request.Termination.requestable() && p.Progress.CommittedSteps != 0 && request.Step <= p.Progress.CommittedSteps
 }
 
 func (p ProcessCheckpoint) validReceipts(queued map[SignalID]struct{}) bool {
@@ -258,9 +271,9 @@ func (p ProcessCheckpoint) validWaits(queuedAnswers map[WaitKey]struct{}, active
 		offered = offered || wait.Pending
 	}
 	if p.Yielded {
-		return hasWakeSource(len(p.Pending), activeChildren, offered)
+		return hasWakeSource(len(p.Pending), activeChildren, offered, p.WakeAt)
 	}
-	return !offered || p.Inbox.Len() != 0
+	return !offered || p.Inbox.Len() != 0 || p.TerminationRequest.unseen()
 }
 
 func (p ProcessCheckpoint) prepared(pos EffectPosition) bool {
@@ -387,7 +400,7 @@ func (p ProcessCheckpoint) process() *processState {
 	process := newProcessState(p.Started)
 	process.spawnLSN = p.SpawnLSN
 	process.messages, process.progress = slices.Clip(p.Inbox.messages), p.Progress
-	process.paused, process.yielded = p.Paused, p.Yielded
+	process.paused, process.yielded, process.wakeAt, process.request = p.Paused, p.Yielded, p.WakeAt, p.TerminationRequest
 	process.receipts.restore(p.PriorReceipts, p.Inbox)
 	if len(p.ReapedChildren) > 0 {
 		process.reaped = make(map[ChildKey]ReapedChild, len(p.ReapedChildren))
@@ -424,6 +437,39 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 	p.Waits = slices.Clone(p.Waits)
 	p.Pending = slices.Clone(p.Pending)
 	return p
+}
+
+// TerminationRequest is the Termination a graceful process was asked for and has
+// not answered yet. Step is the first Step whose Turn carried it, zero while no
+// Step has: Effects declared earlier are canceled and never dispatched again.
+type TerminationRequest struct {
+	Termination Termination `json:"termination"`
+	Step        uint64      `json:"step,omitzero"`
+}
+
+func (t *TerminationRequest) UnmarshalJSON(data []byte) error {
+	type wire TerminationRequest
+	value, err := jsonwire.Decode[wire](data)
+	if err != nil {
+		return err
+	}
+	if !value.Termination.requestable() {
+		return ErrInvalidTermination
+	}
+	*t = TerminationRequest(value)
+	return nil
+}
+
+func (t TerminationRequest) Valid() bool { return t.Termination.Valid() }
+
+func (t TerminationRequest) unseen() bool { return t.Valid() && t.Step == 0 }
+
+func (t TerminationRequest) withdraws(pos EffectPosition) bool {
+	return t.Valid() && (t.Step == 0 || pos.Step < t.Step)
+}
+
+func (t TerminationRequest) admits(step Stepped) bool {
+	return step.Terminating && t.Valid() || !step.Terminating && t.Step == 0
 }
 
 // WaitCheckpoint keeps a contract across withdrawal and while its answer

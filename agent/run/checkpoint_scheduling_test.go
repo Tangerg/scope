@@ -105,7 +105,8 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	root := writer.state.rootProcess
 	writer.steps[root] = func() {}
 	cancel()
-	writer.handleResults(stepResult{process: root, failure: failureOf(host.Err(), failureExecutionStepFailed)})
+	writer.stop()
+	writer.handleResults(stepResult{process: root, failure: failureOf(writer.ctx.Err(), failureExecutionStepFailed)})
 	writer.servePending()
 	if writer.failure != nil {
 		t.Fatal(writer.failure)
@@ -117,7 +118,7 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 		case ControlRequested:
 			requests++
 		case ExecutionFailed:
-			t.Fatalf("the Step a host cancellation interrupted failed its process: %v", record.Failure)
+			t.Fatalf("the Step a writer stop interrupted failed its process: %v", record.Failure)
 		}
 	}
 	if requests != 1 {

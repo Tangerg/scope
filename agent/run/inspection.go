@@ -8,15 +8,20 @@ type PendingEffect struct {
 }
 
 type ProcessInspection struct {
-	ID             ProcessID
-	Program        ProgramRef
-	Status         Status
-	Termination    Termination
-	Usage          Usage
-	StartedAt      time.Time
-	FinishedAt     time.Time
-	Waits          []Wait
-	PendingEffects []PendingEffect
+	ID          ProcessID
+	Program     ProgramRef
+	Status      Status
+	Termination Termination
+	Usage       Usage
+	StartedAt   time.Time
+	FinishedAt  time.Time
+	Waits       []Wait
+	// WakeAt is when a waiting process continues without a message, if it does.
+	WakeAt time.Time
+	// RequestedTermination is what a process still cleaning up will end with
+	// unless it reaches an outcome of its own. Termination is set only on exit.
+	RequestedTermination Termination
+	PendingEffects       []PendingEffect
 	// ReapedEffects holds the Effects that reaped descendants exited with
 	// Unknown. An exited process keeps its own in PendingEffects.
 	ReapedEffects []PendingEffect

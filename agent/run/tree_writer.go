@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 )
 
 const commandCapacity = 32
@@ -14,7 +15,12 @@ const resultCapacity = 32
 const (
 	reasonContextCanceled         = "execution context canceled"
 	reasonContextDeadlineExceeded = "execution context deadline exceeded"
+	reasonDeadlineReached         = "process deadline reached"
 )
+
+// The wall clock can move while a timer counts monotonic time, for example
+// across a system sleep, so an alarm is compared with it at least this often.
+const clockCheckInterval = time.Minute
 
 type treeWriter struct {
 	runtime              *Runtime
@@ -32,6 +38,7 @@ type treeWriter struct {
 	ready                readyQueue
 	jobs                 map[EffectID]*dispatchJob
 	steps                map[*processState]context.CancelFunc
+	alarms               map[*processState]struct{}
 	childStarts          []*childStart
 	preparing            *childPreparation
 	group                commitGroup
@@ -42,7 +49,7 @@ type treeWriter struct {
 }
 
 func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *treeWriter {
-	work, cancel := context.WithCancelCause(ctx)
+	work, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	stopRequested := make(chan struct{})
 	return &treeWriter{
 		runtime:       runtime,
@@ -57,6 +64,7 @@ func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *tre
 		stopRequested: stopRequested,
 		jobs:          make(map[EffectID]*dispatchJob),
 		steps:         make(map[*processState]context.CancelFunc),
+		alarms:        make(map[*processState]struct{}),
 	}
 }
 
@@ -172,12 +180,20 @@ func (t *treeWriter) wake(record Record) {
 		return
 	}
 	p := t.state.lookup(id)
+	if p == nil {
+		return
+	}
 	switch change := record.(type) {
 	case ChildCanceled:
 		t.enqueue(t.state.lookup(change.EffectID().Process))
 		t.stopSubtree(p)
 		return
-	case Stepped, ExecutionFailed, ControlRequested:
+	case ControlRequested:
+		if change.Kind != ControlKindPause && change.Kind != ControlKindResume {
+			t.stopSubtree(p)
+			return
+		}
+	case Stepped, ExecutionFailed:
 		if p.terminal.Valid() {
 			t.stopSubtree(p)
 			return
@@ -208,9 +224,69 @@ func (t *treeWriter) canAdvance(p *processState) bool {
 }
 
 func (t *treeWriter) enqueue(p *processState) {
+	if p.request.Valid() && p.graceEnds.IsZero() {
+		p.graceEnds = time.Now().Add(p.program.grace)
+	}
+	if !t.alarm(p).IsZero() {
+		t.alarms[p] = struct{}{}
+	}
 	if t.canAdvance(p) {
 		t.ready.push(p)
 	}
+}
+
+func (t *treeWriter) alarm(p *processState) time.Time {
+	if p.terminal.Valid() {
+		return time.Time{}
+	}
+	at := p.started.Deadline
+	if p.request.Valid() {
+		at = p.graceEnds
+	}
+	asleep := p.yielded && !p.paused && t.steps[p] == nil && !t.ready.holds(p)
+	if asleep && !p.wakeAt.IsZero() && (at.IsZero() || p.wakeAt.Before(at)) {
+		return p.wakeAt
+	}
+	return at
+}
+
+func (t *treeWriter) nextAlarm() (*processState, time.Time) {
+	var next *processState
+	var earliest time.Time
+	for p := range t.alarms {
+		switch at := t.alarm(p); {
+		case at.IsZero():
+			delete(t.alarms, p)
+		case next == nil || at.Before(earliest) || at.Equal(earliest) && p.started.Process.compare(next.started.Process) < 0:
+			next, earliest = p, at
+		}
+	}
+	return next, earliest
+}
+
+func (t *treeWriter) ring() bool {
+	p, at := t.nextAlarm()
+	now := time.Now()
+	if p == nil || now.Before(at) {
+		return false
+	}
+	switch {
+	case p.request.Valid() && at.Equal(p.graceEnds):
+		t.failOn(t.record(t.ctx, ControlRequested{Process: p.started.Process, Kind: ControlKindExpire, At: recordedTime(now)}))
+	case !p.request.Valid() && at.Equal(p.started.Deadline):
+		t.failOn(t.record(t.ctx, ControlRequested{Process: p.started.Process, Kind: ControlKindDeadline, Reason: reasonDeadlineReached, At: recordedTime(now)}))
+	default:
+		t.ready.push(p)
+	}
+	return true
+}
+
+func (t *treeWriter) nextRing() <-chan time.Time {
+	p, at := t.nextAlarm()
+	if p == nil || !t.accepting() {
+		return nil
+	}
+	return time.After(min(time.Until(at), clockCheckInterval))
 }
 
 func (t *treeWriter) next() *processState {
@@ -264,6 +340,9 @@ func (t *treeWriter) servePending() bool {
 		return true
 	default:
 	}
+	if t.ring() {
+		return true
+	}
 	if t.checkpointDue() && len(t.steps) == 0 {
 		t.failOn(t.checkpoint())
 		return true
@@ -289,6 +368,7 @@ func (t *treeWriter) awaitEvent() {
 		t.handleStop()
 	case <-t.events.host:
 		t.failOn(t.recordHostCancellation())
+	case <-t.nextRing():
 	}
 }
 
@@ -346,10 +426,15 @@ func (t *treeWriter) advance(p *processState) error {
 	if p.paused {
 		return nil
 	}
+	at := recordedNow()
+	if !p.canStep(at) {
+		t.enqueue(p)
+		return nil
+	}
 	if p.progress.CommittedSteps == math.MaxUint64 {
 		return t.reject(p, ErrCounterExhausted.failure)
 	}
-	turn := Turn{Process: p.started.Process, Step: p.progress.CommittedSteps + 1, Messages: p.inbox()}
+	turn := Turn{Process: p.started.Process, Step: p.progress.CommittedSteps + 1, At: at, Messages: p.inbox(), RequestedTermination: p.request.Termination}
 	ctx, cancel := context.WithCancel(t.ctx)
 	t.steps[p] = cancel
 	program, execution, limits := p.program, p.execution, t.state.limits
@@ -365,7 +450,10 @@ func proposeStep(ctx context.Context, program Program[Payload, Payload], executi
 	if err != nil {
 		return frozenRecord{}, nil, failureOf(err, failureExecutionStepFailed)
 	}
-	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: turn.Messages.Len(), Transition: transition, At: recordedNow()}
+	step := Stepped{
+		Process: turn.Process, Step: turn.Step, At: turn.At, Delivered: turn.Messages.Len(),
+		Terminating: turn.RequestedTermination.Valid(), Transition: transition,
+	}
 	var frozen frozenRecord
 	if step, err = step.conform(program.descriptor); err == nil {
 		frozen, err = limits.freeze(step)
@@ -422,7 +510,6 @@ func (t *treeWriter) handleStep(result stepResult) {
 	}
 	if result.failure.Valid() {
 		if t.ctx.Err() != nil {
-			t.failOn(t.recordHostCancellation())
 			return
 		}
 		t.failOn(t.reject(p, result.failure))
@@ -436,7 +523,7 @@ func (t *treeWriter) commitStep(result stepResult) error {
 	if err := p.admitStep(step, t.state.limits); err != nil {
 		return t.reject(p, failureOf(err, ErrInvalidTransition.Classification()))
 	}
-	termination, ends := step.Transition.termination()
+	termination, ends := p.terminationBy(step.Transition)
 	switch {
 	case !ends:
 		t.group.records = append(t.group.records, result.step)
@@ -496,14 +583,16 @@ func (t *treeWriter) readyToExit(p *processState) bool {
 }
 
 func (t *treeWriter) cancelWork(p *processState) {
-	if t.preparing != nil && t.preparing.parent == p {
-		t.preparing.cancel()
-	}
-	if cancel := t.steps[p]; cancel != nil {
-		cancel()
+	if p.terminal.Valid() {
+		if t.preparing != nil && t.preparing.parent == p {
+			t.preparing.cancel()
+		}
+		if cancel := t.steps[p]; cancel != nil {
+			cancel()
+		}
 	}
 	for pos := range p.pending {
-		if job := t.jobs[pos.ID(p.started.Process)]; job != nil {
+		if job := t.jobs[pos.ID(p.started.Process)]; job != nil && p.withdrawn(pos) {
 			job.cancel()
 		}
 	}
@@ -555,8 +644,8 @@ func (t *treeWriter) activate() error {
 func (t *treeWriter) resumeEffect(p *processState, intent EffectIntent) error {
 	switch {
 	case intent.Effect.Target() == EffectTargetFramework && p.terminal.Valid():
-		return t.rejectChild(intent.ID, failureChildRequestCanceled.causedBy(ErrProcessFinished))
-	case !intent.Effect.permitsReplay() || p.terminal.Valid():
+		return t.refuse(intent.ID, failureChildRequestCanceled.causedBy(ErrProcessFinished))
+	case intent.Effect.Target() == EffectTargetDispatcher && (!intent.Effect.permitsReplay() || p.withdrawn(intent.ID.Position())):
 		return t.record(t.ctx, EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(ErrEffectOutcomeUnknown.failure), At: recordedNow()})
 	default:
 		return t.perform(p, intent)
@@ -628,6 +717,9 @@ func (t *treeWriter) commitReplay(result dispatchResult) error {
 func (t *treeWriter) perform(p *processState, intent EffectIntent) error {
 	switch operation := intent.Effect.operation.(type) {
 	case *dispatcherCall:
+		if p.withdrawn(intent.ID.Position()) {
+			return t.refuse(intent.ID, failureDispatchCanceled.Failure("the process was asked to terminate before the dispatch"))
+		}
 		t.dispatch(p, intent, nil)
 		return nil
 	case *ChildSpec:
@@ -667,7 +759,7 @@ func (t *treeWriter) control(p *processState, intent EffectIntent, id ProcessID,
 			return t.record(t.ctx, records...)
 		}
 	}
-	return t.rejectChild(intent.ID, failureOf(err, failureChildRequestInvalid))
+	return t.refuse(intent.ID, failureOf(err, failureChildRequestInvalid))
 }
 
 func (t *treeWriter) unsettledStart(child ProcessID) *childStart {
@@ -700,7 +792,7 @@ func (t *treeWriter) startNextChild() error {
 		t.childStarts[0] = nil
 		t.childStarts = t.childStarts[1:]
 		if rejection := t.admitStart(start); rejection.Valid() {
-			if err := t.rejectChild(start.id, rejection); err != nil {
+			if err := t.refuse(start.id, rejection); err != nil {
 				return err
 			}
 			if err := t.performControls(start); err != nil {
@@ -772,7 +864,7 @@ func (t *treeWriter) handleChild(result childResult) {
 	t.failOn(err)
 }
 
-func (t *treeWriter) rejectChild(id EffectID, failure Failure) error {
+func (t *treeWriter) refuse(id EffectID, failure Failure) error {
 	outcome, err := NewFailedSettlement(failure, Payload{})
 	if err != nil {
 		return err
@@ -787,7 +879,7 @@ func (t *treeWriter) commitChild(result childResult) error {
 		rejection = result.failure
 	}
 	if rejection.Valid() {
-		return t.rejectChild(start.id, rejection)
+		return t.refuse(start.id, rejection)
 	}
 	spawned := Spawned{Process: start.process, Program: start.spec.Program, Position: start.id.Position(), At: recordedNow()}
 	if err := t.record(t.ctx, spawned); err != nil {
@@ -839,6 +931,10 @@ func (t *treeWriter) quiesce(request commandRequest, operation quiesceCommand) {
 		if p.paused || p.terminal.Valid() {
 			continue
 		}
+		if p.request.Valid() {
+			request.reply <- commandResponse{}
+			return
+		}
 		member, err := pause.records(t, p)
 		if err != nil {
 			request.reply <- commandResponse{err: err}
@@ -876,7 +972,7 @@ func (t *treeWriter) replay(request commandRequest, p *processState, id EffectID
 	switch {
 	case err != nil:
 		request.reply <- commandResponse{err: err}
-	case !pending.effect.permitsReplay() || p.terminal.Valid():
+	case !pending.effect.permitsReplay() || p.withdrawn(id.Position()):
 		request.reply <- commandResponse{err: ErrEffectReplayForbidden}
 	default:
 		t.dispatch(p, EffectIntent{ID: id, Effect: pending.effect}, request.reply)

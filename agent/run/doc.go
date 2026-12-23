@@ -30,7 +30,9 @@
 //
 // A process path owns its ancestry. When a parent finishes, its unfinished
 // descendants drain from that same log position, including on recovery, and
-// outcomes already decided for its children survive. [Exit] and [Result] appear
+// outcomes already decided for its children survive. A descendant whose Program
+// declares a TerminationGrace is asked to end instead, as it is by a
+// cancellation, and its ancestors drain until it has. [Exit] and [Result] appear
 // only after every descendant has exited and no Step, dispatch, or child start
 // is in flight, including after cancellation or failure.
 //

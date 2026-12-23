@@ -45,6 +45,7 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 		{"configuration", func(d *programDeclaration) { d.Configuration = ComputeDigest([]byte("changed-configuration")) }},
 		{"revision", func(d *programDeclaration) { d.Revision = "changed-revision" }},
 		{"dispatch", func(d *programDeclaration) { d.Dispatch = !d.Dispatch }},
+		{"graceful", func(d *programDeclaration) { d.Graceful = !d.Graceful }},
 		{"children", func(d *programDeclaration) { d.Children = ComputeDigest([]byte("changed-children")) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -65,6 +66,7 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 		strings.Replace(string(encoded), `"revision":"parent",`, "", 1),
 		strings.Replace(string(encoded), `,"dispatch":false`, "", 1),
 		strings.Replace(string(encoded), `"dispatch":false`, `"dispatch":null`, 1),
+		strings.Replace(string(encoded), `,"graceful":false`, "", 1),
 		strings.Replace(string(encoded), `"build":"`+string(kernelTestBuild)+`"`, `"build":""`, 1),
 		strings.Replace(string(encoded), `"name":"`+reference.Name()+`"`, `"name":"Invalid"`, 1),
 		strings.TrimSuffix(string(encoded), "}") + `,"digest":"` + reference.Digest().String() + `"}`,

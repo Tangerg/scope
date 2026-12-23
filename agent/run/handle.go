@@ -127,7 +127,8 @@ func (h *Handle[O]) Pause(ctx context.Context, reason string) error {
 
 // TryQuiesce pauses every live member in one commit and returns history up
 // to that cut. It returns false without changing the tree if the observed
-// head moved or a step, child start or external dispatch can still advance it.
+// head moved or a step, child start, external dispatch or requested termination
+// can still advance it.
 // Unknown effects remain unknown and need no synthetic settlement.
 func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, reason string) (Log, bool, error) {
 	if !h.id.IsRoot() || observed.Root != h.id || observed.Epoch != h.epoch {
@@ -156,11 +157,16 @@ type Cancellation struct {
 	CorrelationID string
 }
 
-// Cancel resolves the target on the tree command queue after earlier commits.
+// Cancel ends the target as canceled, at once or within its Program's
+// TerminationGrace. It resolves the target on the tree command queue after
+// earlier commits and returns before the target exits. Canceling again changes
+// nothing.
 func (h *Handle[O]) Cancel(ctx context.Context, request Cancellation) error {
 	return h.control(ctx, request.Target, controlCommand{kind: ControlKindCancel, reason: request.Reason, correlationID: request.CorrelationID})
 }
 
+// Kill ends the process and its descendants at once, without the
+// TerminationGrace a cancellation leaves them.
 func (h *Handle[O]) Kill(ctx context.Context, reason string) error {
 	return h.control(ctx, h.id, controlCommand{kind: ControlKindKill, reason: reason})
 }

@@ -1,10 +1,14 @@
 package run
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Definition and Execution perform no external I/O. Their inputs contain every
-// fact needed to replay a Step; clocks, randomness and Host context values must
-// not influence a transition. Each restored transition is checked against its log.
+// fact needed to replay a Step, including the time, so any other clock,
+// randomness and Host context values must not influence a transition. Each
+// restored transition is checked against its log.
 // The Runtime calls Start only with input that satisfies the Descriptor's input
 // schema, so Start validates only what that schema cannot express. Until its
 // first Step commits, a process is nothing but that input: recovery starts it
@@ -73,8 +77,8 @@ type OperandSource interface {
 // Execution is single-use past a failure: once Step or Snapshot returns an
 // error, or Step returns a Transition the Runtime rejects, the Runtime ends the
 // Process and never calls either on that Execution again. Step may therefore
-// mutate its state before it fails; it needs no rollback. A Complete or Fail
-// Transition is likewise the Execution's last: its state is never stepped,
+// mutate its state before it fails; it needs no rollback. A Complete, Fail or
+// Terminate Transition is likewise the Execution's last: its state is never stepped,
 // snapshotted or restored again, so an Execution records no finished phase.
 // Snapshot follows a committed Step, so it records no unstarted phase either.
 type Execution interface {
@@ -86,9 +90,19 @@ type Execution interface {
 // its Signals were admitted and everything else was committed, so
 // a Step checks only that each message answers something it awaits.
 type Turn struct {
-	Process  ProcessID
-	Step     uint64
+	Process ProcessID
+	Step    uint64
+	// At is when the Step started and the only clock it may read. It follows the
+	// writer's wall clock, so a clock change or another writer can move it back.
+	At       time.Time
 	Messages Inbox
+	// RequestedTermination is what the process has been asked to end with. It
+	// stays zero unless the Program declares a TerminationGrace, and once set it
+	// is in every later Turn. The process may still declare Effects, start
+	// children and yield. It ends itself with [Terminate], or with [Complete] or
+	// [Fail] when it has an outcome of its own. Until then its children run on:
+	// it alone cancels them.
+	RequestedTermination Termination
 }
 
 // EffectID is the identity the Runtime gives the Effect at index in the
@@ -104,5 +118,5 @@ func (t Turn) NextEffectID(effects []Effect) EffectID {
 }
 
 func (t Turn) Valid() bool {
-	return t.Process.Valid() && t.Step != 0
+	return t.Process.Valid() && t.Step != 0 && !t.At.IsZero()
 }
