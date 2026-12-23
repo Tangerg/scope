@@ -3,14 +3,14 @@ module github.com/Tangerg/scope/vectorstores/mongodb
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.82.0
-	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.82.0
+	github.com/Tangerg/scope/core v0.83.0
+	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.83.0
 	github.com/samber/lo v1.53.0
 	go.mongodb.org/mongo-driver/v2 v2.11.0
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.82.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.83.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
