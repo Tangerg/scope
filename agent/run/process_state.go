@@ -33,8 +33,8 @@ func (e effectState) checkpoint(pos EffectPosition) EffectCheckpoint {
 }
 
 type waitBinding struct {
-	wait      Wait
-	offeredAt uint64
+	wait        Wait
+	offeredStep uint64
 }
 
 type processState struct {
@@ -264,7 +264,7 @@ func (p *processState) advance(stepped Stepped) Inbox {
 		p.waits = make(map[WaitKey]waitBinding, len(transition.waits))
 	}
 	for _, wait := range transition.waits {
-		p.waits[wait.Key] = waitBinding{wait: wait, offeredAt: stepped.Step}
+		p.waits[wait.Key] = waitBinding{wait: wait, offeredStep: stepped.Step}
 	}
 	for intent := range stepped.Intents() {
 		p.prepare(intent.ID.Position(), intent.Effect, Settlement{}, len(transition.effects))
@@ -627,7 +627,7 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 }
 
 func (p *processState) waitPending(binding waitBinding) bool {
-	return binding.offeredAt == p.progress.CommittedSteps && !p.receipts.answered(binding.wait.Key)
+	return binding.offeredStep == p.progress.CommittedSteps && !p.receipts.answered(binding.wait.Key)
 }
 
 func (p *processState) orderedWaits() []WaitCheckpoint {

@@ -113,8 +113,11 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	log := must(runtime.History(t.Context(), started.Process))
 	requests := 0
 	for _, entry := range log.Entries {
-		if _, control := entry.Record.(ControlRequested); control {
+		switch record := entry.Record.(type) {
+		case ControlRequested:
 			requests++
+		case ExecutionFailed:
+			t.Fatalf("the Step a host cancellation interrupted failed its process: %v", record.Failure)
 		}
 	}
 	if requests != 1 {

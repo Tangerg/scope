@@ -348,3 +348,11 @@ func (e Epoch) after(record Record) Epoch {
 // LSN is a record's 1-based position in its tree's log, and therefore also a
 // resumable observation cursor.
 type LSN uint64
+
+const (
+	startLSN      LSN = 1
+	activationLSN     = startLSN + 1
+	firstSpawnLSN     = activationLSN + 2
+)
+
+func (l LSN) maxActivations() Epoch { return Epoch(l - startLSN) }

@@ -56,17 +56,17 @@ func (e *Entry) admitAt(root ProcessID, next LSN) error {
 
 func (e Entry) startsTree(root ProcessID) bool {
 	started, ok := e.Record.(Started)
-	return ok && started.Process == root && e.LSN == 1 && e.Epoch == 0
+	return ok && started.Process == root && e.LSN == startLSN && e.Epoch == 0
 }
 
 func (e Entry) belongsTo(root ProcessID) bool {
 	if process := e.Record.process(); process.Valid() && process.Root() != root {
 		return false
 	}
-	if e.LSN == 1 {
+	if e.LSN == startLSN {
 		return e.startsTree(root)
 	}
-	if e.LSN < 2 || e.Epoch == 0 {
+	if e.LSN < activationLSN || e.Epoch == 0 {
 		return false
 	}
 	if _, ok := e.Record.(Started); ok {
@@ -74,11 +74,11 @@ func (e Entry) belongsTo(root ProcessID) bool {
 	}
 	if _, ok := e.Record.(Activated); ok {
 		if e.Epoch == 1 {
-			return e.LSN == 2
+			return e.LSN == activationLSN
 		}
-		return uint64(e.Epoch) < uint64(e.LSN)
+		return e.Epoch <= e.LSN.maxActivations()
 	}
-	return uint64(e.Epoch) < uint64(e.LSN)-1
+	return e.Epoch <= (e.LSN - 1).maxActivations()
 }
 
 func (e Entry) next(record Record) Entry {

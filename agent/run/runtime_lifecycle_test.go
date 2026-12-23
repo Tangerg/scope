@@ -57,6 +57,35 @@ func lifecycleUnknown(t *testing.T, ctx context.Context, handle *Handle[int]) Ef
 	return EffectID{}
 }
 
+func TestRecordsCarryUTCInstants(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	handle := must(runtime.Start(t.Context(), treeFixtureProgram(t, runtime, 1, false, false, Budget{}), StartRequest[int]{ID: hostStartID()}))
+	must(handle.Await(t.Context()))
+	exits := 0
+	for _, entry := range must(runtime.History(t.Context(), handle.ID())).Entries {
+		var at time.Time
+		switch record := entry.Record.(type) {
+		case Started:
+			at = record.At
+		case Spawned:
+			at = record.At
+		case Stepped:
+			at = record.At
+		case Exited:
+			at = record.At
+			exits++
+		default:
+			continue
+		}
+		if at.Location() != time.UTC {
+			t.Errorf("%s carries %v", entry.Record.recordKind(), at)
+		}
+	}
+	if exits != 2 {
+		t.Fatalf("history holds %d exits, want the root and its child", exits)
+	}
+}
+
 func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})

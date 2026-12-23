@@ -400,7 +400,7 @@ func (p ProcessCheckpoint) process() *processState {
 		for _, wait := range p.Waits {
 			binding := waitBinding{wait: wait.Wait}
 			if wait.Pending {
-				binding.offeredAt = p.Progress.CommittedSteps
+				binding.offeredStep = p.Progress.CommittedSteps
 			}
 			process.waits[wait.Wait.Key] = binding
 		}

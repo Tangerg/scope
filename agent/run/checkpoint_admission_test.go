@@ -361,6 +361,7 @@ func TestCheckpointRejectsAnInconsistentTree(t *testing.T) {
 		{"too many started processes", func(c *Checkpoint) { c.Processes[0].Started.Limits.MaxTreeProcesses = NewQuota(1) }},
 		{"claimed start beyond checkpoint", func(c *Checkpoint) { c.Processes[1].SpawnLSN = 20 }},
 		{"root claims a parent spawn", func(c *Checkpoint) { c.Processes[0].SpawnLSN = 5 }},
+		{"child starts before any Step could declare it", func(c *Checkpoint) { c.Processes[1].SpawnLSN = 3 }},
 		{"child has no spawn", func(c *Checkpoint) { c.Processes[1].SpawnLSN = 0 }},
 		{"orphaned child", func(c *Checkpoint) {
 			c.Processes[1].Started.Process = must(c.Processes[1].Started.Process.Child(must(ParseChildKey("orphan"))))

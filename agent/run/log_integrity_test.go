@@ -14,8 +14,8 @@ import (
 )
 
 func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
-	const depth = 10_000
-	payload := must(ParsePayload([]byte(strings.Repeat("[", depth) + "0" + strings.Repeat("]", depth))))
+	const jsonNestingLimit = 10_000
+	payload := must(ParsePayload([]byte(strings.Repeat("[", jsonNestingLimit) + "0" + strings.Repeat("]", jsonNestingLimit))))
 	config := SignalConfig{ID: must(ParseSignalID("deep")), Payload: payload}
 	if _, err := jsonv2.Marshal(config); err == nil {
 		t.Fatal("test requires an unencodable envelope")

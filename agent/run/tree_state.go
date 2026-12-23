@@ -200,7 +200,7 @@ func (t *treeState) restoreAccounting(head LSN) error {
 			return ErrInvalidLog
 		}
 		charge := func(start LSN, descendants uint64, budget Budget) bool {
-			if start < 4 || start <= process.spawnLSN || start >= head || !claim(claimedStarts, start) {
+			if start < firstSpawnLSN || start <= process.spawnLSN || start >= head || !claim(claimedStarts, start) {
 				return false
 			}
 			if descendants >= uint64(head-start) || descendants > 0 && depth+1 == t.limits.MaxDepth || !sumFits(uint64(head)-1, t.startedProcesses, 1, descendants) {

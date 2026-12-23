@@ -11,7 +11,7 @@ import (
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
-func recordedNow() time.Time { return time.Now().Round(0).UTC() }
+func recordedNow() time.Time { return time.Now().UTC() }
 
 // RecordKind is the storage discriminator of a Record; a Store persists it
 // beside the encoded body so DecodeRecord can restore the exact variant.

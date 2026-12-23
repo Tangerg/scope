@@ -85,9 +85,9 @@ func (m *MemoryStore) lookup(ctx context.Context, root ProcessID) (*memoryLog, e
 }
 
 type memoryLog struct {
-	mu         sync.Mutex
-	entries    []Entry
-	checkpoint int
+	mu               sync.Mutex
+	entries          []Entry
+	latestCheckpoint int
 }
 
 func (m *memoryLog) append(ctx context.Context, batch Batch) error {
@@ -121,7 +121,7 @@ func (m *memoryLog) extend(batch Batch) {
 	m.entries = slices.Grow(m.entries, len(batch.entries))
 	for _, entry := range batch.entries {
 		if _, checkpoint := entry.Record.(Checkpoint); checkpoint {
-			m.checkpoint = len(m.entries)
+			m.latestCheckpoint = len(m.entries)
 		}
 		m.entries = append(m.entries, entry.Entry)
 	}
@@ -130,7 +130,7 @@ func (m *memoryLog) extend(batch Batch) {
 func (m *memoryLog) recoverySegment() []Entry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.entries[m.checkpoint:len(m.entries):len(m.entries)]
+	return m.entries[m.latestCheckpoint:len(m.entries):len(m.entries)]
 }
 
 func (m *memoryLog) after(position LSN) []Entry {
