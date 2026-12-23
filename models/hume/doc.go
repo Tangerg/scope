@@ -1,4 +1,6 @@
-// Package hume synthesizes speech with the Octave models of Hume AI.
+// Package hume synthesizes speech with the Octave models of Hume AI. Hume
+// retired their API on November 13, 2026.
+//
 // [NewSpeechModel] returns the audio at once, and [NewStreamingSpeechModel] as
 // Hume makes it.
 //

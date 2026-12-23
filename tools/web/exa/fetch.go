@@ -16,8 +16,7 @@ type fetchTextOptions struct {
 type fetchRequest struct {
 	URLs []string         `json:"urls,omitempty"`
 	Text fetchTextOptions `json:"text"`
-	// Zero makes Exa crawl the page. For a cached page it ignores the Text
-	// options.
+	// Zero asks for the live page, and a missing member for a cached one.
 	MaxAgeHours int `json:"maxAgeHours"`
 }
 

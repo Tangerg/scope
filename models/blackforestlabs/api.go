@@ -155,7 +155,7 @@ const (
 	pollStatusTaskNotFound     pollStatus = "Task not found"
 
 	// BFL's reference does not list this status, but the polling loop in its
-	// quick start stops on it.
+	// integration guide stops on it.
 	pollStatusFailed pollStatus = "Failed"
 )
 

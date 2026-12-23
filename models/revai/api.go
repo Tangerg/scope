@@ -149,7 +149,6 @@ func (a *api) getJob(ctx context.Context, id string) (*job, error) {
 	return out, nil
 }
 
-// Rev AI answers 404 until the job is transcribed.
 func (a *api) getTranscriptText(ctx context.Context, id string) (string, error) {
 	request := a.http.R().SetContext(ctx).SetHeader(headerAccept, mediaTypeText)
 	body, _, err := restapi.Read(request, http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id)+pathTranscriptSuffix, httpguard.DefaultMaxJSONResponseBytes)

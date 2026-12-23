@@ -61,8 +61,6 @@ type searchRequest struct {
 	SearchRecencyFilter string   `json:"search_recency_filter,omitempty"`
 }
 
-// Perplexity accepts at most 20 domains, which web.SearchRequest.Prepare
-// ensures.
 func newSearchRequest(request *web.SearchRequest) (*searchRequest, error) {
 	recencyFilter, supported := searchRecencyFilter(request.Recency)
 	if !supported {
