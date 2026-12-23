@@ -162,8 +162,7 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 	final := must((resultEnvelope{ModelResult: finalResponse("answer")}).settlement())
 	for _, messages := range [][]run.Message{
 		{foreignExit()},
-
-		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}},
+		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, run.Completion{Effect: testTurn(1).EffectID(1), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.ParsePayload([]byte(`{}`)))))}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.EncodePayload(resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: testInput().Messages}}}))))}},
 	} {

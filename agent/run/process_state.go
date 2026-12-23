@@ -6,7 +6,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -228,7 +227,7 @@ func (p *processState) admitRecordedSignal(signal Signal, limits TreeLimits) err
 	if err := p.admitSignals([]Signal{signal}, limits); err != nil {
 		return err
 	}
-	return p.receipts.admit(signal)
+	return p.receipts.admit(signal.receipt)
 }
 
 func (p *processState) accept(signal Signal) {
@@ -649,7 +648,7 @@ func (p *processState) reapChild(key ChildKey) {
 	if len(child.pending) > 0 {
 		unknown = append(unknown, UnknownEffects{Process: child.started.Process, Program: child.started.Program, Effects: child.orderedPending()})
 	}
-	slices.SortFunc(unknown, func(a, b UnknownEffects) int { return a.Process.compare(b.Process) })
+	slices.SortFunc(unknown, UnknownEffects.compare)
 	if p.reaped == nil {
 		p.reaped = make(map[ChildKey]ReapedChild)
 	}
@@ -675,7 +674,7 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 		Paused: p.paused, Yielded: p.yielded, WakeAt: p.wakeAt, TerminationRequest: p.request, Terminal: p.terminal, ExitedAt: p.exitedAt,
 	}
 	value.PriorReceipts = p.receipts.prior(value.Inbox)
-	value.ReapedChildren = slices.SortedFunc(maps.Values(p.reaped), func(a, b ReapedChild) int { return strings.Compare(a.Key.String(), b.Key.String()) })
+	value.ReapedChildren = slices.SortedFunc(maps.Values(p.reaped), ReapedChild.compare)
 	value.Waits = p.orderedWaits()
 	value.Pending = p.orderedPending()
 	return value
@@ -723,7 +722,7 @@ func (p *processState) orderedWaits() []WaitCheckpoint {
 	for _, binding := range p.waits {
 		waits = append(waits, WaitCheckpoint{Wait: binding.wait, Pending: p.waitPending(binding)})
 	}
-	slices.SortFunc(waits, func(a, b WaitCheckpoint) int { return a.Wait.compare(b.Wait) })
+	slices.SortFunc(waits, WaitCheckpoint.compare)
 	return waits
 }
 

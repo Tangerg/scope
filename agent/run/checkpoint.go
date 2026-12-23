@@ -1,7 +1,9 @@
 package run
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
@@ -12,6 +14,10 @@ import (
 // that prefix rather than a cache to be checked against it; it can only be
 // written by the fenced writer that folded the prefix. Only this record carries
 // opaque ExecutionState.
+//
+// Its lists are sets: the members stand in ascending order of the key that names
+// them, so a key cannot have two values. An Inbox keeps the order of delivery
+// instead, and holds one answer to each thing awaited.
 type Checkpoint struct {
 	Processes []ProcessCheckpoint `json:"processes"`
 }
@@ -27,22 +33,39 @@ func (c Checkpoint) process() ProcessID {
 
 func (c Checkpoint) valid() bool {
 	root := c.process()
-	return root.IsRoot() && c.Processes[0].Started.Process == root && !slices.ContainsFunc(c.Processes, func(p ProcessCheckpoint) bool {
-		return p.Started.Process.Root() != root || !p.valid()
-	})
+	return root.IsRoot() && c.Processes[0].Started.Process == root && validSet(c.Processes, ProcessCheckpoint.compare) &&
+		!slices.ContainsFunc(c.Processes, func(p ProcessCheckpoint) bool { return p.Started.Process.Root() != root })
+}
+
+func validSet[T interface{ valid() bool }](members []T, compare func(a, b T) int) bool {
+	for index, member := range members {
+		if !member.valid() || index > 0 && compare(members[index-1], member) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 	state := newTreeState(c.Processes[0].Started)
 	state.head, state.epoch = head, epoch
-	state.rootProcess = c.Processes[0].process()
-	for _, captured := range c.Processes[1:] {
-		id, _ := captured.Started.Process.Parent()
-		parent := state.lookup(id)
-		if parent == nil {
-			return nil, ErrInvalidLog
+	for index, captured := range c.Processes {
+		id := captured.Started.Process
+		process, err := captured.process()
+		if err != nil {
+			return nil, fmt.Errorf("%w: process %s: %w", ErrInvalidLog, id, err)
 		}
-		parent.retain(captured.process())
+		if index == 0 {
+			state.rootProcess = process
+			continue
+		}
+		parentID, _ := id.Parent()
+		key, _ := id.Key()
+		parent := state.lookup(parentID)
+		if parent == nil || parent.hasStarted(key) {
+			return nil, fmt.Errorf("%w: process %s has no place in its tree", ErrInvalidLog, id)
+		}
+		parent.retain(process)
 	}
 	for member := range state.rootProcess.subtree {
 		state.startedProcesses += 1 + member.reapedProcesses()
@@ -70,7 +93,13 @@ type ReapedChild struct {
 	Unknown     []UnknownEffects `json:"unknown,omitempty"`
 }
 
-func (r ReapedChild) valid() bool { return r.Key.Valid() && r.SpawnLSN != 0 && allValid(r.Unknown) }
+func (r ReapedChild) valid() bool {
+	return r.Key.Valid() && r.SpawnLSN != 0 && validSet(r.Unknown, UnknownEffects.compare)
+}
+
+func (r ReapedChild) compare(other ReapedChild) int {
+	return strings.Compare(r.Key.String(), other.Key.String())
+}
 
 func (r ReapedChild) clone() ReapedChild {
 	r.Unknown = slices.Clone(r.Unknown)
@@ -89,8 +118,10 @@ type UnknownEffects struct {
 }
 
 func (u UnknownEffects) valid() bool {
-	return u.Process.Valid() && u.Program.Valid() && allValid(u.Effects)
+	return u.Process.Valid() && u.Program.Valid() && validSet(u.Effects, EffectCheckpoint.compare)
 }
+
+func (u UnknownEffects) compare(other UnknownEffects) int { return u.Process.compare(other.Process) }
 
 func (r *ReapedChild) UnmarshalJSON(data []byte) error {
 	type wire ReapedChild
@@ -126,19 +157,23 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 }
 
 func (p ProcessCheckpoint) valid() bool {
-	return p.Started.validDeclaration() && allValid(p.PriorReceipts) && allValid(p.ReapedChildren) && allValid(p.Waits) && allValid(p.Pending)
+	return p.Started.validDeclaration() && p.Started.Process.IsRoot() == (p.SpawnLSN == 0) && (p.ExitedAt.IsZero() || p.Terminal.Valid()) &&
+		validSet(p.PriorReceipts, SignalReceipt.compare) && validSet(p.ReapedChildren, ReapedChild.compare) &&
+		validSet(p.Waits, WaitCheckpoint.compare) && validSet(p.Pending, EffectCheckpoint.compare)
 }
 
-func allValid[T interface{ valid() bool }](members []T) bool {
-	return !slices.ContainsFunc(members, func(member T) bool { return !member.valid() })
+func (p ProcessCheckpoint) compare(other ProcessCheckpoint) int {
+	return p.Started.Process.compare(other.Started.Process)
 }
 
-func (p ProcessCheckpoint) process() *processState {
+func (p ProcessCheckpoint) process() (*processState, error) {
 	process := newProcessState(p.Started)
 	process.spawnLSN = p.SpawnLSN
 	process.inbox, process.progress = p.Inbox.clone(), p.Progress
 	process.paused, process.yielded, process.wakeAt, process.request = p.Paused, p.Yielded, p.WakeAt, p.TerminationRequest
-	process.receipts.restore(p.PriorReceipts, p.Inbox)
+	if err := process.receipts.restore(p.PriorReceipts, p.Inbox); err != nil {
+		return nil, err
+	}
 	if len(p.ReapedChildren) > 0 {
 		process.reaped = make(map[ChildKey]ReapedChild, len(p.ReapedChildren))
 		for _, child := range p.ReapedChildren {
@@ -163,7 +198,10 @@ func (p ProcessCheckpoint) process() *processState {
 	if !p.ExitedAt.IsZero() {
 		process.exit(p.ExitedAt)
 	}
-	return process
+	if process.stateful() != p.State.Valid() {
+		return nil, fmt.Errorf("%w: only a process that has stepped and not ended holds one", ErrInvalidExecutionState)
+	}
+	return process, nil
 }
 
 func (p ProcessCheckpoint) clone() ProcessCheckpoint {
@@ -217,6 +255,8 @@ type WaitCheckpoint struct {
 
 func (w WaitCheckpoint) valid() bool { return w.Wait.Valid() }
 
+func (w WaitCheckpoint) compare(other WaitCheckpoint) int { return w.Wait.compare(other.Wait) }
+
 func (w *WaitCheckpoint) UnmarshalJSON(data []byte) error {
 	type wire WaitCheckpoint
 	return jsonwire.DecodeInto(data, (*wire)(w))
@@ -232,6 +272,10 @@ type EffectCheckpoint struct {
 
 func (e EffectCheckpoint) valid() bool {
 	return e.Position.Valid() && e.Effect.Valid() && (!e.Outcome.Valid() || e.Outcome.Status() == SettlementStatusUnknown)
+}
+
+func (e EffectCheckpoint) compare(other EffectCheckpoint) int {
+	return e.Position.Compare(other.Position)
 }
 
 func (e EffectCheckpoint) inspect(epoch Epoch, process ProcessID, program ProgramRef) PendingEffect {

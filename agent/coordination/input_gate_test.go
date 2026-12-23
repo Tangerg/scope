@@ -77,7 +77,7 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	}
 	waiting := run.RestorePoint{Process: turn(1).Process, Input: question, State: must(execution.Snapshot())}
 	wrong := must(run.NewSignal(run.SignalConfig{ID: answer.ID(), Wait: must(run.ParseWaitKey("other")), Payload: answer.Payload()}))
-	for _, messages := range [][]run.Message{nil, {wrong}, {answer, answer}, {run.Completion{Effect: turn(1).EffectID(0), Outcome: settled("yes")}}} {
+	for _, messages := range [][]run.Message{nil, {wrong}, {answer, wrong}, {run.Completion{Effect: turn(1).EffectID(0), Outcome: settled("yes")}}} {
 		restored := must(definition.Restore(t.Context(), waiting))
 		if transition, err := restored.Step(t.Context(), turn(2, messages...)); transition.Valid() || !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("unaddressed answer advanced the gate: %v, %v", transition, err)

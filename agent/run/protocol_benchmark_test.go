@@ -127,7 +127,7 @@ func BenchmarkSignalLifecycle(b *testing.B) {
 				}
 				var received signalReceipts
 				signal := batch.entries[0].Record.(SignalAdmitted).Signal
-				if err := received.admit(signal); err != nil {
+				if err := received.admit(signal.receipt); err != nil {
 					b.Fatal(err)
 				}
 				received.add(signal.receipt, 1)

@@ -59,7 +59,7 @@ func (r *reapedProcess) replay(entry Entry) (exited bool, err error) {
 		if record.Process != r.id {
 			return false, nil
 		}
-		if err := r.receipts.admit(record.Signal); err != nil {
+		if err := r.receipts.admit(record.Signal.receipt); err != nil {
 			return false, entry.rejected(err)
 		}
 		r.receipts.add(record.Signal.receipt, 1)

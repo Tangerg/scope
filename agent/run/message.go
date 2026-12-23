@@ -25,7 +25,7 @@ var (
 // one message that names the child: its Exit, or the StartRejection of a start that
 // never produced a process. A successful start alone delivers nothing, because
 // its parent already knows the child it declared.
-type Message interface{ message() }
+type Message interface{ awaited() any }
 
 // SignalConfig specifies a delivery and its idempotency key.
 // A zero Wait addresses the process directly.
@@ -62,7 +62,7 @@ func (s SignalConfig) admit() (Signal, error) {
 	return Signal{receipt: receipt, payload: s.Payload}, nil
 }
 
-func (Signal) message()                  {}
+func (s Signal) awaited() any            { return s.Wait() }
 func (s Signal) Valid() bool             { return s.receipt.ID.Valid() }
 func (s Signal) ID() SignalID            { return s.receipt.ID }
 func (s Signal) Wait() WaitKey           { return s.receipt.Wait }
@@ -102,6 +102,10 @@ type SignalReceipt struct {
 
 func (s SignalReceipt) valid() bool { return s.ID.Valid() && s.PayloadDigest.Valid() }
 
+func (s SignalReceipt) compare(other SignalReceipt) int {
+	return strings.Compare(s.ID.String(), other.ID.String())
+}
+
 func (s SignalReceipt) confirm(signal Signal) error {
 	if signal.receipt != s {
 		return ErrSignalConflict
@@ -129,8 +133,8 @@ func (s signalReceipts) confirmAnswer(wait WaitKey, digest Digest) (bool, error)
 	return true, nil
 }
 
-func (s signalReceipts) admit(signal Signal) error {
-	if _, exists := s.byID[signal.ID()]; exists || s.answered(signal.Wait()) {
+func (s signalReceipts) admit(receipt SignalReceipt) error {
+	if _, exists := s.byID[receipt.ID]; exists || s.answered(receipt.Wait) {
 		return ErrSignalConflict
 	}
 	return nil
@@ -167,18 +171,21 @@ func (s signalReceipts) prior(inbox Inbox) []SignalReceipt {
 			prior = append(prior, receipt)
 		}
 	}
-	slices.SortFunc(prior, func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+	slices.SortFunc(prior, SignalReceipt.compare)
 	return prior
 }
 
-func (s *signalReceipts) restore(prior []SignalReceipt, inbox Inbox) {
+func (s *signalReceipts) restore(prior []SignalReceipt, inbox Inbox) error {
 	n := len(prior) + inbox.receiptCount()
-	for _, receipt := range prior {
-		s.add(receipt, n)
+	for _, receipts := range []iter.Seq[SignalReceipt]{slices.Values(prior), inbox.receipts} {
+		for receipt := range receipts {
+			if err := s.admit(receipt); err != nil {
+				return err
+			}
+			s.add(receipt, n)
+		}
 	}
-	for receipt := range inbox.receipts {
-		s.add(receipt, n)
-	}
+	return nil
 }
 
 type Completion struct {
@@ -186,7 +193,7 @@ type Completion struct {
 	Outcome Settlement `json:"outcome"`
 }
 
-func (Completion) message() {}
+func (c Completion) awaited() any { return c.Effect }
 
 func (c Completion) Valid() bool {
 	return c.Effect.Valid() && c.Outcome.Valid() && c.Outcome.Status() != SettlementStatusUnknown
@@ -197,8 +204,8 @@ type Exit struct {
 	Termination Termination `json:"termination"`
 }
 
-func (Exit) message()      {}
-func (e Exit) Valid() bool { return e.Child.Valid() && e.Termination.Valid() }
+func (e Exit) awaited() any { return e.Child }
+func (e Exit) Valid() bool  { return e.Child.Valid() && e.Termination.Valid() }
 
 // StartRejection reports that Child was never started, so it has no Exit. Its
 // Failure keeps the classification of the authority or bound that refused it,
@@ -208,8 +215,8 @@ type StartRejection struct {
 	Failure Failure   `json:"failure"`
 }
 
-func (StartRejection) message()      {}
-func (s StartRejection) Valid() bool { return s.Child.Valid() && s.Failure.Valid() }
+func (s StartRejection) awaited() any { return s.Child }
+func (s StartRejection) Valid() bool  { return s.Child.Valid() && s.Failure.Valid() }
 
 func validMessage(message Message) bool {
 	switch value := message.(type) {
@@ -236,6 +243,7 @@ type Inbox struct {
 }
 
 // NewInbox admits message values in delivery order for a host-constructed Turn.
+// It refuses two answers to one thing.
 func NewInbox(messages ...Message) (Inbox, error) {
 	var inbox Inbox
 	for _, message := range messages {
@@ -243,6 +251,12 @@ func NewInbox(messages ...Message) (Inbox, error) {
 			return Inbox{}, ErrInvalidMessage
 		}
 		inbox.add(message)
+	}
+	answered := make(map[any]struct{}, len(inbox.messages))
+	for _, message := range inbox.messages {
+		if !claim(answered, message.awaited()) {
+			return Inbox{}, fmt.Errorf("%w: %v is answered twice", ErrInvalidMessage, message.awaited())
+		}
 	}
 	return inbox, nil
 }

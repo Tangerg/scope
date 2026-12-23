@@ -124,13 +124,13 @@ func TestLogicalKeysHaveOneStrictTextRepresentation(t *testing.T) {
 
 func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	root := must(ParseProcessID("root"))
-	child := must(root.Child(must(ParseChildKey("child"))))
+	child, refused := fixtureChild(root, "child"), fixtureChild(root, "refused")
 	outcome := must(NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`null`)))))
 	inbox := must(NewInbox(
 		must(NewSignal(SignalConfig{ID: must(ParseSignalID("application:ordinary-user-id")), Payload: must(EncodePayload("wait_opened"))})),
 		Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: outcome},
 		Exit{Child: child, Termination: Termination{output: must(EncodePayload(0))}},
-		StartRejection{Child: child, Failure: NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")},
+		StartRejection{Child: refused, Failure: NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")},
 	))
 	wire := must(jsonv2.Marshal(inbox))
 	var restored Inbox
@@ -151,6 +151,10 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 		if value, err := NewInbox(bad); !errors.Is(err, ErrInvalidMessage) || !value.empty() {
 			t.Fatalf("invalid message %#v admitted: %v", bad, err)
 		}
+	}
+	bothWays := StartRejection{Child: child, Failure: answers[2].(StartRejection).Failure}
+	if _, err := NewInbox(answers[1], bothWays); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("one child both exited and never started: %v", err)
 	}
 	replaced := restored
 	replacement := must(jsonv2.Marshal(must(NewInbox(answers[1]))))
