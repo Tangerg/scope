@@ -2,7 +2,6 @@ package anthropic
 
 import (
 	"encoding/json"
-	"encoding/json/jsontext"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -33,7 +32,7 @@ func TestDialectPreparesResolvedRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(projection.params.ExtraFields(), map[string]any{"service_tier": jsontext.Value(`"auto"`)}) {
+	if !reflect.DeepEqual(projection.params.ExtraFields(), map[string]any{"service_tier": "auto"}) {
 		t.Fatalf("prepared fields = %#v", projection.params.ExtraFields())
 	}
 }

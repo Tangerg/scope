@@ -79,11 +79,7 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialec
 		return nil, err
 	}
 	params := anthropicsdk.MessageNewParams{OutputConfig: outputConfig, Model: options.Model, MaxTokens: protocolDefaultMaxTokens}
-	nativeFields, err := nativeJSONFields(fields)
-	if err != nil {
-		return nil, err
-	}
-	params.SetExtraFields(nativeFields)
+	params.SetExtraFields(fields)
 	if options.MaxOutputTokens != nil {
 		params.MaxTokens = *options.MaxOutputTokens
 	}
@@ -230,11 +226,7 @@ func decodeOutputConfig(fields map[string]any, extensionKey string) (anthropicsd
 		return anthropicsdk.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q: %w", extensionKey, requestFieldOutputConfig, err)
 	}
 	if len(extraFields) > 0 {
-		nativeFields, err := nativeJSONFields(extraFields)
-		if err != nil {
-			return anthropicsdk.OutputConfigParam{}, err
-		}
-		config.SetExtraFields(nativeFields)
+		config.SetExtraFields(extraFields)
 	}
 	delete(fields, requestFieldOutputConfig)
 	return config, nil
@@ -518,12 +510,4 @@ func mapProtocolTools(definitions []toolcontract.Definition) ([]anthropicsdk.Too
 		tools = append(tools, anthropicsdk.ToolUnionParam{OfTool: &tool})
 	}
 	return tools, nil
-}
-
-func nativeJSONFields(fields map[string]any) (map[string]any, error) {
-	encoded, err := metadata.FromValues(fields)
-	if err != nil {
-		return nil, err
-	}
-	return encoded.RawValues(), nil
 }
