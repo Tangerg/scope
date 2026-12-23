@@ -3,8 +3,10 @@ package jsonschema
 import (
 	"errors"
 	"hash/maphash"
+	"reflect"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestWireLookupRequiresTheCompleteDocument(t *testing.T) {
@@ -38,4 +40,34 @@ func TestExternalDocumentIsReleasedAfterPublication(t *testing.T) {
 func publishExternalDocument() ([]byte, WeakSchema) {
 	schema := MustParse([]byte(`{"title":"transient external contract","type":"integer","minimum":7}`))
 	return schema.JSON(), schema.Weak()
+}
+
+func TestDelayedCleanupKeepsTheNewerPublication(t *testing.T) {
+	index := documentIndex{seed: maphash.MakeSeed()}
+	raw := []byte(`{"type":"integer"}`)
+	retired := make(chan struct{})
+	func() {
+		older := &document{raw: raw}
+		index.publish(older)
+		runtime.AddCleanup(older, func(done chan struct{}) { close(done) }, retired)
+	}()
+	newer := &document{raw: raw}
+	index.publish(newer)
+	runtime.GC()
+	select {
+	case <-retired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the older publication was never collected")
+	}
+	runtime.GC()
+	if !index.lookup(raw).Valid() {
+		t.Fatal("collecting an older publication evicted the newer one")
+	}
+	runtime.KeepAlive(newer)
+}
+
+func TestSchemaCannotBeComparedByIdentity(t *testing.T) {
+	if reflect.TypeFor[Schema]().Comparable() {
+		t.Fatal("== would distinguish equal contracts compiled independently")
+	}
 }

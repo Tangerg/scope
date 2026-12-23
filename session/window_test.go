@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -105,12 +106,12 @@ func TestWindowReaderRejectsSplitNewestTurn(t *testing.T) {
 	if _, err := appendMessages(t, base, "c", messages...); err != nil {
 		t.Fatal(err)
 	}
-	window, err := session.NewWindowReader(base, 2)
+	window, err := session.NewWindowReader(base, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := window.Read(t.Context(), "c"); !errors.Is(err, session.ErrWindowTooSmall) {
-		t.Fatalf("Read error = %v, want ErrWindowTooSmall", err)
+	if _, err := window.Read(t.Context(), "c"); !errors.Is(err, session.ErrWindowTooSmall) || !strings.Contains(err.Error(), "3 messages") {
+		t.Fatalf("Read error = %v, want ErrWindowTooSmall for the whole 3-message turn", err)
 	}
 }
 

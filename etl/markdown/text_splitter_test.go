@@ -324,3 +324,14 @@ func assertWithinLimit(t *testing.T, chunk string, limit int) {
 		t.Fatalf("chunk has %d tokens, maximum is %d: %q", count, limit, chunk)
 	}
 }
+
+func TestSplitterEmitsAHeadingAloneOnlyWhenNoSectionRepeatsIt(t *testing.T) {
+	splitter := newSplitter(t, 1000, 0)
+	chunks, err := splitter.SplitText(t.Context(), "# Empty\n\n# Guide\n\n## Setup\n\ntext\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"# Empty", "# Guide\n\n## Setup\n\ntext"}; !slices.Equal(chunks, want) {
+		t.Fatalf("chunks = %q, want %q", chunks, want)
+	}
+}

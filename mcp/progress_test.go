@@ -68,6 +68,8 @@ func TestServedToolReportsProgressToTheRequestingClient(t *testing.T) {
 	res, err := cliSession.CallTool(ctx, params)
 	require.NoError(t, err)
 	assert.False(t, res.IsError, "tool result: %#v", res)
+	_, err = cliSession.CallTool(ctx, &sdkmcp.CallToolParams{Name: "progress_demo"})
+	require.NoError(t, err)
 
 	// Closing the sessions flushes queued SDK notifications.
 	require.NoError(t, cliSession.Close())
@@ -75,5 +77,5 @@ func TestServedToolReportsProgressToTheRequestingClient(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	assert.Len(t, progress, 3, "expected 3 progress notifications")
+	assert.Len(t, progress, 3, "only the call that supplied a token receives notifications")
 }

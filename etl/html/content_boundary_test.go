@@ -18,6 +18,7 @@ func TestInvalidUTF8CannotEscapeThroughContentOrMetadata(t *testing.T) {
 		}{
 			{name: "text", content: "<p>bad\xff</p>"},
 			{name: "title", content: "<head><title>bad\xff</title></head><body><p>text</p></body>"},
+			{name: "markup", content: "<p>text</p><!-- bad\xff -->"},
 			{name: "source", content: "<p>text</p>", sourceName: "bad\xff"},
 		} {
 			t.Run(test.name+"/"+selector, func(t *testing.T) {

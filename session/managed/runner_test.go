@@ -249,6 +249,32 @@ func (l *lostCompletion) CompleteTurn(ctx context.Context, key session.TurnKey, 
 	return nil
 }
 
+func TestTurnsWithTheSameJoinedIdentityRunSeparately(t *testing.T) {
+	ctx := t.Context()
+	runner, runtime, err := newRunner(ctx, new(inmemory.Store), run.NewMemoryStore(), chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		return finalResponse(request.Messages[len(request.Messages)-1].Text()), nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+	started := make(map[run.ProcessID]session.TurnKey)
+	for _, key := range []session.TurnKey{{Conversation: "ab", ID: "c"}, {Conversation: "a", ID: "bc"}} {
+		handle, startErr := runner.Start(ctx, managed.Input{Key: key, User: chat.NewUserMessage(chat.NewTextPart("hello"))})
+		if startErr != nil {
+			t.Fatal(startErr)
+		}
+		root := handle.RuntimeHandle().ID()
+		if other, taken := started[root]; taken {
+			t.Fatalf("turns %v and %v share the run %v", other, key, root)
+		}
+		started[root] = key
+		if _, awaitErr := handle.Await(ctx); awaitErr != nil {
+			t.Fatal(awaitErr)
+		}
+	}
+}
+
 func newRunner(ctx context.Context, store session.TurnStore, logs run.Store, model chat.Model) (*managed.Runner, *run.Runtime, error) {
 	runtime, err := run.New(ctx, run.Config{Build: "session-fixture", Store: logs})
 	if err != nil {

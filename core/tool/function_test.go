@@ -366,8 +366,9 @@ func TestFuncAdmitsCustomDecoderConstraintsBeforeExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	contract := binding.Contract()
-	if _, err := contract.Prepare(tool.Request{Name: "even", Arguments: `{"n":3}`}, tool.Admission{}); !errors.Is(err, tool.ErrInvalidInvocation) {
-		t.Fatalf("odd input was admitted: %v", err)
+	_, err = contract.Prepare(tool.Request{Name: "even", Arguments: `{"n":3}`}, tool.Admission{})
+	if rejection, ok := errors.AsType[*tool.InputRejection](err); !ok || !errors.Is(err, tool.ErrInvalidInvocation) || strings.Contains(rejection.Message(), "even") {
+		t.Fatalf("odd input was admitted or exposed its decoder's diagnostic: %v", err)
 	}
 	if _, err := contract.Prepare(tool.Request{Name: "even", Arguments: `{"n":4}`}, tool.Admission{}); err != nil {
 		t.Fatal(err)
