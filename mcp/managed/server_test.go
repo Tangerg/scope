@@ -436,7 +436,7 @@ func TestOldMCPWriterDoesNotRepublishReplacedWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = next.Process(owner).Answer(ctx, wait.Key, map[string]string{"city": "Paris"}); err != nil {
+	if err = next.Process(owner).Answer(ctx, wait.Key.ID(owner), map[string]string{"city": "Paris"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = fresh.Await(ctx); err != nil {

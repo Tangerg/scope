@@ -77,7 +77,7 @@ func TestOptionalWaitFieldsProjectWithoutChangingTheirContract(t *testing.T) {
 	}
 }
 
-func TestQuestionIdentityUsesTheRuntimeRootAndWaitAddress(t *testing.T) {
+func TestQuestionIdentityIsItsWait(t *testing.T) {
 	message := &sdk.Message{ID: "same-message", ContextID: "same-context"}
 	alice, err := taskKeyFromMessage("alice", message)
 	if err != nil {
@@ -117,7 +117,7 @@ func TestQuestionIdentityUsesTheRuntimeRootAndWaitAddress(t *testing.T) {
 		project(alice, alice.start.Root(), otherAnswer, 5, 1),
 	} {
 		if seen[id] {
-			t.Fatal("distinct runtime root or wait address reused a question identity")
+			t.Fatal("distinct waits share a question identity")
 		}
 		seen[id] = true
 	}

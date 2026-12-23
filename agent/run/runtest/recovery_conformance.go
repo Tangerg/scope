@@ -271,7 +271,7 @@ func checkFollowAcrossRecovery(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := recovered.Answer(t.Context(), fixtureWaitKey(t), "answer"); err != nil {
+	if err := recovered.Answer(t.Context(), fixtureWaitKey(t).ID(recovered.ID()), "answer"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := recovered.Await(t.Context()); err != nil {
@@ -287,7 +287,7 @@ func checkLocalWait(t *testing.T, store run.Store) {
 	runtime := newRuntime(t, run.Config{Store: store})
 	handle := startFixture(t, runtime, program, "wait")
 	awaitOpenWait(t, runtime, handle.ID())
-	if answerErr := handle.Answer(t.Context(), fixtureWaitKey(t), "answer"); answerErr != nil {
+	if answerErr := handle.Answer(t.Context(), fixtureWaitKey(t).ID(handle.ID()), "answer"); answerErr != nil {
 		t.Fatal(answerErr)
 	}
 	result, err := handle.Await(t.Context())

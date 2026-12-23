@@ -135,6 +135,19 @@ func treeFixtureParent(t testing.TB, runtime *Runtime, hold bool, budget Budget,
 	}))
 }
 
+func fixtureChild(parent ProcessID, name string) ProcessID {
+	return must(parent.Child(must(ParseChildKey(name))))
+}
+
+func processAt(t testing.TB, view TreeInspection, id ProcessID) ProcessInspection {
+	t.Helper()
+	process, found := view.Process(id)
+	if !found {
+		t.Fatalf("%s is missing from its tree", id)
+	}
+	return process
+}
+
 type boundaryDefinition struct {
 	descriptor Descriptor
 	step       func(context.Context, Turn) (Transition, error)

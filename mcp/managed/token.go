@@ -29,41 +29,40 @@ type issuer struct {
 	lifetime time.Duration
 }
 
-type target struct {
-	Owner run.ProcessID
-	Wait  run.WaitKey
-}
-
 type continuation struct {
 	OwnerHash [sha256.Size]byte
 	Wait      run.WaitKey
 	Expires   time.Time
 }
 
-func (c continuation) resolve(ctx context.Context, runtime *run.Runtime, head run.TreeInspection) (target, error) {
+func (c continuation) resolve(ctx context.Context, runtime *run.Runtime, head run.TreeInspection) (run.WaitID, error) {
 	for _, process := range head.Processes {
-		if c.targets(process.ID) {
-			return target{Owner: process.ID, Wait: c.Wait}, nil
+		if c.ownedBy(process.ID) {
+			return c.Wait.ID(process.ID), nil
 		}
 	}
 	return c.resolveReaped(ctx, runtime, head.Root)
 }
 
-func (c continuation) resolveReaped(ctx context.Context, runtime *run.Runtime, root run.ProcessID) (target, error) {
+func (c continuation) resolveReaped(ctx context.Context, runtime *run.Runtime, root run.ProcessID) (run.WaitID, error) {
 	history, err := runtime.History(ctx, root)
 	if err != nil {
-		return target{}, unavailable(err)
+		return run.WaitID{}, unavailable(err)
 	}
 	for _, entry := range history.Entries {
-		if started, ok := entry.Start(); ok && c.targets(started.Process) {
-			return target{Owner: started.Process, Wait: c.Wait}, nil
+		if started, ok := entry.Start(); ok && c.ownedBy(started.Process) {
+			return c.Wait.ID(started.Process), nil
 		}
 	}
-	return target{}, errContinuation
+	return run.WaitID{}, errContinuation
 }
 
-func (c continuation) targets(owner run.ProcessID) bool {
-	return sha256.Sum256([]byte(owner.String())) == c.OwnerHash
+func (c continuation) ownedBy(process run.ProcessID) bool {
+	return hashOwner(process) == c.OwnerHash
+}
+
+func hashOwner(process run.ProcessID) [sha256.Size]byte {
+	return sha256.Sum256([]byte(process.String()))
 }
 
 func newIssuer(key [resumeKeyBytes]byte, lifetime time.Duration) (issuer, error) {
@@ -78,10 +77,10 @@ func newIssuer(key [resumeKeyBytes]byte, lifetime time.Duration) (issuer, error)
 	return issuer{cipher: aead, lifetime: lifetime}, nil
 }
 
-func (i issuer) seal(t target, auth []byte) (string, error) {
+func (i issuer) seal(wait run.WaitID, auth []byte) (string, error) {
 	raw, err := jsonv2.Marshal(continuation{
-		OwnerHash: sha256.Sum256([]byte(t.Owner.String())),
-		Wait:      t.Wait,
+		OwnerHash: hashOwner(wait.Process),
+		Wait:      wait.Key,
 		Expires:   time.Now().Add(i.lifetime).UTC(),
 	})
 	if err != nil {
@@ -107,17 +106,4 @@ func (i issuer) open(token string, auth []byte) (continuation, error) {
 		return continuation{}, errContinuation
 	}
 	return c, nil
-}
-
-func (t target) pendingIn(head run.TreeInspection) bool {
-	process, ok := head.Process(t.Owner)
-	if !ok {
-		return false
-	}
-	for _, wait := range process.Waits {
-		if wait.Key == t.Wait {
-			return true
-		}
-	}
-	return false
 }

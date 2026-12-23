@@ -80,6 +80,27 @@ func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 	}
 }
 
+func TestWaitIDIsTheProcessPathFollowedByTheKey(t *testing.T) {
+	owner := must(ParseProcessID("root/worker"))
+	wait := must(ParseWaitKey("approval")).ID(owner)
+	wire := must(jsonv2.Marshal(wait))
+	var decoded WaitID
+	if err := jsonv2.Unmarshal(wire, &decoded); err != nil || decoded != wait || wait.Process != owner || string(wire) != `"root/worker/approval"` {
+		t.Fatalf("%+v became %s and then %+v: %v", wait, wire, decoded, err)
+	}
+	if err := must(jsonschema.For[WaitID]()).Validate(wire); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"", "approval", "/approval", "root/", "root//approval", "root/a b"} {
+		if err := decoded.UnmarshalText([]byte(text)); !errors.Is(err, ErrInvalidIdentity) || decoded != wait {
+			t.Fatalf("%q was read as %+v: %v", text, decoded, err)
+		}
+	}
+	if text, err := (WaitID{Process: owner}).AppendText([]byte("prefix")); !errors.Is(err, ErrInvalidIdentity) || string(text) != "prefix" {
+		t.Fatalf("a wait without a key changed its destination: %s %v", text, err)
+	}
+}
+
 func TestLogicalKeysHaveOneStrictTextRepresentation(t *testing.T) {
 	for _, value := range []string{"logical:request-1", "alpha.beta", "a_b"} {
 		for _, destination := range []encoding.TextUnmarshaler{new(SignalID), new(WaitKey), new(ChildKey)} {

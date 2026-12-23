@@ -88,7 +88,7 @@ func TestExpiryAndOpaqueTokenAuthentication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	destination := target{Owner: root, Wait: wait}
+	destination := wait.ID(root)
 	auth := []byte("host/session/arguments")
 	token, err := signer.seal(destination, auth)
 	if err != nil {

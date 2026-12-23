@@ -46,7 +46,7 @@ func TestObservationFollowsTakeoverWhileOldWriterIsIdle(t *testing.T) {
 		synctest.Wait()
 		replacement := kernelRuntime(t, Config{Store: store})
 		recovered := must(replacement.Recover(ctx, program, handle.ID()))
-		if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
+		if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 42); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := recovered.Await(ctx); err != nil {
@@ -185,7 +185,7 @@ func TestActiveObservationDeliversTheWholeTerminalSnapshot(t *testing.T) {
 	var head LSN
 	store.read = func(readContext context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
 		if head == 0 {
-			if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+			if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := handle.Await(ctx); err != nil {
@@ -325,7 +325,7 @@ func TestObservationCancellationAtAnEmptyTailDoesNotStopTheWriter(t *testing.T) 
 				if current := must(writer.Inspect(t.Context(), owned.ID())); current.Head != head {
 					t.Fatal("canceling observation changed committed progress")
 				}
-				if err := owned.Answer(t.Context(), kernelWait().Key, 42); err != nil {
+				if err := owned.Answer(t.Context(), kernelWait().Key.ID(owned.ID()), 42); err != nil {
 					t.Fatal(err)
 				}
 				result := must(owned.Await(t.Context()))
@@ -406,7 +406,7 @@ func TestAnotherRuntimeAwaitsTheCommittedExit(t *testing.T) {
 			completed <- outcome{result: result, err: err}
 		}()
 		<-polled
-		if err := owned.Answer(t.Context(), kernelWait().Key, 42); err != nil {
+		if err := owned.Answer(t.Context(), kernelWait().Key.ID(owned.ID()), 42); err != nil {
 			t.Fatal(err)
 		}
 		observed := <-completed
@@ -440,7 +440,7 @@ func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
 		}
 	}
 	answer := must(EncodePayload(42))
-	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(ctx); err != nil {
@@ -530,7 +530,7 @@ func TestWatchProjectsEachCommittedSnapshotOnceAcrossWriters(t *testing.T) {
 	if second.Epoch != 2 || second.Head < first.Head+21 || len(second.Processes[0].Waits) != 1 || second.Processes[0].Waits[0].Key != wait {
 		t.Fatalf("watch published a partial or aliased snapshot: %+v", second)
 	}
-	if err := recovered.Answer(ctx, wait, 42); err != nil {
+	if err := recovered.Answer(ctx, wait.ID(recovered.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	_, err := recovered.Await(ctx)
@@ -648,7 +648,7 @@ func TestWatchWakesAllLocalReadersWithoutPolling(t *testing.T) {
 			}()
 		}
 		synctest.Wait()
-		if err := h.Answer(ctx, kernelWait().Key, 42); err != nil {
+		if err := h.Answer(ctx, kernelWait().Key.ID(h.ID()), 42); err != nil {
 			t.Fatal(err)
 		}
 		for range readers {
@@ -675,7 +675,7 @@ func TestFoldAdvancesAGrowingLogToTheSameInspection(t *testing.T) {
 			break
 		}
 	}
-	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(ctx); err != nil {
@@ -742,7 +742,7 @@ func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
 			leafHandle = runtime.Process(childID)
 		}
 	}
-	if err := leafHandle.Answer(ctx, kernelWait().Key, must(EncodePayload(1))); err != nil {
+	if err := leafHandle.Answer(ctx, kernelWait().Key.ID(leafHandle.ID()), must(EncodePayload(1))); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(ctx); err != nil {

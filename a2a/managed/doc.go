@@ -10,10 +10,10 @@
 // conversions are rejected before work starts. [Config.Card] owns output
 // encoding.
 //
-// An input-required status lists every pending question with its owner and
-// schema. Reply to the task and context with the chosen scope.wait address in
-// message metadata; repeating a consumed answer reconciles through its committed
-// admission, even after the original writer exits. CancelTask requests
+// An input-required status lists every pending question with its wait and schema.
+// Reply to the task and context with the chosen wait as [a2a.WaitMetadataKey] in
+// the message metadata; repeating a consumed answer reconciles through its
+// committed admission, even after the original writer exits. CancelTask requests
 // termination, and only an acknowledged terminal status proves the run stopped.
 // Task enumeration, message history, push notifications, and extended cards are
 // not provided.

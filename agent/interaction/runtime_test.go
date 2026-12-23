@@ -307,12 +307,12 @@ func TestContinuationsUseFreshWaitKeysAndOneLogicalReference(t *testing.T) {
 		return callResponse(requested("ask", "approval")), nil
 	})), Tools: toolSetTest(t, executable)})
 	handle := startInteraction(t, runtime, program)
-	var previous run.WaitKey
+	var previous run.WaitID
 	for range 2 {
 		var pending PendingToolInput
 		awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
 			inputs := PendingToolInputs(program, view)
-			if len(inputs) != 1 || inputs[0].WaitKey() == previous {
+			if len(inputs) != 1 || inputs[0].WaitID() == previous {
 				return false
 			}
 			pending = inputs[0]
@@ -322,22 +322,22 @@ func TestContinuationsUseFreshWaitKeysAndOneLogicalReference(t *testing.T) {
 			t.Fatal("input projection lost its question contract")
 		}
 		response := must(pending.ResponseSignal(must(run.ParseSignalID("valid-answer")), must(run.EncodePayload("answer"))))
-		if response.Wait() != pending.WaitKey() || string(response.Payload().JSON()) != `"answer"` {
+		if response.Wait() != pending.WaitID().Key || string(response.Payload().JSON()) != `"answer"` {
 			t.Fatal("answer lost wait ownership")
 		}
-		if pending.ProcessID() != handle.ID() {
+		if pending.WaitID().Process != handle.ID() {
 			t.Fatal("input belongs to a synthetic tool process")
 		}
 		if _, err := pending.ResponseSignal(must(run.ParseSignalID("invalid")), must(run.EncodePayload(4))); err == nil {
 			t.Fatal("wrong answer schema admitted")
 		}
-		if err := handle.Answer(t.Context(), pending.WaitKey(), "answer"); err != nil {
+		if err := handle.Answer(t.Context(), pending.WaitID(), "answer"); err != nil {
 			t.Fatal(err)
 		}
-		if err := handle.Answer(t.Context(), pending.WaitKey(), "answer"); err != nil {
+		if err := handle.Answer(t.Context(), pending.WaitID(), "answer"); err != nil {
 			t.Fatalf("identical answer retry: %v", err)
 		}
-		previous = pending.WaitKey()
+		previous = pending.WaitID()
 	}
 	output := awaitOutput(t, handle)
 	if len(output.DirectToolResults) != 1 || output.ModelCalls != 1 || len(keys) != 3 {

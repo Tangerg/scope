@@ -91,7 +91,7 @@ func TestCancelTaskClassifiesTheCommittedOutcomeAfterAdmissionRaces(t *testing.T
 			key, _ := run.ParseWaitKey("author")
 			store.afterNextSnapshot(func() {
 				if scenario.complete {
-					if answerErr := local.Answer(ctx, key, "completed before cancel admission"); answerErr != nil {
+					if answerErr := local.Answer(ctx, key.ID(local.ID()), "completed before cancel admission"); answerErr != nil {
 						t.Error(answerErr)
 						return
 					}

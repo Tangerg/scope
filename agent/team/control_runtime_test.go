@@ -54,7 +54,7 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 			}
 			answer := func(process run.ProcessID, question run.Wait, value any) {
 				t.Helper()
-				if err := runtime.Process(process).Answer(ctx, question.Key, value); err != nil {
+				if err := runtime.Process(process).Answer(ctx, question.Key.ID(process), value); err != nil {
 					t.Fatal(err)
 				}
 			}

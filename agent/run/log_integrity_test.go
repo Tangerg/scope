@@ -180,7 +180,7 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 	}
 	replacement := kernelRuntime(t, Config{Store: recoverySegmentStore{store}})
 	recovered := must(replacement.Recover(ctx, lifecycleEchoProgram(t, replacement, "test.checkpoint_cut"), handle.ID()))
-	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	if result := must(recovered.Await(ctx)); must(result.Output()) != 42 {

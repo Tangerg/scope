@@ -14,8 +14,7 @@ type PendingToolInput struct {
 	wait      run.Wait
 }
 
-func (p PendingToolInput) ProcessID() run.ProcessID          { return p.processID }
-func (p PendingToolInput) WaitKey() run.WaitKey              { return p.wait.Key }
+func (p PendingToolInput) WaitID() run.WaitID                { return p.wait.Key.ID(p.processID) }
 func (p PendingToolInput) Prompt() run.Payload               { return p.wait.Question }
 func (p PendingToolInput) ResponseSchema() jsonschema.Schema { return p.wait.AnswerSchema }
 

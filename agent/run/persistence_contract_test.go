@@ -125,7 +125,7 @@ func TestDurableRecordCodecsPreserveRuntimeHistories(t *testing.T) {
 				if err := handle.Pause(ctx, "hold before answer"); err != nil {
 					t.Fatal(err)
 				}
-				if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+				if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 					t.Fatal(err)
 				}
 				if err := handle.Resume(ctx); err != nil {
@@ -149,7 +149,7 @@ func TestDurableRecordCodecsPreserveRuntimeHistories(t *testing.T) {
 			}
 			if scenario == "answered wait" {
 				reader := kernelRuntime(t, Config{Store: &integrityStore{log: restored}})
-				if err := reader.Process(handle.ID()).Answer(ctx, kernelWait().Key, 42); err != nil {
+				if err := reader.Process(handle.ID()).Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 					t.Fatalf("wire restoration lost the answer receipt: %v", err)
 				}
 			}

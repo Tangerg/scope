@@ -223,7 +223,7 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 		t.Fatalf("expected pending child/parent wait: %+v", initial)
 	}
 	var pending []struct {
-		Address a2a.WaitAddress `json:"address"`
+		Wait string `json:"wait"`
 	}
 	b, err := jsonv2.Marshal(initial.Metadata[managed.PendingKey])
 	if err != nil {
@@ -258,7 +258,7 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	reply := message("follow", "Ada")
 	reply["taskId"] = initial.ID
 	reply["contextId"] = initial.ContextID
-	reply["metadata"] = map[string]any{a2a.WaitMetadataKey: pending[0].Address}
+	reply["metadata"] = map[string]any{a2a.WaitMetadataKey: pending[0].Wait}
 	var refusal struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
@@ -285,6 +285,47 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 		if err = r.Close(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestWireAnswerNamesAWaitOfItsOwnTask(t *testing.T) {
+	rt, err := run.New(t.Context(), run.Config{Build: "managed-test", Store: run.NewMemoryStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := server(t, rt, program(t, rt.Build(), &dispatch{}))
+	asked, other := send(t, s, message("asked", "ask"), false), send(t, s, message("other", "ask"), false)
+	root, _ := asked.Metadata[managed.RootKey].(string)
+	reply := message("reply", "Ada")
+	reply["taskId"] = asked.ID
+	for _, tc := range []struct {
+		name string
+		wait any
+		code int
+	}{
+		{"absent", nil, -32602},
+		{"not text", map[string]any{"process": root, "key": "author"}, -32602},
+		{"not a wait", "author", -32602},
+		{"never opened", root + "/other", -32600},
+		{"opened by another task", other.Status.Message.Metadata[a2a.WaitMetadataKey], -32600},
+	} {
+		reply["metadata"] = map[string]any{a2a.WaitMetadataKey: tc.wait}
+		var refusal struct {
+			Code int `json:"code"`
+		}
+		if err := jsonv2.Unmarshal(rpc(t, s, "alice", "SendMessage", map[string]any{"message": reply}).Error, &refusal); err != nil || refusal.Code != tc.code {
+			t.Errorf("%s: refused with %d (%v), want %d", tc.name, refusal.Code, err, tc.code)
+		}
+	}
+	if still := read(t, s, "GetTask", other.ID); still.Status.State != sdk.TaskStateInputRequired {
+		t.Fatalf("an answer to one task reached another: %+v", still.Status)
+	}
+	reply["metadata"] = map[string]any{a2a.WaitMetadataKey: asked.Status.Message.Metadata[a2a.WaitMetadataKey]}
+	if done := send(t, s, reply, false); done.Status.State != sdk.TaskStateCompleted {
+		t.Fatalf("the wait its question names was refused: %+v", done.Status)
+	}
+	if err := rt.Close(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
 

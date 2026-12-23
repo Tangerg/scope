@@ -298,7 +298,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 					if err := handle.Pause(ctx, "hold deliveries"); err != nil {
 						t.Fatal(err)
 					}
-					if err := handle.Answer(ctx, wait.Key, 42); err != nil {
+					if err := handle.Answer(ctx, wait.Key.ID(handle.ID()), 42); err != nil {
 						t.Fatal(err)
 					}
 					close(release)

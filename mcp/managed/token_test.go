@@ -33,7 +33,7 @@ func TestContinuationCapacityIsIndependentOfProcessDepth(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	destination := target{Owner: owner, Wait: wait}
+	destination := wait.ID(owner)
 	token, err := signer.seal(destination, nil)
 	if err != nil || len(token) > maximumTokenBytes {
 		t.Fatalf("unreadable token: bytes=%d error=%v", len(token), err)
@@ -49,7 +49,7 @@ func TestContinuationCapacityIsIndependentOfProcessDepth(t *testing.T) {
 	head := run.TreeInspection{Root: root, Processes: []run.ProcessInspection{{ID: root}, {ID: owner}}}
 	resolved, err := opened.resolve(t.Context(), runtime, head)
 	if err != nil || resolved != destination {
-		t.Fatalf("target changed: %#v, %v", resolved, err)
+		t.Fatalf("token opens %v, want %v: %v", resolved, destination, err)
 	}
 	if _, err := opened.resolve(t.Context(), runtime, run.TreeInspection{Root: root}); !errors.Is(err, errUnavailable) {
 		t.Fatal("token created a process outside the authoritative tree")

@@ -65,7 +65,7 @@ func TestInputRequiredContinuationUsesTheOriginalEffectIdentity(t *testing.T) {
 	if waiting.HistoryComplete() {
 		t.Fatal("pending input invented completion")
 	}
-	if err := handle.Answer(t.Context(), wait.Key, true); err != nil {
+	if err := handle.Answer(t.Context(), wait.Key.ID(handle.ID()), true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(t.Context()); err != nil {

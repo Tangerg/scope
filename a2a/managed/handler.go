@@ -142,7 +142,7 @@ func (h *handler) admit(ctx context.Context, request *sdk.SendMessageRequest) (t
 		}
 		return key, h.startTask(ctx, key, payload)
 	}
-	return key, h.answerWait(ctx, key, request.Message.Metadata, payload)
+	return key, h.answerWait(ctx, key, request.Message.Metadata[a2a.WaitMetadataKey], payload)
 }
 
 func (h *handler) startTask(ctx context.Context, key taskKey, payload run.Payload) error {
@@ -159,24 +159,13 @@ func (h *handler) startTask(ctx context.Context, key taskKey, payload run.Payloa
 	return sdk.NewError(sdk.ErrInternalError, "initial acceptance is unconfirmed; retry the same message and context IDs")
 }
 
-func (h *handler) answerWait(ctx context.Context, key taskKey, metadata map[string]any, payload run.Payload) error {
-	head, err := h.load(ctx, key)
-	if err != nil {
-		return err
-	}
-	address, err := a2a.ParseWaitAddress(metadata[a2a.WaitMetadataKey])
+func (h *handler) answerWait(ctx context.Context, key taskKey, named any, payload run.Payload) error {
+	name, _ := named.(string)
+	wait, err := run.ParseWaitID(name)
 	if err != nil {
 		return sdk.ErrInvalidParams
 	}
-	process, err := run.ParseProcessID(address.Process)
-	if err != nil || process.Root() != head.Root {
-		return sdk.ErrInvalidParams
-	}
-	wait, err := run.ParseWaitKey(address.Key)
-	if err != nil {
-		return sdk.ErrInvalidParams
-	}
-	if err = h.runtime.Process(process).Answer(ctx, wait, payload); err != nil {
+	if err = h.runtime.Process(key.start.Root()).Answer(ctx, wait, payload); err != nil {
 		return answerFailure(err)
 	}
 	return nil
@@ -186,6 +175,8 @@ func answerFailure(err error) error {
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
+	case errors.Is(err, run.ErrTreeNotFound):
+		return sdk.ErrTaskNotFound
 	case errors.Is(err, run.ErrSignalConflict), errors.Is(err, run.ErrSignalRejected), errors.Is(err, run.ErrWaitNotPending),
 		errors.Is(err, run.ErrInvalidPayload), errors.Is(err, run.ErrProcessNotFound):
 		return sdk.NewError(sdk.ErrInvalidRequest, "answer does not match the external wait")
@@ -332,6 +323,10 @@ func (h *handler) SendStreamingMessage(ctx context.Context, p *sdk.SendMessageRe
 		}
 		h.events(ctx, k, false)(yield)
 	}
+}
+
+func failStream(err error) iter.Seq2[sdk.Event, error] {
+	return func(yield func(sdk.Event, error) bool) { yield(nil, err) }
 }
 
 func (h *handler) SubscribeToTask(ctx context.Context, p *sdk.SubscribeToTaskRequest) iter.Seq2[sdk.Event, error] {

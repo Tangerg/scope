@@ -867,7 +867,7 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 				return handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "caller cancel"})
 			}},
 			{"kill", func(ctx context.Context) error { return handle.Kill(ctx, "caller kill") }},
-			{"answer", func(ctx context.Context) error { return handle.Answer(ctx, kernelWait().Key, 42) }},
+			{"answer", func(ctx context.Context) error { return handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42) }},
 			{"resolve", func(ctx context.Context) error { return handle.ResolveUnknownEffect(ctx, effect, outcome) }},
 			{"replay", func(ctx context.Context) error { return handle.ReplayUnknownEffect(ctx, effect) }},
 		} {
@@ -884,7 +884,7 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 	if after := must(runtime.Inspect(ctx, active.ID())).Head; after != before {
 		t.Fatalf("rejected commands advanced committed history from %d to %d", before, after)
 	}
-	if err := active.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := active.Answer(ctx, kernelWait().Key.ID(active.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	result := must(active.Await(ctx))

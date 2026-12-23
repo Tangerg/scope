@@ -144,7 +144,7 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 		}
 		return false
 	})
-	if err := handle.Answer(t.Context(), pending.WaitKey(), true); err != nil {
+	if err := handle.Answer(t.Context(), pending.WaitID(), true); err != nil {
 		t.Fatal(err)
 	}
 	awaitOutput(t, handle)

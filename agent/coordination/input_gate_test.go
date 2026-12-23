@@ -35,7 +35,7 @@ func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
 	program := must(CompileInputGate[string, string](runtime.Build(), config))
 	handle := must(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "question"}))
 	wait := waitFor(t, runtime, handle.ID())
-	if err := handle.Answer(t.Context(), wait.Key, 42); !errors.Is(err, run.ErrSignalRejected) {
+	if err := handle.Answer(t.Context(), wait.Key.ID(handle.ID()), 42); !errors.Is(err, run.ErrSignalRejected) {
 		t.Fatalf("wrong answer admitted: %v", err)
 	}
 	if err := runtime.Close(t.Context()); err != nil {
@@ -47,7 +47,7 @@ func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
 	if restored := waitFor(t, recoveredRuntime, recovered.ID()); restored.Key != wait.Key {
 		t.Fatal("recovery changed question identity")
 	}
-	if err := recovered.Answer(t.Context(), wait.Key, "yes"); err != nil {
+	if err := recovered.Answer(t.Context(), wait.Key.ID(recovered.ID()), "yes"); err != nil {
 		t.Fatal(err)
 	}
 	result := must(recovered.Await(t.Context()))
@@ -151,7 +151,7 @@ func TestInputGateAdmittedMaximumAnswerCompletes(t *testing.T) {
 	if err != nil || output != answer {
 		t.Fatalf("admitted maximum answer was not delivered: status=%s error=%v", result.Termination().Status(), err)
 	}
-	if err := handle.Answer(ctx, wait.Key, answer); err != nil {
+	if err := handle.Answer(ctx, wait.Key.ID(handle.ID()), answer); err != nil {
 		t.Fatalf("completion lost its admitted answer: %v", err)
 	}
 }

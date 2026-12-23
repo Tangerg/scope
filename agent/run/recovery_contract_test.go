@@ -195,7 +195,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	if len(inspection.Processes) != 1 {
 		t.Fatal("recovery resurrected a reaped child")
 	}
-	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	if result := must(recovered.Await(ctx)); must(result.Output()) != 42 {
@@ -255,7 +255,7 @@ func TestHostContextValuesCannotChangeLiveOrRecoveredSteps(t *testing.T) {
 			}
 			replacement := kernelRuntime(t, Config{Store: store})
 			recovered := must(replacement.Recover(context.WithValue(ctx, contextValueKey{}, "second host"), program, handle.ID()))
-			if err := recovered.Answer(ctx, kernelWait().Key, 11); err != nil {
+			if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 11); err != nil {
 				t.Fatal(err)
 			}
 			if result := must(recovered.Await(ctx)); must(result.Output()) != 11 {
@@ -509,7 +509,7 @@ func TestRecoveryActivationFailureDoesNotPublishAWriter(t *testing.T) {
 			if must(replacement.Inspect(ctx, handle.ID())).Epoch != wantEpoch+1 {
 				t.Fatal("retry reused an ambiguous writer epoch")
 			}
-			if err := recovered.Answer(ctx, kernelWait().Key, 9); err != nil {
+			if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 9); err != nil {
 				t.Fatal(err)
 			}
 			if result := must(recovered.Await(ctx)); must(result.Output()) != 9 {

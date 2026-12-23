@@ -152,7 +152,7 @@ func TestControlAndFailureEvidenceSurvivesBehaviorProjection(t *testing.T) {
 	if resumeErr := handle.Resume(t.Context()); resumeErr != nil {
 		t.Fatal(resumeErr)
 	}
-	if answerErr := handle.Answer(t.Context(), wait, "answer"); answerErr != nil {
+	if answerErr := handle.Answer(t.Context(), wait.ID(handle.ID()), "answer"); answerErr != nil {
 		t.Fatal(answerErr)
 	}
 	if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {

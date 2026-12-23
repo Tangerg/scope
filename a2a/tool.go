@@ -209,7 +209,7 @@ type remoteTurn struct {
 	Task     sdka2a.TaskID     `json:"task"`
 	Context  string            `json:"context"`
 	Reply    string            `json:"reply"`
-	Wait     WaitAddress       `json:"wait,omitzero"`
+	Wait     string            `json:"wait,omitzero"`
 }
 
 func (r remoteTool) awaitInput(task *sdka2a.Task, inv toolcontract.Invocation) (toolcontract.Result, error) {
@@ -234,7 +234,7 @@ func (r remoteTool) awaitInput(task *sdka2a.Task, inv toolcontract.Invocation) (
 type remoteQuestion struct {
 	prompt json.RawMessage
 	schema corejsonschema.Schema
-	wait   WaitAddress
+	wait   string
 }
 
 var freeTextAnswerSchema = corejsonschema.MustParse([]byte(`{"type":"string","minLength":1}`))
@@ -246,7 +246,7 @@ func parseRemoteQuestion(msg *sdka2a.Message) (remoteQuestion, error) {
 	declared, hasWait := msg.Metadata[WaitMetadataKey]
 	rawSchema, hasSchema := msg.Metadata[AnswerSchemaMetadataKey]
 	if hasWait != hasSchema {
-		return remoteQuestion{}, fmt.Errorf("%w: incomplete or malformed remote wait binding", ErrInvalidResult)
+		return remoteQuestion{}, fmt.Errorf("%w: incomplete remote wait", ErrInvalidResult)
 	}
 	if hasWait {
 		return parseBoundQuestion(declared, rawSchema, msg.Parts)
@@ -266,13 +266,10 @@ func parseRemoteQuestion(msg *sdka2a.Message) (remoteQuestion, error) {
 }
 
 func parseBoundQuestion(declared, rawSchema any, parts sdka2a.ContentParts) (remoteQuestion, error) {
-	wait, err := ParseWaitAddress(declared)
-	if err != nil {
-		return remoteQuestion{}, fmt.Errorf("%w: %w", ErrInvalidResult, err)
-	}
-	encodedSchema, ok := rawSchema.(string)
-	if !ok || len(parts) != 1 || parts[0] == nil {
-		return remoteQuestion{}, ErrInvalidResult
+	wait, named := declared.(string)
+	encodedSchema, described := rawSchema.(string)
+	if !named || strings.TrimSpace(wait) == "" || !described || len(parts) != 1 || parts[0] == nil {
+		return remoteQuestion{}, fmt.Errorf("%w: malformed remote wait", ErrInvalidResult)
 	}
 	schema, err := corejsonschema.Parse([]byte(encodedSchema))
 	if err != nil {
@@ -306,26 +303,22 @@ func (r remoteTool) reply(inv toolcontract.Invocation, c toolcontract.Continuati
 	if err := jsonv2.Unmarshal(c.State(), &turn, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, errors.Join(ErrContinuationBinding, err)
 	}
-	if turn.Binding != r.binding || turn.Original != sha256.Sum256([]byte(inv.Arguments())) || turn.Task == "" || turn.Context == "" || turn.Reply == "" || turn.Wait != (WaitAddress{}) && !turn.Wait.Valid() {
+	if turn.Binding != r.binding || turn.Original != sha256.Sum256([]byte(inv.Arguments())) || turn.Task == "" || turn.Context == "" || turn.Reply == "" {
 		return nil, ErrContinuationBinding
 	}
 	var answer string
 	var message *sdka2a.Message
 	if err := jsonv2.Unmarshal(c.Response(), &answer); err == nil && string(c.Response()) != "null" {
 		message = (textProjection{}).userMessage(answer)
-	} else if turn.Wait.Valid() {
+	} else if turn.Wait != "" {
 		p := sdka2a.NewTextPart(string(c.Response()))
 		p.MediaType = MediaTypeJSON
 		message = sdka2a.NewMessage(sdka2a.MessageRoleUser, p)
 	} else {
 		return nil, ErrUnsupportedContent
 	}
-	if turn.Wait.Valid() {
-		address, err := turn.Wait.Metadata()
-		if err != nil {
-			return nil, err
-		}
-		message.Metadata = map[string]any{WaitMetadataKey: address}
+	if turn.Wait != "" {
+		message.Metadata = map[string]any{WaitMetadataKey: turn.Wait}
 	}
 	message.TaskID = turn.Task
 	message.ContextID = turn.Context

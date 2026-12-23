@@ -32,24 +32,25 @@ func (h *Handle[O]) DeliverSignals(ctx context.Context, signals ...Signal) (bool
 	return response.accepted, err
 }
 
-// Answer delivers value to the pending Wait. An existing answer is confirmed
-// by WaitKey even when DeliverSignals supplied its own SignalID. Changing that
-// answer is ErrSignalConflict, a value the Wait rejects is ErrSignalRejected, and
-// a Wait the process does not offer is ErrWaitNotPending.
-func (h *Handle[O]) Answer[A any](ctx context.Context, wait WaitKey, value A) error {
-	if !wait.Valid() {
+// Answer delivers value to a pending Wait of this process or a descendant. An
+// answer already admitted is confirmed even when DeliverSignals gave it its own
+// SignalID. Changing that answer is ErrSignalConflict, a value the Wait rejects
+// is ErrSignalRejected, and a Wait the process does not offer is
+// ErrWaitNotPending.
+func (h *Handle[O]) Answer[A any](ctx context.Context, wait WaitID, value A) error {
+	if !wait.Valid() || !h.id.Contains(wait.Process) {
 		return ErrWaitNotPending
 	}
 	payload, err := EncodePayload(value)
 	if err != nil {
 		return err
 	}
-	signal, err := answerSignal(wait, payload)
+	signal, err := answerSignal(wait.Key, payload)
 	if err != nil {
 		return err
 	}
-	_, err = h.request(ctx, h.id, signalCommand(func(receipts signalReceipts) ([]Signal, error) {
-		if answered, conflict := receipts.confirmAnswer(wait, signal.receipt.PayloadDigest); conflict != nil || answered {
+	_, err = h.request(ctx, wait.Process, signalCommand(func(receipts signalReceipts) ([]Signal, error) {
+		if answered, conflict := receipts.confirmAnswer(wait.Key, signal.receipt.PayloadDigest); conflict != nil || answered {
 			return nil, conflict
 		}
 		return signalBatch{signal}.unadmitted(receipts)

@@ -17,7 +17,7 @@ func TestCommandsWithoutAWriterGetTheVerdictOfTheLog(t *testing.T) {
 	child := func(name string) ProcessID { return must(handle.ID().Child(must(ParseChildKey(name)))) }
 	reaped, live, absent := child("child-0"), child("child-1"), child("never-started")
 	waitForWaits(t, ctx, runtime, handle.ID(), reaped, live)
-	if err := runtime.Process(reaped).Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := runtime.Process(reaped).Answer(ctx, kernelWait().Key.ID(reaped), 42); err != nil {
 		t.Fatal(err)
 	}
 	waitForReap(t, ctx, runtime, reaped)
@@ -31,7 +31,9 @@ func TestCommandsWithoutAWriterGetTheVerdictOfTheLog(t *testing.T) {
 		return err
 	}
 	answer := func(value int) func(*Handle[Payload]) error {
-		return func(process *Handle[Payload]) error { return process.Answer(ctx, kernelWait().Key, value) }
+		return func(process *Handle[Payload]) error {
+			return process.Answer(ctx, kernelWait().Key.ID(process.ID()), value)
+		}
 	}
 	before := must(runtime.Inspect(ctx, handle.ID())).Head
 	elsewhere := kernelRuntime(t, Config{Store: store})
@@ -45,7 +47,7 @@ func TestCommandsWithoutAWriterGetTheVerdictOfTheLog(t *testing.T) {
 		{name: "cancel a live process", process: live, command: stop, want: ErrProcessNotActive, active: true},
 		{name: "answer a live process", process: live, command: answer(42), want: ErrProcessNotActive, active: true},
 		{name: "answer a wait it does not offer", process: live, command: func(process *Handle[Payload]) error {
-			return process.Answer(ctx, must(ParseWaitKey("another")), 42)
+			return process.Answer(ctx, must(ParseWaitKey("another")).ID(process.ID()), 42)
 		}, want: ErrWaitNotPending},
 		{name: "repeat an admitted answer", process: reaped, command: answer(42)},
 		{name: "change an admitted answer", process: reaped, command: answer(43), want: ErrSignalConflict},
@@ -71,6 +73,32 @@ func TestCommandsWithoutAWriterGetTheVerdictOfTheLog(t *testing.T) {
 	}
 }
 
+func TestAnswerReachesTheAddressedProcessInTheSubtree(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	echo := lifecycleEchoProgram(t, runtime, "test.sibling").Erase()
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	root := must(runtime.Start(ctx, treeFixtureParent(t, runtime, true, Budget{}, echo, echo), StartRequest[int]{ID: hostStartID()}))
+	first, second := fixtureChild(root.ID(), "child-0"), fixtureChild(root.ID(), "child-1")
+	waitForWaits(t, ctx, runtime, root.ID(), first, second)
+	before, wait := must(runtime.Inspect(ctx, root.ID())).Head, kernelWait().Key.ID(second)
+	if err := runtime.Process(first).Answer(ctx, wait, 42); !errors.Is(err, ErrWaitNotPending) {
+		t.Fatalf("a process answered its sibling: %v", err)
+	}
+	if head := must(runtime.Inspect(ctx, root.ID())).Head; head != before {
+		t.Fatalf("a refused answer advanced the log from %d to %d", before, head)
+	}
+	if err := root.Answer(ctx, wait, 42); err != nil {
+		t.Fatal(err)
+	}
+	if output := must(must(must(runtime.Process(second).Await(ctx)).Output()).Decode[int]()); output != 42 {
+		t.Fatalf("the addressed process ended with %d", output)
+	}
+	if waits := processAt(t, must(runtime.Inspect(ctx, root.ID())), first).Waits; len(waits) != 1 {
+		t.Fatalf("the answer for its sibling left the other process with %d waits", len(waits))
+	}
+}
+
 func TestAwaitReadsAReapedProcessFromTheLog(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
@@ -85,7 +113,7 @@ func TestAwaitReadsAReapedProcessFromTheLog(t *testing.T) {
 	waitForWaits(t, ctx, runtime, handle.ID(), leaf)
 	writer := runtime.writers.lookup(handle.ID())
 	members := []*processState{writer.process(middle), writer.process(leaf)}
-	if err := runtime.Process(leaf).Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := runtime.Process(leaf).Answer(ctx, kernelWait().Key.ID(leaf), 42); err != nil {
 		t.Fatal(err)
 	}
 	waitForReap(t, ctx, runtime, middle)
@@ -126,7 +154,7 @@ func TestAwaitFollowsATreeItsRuntimeLearnsItLost(t *testing.T) {
 		recovered := must(second.Recover(t.Context(), program, handle.ID()))
 		must(first.Inspect(t.Context(), handle.ID()))
 		synctest.Wait()
-		if err := recovered.Answer(t.Context(), kernelWait().Key, 42); err != nil {
+		if err := recovered.Answer(t.Context(), kernelWait().Key.ID(recovered.ID()), 42); err != nil {
 			t.Fatal(err)
 		}
 		got := <-returned
@@ -148,16 +176,16 @@ func TestHandleOutlivesItsRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stopped *WriterError
-	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, ErrClosed) || !errors.Is(err, ErrProcessNotActive) || !errors.As(err, &stopped) {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); !errors.Is(err, ErrClosed) || !errors.Is(err, ErrProcessNotActive) || !errors.As(err, &stopped) {
 		t.Fatalf("answering a closed Runtime: %v", err)
 	}
 	successor := kernelRuntime(t, Config{Store: store})
 	recovered := must(successor.Recover(ctx, program, handle.ID()))
-	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	must(recovered.Await(ctx))
-	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatalf("the closed Runtime cannot confirm what its successor admitted: %v", err)
 	}
 	if output := must(must(handle.Await(ctx)).Output()); output != 42 {
@@ -174,7 +202,7 @@ func TestAnswerIsConfirmedWhenItsAcknowledgmentIsLost(t *testing.T) {
 	defer cancel()
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	waitForKernelStep(t, ctx, handle, 1)
-	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatalf("the log holds the answer: %v", err)
 	}
 	if _, err := handle.Await(ctx); !errors.Is(err, cause) {

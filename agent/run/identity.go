@@ -165,6 +165,58 @@ func (w *WaitKey) UnmarshalText(data []byte) error {
 	return err
 }
 
+func (w WaitKey) ID(owner ProcessID) WaitID { return WaitID{Process: owner, Key: w} }
+
+// WaitID identifies one Wait in a tree, because processes choose their WaitKeys
+// independently. Its text form is the canonical process/key path accepted by
+// ParseWaitID.
+type WaitID struct {
+	Process ProcessID
+	Key     WaitKey
+}
+
+func (w WaitID) Valid() bool { return w.Process.Valid() && w.Key.Valid() }
+
+func (w WaitID) String() string {
+	path, _ := w.AppendText(nil)
+	return string(path)
+}
+
+func (w WaitID) AppendText(dst []byte) ([]byte, error) {
+	if !w.Valid() {
+		return dst, ErrInvalidIdentity
+	}
+	dst = append(dst, w.Process.path...)
+	dst = append(dst, pathSeparator...)
+	return append(dst, w.Key.value...), nil
+}
+
+func ParseWaitID(value string) (WaitID, error) {
+	encodedProcess, encodedKey, found := strings.CutLast(value, pathSeparator)
+	if !found {
+		return WaitID{}, ErrInvalidIdentity
+	}
+	process, err := ParseProcessID(encodedProcess)
+	if err != nil {
+		return WaitID{}, err
+	}
+	key, err := ParseWaitKey(encodedKey)
+	if err != nil {
+		return WaitID{}, err
+	}
+	return key.ID(process), nil
+}
+
+func (w *WaitID) UnmarshalText(data []byte) error {
+	value, err := ParseWaitID(string(data))
+	if err == nil {
+		*w = value
+	}
+	return err
+}
+
+func (WaitID) JSONSchemaModel() any { return "" }
+
 // ChildKey names one child within its parent and is never reused during the
 // parent's lifetime, because that would reuse Effect identities. The set of
 // started keys therefore grows unless TreeLimits.MaxChildren bounds it. A Step

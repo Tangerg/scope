@@ -37,7 +37,7 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 	if !ok || process.Status != StatusDraining {
 		t.Fatalf("expected draining process: %+v", process)
 	}
-	answerErr := handle.Answer(ctx, kernelWait().Key, 42)
+	answerErr := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42)
 	if !errors.Is(answerErr, ErrProcessFinished) {
 		t.Fatalf("expected unanswerable canceled wait: %v", answerErr)
 	}
@@ -165,7 +165,7 @@ func TestForegroundRunRetainsIdentityWhenTheInitialCommitAcknowledgmentIsLost(t 
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, recovered, 1)
-	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	result := must(recovered.Await(ctx))

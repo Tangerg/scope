@@ -203,10 +203,10 @@ func TestToolInputWaitRecoversWithoutRepeatingItsEffect(t *testing.T) {
 	restored := must(restoredRuntime.Recover(t.Context(), program, handle.ID()))
 	view := must(restoredRuntime.Inspect(t.Context(), restored.ID()))
 	process, _ := view.Process(handle.ID())
-	if len(process.Waits) != 1 || process.Waits[0].Key != wait.WaitKey() || calls.Load() != 1 {
+	if len(process.Waits) != 1 || process.Waits[0].Key.ID(handle.ID()) != wait.WaitID() || calls.Load() != 1 {
 		t.Fatal("recovery repeated the question effect or changed its identity")
 	}
-	if err := restored.Answer(t.Context(), wait.WaitKey(), "yes"); err != nil {
+	if err := restored.Answer(t.Context(), wait.WaitID(), "yes"); err != nil {
 		t.Fatal(err)
 	}
 	awaitOutput(t, restored)
@@ -285,27 +285,27 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 		}
 		return false
 	})
-	if firstWait.ProcessID() != recovered.ID() || string(firstWait.Prompt().JSON()) != `"Approve?"` {
+	if firstWait.WaitID().Process != recovered.ID() || string(firstWait.Prompt().JSON()) != `"Approve?"` {
 		t.Fatal("recovered question changed its process or prompt")
 	}
-	if err := recovered.Answer(ctx, firstWait.WaitKey(), true); err != nil {
+	if err := recovered.Answer(ctx, firstWait.WaitID(), true); err != nil {
 		t.Fatal(err)
 	}
 	awaitInspection(t, replacement, handle.ID(), func(view run.TreeInspection) bool {
 		inputs := PendingToolInputs(program, view)
-		if len(inputs) == 1 && inputs[0].WaitKey() != firstWait.WaitKey() {
+		if len(inputs) == 1 && inputs[0].WaitID() != firstWait.WaitID() {
 			secondWait = inputs[0]
 			return true
 		}
 		return false
 	})
-	if secondWait.ProcessID() != recovered.ID() || string(secondWait.Prompt().JSON()) != `"Give a reason."` {
+	if secondWait.WaitID().Process != recovered.ID() || string(secondWait.Prompt().JSON()) != `"Give a reason."` {
 		t.Fatal("continuation question lost its own identity")
 	}
-	if err := recovered.Answer(ctx, firstWait.WaitKey(), true); err != nil {
+	if err := recovered.Answer(ctx, firstWait.WaitID(), true); err != nil {
 		t.Fatal("retry of an acknowledged answer changed outcome", err)
 	}
-	if err := recovered.Answer(ctx, secondWait.WaitKey(), "reviewed"); err != nil {
+	if err := recovered.Answer(ctx, secondWait.WaitID(), "reviewed"); err != nil {
 		t.Fatal(err)
 	}
 	output := awaitOutput(t, recovered)

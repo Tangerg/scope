@@ -31,7 +31,7 @@ const (
 )
 
 type pendingQuestion struct {
-	Address        a2a.WaitAddress `json:"address"`
+	Wait           string          `json:"wait"`
 	Question       json.RawMessage `json:"question"`
 	AnswerSchema   json.RawMessage `json:"answer_schema"`
 	MaxAnswerBytes int             `json:"max_answer_bytes"`
@@ -39,7 +39,7 @@ type pendingQuestion struct {
 
 func newPendingQuestion(owner run.ProcessID, wait run.Wait) pendingQuestion {
 	question := pendingQuestion{
-		Address:  a2a.WaitAddress{Process: owner.String(), Key: wait.Key.String()},
+		Wait:     wait.Key.ID(owner).String(),
 		Question: wait.Question.JSON(), AnswerSchema: wait.AnswerSchema.JSON(), MaxAnswerBytes: wait.MaxAnswerBytes,
 	}
 	if !wait.Question.Valid() {
@@ -51,19 +51,15 @@ func newPendingQuestion(owner run.ProcessID, wait run.Wait) pendingQuestion {
 	return question
 }
 
-func (p pendingQuestion) message(root run.ProcessID, task *sdk.Task, content contentPolicy) (*sdk.Message, error) {
-	address, err := p.Address.Metadata()
-	if err != nil {
-		return nil, err
-	}
-	id, err := identityDigest(questionMessageIdentityDomain, root.String(), p.Address.Process, p.Address.Key)
+func (p pendingQuestion) message(task *sdk.Task, content contentPolicy) (*sdk.Message, error) {
+	id, err := identityDigest(questionMessageIdentityDomain, p.Wait)
 	if err != nil {
 		return nil, err
 	}
 	return &sdk.Message{
 		ID: id, Role: sdk.MessageRoleAgent, TaskID: task.ID, ContextID: task.ContextID,
 		Parts:    []*sdk.Part{content.part(p.Question)},
-		Metadata: map[string]any{a2a.WaitMetadataKey: address, a2a.AnswerSchemaMetadataKey: string(p.AnswerSchema)},
+		Metadata: map[string]any{a2a.WaitMetadataKey: p.Wait, a2a.AnswerSchemaMetadataKey: string(p.AnswerSchema)},
 	}, nil
 }
 
@@ -97,7 +93,7 @@ func projectTask(k taskKey, head run.TreeInspection, content contentPolicy) (*sd
 		}
 	}
 	if len(questions) > 0 {
-		message, err := questions[0].message(head.Root, task, content)
+		message, err := questions[0].message(task, content)
 		if err != nil {
 			return nil, err
 		}

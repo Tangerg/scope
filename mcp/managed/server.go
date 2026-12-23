@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Tangerg/go-sdk/jsonrpc"
@@ -182,7 +183,7 @@ func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params
 	if err != nil {
 		return nil, unavailable(err)
 	}
-	destination, err := continuation.resolve(ctx, b.cfg.Runtime, head)
+	wait, err := continuation.resolve(ctx, b.cfg.Runtime, head)
 	if err != nil {
 		return nil, err
 	}
@@ -191,12 +192,21 @@ func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params
 		return nil, err
 	}
 	if reply.action != elicitation.Accept {
-		return nil, reply.rejection(destination.pendingIn(head))
+		return nil, reply.rejection(pending(head, wait))
 	}
-	if err := b.cfg.Runtime.Process(destination.Owner).Answer(ctx, destination.Wait, reply.answer); err != nil {
+	if err := b.cfg.Runtime.Process(head.Root).Answer(ctx, wait, reply.answer); err != nil {
 		return nil, answerFailure(err)
 	}
 	return b.observe(ctx, call.start, call.authority)
+}
+
+func pending(head run.TreeInspection, wait run.WaitID) bool {
+	process, _ := head.Process(wait.Process)
+	return slices.ContainsFunc(process.Waits, func(open run.Wait) bool { return open.Key == wait.Key })
+}
+
+func unavailable(cause error) error {
+	return &registration.CallFailure{Public: errUnavailable, Cause: cause}
 }
 
 func answerFailure(err error) error {
@@ -257,15 +267,11 @@ func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.Call
 		if err != nil {
 			return nil, err
 		}
-		token, err := b.issuer.seal(target{Owner: process.ID, Wait: wait.Key}, auth)
+		token, err := b.issuer.seal(wait.Key.ID(process.ID), auth)
 		if err != nil {
 			return nil, registration.NoResult(err)
 		}
 		return &sdk.CallToolResult{RequestState: token, InputRequests: sdk.InputRequestMap{formInputKey: f}}, nil
 	}
 	return nil, nil
-}
-
-func unavailable(cause error) error {
-	return &registration.CallFailure{Public: errUnavailable, Cause: cause}
 }

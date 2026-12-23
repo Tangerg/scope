@@ -159,7 +159,7 @@ func TestReadOnlyRuntimeFollowsAPostgresTreeThroughCompletion(t *testing.T) {
 				t.Fatal(err)
 			}
 			waiting = prefix.Head()
-			if err := handle.Answer(ctx, root.Waits[0].Key, "accepted"); err != nil {
+			if err := handle.Answer(ctx, root.Waits[0].Key.ID(handle.ID()), "accepted"); err != nil {
 				t.Fatal(err)
 			}
 		}

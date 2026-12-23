@@ -224,7 +224,7 @@ func TestNativeUnconstrainedWaitSurvivesRecovery(t *testing.T) {
 	if !ok || len(process.Waits) != 1 || process.Waits[0].AnswerSchema.Valid() {
 		t.Fatal("recovery changed optional wait semantics")
 	}
-	if answerErr := recovered.Answer(ctx, process.Waits[0].Key, "answered"); answerErr != nil {
+	if answerErr := recovered.Answer(ctx, process.Waits[0].Key.ID(recovered.ID()), "answered"); answerErr != nil {
 		t.Fatal(answerErr)
 	}
 	result, err := recovered.Await(ctx)
@@ -235,7 +235,7 @@ func TestNativeUnconstrainedWaitSurvivesRecovery(t *testing.T) {
 	if err != nil || string(output.JSON()) != `"answered"` {
 		t.Fatalf("native answer failed: %s %v", output.JSON(), err)
 	}
-	if err := second.Process(handle.ID()).Answer(ctx, process.Waits[0].Key, "answered"); err != nil {
+	if err := second.Process(handle.ID()).Answer(ctx, process.Waits[0].Key.ID(handle.ID()), "answered"); err != nil {
 		t.Fatalf("durable answer receipt missing: %v", err)
 	}
 }

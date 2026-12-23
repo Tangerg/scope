@@ -130,7 +130,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 					if len(process.Waits) != 1 {
 						t.Fatal("the input gate asks nothing")
 					}
-					if err := runtime.Process(process.ID).Answer(ctx, process.Waits[0].Key, "done"); err != nil {
+					if err := runtime.Process(process.ID).Answer(ctx, process.Waits[0].Key.ID(process.ID), "done"); err != nil {
 						t.Fatal(err)
 					}
 				}

@@ -22,7 +22,7 @@ func TestRuntimeRecoversATreeItWasFencedFrom(t *testing.T) {
 	if head := must(first.Inspect(ctx, handle.ID())); head.Epoch != 3 {
 		t.Fatalf("the tree came back at epoch %d", head.Epoch)
 	}
-	if err := returned.Answer(ctx, kernelWait().Key, 7); err != nil {
+	if err := returned.Answer(ctx, kernelWait().Key.ID(returned.ID()), 7); err != nil {
 		t.Fatal(err)
 	}
 	if output := must(must(returned.Await(ctx)).Output()); output != 7 {

@@ -29,14 +29,14 @@ func TestMalformedWaitExtensionNeverFallsBackToUnaddressedText(t *testing.T) {
 	}{
 		{"schema without address", map[string]any{AnswerSchemaMetadataKey: schema}, sdk.NewTextPart("question"), ErrInvalidResult},
 		{"address without schema", map[string]any{WaitMetadataKey: "w"}, sdk.NewTextPart("question"), ErrInvalidResult},
-		{"nonnative address", fields(42, schema), sdk.NewTextPart("question"), ErrInvalidResult},
+		{"address is not text", fields(map[string]any{"process": "root", "key": "price"}, schema), sdk.NewTextPart("question"), ErrInvalidResult},
 		{"blank address", fields(" ", schema), sdk.NewTextPart("question"), ErrInvalidResult},
-		{"unencodable schema", fields(WaitAddress{Process: "root/child", Key: "price"}, true), sdk.NewTextPart("question"), ErrInvalidResult},
-		{"invalid schema", fields(WaitAddress{Process: "root/child", Key: "price"}, "{"), sdk.NewTextPart("question"), nil},
-		{"binary is not a question", fields(WaitAddress{Process: "root/child", Key: "price"}, schema), sdk.NewRawPart([]byte{255}), ErrUnsupportedContent},
-		{"incorrect MIME", fields(WaitAddress{Process: "root/child", Key: "price"}, schema), &sdk.Part{Content: sdk.Text("html"), MediaType: "text/html"}, ErrUnsupportedContent},
-		{"malformed MIME parameter", fields(WaitAddress{Process: "root/child", Key: "price"}, schema), &sdk.Part{Content: sdk.Text("question"), MediaType: "text/plain; charset"}, ErrUnsupportedContent},
-		{"malformed JSON question", fields(WaitAddress{Process: "root/child", Key: "price"}, schema), &sdk.Part{Content: sdk.Text("{"), MediaType: "application/json"}, nil},
+		{"unencodable schema", fields("root/child/price", true), sdk.NewTextPart("question"), ErrInvalidResult},
+		{"invalid schema", fields("root/child/price", "{"), sdk.NewTextPart("question"), nil},
+		{"binary is not a question", fields("root/child/price", schema), sdk.NewRawPart([]byte{255}), ErrUnsupportedContent},
+		{"incorrect MIME", fields("root/child/price", schema), &sdk.Part{Content: sdk.Text("html"), MediaType: "text/html"}, ErrUnsupportedContent},
+		{"malformed MIME parameter", fields("root/child/price", schema), &sdk.Part{Content: sdk.Text("question"), MediaType: "text/plain; charset"}, ErrUnsupportedContent},
+		{"malformed JSON question", fields("root/child/price", schema), &sdk.Part{Content: sdk.Text("{"), MediaType: "application/json"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			msg := sdk.NewMessage(sdk.MessageRoleAgent, tc.part)
@@ -54,6 +54,7 @@ func TestProtocolHandlerAndRemoteToolShareAnExactStructuredWait(t *testing.T) {
 	const question = `{"ask":"exact amount","minimum":9007199254740993}`
 	const schema = `{"type":"object","required":["amount"],"properties":{"amount":{"type":"integer"}},"additionalProperties":false}`
 	const answer = `{"amount":9007199254740993}`
+	const opaqueWait = "a name only this agent reads"
 	s := httptest.NewUnstartedServer(nil)
 	addr := "http://" + s.Listener.Addr().String() + "/rpc"
 	card := &sdk.AgentCard{Name: "priced", Description: "Choose an exact amount", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface(addr, sdk.TransportProtocolJSONRPC)}}
@@ -70,18 +71,12 @@ func TestProtocolHandlerAndRemoteToolShareAnExactStructuredWait(t *testing.T) {
 				p := sdk.NewTextPart(question)
 				p.MediaType = "Application/JSON; charset=utf-8"
 				m := sdk.NewMessageForTask(sdk.MessageRoleAgent, e, p)
-				address, err := (WaitAddress{Process: "root/child", Key: "price"}).Metadata()
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				m.Metadata = map[string]any{WaitMetadataKey: address, AnswerSchemaMetadataKey: schema}
+				m.Metadata = map[string]any{WaitMetadataKey: opaqueWait, AnswerSchemaMetadataKey: schema}
 				yield(sdk.NewStatusUpdateEvent(e, sdk.TaskStateInputRequired, m), nil)
 				return
 			}
 			m := e.Message
-			address, addressErr := ParseWaitAddress(m.Metadata[WaitMetadataKey])
-			if e.TaskInfo() != orig || m.ID == "" || m.TaskID != orig.TaskID || m.ContextID != orig.ContextID || address != (WaitAddress{Process: "root/child", Key: "price"}) || addressErr != nil || len(m.Parts) != 1 || m.Parts[0].MediaType != "application/json" || m.Parts[0].Text() != answer {
+			if e.TaskInfo() != orig || m.ID == "" || m.TaskID != orig.TaskID || m.ContextID != orig.ContextID || m.Metadata[WaitMetadataKey] != opaqueWait || len(m.Parts) != 1 || m.Parts[0].MediaType != "application/json" || m.Parts[0].Text() != answer {
 				t.Errorf("misbound or lossy reply: %+v", m)
 			}
 			if !yield(sdk.NewArtifactEvent(e, sdk.NewTextPart("accepted")), nil) {

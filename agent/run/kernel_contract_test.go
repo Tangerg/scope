@@ -332,7 +332,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	close(release)

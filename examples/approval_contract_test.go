@@ -62,7 +62,7 @@ func Example_approval() {
 	replacement := must(run.New(ctx, config))
 	defer replacement.Close(ctx)
 	resumed := must(replacement.Recover(ctx, program, handle.ID()))
-	if err := resumed.Answer(ctx, question.WaitKey(), true); err != nil {
+	if err := resumed.Answer(ctx, question.WaitID(), true); err != nil {
 		panic(err)
 	}
 	result := must(resumed.Await(ctx))

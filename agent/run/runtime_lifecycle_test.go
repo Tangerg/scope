@@ -229,7 +229,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 				cancel()
 			}
 			<-ctx.Done()
-			if err := handle.Answer(observation, kernelWait().Key, 42); err != nil {
+			if err := handle.Answer(observation, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 				t.Fatal(err)
 			}
 			result := must(handle.Await(observation))
@@ -250,7 +250,7 @@ func TestFinishedTreeLeavesItsRuntime(t *testing.T) {
 		if _, err := runtime.Recover(t.Context(), program, handle.ID()); !errors.Is(err, ErrTreeActive) {
 			t.Fatalf("recovered over an active local writer: %v", err)
 		}
-		if err := handle.Answer(t.Context(), kernelWait().Key, 42); err != nil {
+		if err := handle.Answer(t.Context(), kernelWait().Key.ID(handle.ID()), 42); err != nil {
 			t.Fatal(err)
 		}
 		for epoch := Epoch(1); epoch <= 2; epoch++ {
@@ -421,7 +421,7 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
 	writer := runtime.writers.lookup(handle.ID())
-	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	must(handle.Await(ctx))
@@ -430,7 +430,7 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 	if accepted, err := handle.DeliverSignals(ctx, signal); err != nil || accepted {
 		t.Fatalf("acknowledged signal could not be retried after Exit: accepted=%t error=%v", accepted, err)
 	}
-	if err := handle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 43); !errors.Is(err, ErrSignalConflict) {
 		t.Fatalf("changed terminal answer was accepted: %v", err)
 	}
 	before := must(runtime.Inspect(ctx, handle.ID())).Head
@@ -442,7 +442,7 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 		t.Fatal("terminal retry advanced the durable log")
 	}
 	observer := must(runtime.Start(ctx, program, request))
-	if err := observer.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := observer.Answer(ctx, kernelWait().Key.ID(observer.ID()), 42); err != nil {
 		t.Fatalf("receipt disappeared with local actor: %v", err)
 	}
 }
@@ -470,7 +470,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		}
 	}
 	childHandle := runtime.Process(childID)
-	if err := childHandle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := childHandle.Answer(ctx, kernelWait().Key.ID(childHandle.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	writer := runtime.writers.lookup(handle.ID())
@@ -495,21 +495,21 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		}
 	}
 	store.span.Store(nil)
-	if err := childHandle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := childHandle.Answer(ctx, kernelWait().Key.ID(childHandle.ID()), 42); err != nil {
 		t.Fatalf("reaped child lost acknowledged answer receipt: %v", err)
 	}
 	if span := store.span.Load(); span == nil || span.after != childStarted-1 || span.last != childExited {
 		t.Fatalf("receipt lookup read %+v, want the child's lifetime (%d, %d]", span, childStarted-1, childExited)
 	}
 	absent := must(handle.ID().Child(must(ParseChildKey("never-started"))))
-	if err := runtime.Process(absent).Answer(ctx, kernelWait().Key, 42); !errors.Is(err, ErrProcessNotFound) {
+	if err := runtime.Process(absent).Answer(ctx, kernelWait().Key.ID(absent), 42); !errors.Is(err, ErrProcessNotFound) {
 		t.Fatalf("unstarted child answered with %v", err)
 	}
-	if err := childHandle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
+	if err := childHandle.Answer(ctx, kernelWait().Key.ID(childHandle.ID()), 43); !errors.Is(err, ErrSignalConflict) {
 		t.Fatalf("changed answer after reaping=%v", err)
 	}
 	missing := must(childID.Child(must(ParseChildKey("never-started"))))
-	if err := runtime.Process(missing).Answer(ctx, kernelWait().Key, 42); !errors.Is(err, ErrProcessNotFound) {
+	if err := runtime.Process(missing).Answer(ctx, kernelWait().Key.ID(missing), 42); !errors.Is(err, ErrProcessNotFound) {
 		t.Fatalf("unstarted descendant answered with %v", err)
 	}
 	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "test finished"}); err != nil {
@@ -544,7 +544,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			source := &integrityStore{log: Log{Root: history.Root, Entries: test.entries}}
 			reader := kernelRuntime(t, Config{Store: &publicObservationStore{store: store, read: source.Read}})
-			if err := reader.Process(childID).Answer(t.Context(), admitted.Signal.Wait(), test.answer); !errors.Is(err, ErrInvalidLog) {
+			if err := reader.Process(childID).Answer(t.Context(), admitted.Signal.Wait().ID(childID), test.answer); !errors.Is(err, ErrInvalidLog) {
 				t.Fatalf("corrupt lifetime confirmed the answer: %v", err)
 			}
 		})
@@ -676,7 +676,7 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
 	before := must(runtime.Inspect(ctx, handle.ID())).Head
-	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, cause) {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); !errors.Is(err, cause) {
 		t.Fatalf("failed acknowledgment lost its storage cause: %v", err)
 	}
 	select {
@@ -685,7 +685,7 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	var writerErr *WriterError
-	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, cause) || !errors.Is(err, ErrProcessNotActive) || !errors.As(err, &writerErr) {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); !errors.Is(err, cause) || !errors.Is(err, ErrProcessNotActive) || !errors.As(err, &writerErr) {
 		t.Fatalf("stopped writer retry hid its admission failure: %v", err)
 	}
 	if after := must(runtime.Inspect(ctx, handle.ID())).Head; after != before || writerErr.Head() != before {
@@ -693,7 +693,7 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
 	recovered := must(replacement.Recover(ctx, lifecycleEchoProgram(t, replacement, "test.failed_signal"), handle.ID()))
-	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	result := must(recovered.Await(ctx))
@@ -977,10 +977,10 @@ func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 		name  string
 		apply func() error
 	}{
-		{"zero wait", func() error { return handle.Answer(ctx, WaitKey{}, 42) }},
-		{"unknown wait", func() error { return handle.Answer(ctx, must(ParseWaitKey("other")), 42) }},
-		{"answer schema", func() error { return handle.Answer(ctx, kernelWait().Key, "wrong type") }},
-		{"unencodable answer", func() error { return handle.Answer(ctx, kernelWait().Key, make(chan int)) }},
+		{"zero wait", func() error { return handle.Answer(ctx, WaitID{}, 42) }},
+		{"unknown wait", func() error { return handle.Answer(ctx, must(ParseWaitKey("other")).ID(handle.ID()), 42) }},
+		{"answer schema", func() error { return handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), "wrong type") }},
+		{"unencodable answer", func() error { return handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), make(chan int)) }},
 		{"duplicate answer identity", func() error {
 			signal := must(answerSignal(kernelWait().Key, must(EncodePayload(42))))
 			_, err := handle.DeliverSignals(ctx, signal, signal)
@@ -1004,7 +1004,7 @@ func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 			}
 		})
 	}
-	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatal(err)
 	}
 	if result := must(handle.Await(ctx)); must(result.Output()) != 42 {
@@ -1131,7 +1131,7 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	child := runtime.Process(senderID)
-	if err := child.Answer(ctx, kernelWait().Key, 1); err != nil {
+	if err := child.Answer(ctx, kernelWait().Key.ID(child.ID()), 1); err != nil {
 		t.Fatal(err)
 	}
 	result := must(child.Await(ctx))

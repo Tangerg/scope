@@ -174,7 +174,7 @@ func recordApprovedCall(t *testing.T) approvedCallHistory {
 		pending = inputs[0]
 		return true
 	})
-	if err := handle.Answer(t.Context(), pending.WaitKey(), true); err != nil {
+	if err := handle.Answer(t.Context(), pending.WaitID(), true); err != nil {
 		t.Fatal(err)
 	}
 	awaitOutput(t, handle)

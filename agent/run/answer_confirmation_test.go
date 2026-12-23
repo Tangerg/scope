@@ -12,10 +12,10 @@ func TestAnswerRejectsAnInvalidAnswerBeforeReadingTheStore(t *testing.T) {
 		return Log{}, false, ErrInvalidLog
 	}}
 	process := kernelRuntime(t, Config{Store: store}).Process(must(ParseProcessID("answered")))
-	if err := process.Answer(t.Context(), WaitKey{}, 42); !errors.Is(err, ErrWaitNotPending) {
+	if err := process.Answer(t.Context(), WaitID{}, 42); !errors.Is(err, ErrWaitNotPending) {
 		t.Fatalf("absent wait: %v", err)
 	}
-	if err := process.Answer(t.Context(), kernelWait().Key, Payload{}); !errors.Is(err, ErrInvalidPayload) {
+	if err := process.Answer(t.Context(), kernelWait().Key.ID(process.ID()), Payload{}); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("absent payload: %v", err)
 	}
 }
@@ -32,10 +32,10 @@ func TestAnswerWithoutAWriterConfirmsOnlyTheAdmittedAnswer(t *testing.T) {
 			waitForKernelStep(t, ctx, handle, 1)
 			remote := kernelRuntime(t, Config{Store: store}).Process(handle.ID())
 			wait, payload := kernelWait().Key, must(EncodePayload(42))
-			if err := remote.Answer(ctx, wait, 42); !errors.Is(err, ErrProcessNotActive) {
+			if err := remote.Answer(ctx, wait.ID(remote.ID()), 42); !errors.Is(err, ErrProcessNotActive) {
 				t.Fatalf("unanswered wait: %v", err)
 			}
-			if err := remote.Answer(ctx, must(ParseWaitKey("another")), 42); !errors.Is(err, ErrWaitNotPending) {
+			if err := remote.Answer(ctx, must(ParseWaitKey("another")).ID(remote.ID()), 42); !errors.Is(err, ErrWaitNotPending) {
 				t.Fatalf("unoffered wait: %v", err)
 			}
 			switch delivery {
@@ -49,7 +49,7 @@ func TestAnswerWithoutAWriterConfirmsOnlyTheAdmittedAnswer(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "answer":
-				if err := handle.Answer(ctx, wait, 42); err != nil {
+				if err := handle.Answer(ctx, wait.ID(handle.ID()), 42); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -58,7 +58,7 @@ func TestAnswerWithoutAWriterConfirmsOnlyTheAdmittedAnswer(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			same, different := remote.Answer(ctx, wait, 42), remote.Answer(ctx, wait, 43)
+			same, different := remote.Answer(ctx, wait.ID(remote.ID()), 42), remote.Answer(ctx, wait.ID(remote.ID()), 43)
 			switch delivery {
 			case "none":
 				if !errors.Is(same, ErrProcessNotActive) || !errors.Is(different, ErrProcessNotActive) {
@@ -97,10 +97,10 @@ func TestAnswerConfirmsCustomSignalAcrossConsumptionAndExit(t *testing.T) {
 	confirm := func() {
 		t.Helper()
 		before := must(runtime.Inspect(ctx, handle.ID())).Head
-		if err := handle.Answer(ctx, key, 42); err != nil {
+		if err := handle.Answer(ctx, key.ID(handle.ID()), 42); err != nil {
 			t.Errorf("retry of committed answer: %v", err)
 		}
-		if err := handle.Answer(ctx, key, 43); !errors.Is(err, ErrSignalConflict) {
+		if err := handle.Answer(ctx, key.ID(handle.ID()), 43); !errors.Is(err, ErrSignalConflict) {
 			t.Errorf("conflicting answer: %v", err)
 		}
 		differentID := must(answerSignal(key, custom.Payload()))

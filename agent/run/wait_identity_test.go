@@ -123,7 +123,7 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 	}
 	replacement := kernelRuntime(t, Config{Store: recoverySegmentStore{MemoryStore: store}})
 	recovered := must(replacement.Recover(ctx, program, handle.ID()))
-	if err := recovered.Answer(ctx, original.Key, 42); !errors.Is(err, ErrWaitNotPending) {
+	if err := recovered.Answer(ctx, original.Key.ID(recovered.ID()), 42); !errors.Is(err, ErrWaitNotPending) {
 		t.Fatalf("withdrawn wait accepted an answer: %v", err)
 	}
 	if _, err := recovered.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("reintroduce")), Payload: must(EncodePayload(0))}))); err != nil {

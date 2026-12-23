@@ -22,6 +22,9 @@ func TestAnswerFailureRejectsOnlyContractContradictions(t *testing.T) {
 			t.Fatalf("%v = %v, want invalid request", contradiction, err)
 		}
 	}
+	if err := answerFailure(run.ErrTreeNotFound); !errors.Is(err, sdk.ErrTaskNotFound) {
+		t.Fatalf("missing tree = %v, want task not found", err)
+	}
 	if err := answerFailure(run.ErrProcessFinished); !errors.Is(err, sdk.ErrUnsupportedOperation) {
 		t.Fatalf("finished = %v, want unsupported operation", err)
 	}

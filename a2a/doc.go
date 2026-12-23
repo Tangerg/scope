@@ -13,9 +13,10 @@
 //
 // An input-required remote task becomes a tool.InputRequest bound to the original
 // task, context, and tool binding. Ordinary continuations need a non-empty text
-// answer, and external waits bind a [WaitAddress] and an exact JSON Schema.
-// Authentication requests need explicit Host handling. A saved InputRequest
-// resumes in a later ToolSet only under the same [Endpoint.ContinuationIdentity];
-// any change of authority rejects the continuation before dispatch. Ordinary
-// task output rejects structured, binary, and URI parts.
+// answer; an external wait names itself in [WaitMetadataKey] and declares an
+// exact JSON Schema. Authentication requests need explicit Host handling. A saved
+// InputRequest resumes in a later ToolSet only under the same
+// [Endpoint.ContinuationIdentity]; any change of authority rejects the
+// continuation before dispatch. Ordinary task output rejects structured, binary,
+// and URI parts.
 package a2a

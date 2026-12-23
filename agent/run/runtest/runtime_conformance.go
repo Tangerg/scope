@@ -45,7 +45,7 @@ func checkStartRetry(t *testing.T, store run.Store) {
 	if _, startErr := replacement.Start(t.Context(), program, request); !errors.As(startErr, &conflict) {
 		t.Fatalf("conflicting start result=%v", startErr)
 	}
-	if answerErr := first.Answer(t.Context(), fixtureWaitKey(t), "answer"); answerErr != nil {
+	if answerErr := first.Answer(t.Context(), fixtureWaitKey(t).ID(first.ID()), "answer"); answerErr != nil {
 		t.Fatal(answerErr)
 	}
 	result, err := retry.Await(t.Context())
@@ -277,7 +277,7 @@ func checkCheckpointWait(t *testing.T, store run.Store) {
 	if !found || len(process.Waits) != 1 || process.Waits[0].Key != fixtureWaitKey(t) {
 		t.Fatal("checkpoint recovery changed the unanswered local wait")
 	}
-	if answerErr := restored.Answer(t.Context(), process.Waits[0].Key, "answer"); answerErr != nil {
+	if answerErr := restored.Answer(t.Context(), process.Waits[0].Key.ID(process.ID), "answer"); answerErr != nil {
 		t.Fatal(answerErr)
 	}
 	if _, awaitErr := restored.Await(t.Context()); awaitErr != nil {

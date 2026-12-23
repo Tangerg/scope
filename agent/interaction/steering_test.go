@@ -288,7 +288,7 @@ func TestSteeringDuringToolInputWaitSurvivesRecoveryAndRevisesDirectOutput(t *te
 	}
 	replacement := conformancetest.Runtime(t, run.Config{Store: store})
 	recovered := must(replacement.Recover(t.Context(), program, handle.ID()))
-	if err := recovered.Answer(t.Context(), pending.WaitKey(), true); err != nil {
+	if err := recovered.Answer(t.Context(), pending.WaitID(), true); err != nil {
 		t.Fatal(err)
 	}
 	output := awaitOutput(t, recovered)
