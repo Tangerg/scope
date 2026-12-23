@@ -14,9 +14,6 @@ import (
 
 var providerSlug = regexp.MustCompile(`^[a-z0-9]+$`)
 
-// Every adapter family exports Provider as the stable backend name hosts
-// attribute work to, so models, vector stores and retrievers must share one
-// spelling: the lowercase slug the catalog keys providers by.
 func TestProviderConstantsAreLowercaseSlugs(t *testing.T) {
 	t.Parallel()
 

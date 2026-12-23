@@ -116,7 +116,6 @@ func newPrecipitation(hourly [hoursPerDay]HourlyForecast, kind PrecipitationType
 	return &Precipitation{Type: kind, Probability: probability, Amount: amount, Intensity: intensity}
 }
 
-// A nil Precipitation describes a dry day and contributes no sentence.
 func (p *Precipitation) amountSentence() string {
 	if p == nil {
 		return ""
@@ -133,14 +132,13 @@ type AirQuality struct {
 	Description string          `json:"description"`
 }
 
-// UVIndex per WHO levels (0-11+).
 type UVIndex struct {
 	Value       int     `json:"value"`
 	Level       UVLevel `json:"level"`
 	Description string  `json:"description"`
 }
 
-// Sun and moon times are approximate solar-local HH:MM values.
+// The times of Astronomy are approximate, in the form HH:MM and in solar time.
 type Astronomy struct {
 	Sunrise          string `json:"sunrise"`
 	Sunset           string `json:"sunset"`
@@ -150,7 +148,7 @@ type Astronomy struct {
 	MoonIllumination int    `json:"moon_illumination"` // 0-100
 }
 
-// TimeRange is a [start, end) Unix-second window covering the target date.
+// TimeRange holds Unix seconds. End is exclusive.
 type TimeRange struct {
 	Start int64 `json:"start"`
 	End   int64 `json:"end"`
@@ -181,8 +179,7 @@ type Tool struct {
 	writer io.Writer
 }
 
-// New creates an offline tool. With an explicit date, output is deterministic.
-// The optional writer receives call activity and remains owned by the caller.
+// New returns a tool that logs its calls to writer, which can be nil.
 func New(writer io.Writer) *Tool {
 	if writer == nil {
 		writer = io.Discard

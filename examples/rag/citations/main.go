@@ -1,6 +1,5 @@
-// Command citations follows named source bytes through indexing and retrieval
-// to the exact evidence selected for an answer. Run go run ./rag/citations
-// from the examples module. Its model bindings are deterministic and offline.
+// Command citations indexes a file, retrieves passages for a question, and
+// answers it with the exact bytes that support the answer.
 package main
 
 import (
@@ -41,8 +40,6 @@ const (
 
 var policyFile = policy + "\n\n" + strings.Repeat("Oversized historical return appendix. ", 100)
 
-// This two-coordinate offline fixture counts actual calls at each purpose
-// boundary. It is a demonstration of the contract, not an evaluated ranker.
 type encoderCalls struct{ documents, queries int }
 
 func (e *encoderCalls) encode(ctx context.Context, r *embedding.Request) (*embedding.Response, error) {
@@ -144,7 +141,6 @@ func run(ctx context.Context, userQuestion string) (report, error) {
 	if err != nil {
 		return result, err
 	}
-	// The Host retains originals independently of either vector index.
 	originals := map[string]string{
 		policySource:       policyFile,
 		"support/receipts": "Find your original receipt in order history for a return.\n\nGift cards can be sent by email.",
@@ -158,8 +154,6 @@ func run(ctx context.Context, userQuestion string) (report, error) {
 		return result, err
 	}
 
-	// Retrieve each source independently. The reranker will score the combined
-	// results for this query without comparing the two stores' native scores.
 	retrieve := rag.RetrieverFunc(func(ctx context.Context, q rag.Query) (rag.Candidates, error) {
 		coordinates, encodeErr := encoder.EncodeQuery(ctx, q.Text(), vectorstore.SearchOptions{TopK: searchResultsPerStore})
 		if encodeErr != nil {
@@ -216,8 +210,6 @@ func run(ctx context.Context, userQuestion string) (report, error) {
 		return result, nil
 	}
 
-	// A real model is injected at this same boundary. The deterministic answer
-	// fixture uses only the supplied prompt and fails if its evidence is absent.
 	response, err := prepared.Call(ctx, chat.ModelFunc(func(_ context.Context, r *chat.Request) (*chat.Response, error) {
 		result.input = r.Messages[0].Text()
 		answer, answerErr := answerFromEvidence(result.input, userQuestion)
@@ -257,8 +249,6 @@ func policyRecall(ctx context.Context, candidates rag.Candidates) (float64, erro
 		p := candidate.Document.Provenance
 		rankedIDs = append(rankedIDs, fmt.Sprintf("%s@%s#%d", p.Source, p.Revision, p.Chunks[0].Index))
 	}
-	// The labeled passage is the first chunk of this revision, even when the
-	// retriever misses it. Search results must not define the ground truth.
 	expected := document.NewProvenance(policySource, []byte(policyFile))
 	judgments := []ranking.Judgment{{Identity: fmt.Sprintf("%s@%s#0", expected.Source, expected.Revision), Relevance: 1}}
 	evaluator, err := ranking.NewEvaluator(ranking.Config{Metric: ranking.MetricRecall, Cutoff: searchResultsPerStore})
@@ -272,8 +262,6 @@ func policyRecall(ctx context.Context, candidates rag.Candidates) (float64, erro
 	return float64(*recall.Score), nil
 }
 
-// answerFromEvidence is the deterministic answer fixture: it reads only the
-// evidence block of the prompt and cites the passage that answers the question.
 func answerFromEvidence(prompt, userQuestion string) (string, error) {
 	_, body, ok := strings.Cut(prompt, "\n\n---------------------\n")
 	if !ok {

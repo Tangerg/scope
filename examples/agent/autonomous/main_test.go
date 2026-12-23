@@ -17,8 +17,5 @@ func TestRun(t *testing.T) {
 }
 
 func TestMainEntryPointRunsToCompletion(t *testing.T) {
-	// main wires the same in-process example as run; exercising it keeps the
-	// command entry point covered. run uses only in-process fakes, so it cannot
-	// reach the os.Exit failure branch.
 	main()
 }

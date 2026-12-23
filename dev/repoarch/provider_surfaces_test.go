@@ -10,9 +10,6 @@ import (
 	"testing"
 )
 
-// Exact shared wire implementations need no forwarding wrapper. A provider
-// that supports fewer capabilities must hide unsupported protocol methods.
-// Private protocol wrappers remain necessary for Go internal visibility.
 func TestSharedProtocolsAreReturnedWithoutDelegatingWrappers(t *testing.T) {
 	t.Parallel()
 
@@ -115,8 +112,6 @@ func TestModelProvidersOwnTheirPublicSurface(t *testing.T) {
 	}
 
 	root := modelsRoot(t)
-	// Reusable wire protocols are public infrastructure rather than provider
-	// facades, but their semantic APIs must still hide SDK-owned types.
 	assertOwnedPublicSurface(t, filepath.Join(root, "protocol", "anthropic"))
 	assertOwnedPublicSurface(t, filepath.Join(root, "protocol", "openai"))
 }
@@ -168,8 +163,6 @@ func TestWebProvidersExposeOnlyNormalizedTransport(t *testing.T) {
 	}
 }
 
-// Construction settings live in an explicit Config struct, so no package
-// publishes a functional option type.
 func TestFixedConstructionStateUsesConfig(t *testing.T) {
 	t.Parallel()
 

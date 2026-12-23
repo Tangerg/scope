@@ -1,5 +1,5 @@
-// Package chatcheck owns the bounded provider chat test plan and projects Go
-// test events into evidence. It is not a runtime capability catalog.
+// Package chatcheck plans the chat tests of the official APIs and turns the
+// events of go test into evidence.
 package chatcheck
 
 const (
@@ -7,8 +7,8 @@ const (
 	OutputEnv        = "SCOPE_TEST_CHAT_EVIDENCE_OUTPUT"
 )
 
-// Entry selects an official binding and the existing protocol tests that prove
-// its offline semantics. Offline evidence applies to the protocol, not a live model.
+// Entry names an API and the tests that prove what its adapter supports. KeyEnv
+// and ModelEnv are the variables that a live test needs.
 type Entry struct {
 	ID        string
 	KeyEnv    string
@@ -73,8 +73,6 @@ func Plan() []Entry {
 	}
 }
 
-// LiveScenario names a live chat request the conformance tests implement; a
-// name they do not implement fails before any request is built.
 type LiveScenario string
 
 const (

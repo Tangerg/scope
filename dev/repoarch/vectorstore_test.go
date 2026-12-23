@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// A native precomputed-vector provider stores vectors its caller already
-// encoded, so it never depends on an encoding service.
 func TestNativeVectorStoreHasNoEmbeddingDriver(t *testing.T) {
 	root := filepath.Join(repositoryRoot(t), "vectorstores")
 	walkProductionGoFiles(t, root, func(path string, _ *token.FileSet, file *ast.File) {

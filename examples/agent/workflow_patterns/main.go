@@ -1,6 +1,5 @@
-// Command workflow_patterns demonstrates prompt chaining, routing, parallel
-// sectioning, and parallel voting through one managed Workflow. It uses
-// deterministic local workers and requires no credentials or network access.
+// Command workflow_patterns shows prompt chaining, routing, sectioning, and
+// voting in one workflow.
 package main
 
 import (
@@ -76,8 +75,6 @@ type routedState struct {
 	Route      string `json:"route"`
 }
 
-// sectionContent and ballot carry only what each parallel worker adds; the
-// Fork reducer joins them with their branch and the state the Fork received.
 type sectionContent struct {
 	Content string `json:"content"`
 }
@@ -121,7 +118,6 @@ type executionEvidence struct {
 	Programs map[string]int
 }
 
-// ProcessCount totals the Processes the Program counts already record.
 func (e executionEvidence) ProcessCount() int {
 	count := 0
 	for _, processes := range e.Programs {
@@ -293,7 +289,6 @@ func newPatternStages(children patternChildren, budget agentrun.Budget) ([]workf
 	}
 	section, err := workflow.Fork(workflow.ForkConfig[routedState, sectionContent, findingBundle]{
 		ID: "section", Branches: sections, MaxConcurrency: sectionMaxConcurrency,
-		// Fork outputs arrive in branch declaration order.
 		Reduce: func(state routedState, contents []sectionContent) (findingBundle, error) {
 			bundle := findingBundle{Normalized: state.Normalized, Summary: state.Summary, Route: state.Route}
 			for index, content := range contents {

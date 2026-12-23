@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Escaping alone leaves "." and ".." literal, and URL resolution then drops or
-// climbs a segment, so every interpolated path segment has one encoder.
 func TestURLPathSegmentsHaveOneEncoder(t *testing.T) {
 	const owner = "httpguard/path_segment.go"
 	walkProductionGoFiles(t, repositoryRoot(t), func(path string, fset *token.FileSet, file *ast.File) {

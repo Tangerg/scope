@@ -90,8 +90,6 @@ func TestContextReductionPairedQualityAndSize(t *testing.T) {
 	for _, policy := range []contextPolicy{{ID: unchangedContextPolicy}, {ID: duplicateOutputPolicyID, Reducer: duplicateToolOutputReducer{}}} {
 		trial, trialErr := eval.NewTrial(eval.TrialConfig[contextTask, trajectory.Trajectory]{Suite: suite,
 			Target: eval.TargetFunc[contextTask, trajectory.Trajectory](func(ctx context.Context, task contextTask) (eval.Execution[trajectory.Trajectory], error) {
-				// Policy identity belongs to program configuration, not fixture
-				// identity: both runs still grade the same inputs and references.
 				recorded, runErr := runTask(ctx, task, policy)
 				if runErr != nil {
 					return eval.Execution[trajectory.Trajectory]{}, runErr
@@ -192,8 +190,6 @@ func TestContextReductionPairedQualityAndSize(t *testing.T) {
 	}
 }
 
-// A deliberate evidence corruption must fail quality while the same model and
-// Tool protocol still complete; otherwise the gate would only test execution.
 type corruptingReducer struct{}
 
 func (corruptingReducer) PrepareContext(_ context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {

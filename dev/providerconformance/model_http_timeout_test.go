@@ -52,7 +52,6 @@ func TestProtocolHTTPDefaultsPreserveHeaderDeadline(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 					defer cancel()
-					// The in-memory exchange starts after connection setup; only header and body timing matter.
 					transport := &http.Transport{DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
 						client, server := net.Pipe()
 						go serveModelListResponse(ctx, t, server, scenario.delayBody)

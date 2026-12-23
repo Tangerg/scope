@@ -93,7 +93,7 @@ const (
 	AlertWind    AlertType = "wind"
 )
 
-// AirQualityLevel is the US AQI qualitative scale.
+// AirQualityLevel is a level of the air quality index of the United States.
 type AirQualityLevel string
 
 const (
@@ -105,7 +105,7 @@ const (
 	AirQualityHazardous                   AirQualityLevel = "Hazardous"
 )
 
-// UVLevel is the WHO UV-index qualitative scale.
+// UVLevel is a level of the UV index of the World Health Organization.
 type UVLevel string
 
 const (

@@ -64,7 +64,8 @@ func TestOrdinaryConsumerLoadsOnlyCoreAndItsFoundations(t *testing.T) {
 		if !owned || dir == "core" || isFoundationModule(dir) {
 			continue
 		}
-		// go list includes the test binary and its copy of the command.
+		// go list -test names a package that is built for a test PATH
+		// [PATH.test], and its test binary PATH.test.
 		pkg, _, _ := strings.Cut(dependency, " [")
 		if strings.TrimSuffix(pkg, ".test") != repositoryModulePrefix+"/examples/chat" {
 			t.Errorf("ordinary consumer or tests load an unexpected Scope package: %s", dependency)

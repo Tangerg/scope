@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Workspace check runner, and the only declaration of the check set: CI runs
-# this default for each module rather than naming checks itself.
+# Check the modules of the workspace. CI runs every check for every module.
 #
 # Usage:
 #   scripts/check.sh                       # every check for every module
@@ -8,9 +7,7 @@
 #   MODULE=core scripts/check.sh           # Core module only
 #   MODULE="core agent" scripts/check.sh   # several workspace modules
 #
-# Required tools:
-#   go             — the version in go.work
-#   golangci-lint, govulncheck — scripts/install-check-tools.sh
+# scripts/install-check-tools.sh installs golangci-lint and govulncheck.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -28,7 +25,6 @@ if [[ ${#MODULES[@]} -eq 0 ]]; then
   exit 1
 fi
 
-# MODULE selects workspace modules, separated by whitespace.
 if [[ -n "${MODULE:-}" ]]; then
   selected=()
   for requested in $MODULE; do
@@ -53,8 +49,6 @@ for check in "${CHECKS[@]}"; do
   fi
 done
 
-# Isolation stages the whole workspace once and tests every selected module
-# against it; every other check runs once per module.
 isolate_selected=0
 MODULE_CHECKS=()
 for check in "${CHECKS[@]}"; do
@@ -71,18 +65,13 @@ run_in_module() {
   echo "── $mod ── $check"
   case "$check" in
     build) (cd "$mod" && go build -o /dev/null ./...) ;;
-    # No file excludes itself from integration builds, so the tagged pass
-    # also type-checks every untagged file.
     vet)   (cd "$mod" && go vet -tags=integration ./...) ;;
     test)  (cd "$mod" && go test -count=1 ./...) ;;
     race)  (cd "$mod" && go test -race -count=1 ./...) ;;
-    # Tidy reads published peers, which lack a package added since the last
-    # release, and a release needs this check to pass first. -e reports such an
-    # import and still fails on any manifest change; build and isolate resolve
-    # the import from the current sources.
+    # A published module lacks a package that was added since its release. -e
+    # reports the import of such a package without failing.
     tidy)  (cd "$mod" && go mod tidy -e -diff) ;;
     lint)  (cd "$mod" && golangci-lint run --allow-parallel-runners --config="$ROOT/.golangci.yml" ./...) ;;
-    # Source mode fails only on vulnerable symbols the module can call.
     vuln)  (cd "$mod" && govulncheck ./...) ;;
     *) return 2 ;;
   esac
@@ -115,7 +104,6 @@ if (( isolate_selected )); then
   jobs+=("$!")
 fi
 if (( ${#MODULE_CHECKS[@]} )); then
-  # Each module belongs to one worker.
   workers=1
   if (( ${#MODULES[@]} > 1 )); then
     workers=4

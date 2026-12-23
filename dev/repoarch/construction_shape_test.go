@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// Constructors take context so each store can validate its backend before use.
-// The config-free history/inmemory store needs neither an empty config nor a
-// fallible construction contract.
 func TestConfigurableStoresShareOneConstructionShape(t *testing.T) {
 	t.Parallel()
 
@@ -72,8 +69,6 @@ func secondParameterIsStoreConfig(function *ast.FuncDecl) bool {
 	return ok && identifier.Name == "StoreConfig"
 }
 
-// Context is uniform across adapter constructors. Value constructors perform
-// no I/O and are excluded.
 func TestModelConstructorsTakeAContext(t *testing.T) {
 	t.Parallel()
 

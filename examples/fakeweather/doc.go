@@ -1,4 +1,4 @@
-// Package fakeweather provides synthetic weather for offline demonstrations.
-// With an explicit date, the same request produces the same report across runs.
-// An omitted date uses the current UTC day. The output is not real weather.
+// Package fakeweather implements a weather tool that makes up its reports. The
+// same request gets the same report, but a request without a date means the
+// current day in UTC.
 package fakeweather

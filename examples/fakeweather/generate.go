@@ -30,7 +30,6 @@ func generate(req *Request) (*Response, error) {
 		return nil, err
 	}
 	report := generator.report()
-	// Detail selection cannot change random draws that establish the weather.
 	if !req.IncludeAirQuality {
 		report.AirQuality = nil
 	}
@@ -63,10 +62,9 @@ func newReportGenerator(req *Request) (*reportGenerator, error) {
 func (r *reportGenerator) report() *Response {
 	const dailyTemperatureJitterCelsius = 2
 
-	// Date-only reports use the daily mean so midnight does not bias the result.
 	mean := r.profile.mean[r.month-1]
 
-	// Elevation correction: approximately 0.6 degrees Celsius per 100 meters.
+	// The temperature drops by about 0.6 degrees Celsius per 100 meters.
 	elevDrop := int(float64(r.coords.Elevation) * 0.006)
 	mean -= elevDrop
 
@@ -614,7 +612,6 @@ func (r *reportGenerator) uvIndex(condition Condition, cloudCover int) UVIndex {
 	return uv
 }
 
-// Sun times use approximate solar declination.
 func (r *reportGenerator) astronomy() Astronomy {
 	const (
 		solarNoonHour          = hoursPerDay / 2
@@ -679,7 +676,6 @@ func monthForLookup(date time.Time, latitude float64, knownCity bool) int {
 	return month
 }
 
-// Unknown locations use northern latitudes to keep the input calendar season.
 func coordinatesFor(location string, rng *rand.Rand) (Coordinates, bool) {
 	const (
 		minimumGeneratedLatitude        = 10

@@ -7,7 +7,7 @@ import (
 
 const (
 	syntheticLunarCycleDays = 29.5
-	// The synthetic cycle starts at a new moon on 2000-01-01 UTC.
+	// 2000-01-01 in UTC
 	syntheticNewMoonUnix = 946684800
 )
 
@@ -16,7 +16,6 @@ var moonPhases = [...]string{
 	"Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent",
 }
 
-// lunarPhase is the fraction of a synthetic cycle since the reference new moon.
 type lunarPhase float64
 
 func newLunarPhase(date time.Time) lunarPhase {

@@ -1,6 +1,5 @@
-// Command workflow demonstrates an ordered managed Workflow whose Call and
-// Fork Stages create independently recoverable child Processes. It uses only
-// deterministic local components and requires no network access.
+// Command workflow runs a workflow with a Call and a Fork stage, which start
+// child processes.
 package main
 
 import (
@@ -85,8 +84,6 @@ type normalizedRequest struct {
 	Text string `json:"text"`
 }
 
-// verdict is all a reviewer branch adds; the Fork reducer pairs it with the
-// branch that returned it and with the request the Fork received.
 type verdict struct {
 	Verdict string `json:"verdict"`
 }
@@ -112,7 +109,6 @@ func newManagedWorkflow(build agentrun.Build) (agentrun.Program[request, reviewR
 	if err != nil {
 		return agentrun.Program[request, reviewReport]{}, err
 	}
-	// Fork outputs arrive in branch declaration order.
 	reviewers := []string{"clarity", "safety"}
 	budget := agentrun.Budget{
 		Steps: agentrun.NewQuota(workflowChildBudgetUnits), Effects: agentrun.NewQuota(workflowChildBudgetUnits), Messages: agentrun.NewQuota(workflowChildBudgetUnits),

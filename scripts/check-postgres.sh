@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run the integration tests of the PostgreSQL run and session stores, including
-# their process-crash checks, against a disposable database. Requires Docker.
+# Run the integration tests of the PostgreSQL stores against a database in
+# Docker.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,8 +16,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The named database has no host mount or shared service. Its only published
-# port is an ephemeral loopback port; teardown removes this container's volume.
 container=$(docker run -d --pull=missing --label scope.run-store-test=true \
   -e POSTGRES_USER=scope_test -e POSTGRES_PASSWORD=scope_test -e POSTGRES_DB=scope_run_store_test \
   -p 127.0.0.1::5432 \

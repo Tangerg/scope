@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// The isolation check tests what the developer sees: unstaged edits and new
-// files count, deleted and ignored files do not, and the checkout stays as it was.
 func TestCandidateTestsCurrentWorktreeWithoutChangingCheckout(t *testing.T) {
 	t.Parallel()
 	fixture := newScriptFixture(t)
@@ -86,9 +84,6 @@ func TestCandidateReportsFailureAndChecksRemainingModules(t *testing.T) {
 	}
 }
 
-// A release must tag each dependency layer only after pinning it to the tags
-// below, refuse a source CI has not passed, and push the branch and every tag
-// together; rerunning a pushed version only republishes the GitHub release.
 func TestReleaseTagsEachLayerAtItsPinnedCommit(t *testing.T) {
 	t.Parallel()
 	fixture := newScriptFixture(t)
@@ -167,8 +162,6 @@ esac
 	}
 }
 
-// scriptFixture is a throwaway repository root that runs copies of the
-// repository scripts with Git isolated from the developer's configuration.
 type scriptFixture struct {
 	root string
 	env  []string
@@ -176,8 +169,7 @@ type scriptFixture struct {
 
 func newScriptFixture(t *testing.T) *scriptFixture {
 	t.Helper()
-	// Scripts resolve their root physically; a symlinked temporary directory
-	// (/var on macOS) must name the same path the script sees.
+	// On macOS the temporary directory is a symbolic link.
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -191,8 +183,6 @@ func newScriptFixture(t *testing.T) *scriptFixture {
 	return f
 }
 
-// writeWorkspace declares core and a consumer that requires a core version
-// no proxy has, so only the staged or tagged sources can satisfy it.
 func (s *scriptFixture) writeWorkspace(t *testing.T) {
 	t.Helper()
 	s.write(t, "go.work", "go 1.27.0\n\nuse (\n\t./core\n\t./consumer\n)\n")

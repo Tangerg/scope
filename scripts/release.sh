@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Release every workspace module at one shared version. The source is the
-# pushed main commit whose CI passed, so the candidate isolation check has
-# already tested this exact source as independent modules. That CI does not run
-# on macOS: run scripts/check-darwin.sh first. The release pins internal
-# requirements layer by layer, tags each layer's commit, pushes the branch and
-# every tag in one atomic push, and publishes the GitHub release, whose notes
-# are the commits since the previous release and the BREAKING CHANGE text of
-# each. Rerunning a pushed version republishes only the GitHub release.
+# Release every module of the workspace at one version. The source is the pushed
+# head of main, whose CI must have passed. Run scripts/check-darwin.sh first,
+# because that CI has no macOS runner.
+#
+# The script pins and tags the modules in the order of their requirements, pushes
+# main and all tags at once, and publishes a GitHub release. Its notes are the
+# commits since the previous release and their BREAKING CHANGE texts. For a
+# version that is already pushed, the script only publishes the GitHub release
+# again.
 set -euo pipefail
 
 fail() {
@@ -31,7 +32,6 @@ status=$(git status --porcelain)
 [[ -z "$status" ]] || fail "working tree must be clean"
 
 git fetch --tags origin
-# Each line: layer, module path, module directory, internal requirements.
 plan=$(env GOENV=off GOFLAGS= GOWORK=off go -C dev/repoarch run ./cmd/workspace release-plan "$root")
 remote_tags=$(git ls-remote --tags --refs origin)
 
@@ -118,10 +118,9 @@ trap 'chmod -R u+w "$temporary"; rm -rf -- "$temporary"' EXIT
 proxy="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)"
 goroot=$(go env GOROOT)
 
-# Scope modules resolve from the local tags; a private module cache keeps an
-# unpublished version out of the developer's cache, where an aborted release
-# could otherwise leave content the published tag does not have. Running the
-# selected toolchain directly keeps it from being downloaded into that cache.
+# go never replaces a version in its module cache, so a version of an aborted
+# release must not reach the shared cache. Into a private one, go would download
+# the selected toolchain again.
 release_env() {
   env PATH="$goroot/bin:$PATH" GOTOOLCHAIN=local \
     GOENV=off GOFLAGS=-modcacherw GOMODCACHE="$temporary/modcache" GOPROXY="$proxy" \
@@ -163,8 +162,7 @@ for ((layer = 0; layer <= layers; layer++)); do
   done
   (( failed == 0 )) || fail "pinning layer $layer failed"
 
-  # go.work.sum projects the pinned graph minus the sums member go.sum files
-  # already record, so a pin that changes either must carry the projection.
+  # go.work.sum holds the sums that no go.sum of the workspace has.
   release_env GOWORK="$root/go.work" go list -m all >/dev/null
   paths=()
   if [[ -f go.work.sum ]]; then
@@ -188,8 +186,7 @@ done
 status=$(git status --porcelain)
 [[ -z "$status" ]] || fail "pinning left uncommitted changes"
 
-# CI starts on the branch update and resolves the pinned requirements, so the
-# branch and every tag must become visible together.
+# CI starts as soon as main moves, and it needs the tags.
 refs=(refs/heads/main:refs/heads/main)
 while IFS=$'\t' read -r _ _ dir _; do
   refs+=("refs/tags/$dir/$version:refs/tags/$dir/$version")

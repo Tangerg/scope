@@ -57,8 +57,6 @@ func providerDiagnostic(t *testing.T, err error) error {
 	return diagnostic.Cause()
 }
 
-// A refused status is complete evidence on its own, so its body is never read
-// and cannot fail. Every other phase keeps the failure it met.
 func assertProviderEvidence(t *testing.T, err error, phase string, cause error) {
 	t.Helper()
 	if phase != "error body" {

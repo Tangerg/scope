@@ -20,7 +20,6 @@ func directionFromDegree(deg int) string {
 	return directions[int(math.Round(float64(deg)/sectorDegrees))%len(directions)]
 }
 
-// Wind chill and heat index apply only inside their empirical Celsius/km/h ranges.
 func calculateFeelsLike(temp, humidity int, windSpeed float64) int {
 	const (
 		windChillMaximumCelsius  = 10

@@ -28,15 +28,11 @@ func returnPolicySearch(retrieve rag.Retriever) (rag.Retriever, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Only the search query uses the catalog's terminology. Generation still
-	// sees the user's original question alongside the surviving evidence.
 	return rag.Transform(refined, rag.TransformerFunc(func(_ context.Context, query rag.Query) (rag.Query, error) {
 		return rag.NewQuery(strings.ReplaceAll(strings.ToLower(query.Text()), "send back", "return"))
 	}))
 }
 
-// This offline Decision binding selects the policy subject before ranking.
-// A native decision.Model can serve the same filter without changing the pipeline.
 func appliesToReturns(_ context.Context, request decision.Request) (*decision.Response, error) {
 	var input struct {
 		Query     string   `json:"query"`
@@ -56,7 +52,6 @@ func appliesToReturns(_ context.Context, request decision.Request) (*decision.Re
 	return decision.NewResponse(answers, nil)
 }
 
-// Rank the retained passages by word overlap, with retrieval order breaking ties.
 func rankPassages(_ context.Context, request *rerank.Request) (*rerank.Response, error) {
 	words := strings.FieldsFunc(strings.ToLower(request.Query), func(r rune) bool { return !unicode.IsLetter(r) })
 	results := make([]*rerank.Result, len(request.Documents))

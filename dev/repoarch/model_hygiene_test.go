@@ -99,9 +99,7 @@ func expressionUsesReceiver(expression ast.Expr, receiver string) bool {
 	}
 }
 
-// encoding/json/v2 silently ignores a tag option it does not know, so a retired
-// or misspelled option such as inline or unknown changes the wire shape without
-// any compile or runtime error.
+// encoding/json/v2 ignores a tag option that it does not know.
 func TestJSONTagsUseSupportedOptions(t *testing.T) {
 	t.Parallel()
 	supported := []string{"case", "embed", "omitzero", "omitempty", "string", "format"}
@@ -122,8 +120,6 @@ func TestJSONTagsUseSupportedOptions(t *testing.T) {
 	})
 }
 
-// jsonTagOptions returns the option keywords after the member name, without
-// the values of case: and format:.
 func jsonTagOptions(quotedTag string) []string {
 	tag, err := strconv.Unquote(quotedTag)
 	if err != nil {

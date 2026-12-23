@@ -159,10 +159,6 @@ func newBriefingProgram(ctx context.Context, build agentrun.Build, config briefi
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err
 	}
-	// The Tool declares no concurrency policy, so neither the ToolSet nor the
-	// Interaction carries a Revision: authorization runs inside each call's
-	// Effect and the model is an Effect-side collaborator, so neither affects
-	// replay, and Compile digests the Tool contract itself.
 	toolSet, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: tool.Wrap(selected[0], guard.Call)}}})
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, fmt.Errorf("create MCP tool set: %w", err)

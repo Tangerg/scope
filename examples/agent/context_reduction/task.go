@@ -75,8 +75,6 @@ type readReport struct {
 	Index int `json:"index"`
 }
 
-// The local model makes decisions from the request, including resolving exact
-// output references. It is a protocol oracle, not a live-model quality judge.
 type contextModel struct{ rounds int }
 
 func (c contextModel) Call(ctx context.Context, request *chat.Request) (*chat.Response, error) {
@@ -96,8 +94,6 @@ func (c contextModel) Call(ctx context.Context, request *chat.Request) (*chat.Re
 	return summarizeReports(latest), nil
 }
 
-// readReports returns the latest document per source and the number of report
-// results, following each duplicate-output reference to the report it names.
 func readReports(messages []chat.Message) (map[string]contextDocument, int, error) {
 	results := make(map[string]contextDocument)
 	latest := make(map[string]contextDocument)
@@ -220,7 +216,6 @@ func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recor
 	return captureContext(ctx, runtime, root.ID(), program.Ref())
 }
 
-// captureContext records a tree whose only Program is the interaction root.
 func captureContext(ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID, program agentrun.ProgramRef) (trajectory.Trajectory, error) {
 	history, err := runtime.History(ctx, root)
 	if err != nil {

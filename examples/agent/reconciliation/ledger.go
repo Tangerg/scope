@@ -27,9 +27,6 @@ const (
 	queryUnavailable
 )
 
-// remoteLedger is the isolated external authority. The query fault can hide a
-// real receipt, as a lagging read endpoint or outage would; neither changes the
-// write or establishes a definite outcome for the caller.
 type remoteLedger struct {
 	mu           sync.Mutex
 	reject       bool

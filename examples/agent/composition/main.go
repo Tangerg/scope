@@ -1,6 +1,5 @@
-// Command composition demonstrates that one Program runs unchanged as an
-// embedded root and as a child of a cross-Strategy Agent composed from Workflow
-// and Interaction atoms. It requires no network.
+// Command composition runs one program as a root and as a child of an agent
+// that is composed of a workflow and an interaction.
 package main
 
 import (

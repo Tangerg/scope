@@ -20,7 +20,6 @@ import (
 
 const testBuild = "example-test"
 
-// newTestRuntime returns a memory-backed Runtime that closes when the test ends.
 func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
 	t.Helper()
 	if config.Store == nil {
@@ -328,9 +327,6 @@ func (p *planningDelegateModel) Calls() int {
 }
 
 func TestMainEntryPointRunsToCompletion(t *testing.T) {
-	// main wires the same in-process example as run; exercising it keeps the
-	// command entry point covered. run uses only in-process fakes, so it cannot
-	// reach the os.Exit failure branch.
 	main()
 }
 

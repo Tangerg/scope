@@ -13,8 +13,6 @@ import (
 	"github.com/Tangerg/scope/tools/web"
 )
 
-// The web suites enumerate providers by hand, so a provider that asserts a web
-// contract without joining its suite would otherwise escape validation.
 func TestWebSuitesCoverEveryAssertedContract(t *testing.T) {
 	family := filepath.Join(repositoryRoot(t), "tools", "web")
 	entries, err := os.ReadDir(family)

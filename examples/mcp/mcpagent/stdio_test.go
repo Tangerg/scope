@@ -50,9 +50,8 @@ func TestMCPProcessBoundary(t *testing.T) {
 		program := peerProgram(t, ctx, runtime.Build(), peer, true, expertWaitQuery)
 		root := startManagedBriefing(t, ctx, runtime, program)
 		peer.await(t, ctx, expertStarted)
-		// The peer can read a frame before the client's Write returns. A round
-		// trip on the same stream places cancellation after that write; the
-		// transport may legitimately close a connection interrupted mid-frame.
+		// The MCP SDK can close the connection if a write is interrupted. The
+		// answer to another request shows that the first write has returned.
 		if status := peer.status(t, ctx); status.Calls != 1 || status.Canceled != 0 {
 			t.Fatalf("expected one in-flight search: %+v", status)
 		}
@@ -89,9 +88,6 @@ func TestMCPProcessBoundary(t *testing.T) {
 		original := unknownRequest(t, before)
 		reconnected := openExpert(t, ctx, binary)
 		replacement := managedRuntime(t, store)
-		// Authorization runs inside the call's Effect and the session is an
-		// Effect-side collaborator, so revoking the grant over a new session
-		// changes no replayed Step and keeps the exact binding.
 		revoked := peerProgram(t, ctx, replacement.Build(), reconnected, false, expertDisconnectQuery)
 		if revoked.Ref() != program.Ref() {
 			t.Fatal("an Effect-side change altered the Program binding")

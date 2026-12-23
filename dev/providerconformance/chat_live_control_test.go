@@ -22,8 +22,6 @@ const (
 
 var errLiveBudgetExhausted = errors.New("live chat: physical request budget exhausted")
 
-// The budget counts physical requests, including SDK retries. Neither redirects
-// nor an SDK-selected alternate origin may spend a dedicated test credential.
 type liveTransport struct {
 	base      http.RoundTripper
 	origin    httpguard.Origin

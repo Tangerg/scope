@@ -1,6 +1,6 @@
-// Command evaluator_optimizer demonstrates bounded evaluator-optimizer
-// composition with exact managed child Processes. It uses deterministic local
-// workers and requires no credentials or network access.
+// Command evaluator_optimizer improves a draft in a loop of two child
+// processes, one that writes and one that scores, until the score is high
+// enough or the iterations run out.
 package main
 
 import (
@@ -61,8 +61,6 @@ type optimizationRequest struct {
 	Objective string `json:"objective"`
 }
 
-// candidate is identified by its position: revision n is History[n-1], or
-// Current while it awaits evaluation.
 type candidate struct {
 	Content string `json:"content"`
 }
@@ -141,8 +139,6 @@ func (o optimizationState) accepted(threshold float64) bool {
 	return present && best.Assessment.Score >= threshold
 }
 
-// optimizationReport keeps one attempt per iteration; the best attempt and the
-// iteration count follow from that history.
 type optimizationReport struct {
 	Objective string    `json:"objective"`
 	History   []attempt `json:"history"`
@@ -158,7 +154,6 @@ type executionEvidence struct {
 	Programs map[string]int
 }
 
-// ProcessCount totals the Processes the Program counts already record.
 func (e executionEvidence) ProcessCount() int {
 	count := 0
 	for _, processes := range e.Programs {
@@ -220,8 +215,6 @@ func execute(
 	return report, evidence, nil
 }
 
-// newEvaluatorOptimizer runs one iteration per scheduled score: the schedule
-// owns the iteration bound.
 func newEvaluatorOptimizer(build agentrun.Build, scores []float64, threshold float64) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
 	frozenScores, err := validateScoreSchedule(scores, threshold)
 	if err != nil {
@@ -282,8 +275,6 @@ func newOptimizerProgram(build agentrun.Build) (agentrun.Program[agentrun.Payloa
 	)
 }
 
-// newEvaluatorProgram scores candidates; the root Loop owns the acceptance
-// threshold, so feedback never decides acceptance.
 func newEvaluatorProgram(build agentrun.Build, scores []float64) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
 	return transformProgram(build,
 		"example.evaluator_optimizer.evaluator",
@@ -336,7 +327,6 @@ func newIterationProgram(
 	})
 }
 
-// initialState admits the request as the first optimization state.
 func (o optimizationRequest) initialState() (optimizationState, error) {
 	objective := strings.TrimSpace(o.Objective)
 	if objective == "" || objective != o.Objective {

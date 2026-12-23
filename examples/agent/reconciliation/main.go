@@ -116,7 +116,6 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 	if err != nil {
 		return result, err
 	}
-	// Closing stops the local owner while retaining the unresolved external fact.
 	if closeErr := closeRuntime(ctx, runtime); closeErr != nil {
 		return result, closeErr
 	}

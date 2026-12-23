@@ -16,8 +16,6 @@ const (
 	zoneAlpine
 )
 
-// Months use the northern hemisphere calendar; monthForLookup shifts known
-// southern locations by six months.
 func (c climateZone) candidateConditions(temp int, month int) []Condition {
 	season := conditionSeason{
 		temperature: temp,
@@ -80,7 +78,6 @@ type conditionSeason struct {
 	monsoon     bool
 }
 
-// A nil predicate always applies; each rule list ends with one.
 type conditionRule struct {
 	applies    func(conditionSeason) bool
 	conditions []Condition
@@ -164,7 +161,6 @@ var zoneConditionRules = map[climateZone][]conditionRule{
 	},
 }
 
-// The zero value has no monsoon; a season may cross December.
 type monsoonSeason struct {
 	start int
 	end   int
@@ -240,7 +236,6 @@ var climateProfiles = map[climateZone]climateProfile{
 	},
 }
 
-// Regional hints take precedence over city climate profiles.
 func identifyClimateZone(location string) climateZone {
 	if zone, ok := regionalZones.lookup(location); ok {
 		return zone

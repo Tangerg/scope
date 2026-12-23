@@ -18,10 +18,6 @@ import (
 	"github.com/Tangerg/scope/core/transcription"
 )
 
-// A complete success that is not the modality's response is the one failure
-// every modality names. A consumer branches on that name to choose between
-// asking again and reporting a lost answer, so an adapter that leaves it
-// unclassified changes what its caller does.
 func TestUndecodableAnswersAreInvalidResponses(t *testing.T) {
 	t.Setenv("AWS_MAX_ATTEMPTS", "1")
 	calls := make(map[string]func(*http.Client) error)
@@ -37,10 +33,9 @@ func TestUndecodableAnswersAreInvalidResponses(t *testing.T) {
 		calls["budget/"+sample.name] = func(client *http.Client) error { return sample.call(t.Context(), client) }
 	}
 	for _, name := range []string{
-		// Model listings and tokenizers answer contracts that publish no such class.
 		"origin/openai", "origin/anthropic", "budget/google token count", "budget/anthropic token count",
-		// Bedrock chat frames its answer in checksummed binary events, so text
-		// fails the framing before any answer exists to decode.
+		// Bedrock sends a chat answer in an AWS event stream, whose framing
+		// fails before there is an answer to decode.
 		"boundary/bedrock-chat",
 	} {
 		if _, exists := calls[name]; !exists {
@@ -52,8 +47,8 @@ func TestUndecodableAnswersAreInvalidResponses(t *testing.T) {
 		chat.ErrInvalidResponse, embedding.ErrInvalidResponse, image.ErrInvalidResponse, moderation.ErrInvalidResponse,
 		rerank.ErrInvalidResponse, speech.ErrInvalidResponse, transcription.ErrInvalidResponse,
 	}
-	// The OpenAI and Anthropic SDKs return one error for an event they cannot
-	// decode and for a read that failed, so their streams cannot name the class.
+	// The OpenAI and Anthropic SDKs return the same error for an event that
+	// they cannot decode and for a read that failed.
 	sdkStreams := []string{
 		"boundary/openai-chat-completions", "boundary/openai-responses", "boundary/anthropic-messages",
 		"origin/xiaomi", "origin/openrouter messages",

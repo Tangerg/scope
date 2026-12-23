@@ -54,8 +54,8 @@ type Evidence struct {
 	Directory string         `json:"directory"`
 }
 
-// Results retains test outcomes only. Provider output can contain credentials
-// or prompts and must not enter the evidence artifact.
+// Results holds the outcome of each test, but not its output, which can contain
+// credentials and prompts.
 type Results struct {
 	actions map[string]TestAction
 }

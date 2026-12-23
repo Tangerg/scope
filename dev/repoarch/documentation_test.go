@@ -245,8 +245,6 @@ func TestCapabilityModulesKeepCheckedExamples(t *testing.T) {
 		}
 		t.Run(module.dir, func(t *testing.T) {
 			t.Parallel()
-			// A nested module is inspected on its own, so a parent's example
-			// never satisfies an independently published child.
 			moduleRoot := filepath.Join(root, filepath.FromSlash(module.dir))
 			documentation := inspectModuleDocumentation(t, moduleRoot)
 			if len(documentation.packageOverviews) == 0 {
@@ -296,8 +294,6 @@ func inspectModuleDocumentation(t *testing.T, moduleRoot string) moduleDocumenta
 	return documentation
 }
 
-// A nested module documents and exemplifies itself, so its files must not
-// satisfy the enclosing module's gates.
 func isModuleDirectory(path string) bool {
 	_, err := os.Stat(filepath.Join(path, "go.mod"))
 	return err == nil

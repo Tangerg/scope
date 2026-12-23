@@ -44,7 +44,7 @@ import (
 
 type modelOriginCall struct {
 	name            string
-	header          string // when fixed by this binding rather than its external SDK
+	header          string
 	noAPIKey        bool
 	safeHTTPError   bool
 	rejectRedirects bool
@@ -293,9 +293,6 @@ func (m *modelOriginTransport) RoundTrip(request *http.Request) (*http.Response,
 	if request.Body != nil {
 		defer request.Body.Close()
 	}
-	// The protocol's own wire tests select the native auth header. Here the
-	// initial request is the reference: a redirect must preserve the same
-	// single credential, without adding one under another name.
 	var auth []originCredential
 	for name, values := range request.Header {
 		for _, v := range values {

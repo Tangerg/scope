@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// A strategy package's Compile is its only program constructor; NewDispatcher
-// is legal only in packages without one.
 func TestAgentProgramsHaveOneConstructionBoundary(t *testing.T) {
 	t.Parallel()
 	strategyPackages := make(map[string]bool)

@@ -112,8 +112,6 @@ type extensionKeyConstant struct {
 	imports    map[string]string
 }
 
-// A derived key must satisfy the same invariant as a literal. Resolution follows
-// its declared owner, including protocol constants imported by provider leaves.
 type extensionKeyConstants map[string]map[string]extensionKeyConstant
 
 func (e extensionKeyConstants) collect(path string, file *ast.File) {

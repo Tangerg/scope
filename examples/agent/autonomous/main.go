@@ -1,5 +1,5 @@
-// Command autonomous demonstrates an Interaction in which the model chooses a
-// Tool from environment feedback and decides when to stop.
+// Command autonomous runs an interaction whose model chooses the tools and
+// decides when to stop.
 package main
 
 import (

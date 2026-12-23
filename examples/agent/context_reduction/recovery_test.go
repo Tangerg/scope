@@ -26,8 +26,6 @@ type confirmedToolCall struct {
 	Output tool.Output
 }
 
-// requestKey is the idempotency key a Host derives to match a pending tool
-// Effect with the external record its Tool wrote.
 func requestKey(request agentrun.EffectRequest) tool.IdempotencyKey {
 	invocation, err := interaction.ToolInvocationFromRequest(request)
 	if err != nil {

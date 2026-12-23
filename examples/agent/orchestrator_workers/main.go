@@ -1,7 +1,5 @@
-// Command orchestrator_workers demonstrates model-directed task decomposition,
-// deterministic managed worker fan-out, and model synthesis without a
-// collaboration Strategy. It uses local deterministic models and
-// requires no network access.
+// Command orchestrator_workers lets a model split a task, runs a child process
+// for each part, and lets a model combine their results.
 package main
 
 import (
@@ -103,8 +101,6 @@ type workPlan struct {
 	Tasks []workerTask `json:"tasks"`
 }
 
-// workerResult carries only the worker's finding; Map keeps results in task
-// order, so the plan, not the result, names the task.
 type workerResult struct {
 	Finding string `json:"finding"`
 }

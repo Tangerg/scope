@@ -26,9 +26,6 @@ type duplicateOutputReference struct {
 	ToolCallID string `json:"identical_output_of_tool_call"`
 }
 
-// This policy keeps every call/result pair and every distinct output. It only
-// factors repeated successful, unannotated plain text into backward references;
-// it neither summarizes evidence nor treats an output as permission to act.
 type duplicateToolOutputReducer struct{}
 
 func (duplicateToolOutputReducer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
@@ -42,8 +39,6 @@ func (duplicateToolOutputReducer) PrepareContext(ctx context.Context, invocation
 	return reduceDuplicateOutputs(request)
 }
 
-// The invocation supplies a private snapshot. Publish a replacement only
-// when at least one duplicate was actually shortened.
 func reduceDuplicateOutputs(request *chat.Request) (interaction.PreparedContext, error) {
 	var changes interaction.PreparedContext
 	resultCounts := countToolResults(request.Messages)
@@ -86,8 +81,6 @@ func countToolResults(messages []chat.Message) map[string]int {
 	return counts
 }
 
-// duplicateCandidate admits only a uniquely identified, successful,
-// unannotated plain-text output large enough to be worth a reference.
 func duplicateCandidate(result *chat.ToolResult, resultCounts map[string]int) (string, bool) {
 	if result.IsError || resultCounts[result.ID] != 1 || len(result.Output.Details) != 0 || len(result.Output.Content) != 1 {
 		return "", false
@@ -99,15 +92,11 @@ func duplicateCandidate(result *chat.ToolResult, resultCounts map[string]int) (s
 	return block.Text, true
 }
 
-// referenceEarlierOutput replaces result's output with a reference to the
-// earlier identical one only when the reference is smaller.
 func referenceEarlierOutput(result *chat.ToolResult, earlier string) (bool, error) {
 	reference, err := jsonv2.Marshal(duplicateOutputReference{ToolCallID: earlier})
 	if err != nil {
 		return false, fmt.Errorf("encode duplicate output reference: %w", err)
 	}
-	// References stay below the eligibility floor. They cannot become
-	// another full-output candidate on later calls or after restoration.
 	if len(reference) >= minimumDuplicateBytes {
 		return false, nil
 	}

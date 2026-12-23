@@ -12,7 +12,6 @@ import (
 
 const testBuild = "example-test"
 
-// newTestRuntime returns a memory-backed Runtime that closes when the test ends.
 func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
 	t.Helper()
 	if config.Store == nil {

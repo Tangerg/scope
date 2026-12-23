@@ -31,16 +31,10 @@ func TestProviderDependenciesAreOneWay(t *testing.T) {
 	})
 }
 
-// A shared protocol model has one public name, in its protocol package:
-// providers return it directly and never re-declare it under an alias.
-// Provider-private protocol implementations stay behind the internal
-// visibility boundary.
 func TestProviderAPIsHideProtocolDetails(t *testing.T) {
 	t.Parallel()
 
 	walkProductionGoFiles(t, modelsRoot(t), func(path string, fset *token.FileSet, file *ast.File) {
-		// Only immediate provider packages: google/vertexai still defines public
-		// types over its internal protocol.
 		if strings.Count(path, "/") != 1 || containsPathSegment(path, "internal") || containsPathSegment(path, "protocol") {
 			return
 		}

@@ -265,8 +265,6 @@ func invocationBoundaryBindings(t *testing.T) []invocationBoundaryBinding {
 	}
 }
 
-// SDK retry backoff waits on real timers; each case runs in a synctest bubble,
-// with its bindings built from the bubble's context, so backoff is instant.
 func TestInvocationBoundaryOwnsExecutionEvidence(t *testing.T) {
 	t.Setenv("AWS_MAX_ATTEMPTS", "1")
 	for index, binding := range invocationBoundaryBindings(t) {

@@ -1,5 +1,3 @@
-# Project-wide lint policy. scripts/check.sh applies this configuration to
-# every Go module in the workspace.
 version: "2"
 linters:
   default: none
@@ -13,21 +11,18 @@ linters:
     - unused
   settings:
     errcheck:
-      # Explicit blank assignments document intentionally ignored errors.
       check-type-assertions: false
       check-blank: false
     govet:
       disable:
-        # Field layout noise does not justify distorting domain models.
+        # It orders the fields of a struct by size instead of by meaning.
         - fieldalignment
       enable-all: true
     misspell:
-      # Keep user-facing strings and documentation on one spelling convention.
       locale: US
     staticcheck:
-      # Naming an explicit list replaces the default, so it repeats golangci-lint's
-      # own opt-out set before adding this project's single exception. ST1016
-      # stays on: every method of a type uses one receiver name.
+      # This list replaces the default of golangci-lint. It repeats the exclusions
+      # of that default, except ST1016.
       checks:
         - all
         - -ST1000

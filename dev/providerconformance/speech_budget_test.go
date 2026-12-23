@@ -19,10 +19,8 @@ import (
 )
 
 type speechBudgetCase struct {
-	name string
-	body string
-	// contentType is the HTTP declaration of the body: binary audio for
-	// unframed speech, a framing type for providers that carry MIME inline.
+	name        string
+	body        string
 	contentType string
 	newModel    func(context.Context, *http.Client, speech.AudioByteLimit) (speech.Model, error)
 }

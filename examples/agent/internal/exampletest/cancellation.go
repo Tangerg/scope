@@ -25,7 +25,6 @@ func CheckChildCancellation[I, O any](t *testing.T, build func(run.Build) (run.P
 			entered.Add(1)
 			defer joined.Add(1)
 			cancel()
-			// Keep admission pending until the runtime delivers the caller's cancellation.
 			<-admissionContext.Done()
 			return admissionContext.Err()
 		}),

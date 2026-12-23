@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// Read adapter constants without importing provider dependencies into the catalog.
 func TestCatalogProviderKeysMatchTheirAdapterConstants(t *testing.T) {
 	t.Parallel()
 
@@ -29,8 +28,6 @@ func TestCatalogProviderKeysMatchTheirAdapterConstants(t *testing.T) {
 	}
 }
 
-// Model constants recommend catalog entries; deprecated rows stay only to
-// attribute past usage and must not be recommended.
 func TestModelConstantsNameCatalogedModels(t *testing.T) {
 	t.Parallel()
 
@@ -41,7 +38,6 @@ func TestModelConstantsNameCatalogedModels(t *testing.T) {
 	for _, adapter := range adapterPackages(t, root) {
 		catalog, covered := catalogs[adapter.provider]
 		if !covered {
-			// Audio, image, and embedding-only backends may have no chat catalog.
 			continue
 		}
 		for _, constant := range adapter.models {
@@ -68,8 +64,6 @@ func TestModelConstantsNameCatalogedModels(t *testing.T) {
 	}
 }
 
-// The chat catalog excludes these models. Exemptions are explicit so a new
-// model constant cannot bypass the catalog through a naming convention.
 var nonChatModelConstants = map[string]bool{
 	"google.ModelGemini25FlashPreviewTTS": true,
 	"google.ModelGemini25ProPreviewTTS":   true,
@@ -137,8 +131,6 @@ func adapterPackages(t *testing.T, root string) []adapterPackage {
 	return adapters
 }
 
-// A package declares an adapter surface through its Provider constant; the
-// Model constants of a package without one belong to no catalog.
 func collectAdapterPackages(t *testing.T, directory string, into *[]adapterPackage) {
 	t.Helper()
 

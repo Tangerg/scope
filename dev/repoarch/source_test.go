@@ -18,7 +18,6 @@ import (
 
 const goListPackageNameFormat = "{{.ImportPath}}\t{{.Name}}"
 
-// Guards share one workspace go list because it takes seconds.
 var workspacePackageNames struct {
 	once  sync.Once
 	names map[string]string
@@ -47,8 +46,6 @@ func listPackageNames(root string, modules map[string]repositoryModule) (map[str
 	arguments := []string{"list", "-deps", "-test", "-f", goListPackageNameFormat}
 	command := exec.Command("go", append(arguments, patterns...)...)
 	command.Dir = root
-	// The guard may run as an isolated module, but package identities belong
-	// to the repository workspace being inspected.
 	command.Env = append(command.Environ(), "GOWORK="+filepath.Join(root, "go.work"))
 	var diagnostics bytes.Buffer
 	command.Stderr = &diagnostics
@@ -69,8 +66,6 @@ func listPackageNames(root string, modules map[string]repositoryModule) (map[str
 	return names, nil
 }
 
-// importedName returns the identifier an import binds in its file, or "" for
-// blank and dot imports, which bind none.
 func importedName(t *testing.T, sourcePath string, specification *ast.ImportSpec, packageNames map[string]string) string {
 	t.Helper()
 	if specification.Name != nil {
@@ -135,7 +130,6 @@ func walkProductionGoFiles(t *testing.T, root string, visit func(path string, fs
 	walkGoFiles(t, root, true, visit)
 }
 
-// A file that fails to parse fails the guard instead of escaping it.
 func walkGoFiles(t *testing.T, root string, productionOnly bool, visit func(path string, fset *token.FileSet, file *ast.File)) {
 	t.Helper()
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {

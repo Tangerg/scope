@@ -64,8 +64,6 @@ func (r *receiptModel) Call(ctx context.Context, request *chat.Request) (*chat.R
 	}))), FinishReason: chat.FinishReasonToolCalls}, nil
 }
 
-// recordNoteTool submits under the call's idempotency key, so it implements
-// Tool around a Signature rather than adapting a function of its arguments.
 type recordNoteTool struct {
 	tool.Signature[note, string]
 	remote *remoteLedger

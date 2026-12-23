@@ -1,11 +1,5 @@
-// Command direct_vs_managed contrasts a direct model call with the same model
-// capability managed as an agent Process. It uses deterministic local models.
-// Run go run ./examples/agent/direct_vs_managed from the repository root, or
-// GOWORK=off go run ./agent/direct_vs_managed from examples to consume the
-// published Agent and Core versions selected by its go.mod.
-// MemoryStore retains facts only for that instance's lifetime; this
-// example does not demonstrate durable or cross-process recovery. See the
-// reconciliation example and agent/run/postgres for those boundaries.
+// Command direct_vs_managed calls a model directly and then from an agent
+// process.
 package main
 
 import (

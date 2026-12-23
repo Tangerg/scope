@@ -7,12 +7,11 @@ type cityProfile struct {
 	Longitude float64
 	Elevation int // meters
 	Zone      climateZone
-	Polluted  bool // Elevated baseline AQI.
+	Polluted  bool
 }
 
 type locationCatalog[T any] map[string]T
 
-// Earlier mentions win; at the same position, the more specific name wins.
 func (l locationCatalog[T]) lookup(location string) (T, bool) {
 	location = strings.ToLower(location)
 	position := len(location)
@@ -30,7 +29,6 @@ func (l locationCatalog[T]) lookup(location string) (T, bool) {
 	return result, matchedLength > 0
 }
 
-// Keys are lowercase substrings. Coordinates and elevations are approximate.
 var knownCities = locationCatalog[cityProfile]{
 	"beijing":   {39.9042, 116.4074, 43, zoneContinental, true},
 	"tianjin":   {39.3434, 117.3616, 5, zoneContinental, false},

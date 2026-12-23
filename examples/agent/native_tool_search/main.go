@@ -1,8 +1,9 @@
-// Command native_tool_search runs a deferred tool through Anthropic hosted
-// discovery or OpenAI client discovery. In the examples module, run
-// go run ./agent/native_tool_search anthropic MODEL or use openai MODEL.
-// The selected model must support native tool search. The host supplies
-// ANTHROPIC_API_KEY or OPENAI_API_KEY.
+// Command native_tool_search lets a model find a deferred tool with the tool
+// search of its provider. It needs a model that supports tool search, and a key
+// in ANTHROPIC_API_KEY or OPENAI_API_KEY:
+//
+//	go run ./agent/native_tool_search anthropic MODEL
+//	go run ./agent/native_tool_search openai MODEL
 package main
 
 import (

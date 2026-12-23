@@ -11,7 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/decision"
 )
 
-// assessment has no Billing probability when the model declined to answer.
 type assessment struct {
 	Billing *decision.Probability `json:"billing,omitzero"`
 }
@@ -33,7 +32,6 @@ func Example_decisionRouting() {
 		}
 		return decision.NewResponse([]decision.Answer{answer}, nil)
 	})
-	// A billable model keeps the default Safety, so recovery never asks it twice.
 	assess := must(operation.Compile(build, operation.Config[string, assessment]{
 		Name: "ticket.assess", Description: "Assess whether a ticket concerns billing.",
 		Perform: func(ctx context.Context, ticket operation.Request[string]) (assessment, error) {

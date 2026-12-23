@@ -1,4 +1,3 @@
-// The independent peer uses the MCP SDK without importing Scope.
 package main
 
 import (
@@ -45,7 +44,6 @@ func run() error {
 		}
 		switch input.Query {
 		case disconnectQuery:
-			// Exit after accepting the request, before delivering its result.
 			os.Exit(disconnectExitCode)
 		case waitQuery:
 			<-ctx.Done()

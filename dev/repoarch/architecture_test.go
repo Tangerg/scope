@@ -27,24 +27,16 @@ type repositoryModule struct {
 }
 
 func (r repositoryModule) isCapabilityModule() bool {
-	// Protocol and observability integrations adapt capabilities from outside.
-	// New modules are capabilities unless they belong to an explicit exemption.
 	if r.inIntegrationFamily() || r.dir == "examples" {
 		return false
 	}
 	return !r.inProviderFamily()
 }
 
-// inIntegrationFamily owns the protocol and observability integration set. The
-// otel module publishes per-target submodules (otel/agent, otel/eval, otel/rag)
-// so a core-only consumer never inherits agent, eval, or rag; each decorates a
-// capability from outside and therefore may import OpenTelemetry.
 func (r repositoryModule) inIntegrationFamily() bool {
 	return r.dir == "a2a" || r.dir == "a2a/managed" || r.dir == "mcp" || r.dir == "mcp/managed" || r.dir == "otel" || strings.HasPrefix(r.dir, "otel/")
 }
 
-// inProviderFamily owns the provider and dev family list shared by the capability
-// and usage-example classifications.
 func (r repositoryModule) inProviderFamily() bool {
 	for _, family := range []string{"models/", "vectorstores/", "retrievers/", "sessionstores/", "tokenizers/", "tools/web/", "dev/"} {
 		if strings.HasPrefix(r.dir, family) {
@@ -54,9 +46,6 @@ func (r repositoryModule) inProviderFamily() bool {
 	return false
 }
 
-// requiresUsageExample exempts core, the examples module, and the
-// conformance-tested provider and dev families; every other published module is a
-// consumed capability that owns a runnable example.
 func (r repositoryModule) requiresUsageExample() bool {
 	if r.dir == "core" || r.dir == "examples" || isFoundationModule(r.dir) {
 		return false
@@ -260,11 +249,6 @@ func TestDomainCapabilityModulesDoNotOwnOpenTelemetry(t *testing.T) {
 	}
 }
 
-// A library is configured only by the values its caller passes. A read of the
-// process environment is a configuration source the Host cannot see in its
-// Config, so the same Config would behave differently between deployments.
-// Commands, examples and the modeltest helpers, whose API takes a *testing.T,
-// run as programs or tests rather than inside a Host.
 func TestLibrariesReadNoProcessEnvironment(t *testing.T) {
 	t.Parallel()
 	walkProductionGoFiles(t, repositoryRoot(t), func(path string, fset *token.FileSet, file *ast.File) {
@@ -291,11 +275,6 @@ func TestLibrariesReadNoProcessEnvironment(t *testing.T) {
 	})
 }
 
-// Scope's own wire vocabulary is persisted in logs and checkpoints and read by
-// stores and hosts in other languages, so one spelling must hold for every
-// member: snake_case. Provider, protocol and benchmark adapters (eval reads
-// SWE-bench reports) mirror their peer's spelling instead, so the rule covers
-// only the modules whose wire Scope alone defines.
 func TestScopeWireMembersAreSnakeCase(t *testing.T) {
 	t.Parallel()
 	root := repositoryRoot(t)
@@ -457,8 +436,6 @@ func TestProviderFamiliesUseLeafModules(t *testing.T) {
 	}
 }
 
-// Web providers are leaf adapters like every other provider family: a host that
-// uses the filesystem or shell tools must not inherit a provider's HTTP stack.
 func TestWebProvidersAreLeafModules(t *testing.T) {
 	t.Parallel()
 	assertImmediateProviderModules(t, repositoryRoot(t), "tools/web", map[string]struct{}{"internal": {}}, true)
@@ -600,9 +577,6 @@ func discoverModules(t *testing.T, root string) map[string]repositoryModule {
 	return modules
 }
 
-// isFoundationModule names the modules below Core. They own technical
-// mechanisms without AI vocabulary, so frameworks outside Scope depend on them
-// without inheriting Core.
 func isFoundationModule(dir string) bool {
 	return dir == "jsonschema" || dir == "httpguard"
 }
@@ -703,8 +677,6 @@ func allowedRepositoryDependency(source, target repositoryModule) bool {
 	if source.dir == "a2a" || source.dir == "mcp" {
 		return target.dir == "otel"
 	}
-	// The otel submodules isolate their target's dependency: each requires only
-	// its decorated capability and, for the shared telemetry helpers, otel itself.
 	if source.dir == "otel/agent" {
 		return target.dir == "otel" || target.dir == "agent"
 	}
@@ -894,7 +866,6 @@ func assertConformanceCall(t *testing.T, provider providerPackage, suite string)
 	}
 }
 
-// suiteRunCalled reports whether file calls Run on any import of suiteImport.
 func suiteRunCalled(t *testing.T, path string, file *ast.File, suiteImport string) bool {
 	t.Helper()
 	aliases := make(map[string]struct{})
@@ -983,8 +954,6 @@ func assertFamilySiblingBoundary(t *testing.T, root, family string, shared map[s
 				continue
 			}
 			target := firstPathSegment(strings.TrimPrefix(importPath, prefix))
-			// A family-level internal package is shared implementation, never a
-			// sibling provider. Its own imports are still checked in this walk.
 			if target == source || target == "internal" {
 				continue
 			}
@@ -1154,8 +1123,6 @@ func repositoryRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(filename), "..", ".."))
 }
 
-// A managed retriever delegates indexing and scoring to the remote service.
-// It may not manufacture a vector space or emulate a raw vector-store driver.
 func TestManagedRetrieverLeavesDoNotDependOnVectorEncodingOrStorage(t *testing.T) {
 	t.Parallel()
 	walkProductionGoFiles(t, filepath.Join(repositoryRoot(t), "retrievers"), func(path string, _ *token.FileSet, file *ast.File) {

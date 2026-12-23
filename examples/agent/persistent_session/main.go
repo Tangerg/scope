@@ -1,8 +1,8 @@
-// Command persistent_session continues a conversation in PostgreSQL. In the
-// examples module, set SCOPE_EXAMPLE_POSTGRES_DSN to an example database and
-// run go run ./agent/persistent_session desk "Use meters". Run it again with
-// the same conversation ID and a new message. Each invocation reads the
-// original first message from the database after committing the turn.
+// Command persistent_session continues a conversation in the PostgreSQL
+// database that SCOPE_EXAMPLE_POSTGRES_DSN names. Its arguments are the ID of
+// the conversation and the next message:
+//
+//	go run ./agent/persistent_session desk "Use meters"
 package main
 
 import (

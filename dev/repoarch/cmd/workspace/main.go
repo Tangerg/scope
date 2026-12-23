@@ -1,5 +1,6 @@
-// Command workspace reads the checked-in module graph for candidate archives
-// and releases. Run it with the repoarch module's Go dependencies.
+// Command workspace reads the modules of a workspace for the scripts.
+// release-plan prints them in the order of their release, and stage archives
+// them under one version in a directory that serves as a module proxy.
 package main
 
 import (

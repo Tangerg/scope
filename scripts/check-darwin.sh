@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Check the process, filesystem and shell contracts of the tools module on
-# macOS. Run it on a Mac before a release: hosted macOS runners can stay
-# unavailable for hours, so its workflow is separate from the CI that
-# scripts/release.sh requires.
+# Check the tools module on macOS. Run it before a release, because the CI that
+# scripts/release.sh requires has no macOS runner.
 set -euo pipefail
 
 [[ $(uname -s) == Darwin ]] || { echo "this check needs macOS" >&2; exit 2; }
