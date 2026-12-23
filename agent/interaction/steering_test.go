@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
@@ -65,6 +66,24 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 	completed := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: must((resultEnvelope{ModelResult: finalResponse("revised")}).settlement())})
 	if completed.Kind() != run.TransitionKindComplete {
 		t.Fatal("revised response did not complete")
+	}
+}
+
+func TestSteeringFollowsTheRefusalOfARejectedProposal(t *testing.T) {
+	definition := must(newDefinition(Config{Name: "test.steering", Description: "Answer a rejected proposal before steering."}))
+	for count := 1; count <= 8; count++ {
+		var input Input
+		for index := range count {
+			input.Messages = append(input.Messages, chat.NewUserMessage(chat.NewTextPart(strconv.Itoa(index))))
+		}
+		execution := must(definition.Start(must(run.EncodePayload(input))))
+		advance(t, execution, 1)
+		proposal := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: callResponse(requested("absent", "call"))}).settlement())}
+		advance(t, execution, 2, proposal, steer(t, "guidance"))
+		sent := sentRequest(t, execution, testTurn(2).EffectID(0)).Messages
+		if len(sent) != count+3 || sent[count].Role != chat.RoleAssistant || sent[count+1].Role != chat.RoleTool || sent[count+2].Text() != "guidance" {
+			t.Fatalf("%d messages: the request after a rejected proposal is %+v", count, sent[count:])
+		}
 	}
 }
 

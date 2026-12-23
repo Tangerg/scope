@@ -47,8 +47,7 @@ func (d *dispatcher[I, O]) call(ctx context.Context, request Request[I]) (run.Pa
 }
 
 func (d *dispatcher[I, O]) settleError(ctx context.Context, cause error) (run.Settlement, error) {
-	if stopped := context.Cause(ctx); errors.Is(stopped, run.ErrWriterStopped) &&
-		(errors.Is(cause, ctx.Err()) || errors.Is(cause, stopped)) {
+	if reportsWriterStop(ctx, cause) {
 		return run.Settlement{}, cause
 	}
 	switch kind := invocation.ClassifyFailure(cause); {
@@ -59,4 +58,9 @@ func (d *dispatcher[I, O]) settleError(ctx context.Context, cause error) (run.Se
 	default:
 		return run.Settlement{}, cause
 	}
+}
+
+func reportsWriterStop(ctx context.Context, cause error) bool {
+	stopped := context.Cause(ctx)
+	return errors.Is(stopped, run.ErrWriterStopped) && (errors.Is(cause, ctx.Err()) || errors.Is(cause, stopped))
 }

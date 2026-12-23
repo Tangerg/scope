@@ -47,7 +47,7 @@ type searchSpace struct {
 	variables   []variable
 	transitions []transition
 	goal        []assignment
-	changed     []planning.Condition
+	scratch     []planning.Condition
 }
 
 func newSearchSpace(ctx context.Context, problem planning.Problem) (searchSpace, bool, error) {
@@ -92,8 +92,7 @@ func (s *searchSpace) addEffect(effect planning.Condition) {
 	s.variables[index].effects[truthIndex(effect.Truth())] = effect
 }
 
-func (s *searchSpace) resolve(conditions iter.Seq[planning.Condition]) ([]assignment, bool) {
-	var assignments []assignment
+func (s *searchSpace) resolve(conditions iter.Seq[planning.Condition]) (assignments []assignment, satisfiable bool) {
 	for condition := range conditions {
 		index, changes := s.index[condition.Key()]
 		if !changes {
@@ -120,12 +119,12 @@ func (s *searchSpace) start() string {
 }
 
 func (s *searchSpace) world(state string) (planning.WorldState, error) {
-	s.changed = s.changed[:0]
+	s.scratch = s.scratch[:0]
 	for index := range s.variables {
 		variable := &s.variables[index]
 		if truth := state[index]; truth != variable.initial {
-			s.changed = append(s.changed, variable.effects[truth])
+			s.scratch = append(s.scratch, variable.effects[truth])
 		}
 	}
-	return s.initial.Apply(s.changed...)
+	return s.initial.Apply(s.scratch...)
 }

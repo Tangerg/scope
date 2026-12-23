@@ -171,8 +171,8 @@ func TestToolSetReadsDeclarationsThroughDecorators(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := set.manifest().entries["echo"]
-			if !entry.direct || (entry.concurrent != nil) != test.concurrent || entry.project == nil {
-				t.Fatalf("declarations lost: direct=%v concurrent=%v advertises=%v", entry.direct, entry.concurrent != nil, entry.project != nil)
+			if !entry.returnsDirectResult || (entry.concurrent != nil) != test.concurrent || entry.project == nil {
+				t.Fatalf("declarations lost: direct=%v concurrent=%v advertises=%v", entry.returnsDirectResult, entry.concurrent != nil, entry.project != nil)
 			}
 		})
 	}

@@ -56,7 +56,7 @@ func (t toolManifest) unavailable(name string) string {
 }
 
 func (t toolManifest) completesDirectly(name string) bool {
-	return t.entries[name].direct
+	return t.entries[name].returnsDirectResult
 }
 
 type toolNames map[string]bool
@@ -241,12 +241,12 @@ func (t toolManifest) concurrentBatchEnd(ctx context.Context, calls []proposedCa
 }
 
 type toolManifestEntry struct {
-	contract   tool.Contract
-	index      int
-	loading    chat.ToolLoading
-	project    func(tool.Output) (*chat.ToolDiscoveryResult, error)
-	direct     bool
-	concurrent func(tool.Invocation) (string, bool)
+	contract            tool.Contract
+	index               int
+	loading             chat.ToolLoading
+	project             func(tool.Output) (*chat.ToolDiscoveryResult, error)
+	returnsDirectResult bool
+	concurrent          func(tool.Invocation) (string, bool)
 }
 
 func (t toolManifestEntry) deferred() bool { return t.loading == chat.ToolLoadingDeferred }

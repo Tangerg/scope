@@ -26,8 +26,8 @@ func Compile[I, O any](build run.Build, config Config) (run.Program[I, O], error
 	if err != nil {
 		return zero, err
 	}
-	callbacks := slices.ContainsFunc(definition.stages, func(stage Stage) bool { return stage.callbacks })
-	if callbacks != (config.Revision != "") || !callbacks && config.Configuration != nil {
+	runsHostCode := slices.ContainsFunc(definition.stages, func(stage Stage) bool { return stage.runsHostCode })
+	if runsHostCode != (config.Revision != "") || !runsHostCode && config.Configuration != nil {
 		return zero, fmt.Errorf("%w: Revision must identify the configured stage callbacks", run.ErrInvalidProgram)
 	}
 	configuration := struct {

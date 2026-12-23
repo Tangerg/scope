@@ -58,19 +58,19 @@ type conditionWire struct {
 
 func (Condition) JSONSchemaModel() any { return conditionWire{} }
 
-func canonicalizeConditions(values []Condition) ([]Condition, error) {
-	for index, condition := range values {
+func canonicalizeConditions(owned []Condition) ([]Condition, error) {
+	for index, condition := range owned {
 		if !condition.Valid() {
 			return nil, fmt.Errorf("condition %d: %w", index, ErrInvalidCondition)
 		}
 	}
-	slices.SortFunc(values, func(left, right Condition) int {
+	slices.SortFunc(owned, func(left, right Condition) int {
 		return strings.Compare(left.key, right.key)
 	})
-	for index := 1; index < len(values); index++ {
-		if values[index-1].key == values[index].key {
-			return nil, fmt.Errorf("duplicate condition %q", values[index].key)
+	for index := 1; index < len(owned); index++ {
+		if owned[index-1].key == owned[index].key {
+			return nil, fmt.Errorf("duplicate condition %q", owned[index].key)
 		}
 	}
-	return values, nil
+	return owned, nil
 }

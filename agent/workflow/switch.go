@@ -40,9 +40,9 @@ func Switch[I any](config SwitchConfig[I]) (Stage, error) {
 	}
 	selector := config.Select
 	return Stage{
-		shape:     StageTopology{ID: config.ID, Kind: StageKindSwitch, InputSchema: input, OutputSchema: output},
-		children:  branches,
-		callbacks: true,
+		shape:        StageTopology{ID: config.ID, Kind: StageKindSwitch, InputSchema: input, OutputSchema: output},
+		children:     branches,
+		runsHostCode: true,
 		begin: func(encoded run.Payload) (cursor, error) {
 			value, err := encoded.Decode[I]()
 			if err != nil {

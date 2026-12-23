@@ -117,7 +117,7 @@ func (t ToolSet) configuration() toolConfiguration {
 	for name, entry := range manifest.entries {
 		configuration.Entries = append(configuration.Entries, toolConfigurationEntry{
 			Name: name, Contract: entry.contract.Definition(), Loading: entry.loading,
-			Direct: entry.direct, Concurrent: entry.concurrent != nil,
+			Direct: entry.returnsDirectResult, Concurrent: entry.concurrent != nil,
 			Advertises: entry.project != nil,
 		})
 	}
@@ -223,7 +223,7 @@ func (t *toolBindings) bind(offering ToolEntry) error {
 		return err
 	}
 	t.executables = append(t.executables, binding)
-	entry.direct, entry.concurrent, entry.project = direct, concurrent, discovery
+	entry.returnsDirectResult, entry.concurrent, entry.project = direct, concurrent, discovery
 	t.manifest.entries[publicName] = entry
 	if !entry.deferred() {
 		t.manifest.initial = append(t.manifest.initial, t.manifest.modelDefinition(publicName))

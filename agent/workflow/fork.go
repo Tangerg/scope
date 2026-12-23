@@ -50,18 +50,18 @@ func Fork[I, B, O any](config ForkConfig[I, B, O]) (Stage, error) {
 	if err != nil {
 		return Stage{}, fmt.Errorf("%w: fork %q: %w", ErrInvalidStage, config.ID, err)
 	}
-	reduce, parallel := config.Reduce, config.MaxConcurrency
+	reduce, maxConcurrency := config.Reduce, config.MaxConcurrency
 	return Stage{
-		shape:        StageTopology{ID: config.ID, Kind: StageKindFork, InputSchema: input, OutputSchema: output, MaxConcurrency: parallel},
+		shape:        StageTopology{ID: config.ID, Kind: StageKindFork, InputSchema: input, OutputSchema: output, MaxConcurrency: maxConcurrency},
 		children:     branches,
-		callbacks:    true,
+		runsHostCode: true,
 		retainsInput: true,
 		open: func(_ cursor, encoded run.Payload) (batch, error) {
 			members := make([]member, len(branches))
 			for index := range branches {
 				members[index] = member{id: branches[index].ID, child: &branches[index].Child, input: encoded}
 			}
-			return batch{members: members, parallel: int(parallel), finish: func(ctx context.Context, outputs []run.Payload) (outcome, error) {
+			return batch{members: members, maxConcurrency: int(maxConcurrency), finish: func(ctx context.Context, outputs []run.Payload) (outcome, error) {
 				value, err := encoded.Decode[I]()
 				if err != nil {
 					return outcome{}, err

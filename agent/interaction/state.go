@@ -70,9 +70,9 @@ type artifactRecord struct {
 	Output            run.Payload `json:"output"`
 }
 
-func (a artifactRecord) validate(definition *definition, modelCallCount uint64) error {
+func (a artifactRecord) validate(definition *definition, settledModelCalls uint64) error {
 	delegate, found := definition.delegate(a.DelegateName)
-	if a.ModelCallSequence == 0 || a.ModelCallSequence > modelCallCount || a.ToolCallID == "" || !found {
+	if a.ModelCallSequence == 0 || a.ModelCallSequence > settledModelCalls || a.ToolCallID == "" || !found {
 		return errors.New("invalid identity")
 	}
 	if _, err := delegate.child.Program.Descriptor().AdmitOutput(a.Output); err != nil {
@@ -160,6 +160,13 @@ func (e *executionState) applyPendingSteer() []run.SignalID {
 	return applied.SignalIDs
 }
 
+func (e executionState) settledModelCalls() uint64 {
+	if e.ModelCallCount == 0 || e.Preparation != nil {
+		return e.ModelCallCount
+	}
+	return e.ModelCallCount - 1
+}
+
 func (e executionState) validateArtifacts(ctx context.Context, definition *definition) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -172,15 +179,12 @@ func (e executionState) validateArtifacts(ctx context.Context, definition *defin
 		toolCallID        string
 	}
 	seen := make(map[artifactIdentity]struct{}, len(e.ArtifactRecords))
-	latest := e.ModelCallCount
-	if latest > 0 && e.Preparation == nil {
-		latest--
-	}
+	settled := e.settledModelCalls()
 	for index, artifact := range e.ArtifactRecords {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := artifact.validate(definition, latest); err != nil {
+		if err := artifact.validate(definition, settled); err != nil {
 			return fmt.Errorf("%w: artifact %d %w", ErrInvalidExecutionState, index, err)
 		}
 		if index > 0 && !artifact.follows(e.ArtifactRecords[index-1]) {

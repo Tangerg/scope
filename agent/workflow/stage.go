@@ -40,7 +40,7 @@ func (s StageKind) String() string { return enum.String(s) }
 type Stage struct {
 	shape        StageTopology
 	children     []Branch
-	callbacks    bool
+	runsHostCode bool
 	retainsInput bool
 	begin        func(input run.Payload) (cursor, error)
 	open         func(at cursor, input run.Payload) (batch, error)
@@ -52,9 +52,9 @@ type cursor struct {
 }
 
 type batch struct {
-	members  []member
-	parallel int
-	finish   func(ctx context.Context, outputs []run.Payload) (outcome, error)
+	members        []member
+	maxConcurrency int
+	finish         func(ctx context.Context, outputs []run.Payload) (outcome, error)
 }
 
 type member struct {
@@ -64,13 +64,13 @@ type member struct {
 }
 
 type outcome struct {
-	value run.Payload
-	again *cursor
+	value    run.Payload
+	repeatAt *cursor
 }
 
 func lone(child member, finish func(run.Payload) (outcome, error)) batch {
 	return batch{
-		members: []member{child}, parallel: 1,
+		members: []member{child}, maxConcurrency: 1,
 		finish: func(_ context.Context, outputs []run.Payload) (outcome, error) { return finish(outputs[0]) },
 	}
 }
@@ -118,8 +118,8 @@ func Transform[I, O any](id string, transform TransformFunc[I, O]) (Stage, error
 		return Stage{}, fmt.Errorf("%w: transform %q schemas: %w", ErrInvalidStage, id, err)
 	}
 	return Stage{
-		shape:     StageTopology{ID: id, Kind: StageKindTransform, InputSchema: input, OutputSchema: output},
-		callbacks: true,
+		shape:        StageTopology{ID: id, Kind: StageKindTransform, InputSchema: input, OutputSchema: output},
+		runsHostCode: true,
 		open: func(_ cursor, encoded run.Payload) (batch, error) {
 			return batch{finish: func(context.Context, []run.Payload) (outcome, error) {
 				value, err := encoded.Decode[I]()

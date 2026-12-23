@@ -64,7 +64,7 @@ func Map[I, O any](config MapConfig[I, O]) (Stage, error) {
 			for index, value := range items {
 				members[index] = member{id: strconv.Itoa(index), child: &child, input: value}
 			}
-			return batch{members: members, parallel: int(config.MaxConcurrency), finish: joinItems}, nil
+			return batch{members: members, maxConcurrency: int(config.MaxConcurrency), finish: joinItems}, nil
 		},
 	}, nil
 }

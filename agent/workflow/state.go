@@ -35,7 +35,7 @@ func (e *executionState) settle(position int) {
 }
 
 func (e *executionState) refillable() bool {
-	return !e.failed && e.Children.Open() < e.batch.parallel && e.Children.Len() < len(e.batch.members)
+	return !e.failed && e.Children.Open() < e.batch.maxConcurrency && e.Children.Len() < len(e.batch.members)
 }
 
 func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
@@ -77,8 +77,8 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 			return fmt.Errorf("%w: child output: %w", ErrInvalidExecutionState, err)
 		}
 	}
-	if open := e.Children.Open(); open == 0 || open > e.batch.parallel || e.refillable() {
-		return fmt.Errorf("%w: %d open children of a batch that runs %d", ErrInvalidExecutionState, open, e.batch.parallel)
+	if open := e.Children.Open(); open == 0 || open > e.batch.maxConcurrency || e.refillable() {
+		return fmt.Errorf("%w: %d open children of a batch that runs %d", ErrInvalidExecutionState, open, e.batch.maxConcurrency)
 	}
 	return nil
 }

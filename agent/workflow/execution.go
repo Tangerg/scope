@@ -56,8 +56,8 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 			return run.Transition{}, err
 		}
 		switch {
-		case result.again != nil:
-			err = e.visit(*result.again, result.value)
+		case result.repeatAt != nil:
+			err = e.visit(*result.repeatAt, result.value)
 		case uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)):
 			return run.Complete(turn.Messages.Len(), result.value)
 		default:

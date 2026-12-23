@@ -54,10 +54,10 @@ func Loop[T any](config LoopConfig[T]) (Stage, error) {
 		return Stage{}, fmt.Errorf("%w: loop %q body must have an exact T-to-T contract", ErrInvalidStage, config.ID)
 	}
 	return Stage{
-		shape:     StageTopology{ID: config.ID, Kind: StageKindLoop, InputSchema: schema, OutputSchema: result, MaxIterations: &limit},
-		children:  []Branch{{Child: body}},
-		callbacks: true,
-		begin:     func(run.Payload) (cursor, error) { return cursor{Iteration: 1}, nil },
+		shape:        StageTopology{ID: config.ID, Kind: StageKindLoop, InputSchema: schema, OutputSchema: result, MaxIterations: &limit},
+		children:     []Branch{{Child: body}},
+		runsHostCode: true,
+		begin:        func(run.Payload) (cursor, error) { return cursor{Iteration: 1}, nil },
 		open: func(at cursor, input run.Payload) (batch, error) {
 			if at.Branch != "" || at.Iteration == 0 || !limit.Allows(at.Iteration) {
 				return batch{}, fmt.Errorf("%w: iteration %d is not one the loop runs", ErrInvalidExecutionState, at.Iteration)
@@ -73,7 +73,7 @@ func Loop[T any](config LoopConfig[T]) (Stage, error) {
 					return outcome{}, fmt.Errorf("predicate: %w", err)
 				}
 				if !satisfied && limit.Allows(at.Iteration, 1) {
-					return outcome{value: output, again: &cursor{Iteration: at.Iteration + 1}}, nil
+					return outcome{value: output, repeatAt: &cursor{Iteration: at.Iteration + 1}}, nil
 				}
 				return conclude(result, LoopResult[T]{Value: value, Iterations: at.Iteration, Satisfied: satisfied})
 			}), nil
