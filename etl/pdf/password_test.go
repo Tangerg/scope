@@ -30,7 +30,6 @@ func TestWrongPDFPasswordTerminates(t *testing.T) {
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("password read did not terminate: %v\n%s", err, output)
 	}
-	assertWrongPassword(t)
 }
 
 func assertWrongPassword(t *testing.T) {

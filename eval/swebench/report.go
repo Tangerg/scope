@@ -16,6 +16,8 @@ const (
 	gradeEvidenceKey         = "grade"
 )
 
+// Status separates an official quality outcome from absent predictions and
+// harness failures.
 type Status string
 
 const (

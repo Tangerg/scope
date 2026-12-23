@@ -53,10 +53,10 @@ func absorb(owner, member *reflection.Schema) ([]*reflection.Schema, bool) {
 	merged, rest := *owner, *member
 	remaining := rest.AllOf
 	rest.AllOf = nil
-	tighterCount(&merged.MinLength, &rest.MinLength, 1)
-	tighterCount(&merged.MaxLength, &rest.MaxLength, -1)
-	tighterCount(&merged.MinItems, &rest.MinItems, 1)
-	tighterCount(&merged.MaxItems, &rest.MaxItems, -1)
+	tighterCount(&merged.MinLength, &rest.MinLength, keepLarger)
+	tighterCount(&merged.MaxLength, &rest.MaxLength, keepSmaller)
+	tighterCount(&merged.MinItems, &rest.MinItems, keepLarger)
+	tighterCount(&merged.MaxItems, &rest.MaxItems, keepSmaller)
 	absorbed := same(&merged.Type, &rest.Type) &&
 		same(&merged.Format, &rest.Format) &&
 		same(&merged.Pattern, &rest.Pattern) &&
@@ -65,10 +65,10 @@ func absorb(owner, member *reflection.Schema) ([]*reflection.Schema, bool) {
 		same(&merged.ContentMediaType, &rest.ContentMediaType) &&
 		same(&merged.UniqueItems, &rest.UniqueItems) &&
 		sameValues(&merged.Enum, &rest.Enum) &&
-		tighterNumber(&merged.Minimum, &rest.Minimum, 1) &&
-		tighterNumber(&merged.ExclusiveMinimum, &rest.ExclusiveMinimum, 1) &&
-		tighterNumber(&merged.Maximum, &rest.Maximum, -1) &&
-		tighterNumber(&merged.ExclusiveMaximum, &rest.ExclusiveMaximum, -1) &&
+		tighterNumber(&merged.Minimum, &rest.Minimum, keepLarger) &&
+		tighterNumber(&merged.ExclusiveMinimum, &rest.ExclusiveMinimum, keepLarger) &&
+		tighterNumber(&merged.Maximum, &rest.Maximum, keepSmaller) &&
+		tighterNumber(&merged.ExclusiveMaximum, &rest.ExclusiveMaximum, keepSmaller) &&
 		reflect.ValueOf(rest).IsZero()
 	if !absorbed {
 		return nil, false
@@ -101,6 +101,11 @@ func sameValues(into, from *[]any) bool {
 	*from = nil
 	return true
 }
+
+const (
+	keepSmaller = -1
+	keepLarger  = 1
+)
 
 func tighterNumber(into, from *json.Number, keep int) bool {
 	if *from == "" {
