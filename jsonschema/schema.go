@@ -190,11 +190,14 @@ func (d *documentIndex) publish(doc *document) {
 //
 // A type describes itself through [Modeler], [Enumerator], [Patterned], and
 // [Constrained]. For calls their methods on the zero value, so they need value
-// receivers. A type with its own JSON encoding needs a Modeler, and a type that
-// has only a text encoding is a string.
+// receivers. A type with its own JSON encoding needs a Modeler, except
+// [time.Time], [net.IP], [json.RawMessage], [json.Number], [Schema], and a string
+// type that is an Enumerator or Patterned. A type that has only a text encoding
+// is a string.
 //
 // For refuses
 //
+//   - a [time.Duration], which encoding/json/v2 does not encode,
 //   - a field with the format option, and one with the string option unless its
 //     type has a Modeler and its own encoding,
 //   - an embedded map, and an embedded struct that has its own encoding or
