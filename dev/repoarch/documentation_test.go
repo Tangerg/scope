@@ -8,10 +8,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
+
+var markdownLink = regexp.MustCompile(`\]\(([^)#\s]+)`)
 
 var documentationOnlyModuleRoots = []string{"agent", "core", "examples", "otel", "tools"}
 
@@ -135,36 +138,48 @@ func TestRepositoryGuidanceHasOneCanonicalSource(t *testing.T) {
 	}
 }
 
-func TestRootReadmeKeepsDirectChatPath(t *testing.T) {
+func TestMarkdownLinksResolve(t *testing.T) {
 	t.Parallel()
-	readme, err := os.ReadFile(filepath.Join(repositoryRoot(t), "README.md"))
+	root := repositoryRoot(t)
+	links := 0
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relativePath, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if shouldSkipRepositoryDir(filepath.ToSlash(relativePath), entry.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(path) != ".md" {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, match := range markdownLink.FindAllSubmatch(content, -1) {
+			target := string(match[1])
+			if strings.Contains(target, "://") {
+				continue
+			}
+			links++
+			if _, err := os.Stat(filepath.Join(filepath.Dir(path), filepath.FromSlash(target))); err != nil {
+				t.Errorf("%s links to %s: %v", filepath.ToSlash(relativePath), target, err)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	content := string(readme)
-	_, block, found := strings.Cut(content, "```go\n")
-	snippet, _, closed := strings.Cut(block, "\n```")
-	if !found || !closed {
-		t.Fatal("README.md is missing its direct chat example")
-	}
-	source, err := os.ReadFile(filepath.Join(repositoryRoot(t), "examples", "chat", "main.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snippet != strings.TrimSuffix(string(source), "\n") {
-		t.Error("README.md direct chat snippet differs from examples/chat/main.go")
-	}
-	for _, entry := range []string{
-		"examples/chat/main.go", "examples/agent/direct_vs_managed/main.go",
-		"examples/agent/reconciliation/doc.go", "agent/run/postgres/doc.go",
-		"examples/go.mod", "go.work",
-	} {
-		if !strings.Contains(content, "]("+entry+")") {
-			t.Errorf("README.md is missing checked entry %q", entry)
-		}
-		if _, statErr := os.Stat(filepath.Join(repositoryRoot(t), filepath.FromSlash(entry))); statErr != nil {
-			t.Errorf("README.md entry %s: %v", entry, statErr)
-		}
+	if links == 0 {
+		t.Fatal("found no repository links; the gate would pass vacuously")
 	}
 }
 

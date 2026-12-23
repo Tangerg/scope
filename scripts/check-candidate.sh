@@ -3,6 +3,10 @@
 # peers as ordinary module downloads of the current, unpublished sources. This
 # is the graph a release publishes. No tags, replacements, GitHub writes or
 # edits to the checkout are needed.
+#
+# Usage:
+#   scripts/check-candidate.sh               # every module
+#   scripts/check-candidate.sh examples rag  # several workspace modules
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 tmp_root=${TMPDIR:-/tmp}

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Run the integration tests of the PostgreSQL run and session stores, including
+# their process-crash checks, against a disposable database. Requires Docker.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

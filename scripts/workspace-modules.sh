@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Print the directory of every workspace module, one per line.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
