@@ -88,7 +88,6 @@ func New(ctx context.Context, encoding Encoding) (Tokenizer, error) {
 	if err != nil {
 		return Tokenizer{}, fmt.Errorf("tiktoken: initialize %q: %w", encoding, err)
 	}
-	native.SetErrorMode(tiktokenlib.ErrorModeNone)
 	if err := ctx.Err(); err != nil {
 		return Tokenizer{}, err
 	}
