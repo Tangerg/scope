@@ -54,7 +54,9 @@ func ProjectHistory(log run.Log, interactions ...run.ProgramRef) (*HistoryProjec
 // Conversation returns the messages process added to its Input, in the order
 // its history commits them: responses, tool results, corrections and steering.
 // It is what happened rather than what a model call was sent, so context
-// policies and preparations leave it alone. A call without a result is
+// policies and preparations leave it alone. The Step that consumes a steer adds
+// its messages, even when no model call follows; a steer the process never
+// consumed is not part of the conversation. A call without a result is
 // answered by an error that says whether it started, so the messages complete
 // every exchange at any point of the history, however the process ended.
 func (h *HistoryProjection) Conversation(process run.ProcessID) []chat.Message {
@@ -197,50 +199,44 @@ func (h *historyFold) started(id run.ProcessID, program run.ProgramRef, input ru
 }
 
 func (h *historyFold) stepped(record run.Stepped, consumed run.Inbox) error {
-	process := h.processes[record.Process]
-	if process != nil {
-		for signal := range consumed.Signals() {
-			messages, err := steerMessages(signal)
-			if err != nil {
-				return err
-			}
-			process.steers = append(process.steers, messages...)
-		}
-	}
 	for intent := range record.Intents() {
-		spec, start := intent.Effect.ChildStart()
-		if start {
+		if spec, start := intent.Effect.ChildStart(); start {
 			h.starts[intent.ID] = spec.Input
 		}
-		if process == nil {
-			continue
-		}
-		var err error
-		if start {
-			err = h.claim(process.round, intent.ID, nil, func(proposed ToolCallIntent) bool {
-				key, keyErr := DelegateChildKey(proposed.ModelCallSequence, proposed.Call)
-				return keyErr == nil && key == spec.Key
-			})
-		} else {
-			err = h.dispatched(process, intent)
-		}
-		if err != nil {
+	}
+	process := h.processes[record.Process]
+	if process == nil {
+		return nil
+	}
+	steers, _, err := readSteers(consumed)
+	if err != nil {
+		return err
+	}
+	for intent := range record.Intents() {
+		if err := h.declared(process, intent, steers); err != nil {
 			return fmt.Errorf("effect %s: %w", intent.ID, err)
 		}
 	}
+	process.conversation.add(steers...)
 	return nil
 }
 
-func (h *historyFold) dispatched(process *recordedProcess, intent run.EffectIntent) error {
+func (h *historyFold) declared(process *recordedProcess, intent run.EffectIntent, steers []chat.Message) error {
+	if spec, start := intent.Effect.ChildStart(); start {
+		return h.claim(process.round, intent.ID, nil, func(proposed ToolCallIntent) bool {
+			key, err := DelegateChildKey(proposed.ModelCallSequence, proposed.Call)
+			return err == nil && key == spec.Key
+		})
+	}
 	envelope, err := decodeEffect(intent.Effect.Payload())
 	if err != nil {
 		return err
 	}
 	switch {
 	case envelope.Preparation != nil:
-		return process.prepare(intent.ID, *envelope.Preparation)
+		return process.prepare(intent.ID, *envelope.Preparation, steers)
 	case envelope.ModelCall != nil:
-		call, callErr := process.call(intent.ID, *envelope.ModelCall)
+		call, callErr := process.call(intent.ID, *envelope.ModelCall, steers)
 		if callErr != nil {
 			return callErr
 		}
@@ -368,14 +364,13 @@ type recordedProcess struct {
 	messages     []chat.Message
 	offering     *offering
 	sequence     uint64
-	steers       []chat.Message
 	calling      *recordedModelCall
 	round        *RoundResults
 	preparing    run.EffectID
 	prepared     *PreparedContext
 }
 
-func (r *recordedProcess) advance(sequence uint64, change contextChange, accepted *PreparedContext) error {
+func (r *recordedProcess) advance(sequence uint64, change contextChange, steers []chat.Message, accepted *PreparedContext) error {
 	base, correction := r.messages, change.Correction
 	if round := r.round; round != nil {
 		if correction != "" && !round.started() {
@@ -387,12 +382,12 @@ func (r *recordedProcess) advance(sequence uint64, change contextChange, accepte
 		}
 		base = append(base, round.toolMessage())
 	}
-	added := r.steers
 	if correction != "" {
-		added = slices.Insert(added, 0, correctionMessage(correction))
+		message := correctionMessage(correction)
+		r.conversation.add(message)
+		base = append(base, message)
 	}
-	r.conversation.add(added...)
-	base = append(base, added...)
+	base = append(base, steers...)
 	if accepted != nil && accepted.Messages != nil {
 		base = accepted.Messages
 	}
@@ -410,8 +405,8 @@ func (r *recordedProcess) advance(sequence uint64, change contextChange, accepte
 	return nil
 }
 
-func (r *recordedProcess) prepare(effect run.EffectID, dispatch preparationDispatch) error {
-	err := r.advance(dispatch.Sequence, dispatch.Context, nil)
+func (r *recordedProcess) prepare(effect run.EffectID, dispatch preparationDispatch, steers []chat.Message) error {
+	err := r.advance(dispatch.Sequence, dispatch.Context, steers, nil)
 	r.preparing = effect
 	return err
 }
@@ -425,15 +420,15 @@ func (r *recordedProcess) accept(record preparedRecord) error {
 	return nil
 }
 
-func (r *recordedProcess) call(effect run.EffectID, dispatch modelDispatch) (*recordedModelCall, error) {
+func (r *recordedProcess) call(effect run.EffectID, dispatch modelDispatch, steers []chat.Message) (*recordedModelCall, error) {
 	var accepted *PreparedContext
 	if dispatch.PreparedBy.Valid() {
 		accepted = r.prepared
-		if accepted == nil || dispatch.PreparedBy != r.preparing.Position() || dispatch.Sequence != r.sequence || len(r.steers) != 0 {
+		if accepted == nil || dispatch.PreparedBy != r.preparing.Position() || dispatch.Sequence != r.sequence || len(steers) != 0 {
 			return nil, fmt.Errorf("%w: model call does not consume its preparation", ErrInvalidProtocol)
 		}
 	}
-	if err := r.advance(dispatch.Sequence, dispatch.Context, accepted); err != nil {
+	if err := r.advance(dispatch.Sequence, dispatch.Context, steers, accepted); err != nil {
 		return nil, err
 	}
 	sent := r.offering.request(r.messages)

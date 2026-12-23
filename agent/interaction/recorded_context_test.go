@@ -203,7 +203,7 @@ func TestAContextChangeMustFitTheConversationItFollows(t *testing.T) {
 		}
 	}
 	process := recordedProcess{messages: base}
-	if err := process.advance(1, contextChange{messageChange: messageChange{Keep: 1}}, nil); !errors.Is(err, ErrInvalidProtocol) {
+	if err := process.advance(1, contextChange{messageChange: messageChange{Keep: 1}}, nil, nil); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("a first dispatch without an offering: %v", err)
 	}
 }

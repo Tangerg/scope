@@ -116,15 +116,11 @@ func (e *executionState) correct(correction string, message chat.Message) {
 }
 
 func (e *executionState) steer(inbox run.Inbox) ([]run.SignalID, error) {
-	var ids []run.SignalID
-	for signal := range inbox.Signals() {
-		messages, err := steerMessages(signal)
-		if err != nil {
-			return nil, err
-		}
-		e.append(messages...)
-		ids = append(ids, signal.ID())
+	messages, ids, err := readSteers(inbox)
+	if err != nil {
+		return nil, err
 	}
+	e.append(messages...)
 	return ids, nil
 }
 

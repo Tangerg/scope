@@ -29,6 +29,17 @@ func steered(turn run.Turn) bool {
 	return false
 }
 
+func readSteers(inbox run.Inbox) (messages []chat.Message, ids []run.SignalID, err error) {
+	for signal := range inbox.Signals() {
+		added, err := steerMessages(signal)
+		if err != nil {
+			return nil, nil, err
+		}
+		messages, ids = append(messages, added...), append(ids, signal.ID())
+	}
+	return messages, ids, nil
+}
+
 func steerMessages(signal run.Signal) ([]chat.Message, error) {
 	envelope, err := signal.Payload().Decode[steerSignal]()
 	if err != nil {
@@ -41,7 +52,9 @@ func steerMessages(signal run.Signal) ([]chat.Message, error) {
 // NewSteerSignal wraps user messages as an unaddressed Signal. It never cancels
 // work in flight: it stays in the [run.Inbox], deduplicated and ordered, until the
 // next model request consumes it, however many Tool calls or input waits settle
-// first. A resumed Process therefore sees the same guidance.
+// first. A resumed Process therefore sees the same guidance. A Process that ends
+// first never consumes it, so accepting a steer does not promise that it is read:
+// [run.Transition.ConsumedSignals] in the history names the ones that were.
 func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, error) {
 	if !id.Valid() {
 		return run.Signal{}, fmt.Errorf("%w: SignalID is required", ErrInvalidSteer)

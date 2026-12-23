@@ -206,17 +206,32 @@ func TestTheNextTurnReadsEverythingTheLastOneDid(t *testing.T) {
 	stop := func(ctx context.Context, turn *run.Handle[interaction.Output]) error {
 		return turn.Cancel(ctx, run.Cancellation{Target: turn.ID(), Reason: "stopped by the user"})
 	}
+	refuseToAnswerASteer := func(request *chat.Request) ([]chat.Message, error) {
+		if request.Messages[len(request.Messages)-1].Text() == "and remember this" {
+			return nil, errors.New("the context does not fit")
+		}
+		return request.Messages, nil
+	}
 	for _, row := range []struct {
 		name          string
 		whileToolRuns func(context.Context, *run.Handle[interaction.Output]) error
+		policy        interaction.ContextPolicy
 		replies       []*chat.Response
 		ended         run.Status
 		want          []string
 	}{
-		{"steered and corrected", steer, []*chat.Response{callResponse("mail"), callResponse("unknown"), finalResponse("sent")}, run.StatusCompleted, []string{
+		{"steered and corrected", steer, nil, []*chat.Response{callResponse("mail"), callResponse("unknown"), finalResponse("sent")}, run.StatusCompleted, []string{
 			"user mail the report", "call mail", "mail returned mailed", "user and remember this", "call unknown", "unknown failed", "assistant sent", "user go on",
 		}},
-		{"stopped", stop, []*chat.Response{callResponse("mail")}, run.StatusCanceled, []string{
+		{"steered and refused by the context policy", steer, refuseToAnswerASteer, []*chat.Response{callResponse("mail")}, run.StatusFailed, []string{
+			"user mail the report", "call mail", "mail returned mailed", "user and remember this", "user go on",
+		}},
+		{"stopped", stop, nil, []*chat.Response{callResponse("mail")}, run.StatusCanceled, []string{
+			"user mail the report", "call mail", "mail returned mailed", "user go on",
+		}},
+		{"stopped before it read the steer", func(ctx context.Context, turn *run.Handle[interaction.Output]) error {
+			return errors.Join(steer(ctx, turn), stop(ctx, turn))
+		}, nil, []*chat.Response{callResponse("mail")}, run.StatusCanceled, []string{
 			"user mail the report", "call mail", "mail returned mailed", "user go on",
 		}},
 	} {
@@ -231,14 +246,23 @@ func TestTheNextTurnReadsEverythingTheLastOneDid(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: mail}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := interaction.Config{Tools: tools, ContextPolicy: row.policy}
+			if row.policy != nil {
+				config.Revision = "fixture"
+			}
 			replies := append(row.replies, finalResponse("noted"))
 			var read []chat.Message
-			runner, runtime, err := newRunner(ctx, new(inmemory.Store), run.NewMemoryStore(), chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+			config.Model = interaction.CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 				read = request.Messages
 				reply := replies[0]
 				replies = replies[1:]
 				return reply, nil
-			}), interaction.ToolEntry{Tool: mail})
+			}))
+			runner, runtime, err := compileRunner(ctx, new(inmemory.Store), run.NewMemoryStore(), config)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -396,15 +420,12 @@ func TestTurnsWithTheSameJoinedIdentityRunSeparately(t *testing.T) {
 	}
 }
 
-func newRunner(ctx context.Context, store session.TurnStore, logs run.Store, model chat.Model, entries ...interaction.ToolEntry) (*managed.Runner, *run.Runtime, error) {
-	config := interaction.Config{Name: "conversation", Description: "Answer one conversation turn.", Model: interaction.CallModel(model)}
-	if len(entries) != 0 {
-		tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: entries})
-		if err != nil {
-			return nil, nil, err
-		}
-		config.Tools = tools
-	}
+func newRunner(ctx context.Context, store session.TurnStore, logs run.Store, model chat.Model) (*managed.Runner, *run.Runtime, error) {
+	return compileRunner(ctx, store, logs, interaction.Config{Model: interaction.CallModel(model)})
+}
+
+func compileRunner(ctx context.Context, store session.TurnStore, logs run.Store, config interaction.Config) (*managed.Runner, *run.Runtime, error) {
+	config.Name, config.Description = "conversation", "Answer one conversation turn."
 	runtime, err := run.New(ctx, run.Config{Build: "session-fixture", Store: logs})
 	if err != nil {
 		return nil, nil, err
