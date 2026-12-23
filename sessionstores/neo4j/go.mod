@@ -3,14 +3,14 @@ module github.com/Tangerg/scope/sessionstores/neo4j
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.83.0
-	github.com/Tangerg/scope/session v0.83.0
+	github.com/Tangerg/scope/core v0.84.0
+	github.com/Tangerg/scope/session v0.84.0
 	github.com/neo4j/neo4j-go-driver/v6 v6.4.0
 	github.com/samber/lo v1.53.0
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.83.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.84.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
