@@ -24,7 +24,7 @@ func optionalCount(field respjson.Field) (*int64, error) {
 }
 
 func mapUsage(u openaisdk.CompletionUsage) (*corechat.Usage, error) {
-	return projectUsage(u.JSON.PromptTokens, u.JSON.CompletionTokens, u.CompletionTokensDetails.JSON.ReasoningTokens, u.PromptTokensDetails.JSON.CachedTokens, respjson.Field{})
+	return projectUsage(u.JSON.PromptTokens, u.JSON.CompletionTokens, u.CompletionTokensDetails.JSON.ReasoningTokens, u.PromptTokensDetails.JSON.CachedTokens, u.PromptTokensDetails.JSON.CacheWriteTokens)
 }
 
 func responsesUsage(u responses.ResponseUsage) (*corechat.Usage, error) {

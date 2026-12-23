@@ -3,6 +3,8 @@ package openai
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -30,31 +32,42 @@ func TestCompletionUsageRequiresReportedTotals(t *testing.T) {
 	}
 }
 
-func TestResponsesUsagePreservesReportedZeroDetails(t *testing.T) {
-	for _, test := range []struct {
-		details string
-		known   bool
-		tokens  int64
+func TestUsageKeepsEveryReportedDetail(t *testing.T) {
+	for _, protocol := range []struct {
+		name, input, output string
+		project             func([]byte) (*chat.Usage, error)
 	}{
-		{"", false, 0},
-		{`,"input_tokens_details":{},"output_tokens_details":{}`, false, 0},
-		{`,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens_details":{"reasoning_tokens":0}`, true, 0},
-		{`,"input_tokens_details":{"cached_tokens":2,"cache_write_tokens":2},"output_tokens_details":{"reasoning_tokens":2}`, true, 2},
+		{"chat completions", "prompt", "completion", func(wire []byte) (*chat.Usage, error) {
+			var usage openaisdk.CompletionUsage
+			if err := jsonv2.Unmarshal(wire, &usage); err != nil {
+				return nil, err
+			}
+			return mapUsage(usage)
+		}},
+		{"responses", "input", "output", func(wire []byte) (*chat.Usage, error) {
+			var usage responses.ResponseUsage
+			if err := jsonv2.Unmarshal(wire, &usage); err != nil {
+				return nil, err
+			}
+			return responsesUsage(usage)
+		}},
 	} {
-		var usage responses.ResponseUsage
-		if err := jsonv2.Unmarshal([]byte(`{"input_tokens":3,"output_tokens":4`+test.details+`}`), &usage); err != nil {
-			t.Fatal(err)
-		}
-		actual, err := responsesUsage(usage)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if actual == nil {
-			t.Fatal("reported usage is unknown")
-		}
-		for name, value := range map[string]*int64{"reasoning": actual.ReasoningTokens, "cache_read": actual.CacheReadInputTokens, "cache_write": actual.CacheWriteInputTokens} {
-			if (value != nil) != test.known || value != nil && *value != test.tokens {
-				t.Fatalf("%s = %v for %s", name, value, test.details)
+		for _, test := range []struct {
+			inputDetails, outputDetails string
+			read, write, reasoning      *int64
+		}{
+			{`{}`, `{}`, nil, nil, nil},
+			{`{"cached_tokens":0,"cache_write_tokens":0}`, `{"reasoning_tokens":0}`, new(int64(0)), new(int64(0)), new(int64(0))},
+			{`{"cached_tokens":5,"cache_write_tokens":3}`, `{"reasoning_tokens":2}`, new(int64(5)), new(int64(3)), new(int64(2))},
+		} {
+			wire := fmt.Sprintf(`{"%[1]s_tokens":9,"%[2]s_tokens":4,"%[1]s_tokens_details":%[3]s,"%[2]s_tokens_details":%[4]s}`, protocol.input, protocol.output, test.inputDetails, test.outputDetails)
+			got, err := protocol.project([]byte(wire))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := chat.Usage{InputTokens: 9, OutputTokens: 4, CacheReadInputTokens: test.read, CacheWriteInputTokens: test.write, ReasoningTokens: test.reasoning}
+			if !reflect.DeepEqual(got, &want) {
+				t.Errorf("%s: %s = %+v, want %+v", protocol.name, wire, got, want)
 			}
 		}
 	}
