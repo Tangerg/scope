@@ -64,6 +64,7 @@ type protocolFixture struct {
 	queries                    []int
 	writes, deleted            int
 	beforeDelete, beforeSearch func()
+	beforeRead                 func()
 	searchReply                any
 	ackOverride                *int64
 	scans, payloads            int
@@ -145,6 +146,10 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			}
 			command.(*goredis.Cmd).SetVal(size)
 		case readMeasuredMetadata:
+			if p.beforeRead != nil {
+				p.beforeRead()
+				p.beforeRead = nil
+			}
 			value := p.rows[key][args[4].(string)]
 			if int64(len(value)) != args[5].(int64) {
 				command.(*goredis.Cmd).SetVal(int64(-1))
@@ -471,6 +476,18 @@ func TestConditionalDeleteReportsChangedMetadata(t *testing.T) {
 	}
 	if err = store.DeleteMatching(t.Context(), filter.EQ("value", "y"), fixtureBudget()); err != nil || fixture.deleted != 1 {
 		t.Fatalf("current deletion=%v, deleted=%d", err, fixture.deleted)
+	}
+}
+
+func TestScanRefusesMetadataThatChangesBeforeItIsRead(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	store := fixture.store(32)
+	if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "one", Text: "text"}})); err != nil {
+		t.Fatal(err)
+	}
+	fixture.beforeRead = func() { fixture.rows[fixturePrefix+"one"][metadataField] = `{"value":"longer"}` }
+	if err := store.DeleteMatching(t.Context(), filter.IsNull("absent"), fixtureBudget()); err == nil || fixture.deleted != 0 {
+		t.Fatalf("error = %v, deleted = %d; want the changed record refused", err, fixture.deleted)
 	}
 }
 

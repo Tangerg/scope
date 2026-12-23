@@ -76,6 +76,28 @@ func TestBoundRetrievalUsesOneNativeRequestAndKeepsSiblingPassages(t *testing.T)
 	}
 }
 
+func TestPassageIdentityExcludesScoresAndOrdersNestedMetadata(t *testing.T) {
+	var want string
+	for _, part := range []string{`{"page":1,"box":{"x":1,"y":2}}`, `{"box":{"y":2,"x":1},"page":1}`} {
+		for _, score := range []float64{-2, 3} {
+			corpus, _ := fixture(t, nil, func(w http.ResponseWriter, _ *http.Request, _ string) {
+				fmt.Fprintf(w, `{"search_results":[{"result_type":"text","document_id":"one","text":"leaf","score":%v,"part_metadata":%s}]}`, score, part)
+			})
+			q, _ := rag.NewQuery("orchid")
+			hits, err := corpus.Retrieve(t.Context(), q)
+			if err != nil || len(hits) != 1 {
+				t.Fatal(hits, err)
+			}
+			if want == "" {
+				want = hits[0].Document.ID
+			}
+			if hits[0].Document.ID != want {
+				t.Fatalf("score %v and metadata %s changed the identity of a passage", score, part)
+			}
+		}
+	}
+}
+
 func TestEmptyScopeAndInvalidInputsNeverReachNativeOperations(t *testing.T) {
 	corpus, calls := fixture(t, []string{}, func(http.ResponseWriter, *http.Request, string) { t.Error("unexpected native operation") })
 	q, _ := rag.NewQuery("query")

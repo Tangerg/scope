@@ -129,6 +129,26 @@ func TestNativeSchemaOwnsRequiredShape(t *testing.T) {
 	}
 }
 
+func TestTableHoldsOneSpace(t *testing.T) {
+	own, other := vectorstore.SpaceID("test").StorageKey(), vectorstore.SpaceID("other").StorageKey()
+	for name, test := range map[string]struct {
+		markers [][]any
+		want    error
+	}{
+		"its own marker": {markers: [][]any{{own}}},
+		"no marker":      {want: vectorstore.ErrIncompatibleSpace},
+		"another marker": {markers: [][]any{{other}}, want: vectorstore.ErrIncompatibleSpace},
+		"two markers":    {markers: [][]any{{own}, {other}}, want: vectorstore.ErrIncompatibleSpace},
+	} {
+		t.Run(name, func(t *testing.T) {
+			query := fixtureQuery{query: func(string) (pgx.Rows, error) { return &fixtureRows{rows: test.markers}, nil }}
+			if err := (&Store{space: "test"}).requireSpaceBinding(t.Context(), query); !errors.Is(err, test.want) {
+				t.Fatalf("error = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
 func TestRequestWidthRejectedBeforeOpeningTransaction(t *testing.T) {
 	config, err := pgxpool.ParseConfig("postgres://fixture@127.0.0.1:1/fixture")
 	if err != nil {

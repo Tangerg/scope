@@ -68,7 +68,7 @@ func TestChatRejectsIncompleteOrCompetingStreamLifecycles(t *testing.T) {
 		{name: "tool start replaces text", events: []types.ConverseStreamOutput{start, text, toolStartEvent(0), blockStopEvent(0), stop, footer}},
 		{name: "text replaces tool", events: []types.ConverseStreamOutput{start, toolStartEvent(0), text, blockStopEvent(0), stop, footer}},
 		{name: "duplicate metadata", events: []types.ConverseStreamOutput{start, text, blockStopEvent(0), stop, footer, footer}},
-		{name: "metadata before stop", events: []types.ConverseStreamOutput{start, text, blockStopEvent(0), footer, stop}},
+		{name: "metadata without stop", events: []types.ConverseStreamOutput{start, text, blockStopEvent(0), footer}},
 		{name: "empty stop reason", events: []types.ConverseStreamOutput{start, text, blockStopEvent(0), messageStopEvent(""), footer}},
 		{name: "missing block index", events: []types.ConverseStreamOutput{start, &types.ConverseStreamOutputMemberContentBlockDelta{Value: types.ContentBlockDeltaEvent{Delta: &types.ContentBlockDeltaMemberText{Value: "answer"}}}, stop, footer}},
 		{name: "negative block index", events: []types.ConverseStreamOutput{start, toolStartEvent(-1), toolDeltaEvent(-1, "{}"), blockStopEvent(-1), stop, footer}},

@@ -143,7 +143,7 @@ func (n *nativeFixture) Search(ctx context.Context, req *pb.SearchRequest) (*pb.
 	near := req.NearVector
 	if hybrid {
 		near = req.HybridSearch.NearVector
-		if !req.Metadata.GetScore() || req.HybridSearch.Query == "" || !slices.Equal(req.HybridSearch.Properties, []string{fieldContent}) || (req.HybridSearch.FusionType != pb.Hybrid_FUSION_TYPE_RELATIVE_SCORE && req.HybridSearch.FusionType != pb.Hybrid_FUSION_TYPE_UNSPECIFIED) {
+		if !req.Metadata.GetScore() || req.HybridSearch.Query == "" || !slices.Equal(req.HybridSearch.Properties, []string{fieldContent}) || req.HybridSearch.FusionType != pb.Hybrid_FUSION_TYPE_RELATIVE_SCORE {
 			n.t.Errorf("hybrid query lost lexical input, selected fields, native fusion or score: %v", req.HybridSearch)
 		}
 	} else if !req.Metadata.GetDistance() {

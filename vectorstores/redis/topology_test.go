@@ -3,6 +3,7 @@ package redis
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -37,6 +38,51 @@ func TestNodeFailurePreventsPartialDeletion(t *testing.T) {
 	}
 	if len(fixture.rows) != 1 || fixture.deleted != 0 {
 		t.Fatalf("incomplete traversal deleted records: %d rows, %d deletions", len(fixture.rows), fixture.deleted)
+	}
+}
+
+type scannedNode struct {
+	*protocolFixture
+	keys    []any
+	scanned *sync.WaitGroup
+}
+
+func (s scannedNode) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, command goredis.Cmder) error {
+		if command.Name() != "eval" || command.Args()[1] != scanKeyPage {
+			return s.process(ctx, command)
+		}
+		command.(*goredis.Cmd).SetVal([]any{scanCursorStart, s.keys})
+		s.scanned.Done()
+		s.scanned.Wait()
+		return nil
+	}
+}
+
+func TestConcurrentNodesChargeASharedKeyOnce(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	store := fixture.store(32)
+	docs := []*document.Document{{ID: "first", Text: "text"}, {ID: "second", Text: "text"}, {ID: "shared", Text: "text"}}
+	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
+		t.Fatal(err)
+	}
+	store.scanNodes = func(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
+		var scanned, visited sync.WaitGroup
+		scanned.Add(2)
+		errs := make([]error, 2)
+		for i, own := range []string{"first", "second"} {
+			client := goredis.NewClient(&goredis.Options{Addr: "127.0.0.1:0"})
+			defer client.Close()
+			client.AddHook(scannedNode{protocolFixture: fixture, keys: []any{fixturePrefix + own, fixturePrefix + "shared"}, scanned: &scanned})
+			visited.Go(func() { errs[i] = visit(ctx, client) })
+		}
+		visited.Wait()
+		return errors.Join(errs...)
+	}
+	budget := fixtureBudget()
+	budget.MaxRecords = len(docs)
+	if err := store.DeleteMatching(t.Context(), filter.IsNull("absent"), budget); err != nil || fixture.deleted != len(docs) {
+		t.Fatalf("deleted = %d, error = %v; want all %d records", fixture.deleted, err, len(docs))
 	}
 }
 

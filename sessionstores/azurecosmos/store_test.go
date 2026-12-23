@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -60,6 +61,7 @@ type cosmosPeer struct {
 	loseAcknowledgment     bool
 	failDelete             bool
 	emptyCleanupPage       bool
+	pagedCleanup           bool
 	failContinuation       bool
 	closeBeforeReplacement bool
 	acknowledgment         string
@@ -290,6 +292,14 @@ func (c *cosmosPeer) query(writer http.ResponseWriter, request *http.Request, pa
 			return
 		}
 	}
+	if cleanup && c.pagedCleanup {
+		offset, _ := strconv.Atoi(request.Header.Get("x-ms-continuation"))
+		documents = documents[min(offset, len(documents)):]
+		if len(documents) > 1 {
+			writer.Header().Set("x-ms-continuation", strconv.Itoa(offset+1))
+			documents = documents[:1]
+		}
+	}
 	if documents == nil {
 		documents = []json.RawMessage{}
 	}
@@ -443,18 +453,21 @@ func TestLostAcknowledgmentRetriesTheSameDurableIdentity(t *testing.T) {
 	}
 }
 
-func TestConcurrentClosureWinsBeforeDuplicateReceipt(t *testing.T) {
-	peer := newPeer(t)
-	store := testStore(t, peer)
-	batch := namedBatch(t, "same", "hello")
-	if _, err := store.Append(t.Context(), batch); err != nil {
-		t.Fatal(err)
-	}
-	peer.mutex.Lock()
-	peer.closeBeforeReplacement = true
-	peer.mutex.Unlock()
-	if receipt, err := store.Append(t.Context(), batch); !errors.Is(err, session.ErrConversationClosed) || receipt != (session.Receipt{}) {
-		t.Fatalf("closed duplicate=%+v, %v", receipt, err)
+func TestConcurrentClosureWinsOverAReusedAppendID(t *testing.T) {
+	for name, text := range map[string]string{"duplicate": "hello", "conflict": "changed"} {
+		t.Run(name, func(t *testing.T) {
+			peer := newPeer(t)
+			store := testStore(t, peer)
+			if _, err := store.Append(t.Context(), namedBatch(t, "same", "hello")); err != nil {
+				t.Fatal(err)
+			}
+			peer.mutex.Lock()
+			peer.closeBeforeReplacement = true
+			peer.mutex.Unlock()
+			if receipt, err := store.Append(t.Context(), namedBatch(t, "same", text)); !errors.Is(err, session.ErrConversationClosed) || receipt != (session.Receipt{}) {
+				t.Fatalf("receipt = %+v, error = %v; want ErrConversationClosed", receipt, err)
+			}
+		})
 	}
 }
 
@@ -491,6 +504,23 @@ func TestCleanupFailureRetainsClosureAndCanResume(t *testing.T) {
 				t.Fatalf("remaining payloads=%d", count)
 			}
 		})
+	}
+}
+
+func TestClearRemovesEveryPayloadWhenDeletionsShiftThePages(t *testing.T) {
+	peer := newPeer(t)
+	peer.pagedCleanup = true
+	store := testStore(t, peer)
+	for _, id := range []session.AppendID{"first", "second", "third"} {
+		if _, err := store.Append(t.Context(), namedBatch(t, id, "hello")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Clear(t.Context(), "conversation"); err != nil {
+		t.Fatal(err)
+	}
+	if count := peer.payloadCount("conversation"); count != 0 {
+		t.Fatalf("remaining payloads = %d", count)
 	}
 }
 

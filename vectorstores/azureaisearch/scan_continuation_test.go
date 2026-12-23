@@ -10,6 +10,15 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
+func TestScanNeverContinuesFromAnInvalidKey(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	fixture.put(&document.Document{ID: "one' or id gt '", Text: "text"})
+	docs, err := fixture.store().Scan(t.Context(), testScanRequest(filter.IsNull("absent")))
+	if err == nil || docs != nil || len(fixture.bodies) != 1 {
+		t.Fatalf("documents = %v, error = %v after %d requests; want an error after the first", docs, err, len(fixture.bodies))
+	}
+}
+
 func TestFilteredSearchCompletesNativeScanContinuation(t *testing.T) {
 	for _, lateFailure := range []bool{false, true} {
 		name := "matching document after empty page"

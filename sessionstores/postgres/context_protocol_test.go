@@ -69,6 +69,29 @@ func TestManagedContextUsesIndexedRangesAndOneLockedBoundary(t *testing.T) {
 	}
 }
 
+func TestViewRefusesRowsThatDoNotFillItsRange(t *testing.T) {
+	batch := newBatch(t, chat.NewUserMessage(chat.NewTextPart("question")), chat.NewAssistantMessage(chat.NewTextPart("answer")))
+	for name, end := range map[string]string{"fewer messages than positions": "3", "end before the head": "2"} {
+		t.Run(name, func(t *testing.T) {
+			store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: protocolPool(t,
+				protocolStep{query: schemaQuery, replies: schemaDescription(pgtype.TextOID)},
+				protocolStep{query: "begin isolation level repeatable read read only", status: 'T', replies: commandReply("BEGIN")},
+				protocolStep{prefix: "SELECT closed, covered, summary, COALESCE", status: 'T',
+					replies: contextProtocolRow([]string{"closed", "covered", "summary", "head"}, []uint32{pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.Int8OID}, []string{"f", "0", "", "3"})},
+				protocolStep{prefix: "SELECT message_end, messages,", status: 'T',
+					replies: contextProtocolRow([]string{"message_end", "messages", "start"}, []uint32{pgtype.Int8OID, pgtype.TextOID, pgtype.Int8OID}, []string{end, batch.Transcript().JSON(), "0"})},
+				protocolStep{query: "rollback", replies: commandReply("ROLLBACK")},
+			)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view, err := store.View(t.Context(), "conversation"); !errors.Is(err, session.ErrInvalidRange) || view.Messages != nil {
+				t.Fatalf("view = %+v, %v; want ErrInvalidRange", view, err)
+			}
+		})
+	}
+}
+
 func contextProtocolRow(names []string, oids []uint32, values []string) []pgproto3.BackendMessage {
 	fields, row := make([]pgproto3.FieldDescription, len(names)), make([][]byte, len(names))
 	for i := range names {

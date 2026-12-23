@@ -1,6 +1,7 @@
 package elastic
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -151,6 +152,25 @@ func TestScrollCleanupMustAcknowledgeRelease(t *testing.T) {
 				t.Fatalf("selection=%v error=%v", selected, err)
 			}
 		})
+	}
+}
+
+func TestCanceledScanClearsItsScroll(t *testing.T) {
+	transport := &scriptedTransport{t: t, replies: []wireReply{
+		{status: 200, body: scrollPage("first", 2, scrollHit("one", "alpha"))},
+		{status: 200, body: `{"succeeded":true,"num_freed":1}`},
+	}}
+	store := protocolStore(transport, 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store.client.perform = func(request *http.Request) (*http.Response, error) {
+		defer cancel()
+		return transport.perform(request)
+	}
+	err := store.DeleteMatching(ctx, everyRecord(), fixtureBudget())
+	last := transport.requests[len(transport.requests)-1]
+	if !errors.Is(err, context.Canceled) || last.method != http.MethodDelete || last.body != `{"scroll_id":["first"]}` {
+		t.Fatalf("error = %v, last request = %+v; want the scroll deleted after the cancellation", err, last)
 	}
 }
 
