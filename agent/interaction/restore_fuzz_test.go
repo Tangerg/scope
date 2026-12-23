@@ -16,9 +16,8 @@ func FuzzInteractionRestoreRoundTrip(f *testing.F) {
 	states := []run.RestorePoint{
 		recordPoint(recordedProgress(executionProgress{Preparation: &contextPreparation{}}), first),
 		recordPoint(recordedProgress(executionProgress{ModelCallCount: 1}), first),
-		recordPoint(recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: &toolCallRound{
-			Response: callResponse(requested("echo", "call")),
-			Batch:    callBatch{Invocations: []callInvocation{{reference: reference.Position()}}},
+		recordPoint(recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: &toolRound{
+			Response: callResponse(requested("echo", "call")), Calls: []callState{{Reference: reference.Position()}},
 		}}), reference.Position()),
 	}
 	for index, state := range states {

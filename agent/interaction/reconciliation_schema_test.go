@@ -110,38 +110,22 @@ func TestRawResolutionCannotPublishSuccessOutsideTheBoundToolSchema(t *testing.T
 	}
 }
 
-func TestRestoreChecksBoundOutputsInPartialAndFlushedBatches(t *testing.T) {
-	classify := func(tool.Invocation) (string, bool) { return "", true }
-	for _, batch := range []struct {
-		name   string
-		tools  ToolSet
-		active bool
-	}{
-		{"flushed", toolSetTest(t, structuredRecoveryTool{scriptTool{name: "checked"}}), false},
-		{"partial", concurrentToolSetTest(t, 2, structuredRecoveryTool{scriptTool{name: "checked", classify: classify}}), true},
-	} {
-		t.Run(batch.name, func(t *testing.T) {
-			definition := must(newDefinition(Config{Name: "test.restore.outputs", Description: "Admit the declared output of every completed call.", Tools: batch.tools}))
-			for _, test := range []struct {
-				details string
-				admit   bool
-			}{{`{"id":7}`, true}, {`{"id":"wrong"}`, false}} {
-				completed := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(test.details)}}
-				round := &toolCallRound{Response: callResponse(requested("checked", "first"), requested("checked", "second"))}
-				first, second := testTurn(2).EffectID(0).Position(), testTurn(2).EffectID(1).Position()
-				if batch.active {
-					round.Batch = callBatch{Invocations: []callInvocation{{reference: first, progress: &completed}, {reference: second}}}
-				} else {
-					second = testTurn(3).EffectID(0).Position()
-					round.Results = []toolCallResult{completed}
-					round.Batch = callBatch{Invocations: []callInvocation{{reference: second}}}
-				}
-				checkpoint := recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: round})
-				_, err := definition.Restore(t.Context(), recordPoint(checkpoint, second))
-				if test.admit && err != nil || !test.admit && (!errors.Is(err, ErrInvalidExecutionState) || !errors.Is(err, tool.ErrInvalidResult)) {
-					t.Errorf("details=%s admit=%v restore=%v", test.details, test.admit, err)
-				}
-			}
-		})
+func TestRestoreChecksTheBoundOutputOfACompletedCall(t *testing.T) {
+	tools := toolSetTest(t, structuredRecoveryTool{scriptTool{name: "checked"}})
+	definition := must(newDefinition(Config{Name: "test.restore.outputs", Description: "Admit the declared output of every completed call.", Tools: tools}))
+	running := testTurn(3).EffectID(0).Position()
+	for _, test := range []struct {
+		details string
+		admit   bool
+	}{{`{"id":7}`, true}, {`{"id":"wrong"}`, false}} {
+		completed := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(test.details)}}
+		checkpoint := recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: &toolRound{
+			Response: callResponse(requested("checked", "first"), requested("checked", "second")),
+			Calls:    []callState{{Result: &completed}, {Reference: running}},
+		}})
+		_, err := definition.Restore(t.Context(), recordPoint(checkpoint, running))
+		if test.admit && err != nil || !test.admit && (!errors.Is(err, ErrInvalidExecutionState) || !errors.Is(err, tool.ErrInvalidResult)) {
+			t.Errorf("details=%s admit=%v restore=%v", test.details, test.admit, err)
+		}
 	}
 }

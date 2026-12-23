@@ -239,7 +239,11 @@ func TestNestedDelegateBehaviorIgnoresProviderIdentityAndPublicationTime(t *test
 			}
 			return completedResponse("parent answer", &chat.Usage{}), nil
 		})
-		program, err := interaction.Compile(runtime.Build(), interaction.Config{Name: "test.parent", Description: "Delegate then answer", Model: interaction.CallModel(model), Delegates: []interaction.Delegate{delegate}})
+		tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Delegate: delegate}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		program, err := interaction.Compile(runtime.Build(), interaction.Config{Name: "test.parent", Description: "Delegate then answer", Model: interaction.CallModel(model), Tools: tools})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -292,6 +296,10 @@ func TestCallOrderMatchesToolAssertionsAcrossDelegateIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	delegation, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Delegate: delegate}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	cities := []string{"Paris", "Berlin"}
 	for _, ids := range [][]string{{"first", "second"}, {"second", "first"}} {
 		var parts []chat.Part
@@ -310,7 +318,7 @@ func TestCallOrderMatchesToolAssertionsAcrossDelegateIdentities(t *testing.T) {
 			return &chat.Response{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil
 		})
 		program, compileErr := interaction.Compile(runtime.Build(), interaction.Config{
-			Name: "test.parent", Description: "Delegate in city order.", Model: interaction.CallModel(parent), Delegates: []interaction.Delegate{delegate},
+			Name: "test.parent", Description: "Delegate in city order.", Model: interaction.CallModel(parent), Tools: delegation,
 		})
 		if compileErr != nil {
 			t.Fatal(compileErr)

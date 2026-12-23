@@ -39,7 +39,7 @@ type executionRecord struct {
 type executionProgress struct {
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
-	ToolRound       *toolCallRound      `json:"tool_round,omitzero"`
+	ToolRound       *toolRound          `json:"tool_round,omitzero"`
 	ArtifactRecords []artifactRecord    `json:"artifact_records,omitempty"`
 }
 
@@ -75,7 +75,7 @@ type artifactRecord struct {
 }
 
 func (a artifactRecord) validate(definition *definition, settledModelCalls uint64) error {
-	delegate, found := definition.delegate(a.DelegateName)
+	delegate, found := definition.tools.delegate(a.DelegateName)
 	if a.ModelCallSequence == 0 || a.ModelCallSequence > settledModelCalls || a.ToolCallID == "" || !found {
 		return errors.New("invalid identity")
 	}
@@ -202,12 +202,12 @@ func (e executionState) validateArtifacts(ctx context.Context, definition *defin
 	return ctx.Err()
 }
 
-func (e *executionState) recordArtifacts(definition *definition, round *toolCallRound) error {
+func (e *executionState) recordArtifacts(definition *definition, round *toolRound) error {
 	if definition.completionValidator == nil {
 		return nil
 	}
-	for index, result := range round.Results {
-		call := round.calls[index]
+	for index, call := range round.proposed {
+		result := round.Calls[index].Result
 		if call.child == nil || result.Disposition != ResultSucceeded {
 			continue
 		}

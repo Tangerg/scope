@@ -1,8 +1,8 @@
 package interaction
 
 import (
-	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,10 +13,43 @@ import (
 )
 
 type toolManifest struct {
-	initial              []tool.Definition
-	entries              map[string]toolManifestEntry
-	discovery            *chat.ToolDiscovery
-	requiredCapabilities run.CapabilitySet
+	initial                []tool.Definition
+	entries                map[string]toolManifestEntry
+	discovery              *chat.ToolDiscovery
+	requiredCapabilities   run.CapabilitySet
+	maxConcurrentCalls     int
+	maxConcurrentDelegates run.Quota
+}
+
+func (t toolManifest) tool(name string) (toolManifestEntry, bool) {
+	entry, found := t.entries[name]
+	return entry, found && !entry.delegate.Valid()
+}
+
+func (t toolManifest) delegate(name string) (Delegate, bool) {
+	delegate := t.entries[name].delegate
+	return delegate, delegate.Valid()
+}
+
+func (t toolManifest) childPrograms() []run.Program[run.Payload, run.Payload] {
+	var programs []run.Program[run.Payload, run.Payload]
+	for _, entry := range t.entries {
+		if entry.delegate.Valid() {
+			programs = append(programs, entry.delegate.child.Program)
+		}
+	}
+	return programs
+}
+
+func (t toolManifest) offered(visible toolNames) []tool.Definition {
+	if t.discovery != nil {
+		visible = nil
+	}
+	definitions := slices.Grow(slices.Clip(t.initial), len(visible))
+	for _, name := range slices.Sorted(maps.Keys(visible)) {
+		definitions = append(definitions, t.entries[name].definition)
+	}
+	return definitions
 }
 
 func (t toolManifest) effectPolicy(name string) run.EffectPolicy {
@@ -208,42 +241,19 @@ func (t toolManifest) validateDeferredNames(names []string) error {
 	for _, name := range names {
 		entry, found := t.entries[name]
 		if !found || !entry.deferred() {
-			return fmt.Errorf("tool %q is not a bound deferred Tool", name)
+			return fmt.Errorf("tool %q is not a deferred entry", name)
 		}
 	}
 	return nil
 }
 
-func (t toolManifest) concurrentBatchEnd(ctx context.Context, calls []proposedCall) (int, error) {
-	claimed := make(map[string]struct{})
-	for index, call := range calls {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-		if call.child != nil {
-			return index, nil
-		}
-		key, concurrent, err := t.entries[call.Name].classify(call.invocation)
-		if err != nil {
-			return 0, fmt.Errorf("interaction: tool call %q concurrency: %w", call.ID, err)
-		}
-		if !concurrent {
-			return max(index, 1), nil
-		}
-		if key != "" {
-			if _, duplicate := claimed[key]; duplicate {
-				return index, nil
-			}
-			claimed[key] = struct{}{}
-		}
-	}
-	return len(calls), nil
-}
-
 type toolManifestEntry struct {
+	definition tool.Definition
+	loading    chat.ToolLoading
+	delegate   Delegate
+
 	contract            tool.Contract
 	index               int
-	loading             chat.ToolLoading
 	project             func(tool.Output) (*chat.ToolDiscoveryResult, error)
 	returnsDirectResult bool
 	concurrent          func(tool.Invocation) (string, bool)
@@ -258,10 +268,11 @@ func (t toolManifestEntry) replayPolicy() run.ReplayPolicy {
 	return run.ReplayPolicyNever
 }
 
-func (t toolManifest) modelDefinition(name string) tool.Definition {
-	definition := t.entries[name].contract.Definition()
-	definition.Name = name
-	return definition
+func (t toolManifestEntry) validateOutput(output tool.Output) error {
+	if t.delegate.Valid() {
+		return t.delegate.validateResultOutput(output)
+	}
+	return t.contract.ValidateResult(tool.Result{Output: output})
 }
 
 func (t toolManifestEntry) prepare(call chat.ToolCall, admission tool.Admission) (tool.Invocation, error) {

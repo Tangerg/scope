@@ -12,34 +12,40 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// ToolEntry offers a bound tool with an interaction-specific loading policy.
+// ToolEntry offers the model either a Tool or a Delegate, with an
+// interaction-specific loading policy.
 type ToolEntry struct {
-	Tool    tool.Tool
-	Loading chat.ToolLoading
+	Tool     tool.Tool
+	Delegate Delegate
+	Loading  chat.ToolLoading
 }
 
 type ToolSetConfig struct {
 	// Revision identifies the concurrency policies of the Tools, the only Tool
 	// declarations Steps run. It is required exactly when a Tool declares one.
 	Revision string
-	// Entries are bound as given; decorate the tools with tool.Wrap
-	// first. Declarations are read through tool.As, so they survive decoration.
+	// Entries are everything the model may call, in the order it reads them.
+	// Tools are bound as given; decorate them with tool.Wrap first. Declarations
+	// are read through tool.As, so they survive decoration.
 	Entries []ToolEntry
 	// Discovery optionally exposes a search of this ToolSet's deferred entries.
 	Discovery DiscoveryConfig
-	// RequiredCapabilities are the grants every tool call Effect requires.
+	// RequiredCapabilities are the grants every Effect of a Tool requires. A
+	// Delegate's child holds the Capabilities of its own binding.
 	RequiredCapabilities run.CapabilitySet
-	// MaxConcurrentCalls bounds active calls declared safe to overlap.
-	// Zero means one; calls without a concurrency declaration execute alone.
+	// MaxConcurrentCalls bounds the active calls of Tools declared safe to
+	// overlap. Zero means one; a Tool without a declaration executes alone.
 	MaxConcurrentCalls int
+	// MaxConcurrentDelegates bounds the active delegated children. Its zero
+	// value is unlimited; a finite zero is rejected.
+	MaxConcurrentDelegates run.Quota
 }
 
-// ToolSet freezes execution and admission policy once; the interaction's
-// dispatcher composes it without introducing a child process lifecycle.
+// ToolSet freezes what the model may call and the policy that admits,
+// schedules and executes those calls. The zero ToolSet offers nothing.
 type ToolSet struct {
-	bindings           *toolBindings
-	revision           string
-	maxConcurrentCalls int
+	bindings *toolBindings
+	revision string
 }
 
 func (t ToolSet) manifest() toolManifest {
@@ -51,10 +57,13 @@ func (t ToolSet) manifest() toolManifest {
 
 func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 	if len(config.Entries) == 0 {
-		return ToolSet{}, fmt.Errorf("%w: at least one Tool is required", ErrInvalidToolSet)
+		return ToolSet{}, fmt.Errorf("%w: at least one entry is required", ErrInvalidToolSet)
 	}
 	if config.MaxConcurrentCalls < 0 {
 		return ToolSet{}, fmt.Errorf("%w: MaxConcurrentCalls must not be negative", ErrInvalidToolSet)
+	}
+	if !config.MaxConcurrentDelegates.Allows(1) {
+		return ToolSet{}, fmt.Errorf("%w: MaxConcurrentDelegates must admit one delegate", ErrInvalidToolSet)
 	}
 	size := len(config.Entries)
 	if config.Discovery.Searcher != nil {
@@ -68,9 +77,11 @@ func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 	}
 	bindings := &toolBindings{
 		manifest: toolManifest{
-			initial:              make([]tool.Definition, 0, visible),
-			entries:              make(map[string]toolManifestEntry, size),
-			requiredCapabilities: config.RequiredCapabilities,
+			initial:                make([]tool.Definition, 0, visible),
+			entries:                make(map[string]toolManifestEntry, size),
+			requiredCapabilities:   config.RequiredCapabilities,
+			maxConcurrentCalls:     max(1, config.MaxConcurrentCalls),
+			maxConcurrentDelegates: config.MaxConcurrentDelegates,
 		},
 		executables: make([]tool.Binding, 0, size),
 	}
@@ -96,30 +107,33 @@ func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 	if bindings.manifest.schedulesConcurrently() != (config.Revision != "") {
 		return ToolSet{}, fmt.Errorf("%w: Revision must identify the Tools' concurrency policies", ErrInvalidToolSet)
 	}
-	return ToolSet{bindings: bindings, revision: config.Revision, maxConcurrentCalls: config.MaxConcurrentCalls}, nil
+	return ToolSet{bindings: bindings, revision: config.Revision}, nil
 }
 
-// Valid rejects the zero ToolSet, which binds no Tool.
+// Valid rejects the zero ToolSet, which binds no entry.
 func (t ToolSet) Valid() bool { return t.bindings != nil }
-
-func (t ToolSet) concurrencyLimit() int { return max(1, t.maxConcurrentCalls) }
 
 func (t ToolSet) configuration() toolConfiguration {
 	manifest := t.manifest()
 	configuration := toolConfiguration{
-		Revision:             t.revision,
-		RequiredCapabilities: manifest.requiredCapabilities,
-		MaxConcurrentCalls:   t.concurrencyLimit(),
-		Entries:              make([]toolConfigurationEntry, 0, len(manifest.entries)),
-		VisibleOrder:         make([]string, 0, len(manifest.initial)),
-		Discovery:            manifest.discovery.Clone(),
+		Revision:               t.revision,
+		RequiredCapabilities:   manifest.requiredCapabilities,
+		MaxConcurrentCalls:     manifest.maxConcurrentCalls,
+		MaxConcurrentDelegates: manifest.maxConcurrentDelegates,
+		Entries:                make([]toolConfigurationEntry, 0, len(manifest.entries)),
+		VisibleOrder:           make([]string, 0, len(manifest.initial)),
+		Discovery:              manifest.discovery.Clone(),
 	}
 	for name, entry := range manifest.entries {
-		configuration.Entries = append(configuration.Entries, toolConfigurationEntry{
+		declared := toolConfigurationEntry{
 			Name: name, Contract: entry.contract.Definition(), Loading: entry.loading,
 			Direct: entry.returnsDirectResult, Concurrent: entry.concurrent != nil,
 			Advertises: entry.project != nil,
-		})
+		}
+		if entry.delegate.Valid() {
+			declared.Contract, declared.Child = entry.definition, &entry.delegate.child
+		}
+		configuration.Entries = append(configuration.Entries, declared)
 	}
 	slices.SortFunc(configuration.Entries, func(a, b toolConfigurationEntry) int { return strings.Compare(a.Name, b.Name) })
 	for _, initial := range manifest.initial {
@@ -129,17 +143,19 @@ func (t ToolSet) configuration() toolConfiguration {
 }
 
 type toolConfiguration struct {
-	Revision             string
-	VisibleOrder         []string
-	Entries              []toolConfigurationEntry
-	Discovery            *chat.ToolDiscovery `json:"discovery,omitzero"`
-	RequiredCapabilities run.CapabilitySet
-	MaxConcurrentCalls   int
+	Revision               string
+	VisibleOrder           []string
+	Entries                []toolConfigurationEntry
+	Discovery              *chat.ToolDiscovery `json:"discovery,omitzero"`
+	RequiredCapabilities   run.CapabilitySet
+	MaxConcurrentCalls     int
+	MaxConcurrentDelegates run.Quota
 }
 
 type toolConfigurationEntry struct {
 	Name                           string
 	Contract                       tool.Definition
+	Child                          *run.ChildBinding `json:",omitzero"`
 	Loading                        chat.ToolLoading
 	Direct, Concurrent, Advertises bool
 }
@@ -149,7 +165,7 @@ var errToolInputValidatorDefect = errors.New("interaction: tool input validation
 func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, answer *tool.Continuation, emit run.DeltaEmitter) (run.Settlement, error) {
 	call := invocation.ToolCall()
 	manifest := t.bindings.manifest
-	entry, found := manifest.entries[call.Name]
+	entry, found := manifest.tool(call.Name)
 	if !found {
 		return toolDispatchResult{Completion: new(rejectedCallResult(manifest.unavailable(call.Name)))}.settlement()
 	}
@@ -193,42 +209,60 @@ type toolBindings struct {
 	executables []tool.Binding
 }
 
-func (t *toolBindings) bind(offering ToolEntry) error {
-	if !offering.Loading.Valid() {
+func (t *toolBindings) bind(offered ToolEntry) error {
+	if (offered.Tool != nil) == offered.Delegate.Valid() {
+		return errors.New("either a Tool or a Delegate is required")
+	}
+	if !offered.Loading.Valid() {
 		return errors.New("invalid loading policy")
 	}
-	executable := offering.Tool
+	entry := toolManifestEntry{definition: offered.Delegate.definition, delegate: offered.Delegate}
+	if offered.Tool != nil {
+		var err error
+		if entry, err = t.bindTool(offered.Tool); err != nil {
+			return err
+		}
+	}
+	entry.loading = offered.Loading
+	name := entry.definition.Name
+	if _, duplicate := t.manifest.entries[name]; duplicate {
+		return fmt.Errorf("duplicate tool name %q", name)
+	}
+	t.manifest.entries[name] = entry
+	if !entry.deferred() {
+		t.manifest.initial = append(t.manifest.initial, entry.definition)
+	}
+	return nil
+}
+
+func (t *toolBindings) bindTool(executable tool.Tool) (toolManifestEntry, error) {
 	binding, err := tool.Bind(executable)
 	if err != nil {
-		return err
+		return toolManifestEntry{}, err
 	}
-	entry := toolManifestEntry{contract: binding.Contract(), index: len(t.executables), loading: offering.Loading}
-	publicName := chat.SanitizeToolName(entry.contract.Name())
-	if publicName == "" {
-		return fmt.Errorf("tool %q has no representable model name", entry.contract.Name())
-	}
-	if _, duplicate := t.manifest.entries[publicName]; duplicate {
-		return fmt.Errorf("duplicate tool name %q", publicName)
+	contract := binding.Contract()
+	definition := contract.Definition()
+	definition.Name = chat.SanitizeToolName(contract.Name())
+	if definition.Name == "" {
+		return toolManifestEntry{}, fmt.Errorf("tool %q has no representable model name", contract.Name())
 	}
 	direct, err := toolCapability(executable, "DirectResultTool.ReturnsDirectResult", DirectResultTool.ReturnsDirectResult)
 	if err != nil {
-		return err
+		return toolManifestEntry{}, err
 	}
 	concurrent, err := toolCapability(executable, "ConcurrentTool.ConcurrencyPolicy", ConcurrentTool.ConcurrencyPolicy)
 	if err != nil {
-		return err
+		return toolManifestEntry{}, err
 	}
-	discovery, err := toolCapability(executable, "DiscoveryTool.DiscoveryProjection", DiscoveryTool.DiscoveryProjection)
+	project, err := toolCapability(executable, "DiscoveryTool.DiscoveryProjection", DiscoveryTool.DiscoveryProjection)
 	if err != nil {
-		return err
+		return toolManifestEntry{}, err
 	}
 	t.executables = append(t.executables, binding)
-	entry.returnsDirectResult, entry.concurrent, entry.project = direct, concurrent, discovery
-	t.manifest.entries[publicName] = entry
-	if !entry.deferred() {
-		t.manifest.initial = append(t.manifest.initial, t.manifest.modelDefinition(publicName))
-	}
-	return nil
+	return toolManifestEntry{
+		definition: definition, contract: contract, index: len(t.executables) - 1,
+		returnsDirectResult: direct, concurrent: concurrent, project: project,
+	}, nil
 }
 
 func toolCapability[C, V any](executable tool.Tool, declaration string, read func(C) V) (value V, err error) {

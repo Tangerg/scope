@@ -23,7 +23,7 @@ type ToolDirectory struct {
 }
 
 // NewToolDirectory snapshots a standalone directory. A ToolSet supplies its
-// own directory to its searcher, using only the deferred tools it bound.
+// own directory to its searcher, using only the deferred entries it bound.
 func NewToolDirectory(candidates []ToolCandidate) (ToolDirectory, error) {
 	directory := sortedToolDirectory(slices.Clone(candidates))
 	for i, candidate := range directory.entries {

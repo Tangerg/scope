@@ -101,7 +101,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			var input run.Payload
 			if strategy == "interaction" {
 				binding := must(interaction.NewDelegate(interaction.DelegateConfig{Name: "delegate", Description: "Run the composite delegate.", Child: run.ChildBinding{Program: delegate.Erase(), Budget: delegateBudget}}))
-				program = contractInteraction(build, interaction.Config{Name: "contract.parent", Description: "Continue only after delegate quiescence.", MaxModelCalls: run.NewQuota(2), Delegates: []interaction.Delegate{binding}}, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+				program = contractInteraction(build, interaction.Config{Name: "contract.parent", Description: "Continue only after delegate quiescence.", MaxModelCalls: run.NewQuota(2), Tools: must(interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Delegate: binding}}}))}, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 					if rootCalls.Add(1) == 1 {
 						return contractToolCall("delegate", `{}`), nil
 					}

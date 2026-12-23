@@ -15,11 +15,12 @@ type DirectResultTool interface {
 	ReturnsDirectResult() bool
 }
 
-// ConcurrentTool supplies an independent scheduling policy for calls within one
-// model-requested batch. Tools without a policy, or calls returning
-// concurrent=false, execute alone. A non-empty key names a
-// mutually exclusive resource: calls with the same key in that batch never
-// overlap. Cross-Process resource coordination remains the Tool owner's job.
+// ConcurrentTool declares which of its calls may overlap with the other calls
+// of one model response, delegates included. Tools without a policy, or calls
+// returning concurrent=false, execute alone. A non-empty key names a mutually
+// exclusive resource: calls with the same key in that response never overlap.
+// Cross-Process resource coordination, such as with a delegated child, remains
+// the Tool owner's job.
 //
 // Each call keeps its own Effect and may wait for external input while siblings
 // continue. The limit counts a waiting call as active until its Tool result is

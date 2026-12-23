@@ -7,8 +7,12 @@
 // Each Execution owns its conversation and decision progress; only the
 // dispatcher holds executable models and tools. Every model request, including
 // its advertised tools, is frozen in an Effect before external work starts,
-// and a whole proposal is validated before any of its calls execute. Tools and
-// delegates keep their results in proposal order even when they complete out
+// and a whole proposal is validated before any of its calls execute.
+//
+// Calls start in proposal order, each as soon as it may overlap with every
+// earlier call still active. Delegates may overlap with one another and with
+// the calls a [ConcurrentTool] declares concurrent; any other tool call
+// executes alone. Results keep the proposal order even when calls complete out
 // of order.
 //
 // A tool.InputRequest opens a local Wait under a fresh WaitKey, so a retried

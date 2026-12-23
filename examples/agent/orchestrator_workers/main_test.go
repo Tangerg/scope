@@ -80,13 +80,17 @@ func newPlanningDelegateRoot(
 	if err != nil {
 		t.Fatal(err)
 	}
+	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Delegate: delegate}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	client, err := chatclient.New(model)
 	if err != nil {
 		t.Fatal(err)
 	}
 	program, err := interaction.Compile(build, interaction.Config{
 		Name: "example.orchestrator_workers.planning_delegate", Description: "Delegate model-selected tasks to exact Planning workers.",
-		Revision: "planning-delegate-v1", Model: interaction.CallModel(client), MaxModelCalls: agentrun.NewQuota(2), Delegates: []interaction.Delegate{delegate}, CompletionValidator: validatePlanningCompletion,
+		Revision: "planning-delegate-v1", Model: interaction.CallModel(client), MaxModelCalls: agentrun.NewQuota(2), Tools: tools, CompletionValidator: validatePlanningCompletion,
 	})
 	if err != nil {
 		t.Fatal(err)

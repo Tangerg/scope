@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -162,7 +163,7 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	var rejection string
 	switch response.FinishReason {
 	case chat.FinishReasonToolCalls:
-		rejection, err = calls.admit(ctx, e.definition, e.state.ModelCallCount)
+		rejection, err = calls.admit(ctx, e.definition.tools, e.state.ModelCallCount)
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -176,7 +177,8 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		e.state.appendDeclared(calls.rejected(rejection))
 		return e.requestModel(turn, nil)
 	}
-	return e.advanceRound(ctx, turn, &toolCallRound{Response: response, calls: calls})
+	e.state.ToolRound = newToolRound(response, calls)
+	return e.advanceRound(ctx, turn, nil)
 }
 
 func (e *execution) acceptFinalModelResponse(turn run.Turn, response *chat.Response) (run.Transition, error) {
@@ -228,33 +230,29 @@ func (e *execution) finishOrRetry(turn run.Turn, output Output, completionContex
 	return e.requestModel(turn, nil)
 }
 
-func (e *execution) advanceRound(ctx context.Context, turn run.Turn, round *toolCallRound) (run.Transition, error) {
-	if len(round.Results) == len(round.calls) {
-		e.state.ToolRound = nil
-		return e.finishToolRound(turn, round)
-	}
-	window, err := round.nextWindow(ctx, e.definition)
+func (e *execution) advanceRound(ctx context.Context, turn run.Turn, effects []run.Effect) (run.Transition, error) {
+	round := e.state.ToolRound
+	effects, err := round.start(ctx, turn, effects, e.definition.tools)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.ToolRound = round
-	if window[0].child != nil {
-		effects, err := round.startDelegates(ctx, turn.Process, window)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		return run.Yield(effects)
+	if round.finished() {
+		e.state.ToolRound = nil
+		return e.finishToolRound(turn, round)
 	}
-	round.Batch = callBatch{window: window}
-	return e.scheduleCalls(ctx, turn, nil)
+	waits, err := round.waits()
+	if err != nil {
+		return run.Transition{}, err
+	}
+	return run.Yield(effects, waits...)
 }
 
-func (e *execution) finishToolRound(turn run.Turn, round *toolCallRound) (run.Transition, error) {
-	results := make([]chat.ToolResult, len(round.Results))
+func (e *execution) finishToolRound(turn run.Turn, round *toolRound) (run.Transition, error) {
+	results := make([]chat.ToolResult, len(round.Calls))
 	direct := !steered(turn)
-	for index, result := range round.Results {
-		call := *round.calls[index].ToolCall
-		results[index] = result.toolResult(call)
+	for index, call := range round.proposed {
+		result := round.Calls[index].Result
+		results[index] = result.toolResult(*call.ToolCall)
 		direct = direct && result.Disposition == ResultSucceeded && e.definition.tools.completesDirectly(call.Name)
 	}
 	completionContext := []chat.Message{*round.Response.Message, chat.NewToolMessage(results...)}
@@ -293,81 +291,34 @@ func (e *execution) collectEffectResult(turn run.Turn, expected operation) (effe
 	return arrival, nil
 }
 
-func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, effects []run.Effect) (run.Transition, error) {
-	round := e.state.ToolRound
-	batch := &round.Batch
-	calls := batch.window
-	active, waits, err := batch.obligations()
-	if err != nil {
-		return run.Transition{}, err
-	}
-	available := min(batch.limit(e.definition)-active, len(calls)-len(batch.Invocations))
-	batch.Invocations = slices.Grow(batch.Invocations, available)
-	effects = slices.Grow(effects, available)
-	for range available {
-		if err = ctx.Err(); err != nil {
-			return run.Transition{}, err
-		}
-		call := toolDispatch{Call: *calls[len(batch.Invocations)].ToolCall}
-		effect, declareErr := call.effect(e.definition.tools)
-		if declareErr != nil {
-			return run.Transition{}, declareErr
-		}
-		id := turn.NextEffectID(effects)
-		batch.Invocations = append(batch.Invocations, callInvocation{reference: id.Position()})
-		effects = append(effects, effect)
-	}
-	if active+available == 0 {
-		round.finishBatch()
-		return e.advanceRound(ctx, turn, round)
-	}
-	return run.Yield(effects, waits...)
-}
-
 func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	round := e.state.ToolRound
-	batch := &round.Batch
 	var effects []run.Effect
 	for _, message := range turn.Inbox.Messages() {
+		var err error
 		switch value := message.(type) {
 		case run.Completion:
 			if value.Effect.Process != turn.Process {
 				return run.Transition{}, ErrInvalidProtocol
 			}
-			failure, err := batch.settle(value, e.definition)
-			if err != nil {
-				return run.Transition{}, err
-			}
-			if failure.Valid() {
+			var failure run.Failure
+			if failure, err = round.settle(value, e.definition); failure.Valid() {
 				return run.Fail(failure)
 			}
-		case run.Exit, run.StartRejection:
-			if round.Delegates.Accept(message) < 0 {
-				return run.Transition{}, ErrInvalidProtocol
-			}
+		case run.Exit:
+			err = round.answer(turn.Process, value.Child, child.Exited(value.Termination))
+		case run.StartRejection:
+			err = round.answer(turn.Process, value.Child, child.Rejected(value.Failure))
 		case run.Signal:
-			effect, err := batch.answer(value, turn.NextEffectID(effects), e.definition.tools)
-			if err != nil {
-				return run.Transition{}, err
-			}
-			effects = append(effects, effect)
+			var resumed run.Effect
+			resumed, err = round.resume(value, turn.NextEffectID(effects), e.definition.tools)
+			effects = append(effects, resumed)
 		default:
-			return run.Transition{}, ErrInvalidProtocol
+			err = ErrInvalidProtocol
+		}
+		if err != nil {
+			return run.Transition{}, err
 		}
 	}
-	if round.Delegates.Len() > 0 {
-		return e.followDelegates(ctx, turn)
-	}
-	return e.scheduleCalls(ctx, turn, effects)
-}
-
-func (e *execution) followDelegates(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	round := e.state.ToolRound
-	if round.Delegates.Open() > 0 {
-		return run.Yield(nil)
-	}
-	if err := round.finishDelegates(); err != nil {
-		return run.Transition{}, err
-	}
-	return e.advanceRound(ctx, turn, round)
+	return e.advanceRound(ctx, turn, effects)
 }

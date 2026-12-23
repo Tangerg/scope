@@ -2,6 +2,7 @@ package interaction
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -12,19 +13,20 @@ type proposal []proposedCall
 
 type proposedCall struct {
 	*chat.ToolCall
-	invocation tool.Invocation
-	child      *run.ChildSpec
 	disclosed  bool
+	child      *run.ChildSpec
+	concurrent bool
+	resource   string
 }
 
 func rejectedBatch(reason string) string { return reason + "; no call in this batch ran" }
 
-func (p proposal) admit(ctx context.Context, d *definition, sequence uint64) (string, error) {
+func (p proposal) admit(ctx context.Context, tools toolManifest, sequence uint64) (string, error) {
 	for index := range p {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if rejection, err := p[index].admit(d, sequence); err != nil || rejection != "" {
+		if rejection, err := p[index].admit(tools, sequence); err != nil || rejection != "" {
 			return rejection, err
 		}
 	}
@@ -40,18 +42,18 @@ func (p proposal) rejected(reason string) chat.Message {
 	return chat.NewToolMessage(results...)
 }
 
-func (p *proposedCall) admit(d *definition, sequence uint64) (string, error) {
-	if delegate, ok := d.delegate(p.Name); ok {
-		spec, err := delegate.childSpec(sequence, *p.ToolCall)
+func (p *proposedCall) admit(tools toolManifest, sequence uint64) (string, error) {
+	entry, available := tools.available(p.Name, p.disclosed)
+	if !available {
+		return rejectedBatch(tools.unavailable(p.Name)), nil
+	}
+	if entry.delegate.Valid() {
+		spec, err := entry.delegate.childSpec(sequence, *p.ToolCall)
 		if err != nil {
 			return rejectedBatch(invalidArguments(p.Name, err.Error())), nil
 		}
-		p.child = &spec
+		p.child, p.concurrent = &spec, true
 		return "", nil
-	}
-	entry, available := d.tools.available(p.Name, p.disclosed)
-	if !available {
-		return rejectedBatch(d.tools.unavailable(p.Name)), nil
 	}
 	invocation, err := entry.prepare(*p.ToolCall, tool.Admission{})
 	if err != nil {
@@ -61,6 +63,16 @@ func (p *proposedCall) admit(d *definition, sequence uint64) (string, error) {
 		}
 		return rejectedBatch(invalidArguments(p.Name, rejection.Message())), nil
 	}
-	p.invocation = invocation
+	p.resource, p.concurrent, err = entry.classify(invocation)
+	if err != nil {
+		return "", fmt.Errorf("interaction: tool call %q concurrency: %w", p.ID, err)
+	}
 	return "", nil
+}
+
+func (p proposedCall) effect(tools toolManifest) (run.Effect, error) {
+	if p.child != nil {
+		return run.NewChildStartEffect(*p.child)
+	}
+	return toolDispatch{Call: *p.ToolCall}.effect(tools)
 }

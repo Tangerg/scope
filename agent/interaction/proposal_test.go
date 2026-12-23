@@ -48,23 +48,23 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 	}
 }
 
-func admittedRound(t testing.TB, d *definition, response *chat.Response) *toolCallRound {
+func admittedRound(t testing.TB, d *definition, response *chat.Response) *toolRound {
 	t.Helper()
 	calls := must(d.tools.propose(response.Message, nil))
-	if rejection := must(calls.admit(t.Context(), d, 1)); rejection != "" {
+	if rejection := must(calls.admit(t.Context(), d.tools, 1)); rejection != "" {
 		t.Fatal(rejection)
 	}
-	return &toolCallRound{Response: response, calls: calls}
+	return newToolRound(response, calls)
 }
 
 func BenchmarkProposalScheduling(b *testing.B) {
 	for _, kind := range []string{"independent", "shared", "serial", "delegate"} {
 		for _, count := range []int{4, 64} {
 			b.Run(fmt.Sprintf("%s/%d", kind, count), func(b *testing.B) {
-				config := Config{Name: "test.schedule", Description: "Admit and open the next batch."}
+				config := Config{Name: "test.schedule", Description: "Admit a proposal and start its calls."}
 				calls := make([]chat.ToolCall, count)
 				if kind == "delegate" {
-					config.Delegates = []Delegate{compiledDelegate(b, conformancetest.Build, "worker", func(input delegateValue) (delegateValue, error) { return input, nil })}
+					config.Tools = delegateSetTest(b, compiledDelegate(b, conformancetest.Build, "worker", func(input delegateValue) (delegateValue, error) { return input, nil }))
 					for i := range calls {
 						calls[i] = chat.ToolCall{ID: fmt.Sprint(i), Name: "worker", Arguments: fmt.Sprintf("{\"value\":%d}", i)}
 					}
@@ -91,9 +91,9 @@ func BenchmarkProposalScheduling(b *testing.B) {
 				b.ReportAllocs()
 				var launched run.Transition
 				for b.Loop() {
-					e := execution{definition: d, state: executionState{ModelCallCount: 1}}
+					e := execution{definition: d, state: executionState{ModelCallCount: 1, ToolRound: admittedRound(b, d, response)}}
 					var err error
-					launched, err = e.advanceRound(b.Context(), turn, admittedRound(b, d, response))
+					launched, err = e.advanceRound(b.Context(), turn, nil)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -110,7 +110,7 @@ func BenchmarkProposalScheduling(b *testing.B) {
 	}
 }
 
-func BenchmarkAdmissionToLastWindow(b *testing.B) {
+func BenchmarkAdmissionToLastCall(b *testing.B) {
 	for _, size := range []int{16, 4096} {
 		b.Run(fmt.Sprintf("shared/%d", size), func(b *testing.B) {
 			tools := concurrentToolSetTest(b, 8, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "shared", true }})
@@ -124,12 +124,12 @@ func BenchmarkAdmissionToLastWindow(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				round := admittedRound(b, d, response)
-				for len(round.Results) < len(calls) {
-					window, err := round.nextWindow(b.Context(), d)
-					if err != nil || len(window) != 1 {
-						b.Fatal(err)
+				for !round.finished() {
+					effects, err := round.start(b.Context(), testTurn(2), nil, d.tools)
+					if err != nil || len(effects) != 1 {
+						b.Fatal(len(effects), err)
 					}
-					round.Results = append(round.Results, result)
+					round.Calls[len(round.Calls)-1] = callState{Result: &result}
 				}
 			}
 		})

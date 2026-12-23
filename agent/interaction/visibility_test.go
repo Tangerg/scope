@@ -1,10 +1,13 @@
 package interaction
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
@@ -82,6 +85,37 @@ func BenchmarkToolVisibility(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+type namedSearch []string
+
+func (n namedSearch) Search(context.Context, string, ToolDirectory) ([]string, error) { return n, nil }
+
+func TestDeferredDelegateRunsOnlyAfterASearchDisclosesIt(t *testing.T) {
+	runtime := conformancetest.Runtime(t, run.Config{})
+	delegate := compiledDelegate(t, runtime.Build(), "worker", func(value delegateValue) (delegateValue, error) { return delegateValue{Value: value.Value * 2}, nil })
+	tools := must(NewToolSet(ToolSetConfig{
+		Entries:   []ToolEntry{{Delegate: delegate, Loading: chat.ToolLoadingDeferred}},
+		Discovery: DiscoveryConfig{Searcher: namedSearch{"worker"}},
+	}))
+	work := chat.ToolCall{ID: "work", Name: "worker", Arguments: `{"value":3}`}
+	proposals := []chat.ToolCall{work, {ID: "find", Name: chat.ToolSearchName, Arguments: `{"query":"double"}`}, work}
+	var offered []int
+	var results []chat.ToolResult
+	program := compileTest(t, runtime, Config{Tools: tools, Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		offered = append(offered, len(request.Tools))
+		if last := request.Messages[len(request.Messages)-1]; last.Role == chat.RoleTool {
+			results = append(results, *last.Parts[0].ToolResult)
+		}
+		if len(offered) > len(proposals) {
+			return finalResponse("done"), nil
+		}
+		return callResponse(proposals[len(offered)-1]), nil
+	}))})
+	awaitOutput(t, startInteraction(t, runtime, program))
+	if !slices.Equal(offered, []int{1, 1, 2, 2}) || !results[0].IsError || results[2].IsError || string(results[2].Output.Details) != `{"value":6}` {
+		t.Fatalf("offered %v tools, results %+v", offered, results)
 	}
 }
 

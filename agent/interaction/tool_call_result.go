@@ -14,8 +14,6 @@ type toolCallResult struct {
 	Discovery   *chat.ToolDiscoveryResult `json:"discovery,omitzero"`
 }
 
-func (*toolCallResult) callProgress() {}
-
 func succeededCallResult(output tool.Output) toolCallResult {
 	return toolCallResult{Disposition: ResultSucceeded, Output: output}
 }

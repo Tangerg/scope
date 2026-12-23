@@ -342,7 +342,7 @@ func TestDelegateProjectionDistinguishesAdmissionRejectionAndChildFailure(t *tes
 				return delegateValue{}, errors.New("delegate execution failed")
 			})
 			calls := 0
-			program := compileTest(t, runtime, Config{Delegates: []Delegate{delegate}, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			program := compileTest(t, runtime, Config{Tools: delegateSetTest(t, delegate), Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 				calls++
 				if calls == 1 {
 					return callResponse(chat.ToolCall{ID: "delegation", Name: "worker", Arguments: `{"value":3}`}), nil

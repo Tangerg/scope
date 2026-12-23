@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"iter"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
@@ -40,7 +41,6 @@ func TestCompileRejectsIncompleteOrContradictoryAuthority(t *testing.T) {
 	build := conformancetest.Build
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return finalResponse("unused"), nil })
 	streamer := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] { return nil })
-	delegate := compiledDelegate(t, build, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	for _, row := range []struct {
 		name   string
 		change func(*Config)
@@ -65,12 +65,6 @@ func TestCompileRejectsIncompleteOrContradictoryAuthority(t *testing.T) {
 		{"negative stream bound", func(config *Config) {
 			config.Model = StreamModel(StreamModelConfig{Streamer: streamer, MaxStreamBytes: -1})
 		}},
-		{"invalid delegate", func(config *Config) { config.Delegates = []Delegate{{}} }},
-		{"duplicate delegate", func(config *Config) { config.Delegates = []Delegate{delegate, delegate} }},
-		{"tool and delegate collision", func(config *Config) {
-			config.Delegates = []Delegate{delegate}
-			config.Tools = toolSetTest(t, scriptTool{name: "worker"})
-		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			config := Config{Name: "test.valid", Description: "Validate compilation boundaries.", Model: CallModel(model)}
@@ -83,6 +77,32 @@ func TestCompileRejectsIncompleteOrContradictoryAuthority(t *testing.T) {
 	}
 	if program, err := Compile("", Config{Name: "test.valid", Description: "Require build identity.", Model: CallModel(model)}); err == nil || program.Valid() {
 		t.Fatal("compilation succeeded without a Build")
+	}
+}
+
+func TestProgramIdentityCoversWhatSchedulesItsCalls(t *testing.T) {
+	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return finalResponse("unused"), nil })
+	echo := scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }}
+	delegate := compiledDelegate(t, conformancetest.Build, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
+	granted := must(NewDelegate(DelegateConfig{Name: "worker", Description: "Apply the declared operation.", Child: run.ChildBinding{Program: delegate.child.Program, Budget: run.Budget{Steps: run.NewQuota(9)}}}))
+	compiled := func(change func(*ToolSetConfig)) run.ProgramRef {
+		config := ToolSetConfig{Revision: "echo", Entries: []ToolEntry{{Tool: echo}, {Delegate: delegate}}}
+		change(&config)
+		return must(Compile(conformancetest.Build, Config{Name: "test.identity", Description: "Identify the declared calls.", Model: CallModel(model), Tools: must(NewToolSet(config))})).Ref()
+	}
+	original := compiled(func(*ToolSetConfig) {})
+	if original != compiled(func(*ToolSetConfig) {}) {
+		t.Fatal("compiling one declaration twice changed its reference")
+	}
+	for name, change := range map[string]func(*ToolSetConfig){
+		"tool limit":      func(config *ToolSetConfig) { config.MaxConcurrentCalls = 2 },
+		"delegate limit":  func(config *ToolSetConfig) { config.MaxConcurrentDelegates = run.NewQuota(2) },
+		"delegate budget": func(config *ToolSetConfig) { config.Entries[1].Delegate = granted },
+		"offered order":   func(config *ToolSetConfig) { slices.Reverse(config.Entries) },
+	} {
+		if compiled(change) == original {
+			t.Errorf("changing the %s kept the Program's reference", name)
+		}
 	}
 }
 
@@ -116,6 +136,7 @@ func (c capabilityPanicTool) InputValidator() func([]byte) error { return nil }
 
 func TestToolSetRejectsMissingBindingsAndCapabilityDefects(t *testing.T) {
 	executable := scriptTool{name: "echo"}
+	delegate := compiledDelegate(t, conformancetest.Build, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	for _, config := range []ToolSetConfig{
 		{}, {Revision: "empty"},
 		{Revision: "no concurrency policy", Entries: []ToolEntry{{Tool: executable}}},
@@ -129,6 +150,10 @@ func TestToolSetRejectsMissingBindingsAndCapabilityDefects(t *testing.T) {
 		{Entries: []ToolEntry{{Tool: capabilityPanicTool{mode: "concurrent"}}}},
 		{Entries: []ToolEntry{{Tool: decoratedTool{Tool: capabilityPanicTool{mode: "direct"}}}}},
 		{Entries: []ToolEntry{{Tool: executable}}, MaxConcurrentCalls: -1},
+		{Entries: []ToolEntry{{Delegate: delegate}}, MaxConcurrentDelegates: run.NewQuota(0)},
+		{Entries: []ToolEntry{{Tool: executable, Delegate: delegate}}},
+		{Entries: []ToolEntry{{Delegate: delegate}, {Delegate: delegate, Loading: chat.ToolLoadingDeferred}}},
+		{Entries: []ToolEntry{{Tool: scriptTool{name: "worker"}}, {Delegate: delegate}}},
 	} {
 		if set, err := NewToolSet(config); !errors.Is(err, ErrInvalidToolSet) || set.Valid() {
 			t.Fatalf("invalid tool declaration admitted: %+v, %v", config, err)
@@ -189,7 +214,7 @@ func TestDelegateConstructionAndOutputAdmissionUseTheBoundContract(t *testing.T)
 			t.Fatal("invalid delegate admitted", value, err)
 		}
 	}
-	d := must(newDefinition(Config{Name: "test.artifact", Description: "Check delegated artifacts.", Delegates: []Delegate{delegate}}))
+	d := must(newDefinition(Config{Name: "test.artifact", Description: "Check delegated artifacts.", Tools: delegateSetTest(t, delegate)}))
 	for _, output := range []run.Payload{{}, must(run.EncodePayload("wrong shape"))} {
 		record := artifactRecord{ModelCallSequence: 1, ToolCallID: "answer", DelegateName: "worker", Output: output}
 		if err := record.validate(d, 1); err == nil {

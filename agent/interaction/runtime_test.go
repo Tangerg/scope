@@ -120,6 +120,19 @@ func toolSetTest(t testing.TB, tools ...tool.Tool) ToolSet {
 	return set
 }
 
+func delegateSetTest(t testing.TB, delegates ...Delegate) ToolSet {
+	t.Helper()
+	entries := make([]ToolEntry, len(delegates))
+	for index, delegate := range delegates {
+		entries[index] = ToolEntry{Delegate: delegate}
+	}
+	set, err := NewToolSet(ToolSetConfig{Entries: entries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
 func concurrentToolSetTest(t testing.TB, maxConcurrentCalls int, tools ...tool.Tool) ToolSet {
 	t.Helper()
 	set, err := NewToolSet(ToolSetConfig{Revision: "test-tools", Entries: eagerEntries(tools), MaxConcurrentCalls: maxConcurrentCalls})
@@ -456,7 +469,7 @@ func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T)
 		t.Fatal(err)
 	}
 	models := 0
-	program := compileTest(t, runtime, Config{Revision: "artifact-check", Delegates: []Delegate{delegate}, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+	program := compileTest(t, runtime, Config{Revision: "artifact-check", Tools: delegateSetTest(t, delegate), Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		models++
 		if models == 1 {
 			return callResponse(chat.ToolCall{ID: "delegation", Name: "worker", Arguments: `{"value":3}`}), nil
@@ -592,8 +605,8 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 			calls := 0
 			config := Config{
 				Output: tc.output, MaxModelCalls: run.NewQuota(2),
-				Delegates: []Delegate{delegate},
-				Revision:  "compact",
+				Tools:    delegateSetTest(t, delegate),
+				Revision: "compact",
 				ContextPolicy: func(*chat.Request) ([]chat.Message, error) {
 					return []chat.Message{chat.NewUserMessage(chat.NewTextPart("proceed"))}, nil
 				},

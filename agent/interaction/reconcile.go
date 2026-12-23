@@ -59,7 +59,7 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 		return run.Settlement{}, err
 	}
 	call, manifest := envelope.ToolCall.Call, definition.tools
-	entry, found := manifest.entries[call.Name]
+	entry, found := manifest.tool(call.Name)
 	if !found {
 		return run.Settlement{}, fmt.Errorf("%w: no bound Tool for %q", ErrInvalidProtocol, call.Name)
 	}

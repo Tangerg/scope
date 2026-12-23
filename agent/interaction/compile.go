@@ -19,11 +19,8 @@ type Config struct {
 	// settlement. Zero uses the runtime payload limit; a limit below the
 	// smallest complete model response is rejected.
 	MaxResponseBytes int
-	// Tools freezes tool admission and execution policy.
+	// Tools is everything the model may call, Tools and Delegates alike.
 	Tools ToolSet
-	// Delegates is the frozen model-visible manifest of exact child Programs.
-	// Names must be unique and must not collide with ordinary Tools.
-	Delegates []Delegate
 	// ContextPolicy optionally rewrites the retained context before each model
 	// call. Nil keeps WorkingContext unchanged.
 	ContextPolicy ContextPolicy
@@ -74,7 +71,7 @@ func Compile(build run.Build, config Config) (run.Program[Input, Output], error)
 		return zero, err
 	}
 	return build.Bind[Input, Output](run.BindingConfig{
-		Definition: definition, Children: definition.boundPrograms(), Dispatcher: dispatcher,
+		Definition: definition, Children: definition.tools.childPrograms(), Dispatcher: dispatcher,
 		Revision: config.Revision, Configuration: dispatcher.configuration(),
 	})
 }

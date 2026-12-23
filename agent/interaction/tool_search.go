@@ -46,7 +46,7 @@ func freezeDiscovery(manifest toolManifest, config DiscoveryConfig) (*chat.ToolD
 			return nil, errors.New("native discovery requires a disclosure projection exactly on the client search tool")
 		}
 		if entry.deferred() {
-			discovery.Deferred = append(discovery.Deferred, manifest.modelDefinition(name))
+			discovery.Deferred = append(discovery.Deferred, entry.definition)
 		}
 	}
 	slices.SortFunc(discovery.Deferred, func(a, b tool.Definition) int { return strings.Compare(a.Name, b.Name) })
@@ -69,8 +69,7 @@ func newSearchTool(manifest toolManifest, searcher ToolSearcher) (searchTool, er
 	var candidates []ToolCandidate
 	for name, entry := range manifest.entries {
 		if entry.deferred() {
-			definition := entry.contract.Definition()
-			candidates = append(candidates, ToolCandidate{Name: name, Description: definition.Description})
+			candidates = append(candidates, ToolCandidate{Name: name, Description: entry.definition.Description})
 		}
 	}
 	if len(candidates) == 0 {

@@ -11,7 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
-	"github.com/Tangerg/scope/core/tool"
 )
 
 type dispatcher struct {
@@ -37,14 +36,6 @@ func newDispatcher(definition *definition, config Config) (*dispatcher, error) {
 }
 
 func (d *dispatcher) configuration() any {
-	type configuredDelegate struct {
-		Contract tool.Definition
-		Child    run.ChildBinding
-	}
-	delegates := make([]configuredDelegate, len(d.definition.delegates))
-	for index, delegate := range d.definition.delegates {
-		delegates[index] = configuredDelegate{Contract: delegate.definition, Child: delegate.child}
-	}
 	return struct {
 		ContextPolicy, ContextPreparer, PreparationTrigger, CompletionValidator bool
 
@@ -53,7 +44,6 @@ func (d *dispatcher) configuration() any {
 		MaxResponseBytes int
 		MaxStreamBytes   int
 		Tools            toolConfiguration
-		Delegates        []configuredDelegate
 	}{
 		ContextPolicy:       d.definition.contextPolicy != nil,
 		ContextPreparer:     d.contextPreparer != nil,
@@ -64,7 +54,6 @@ func (d *dispatcher) configuration() any {
 		MaxResponseBytes:    d.definition.maxResponseBytes,
 		MaxStreamBytes:      d.model.streamLimit(),
 		Tools:               d.tools.configuration(),
-		Delegates:           delegates,
 	}
 }
 

@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/samber/lo"
 
@@ -14,25 +12,21 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
-	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
 const executionStateKind = "interaction"
 
 type definition struct {
-	descriptor             run.Descriptor
-	maxResponseBytes       int
-	contextPolicy          ContextPolicy
-	preparesContext        bool
-	preparationTrigger     PreparationTrigger
-	maxModelCalls          run.Quota
-	delegates              []Delegate
-	delegatesByName        map[string]int
-	completionValidator    CompletionValidator
-	output                 OutputContract
-	tools                  toolManifest
-	maxConcurrentToolCalls int
+	descriptor          run.Descriptor
+	maxResponseBytes    int
+	contextPolicy       ContextPolicy
+	preparesContext     bool
+	preparationTrigger  PreparationTrigger
+	maxModelCalls       run.Quota
+	completionValidator CompletionValidator
+	output              OutputContract
+	tools               toolManifest
 }
 
 func newDefinition(config Config) (*definition, error) {
@@ -62,25 +56,16 @@ func newDefinition(config Config) (*definition, error) {
 	} else if lo.IsNil(config.ContextPreparer) {
 		return nil, fmt.Errorf("%w: ContextPreparer is typed nil", ErrInvalidConfig)
 	}
-	delegates := slices.Clone(config.Delegates)
-	tools := config.Tools.manifest()
-	names, err := indexDelegates(delegates, tools)
-	if err != nil {
-		return nil, err
-	}
 	return &definition{
-		descriptor:             descriptor,
-		maxResponseBytes:       limit,
-		contextPolicy:          config.ContextPolicy,
-		preparesContext:        config.ContextPreparer != nil,
-		preparationTrigger:     config.PreparationTrigger,
-		maxModelCalls:          config.MaxModelCalls,
-		delegates:              delegates,
-		delegatesByName:        names,
-		completionValidator:    config.CompletionValidator,
-		output:                 config.Output,
-		tools:                  tools,
-		maxConcurrentToolCalls: config.Tools.concurrencyLimit(),
+		descriptor:          descriptor,
+		maxResponseBytes:    limit,
+		contextPolicy:       config.ContextPolicy,
+		preparesContext:     config.ContextPreparer != nil,
+		preparationTrigger:  config.PreparationTrigger,
+		maxModelCalls:       config.MaxModelCalls,
+		completionValidator: config.CompletionValidator,
+		output:              config.Output,
+		tools:               config.Tools.manifest(),
 	}, nil
 }
 
@@ -127,32 +112,6 @@ func newDescriptor(name, description string) (run.Descriptor, error) {
 	return descriptor, nil
 }
 
-func indexDelegates(delegates []Delegate, tools toolManifest) (map[string]int, error) {
-	names := make(map[string]int, len(delegates))
-	for index, delegate := range delegates {
-		if !delegate.Valid() {
-			return nil, fmt.Errorf("%w: Delegates[%d]: %w", ErrInvalidConfig, index, ErrInvalidDelegate)
-		}
-		name := delegate.definition.Name
-		if _, duplicate := tools.entries[name]; duplicate {
-			return nil, fmt.Errorf("%w: Delegate name %q collides with a Tool", ErrInvalidConfig, name)
-		}
-		if _, duplicate := names[name]; duplicate {
-			return nil, fmt.Errorf("%w: duplicate Delegate name %q", ErrInvalidConfig, name)
-		}
-		names[name] = index
-	}
-	return names, nil
-}
-
-func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
-	var programs []run.Program[run.Payload, run.Payload]
-	for _, delegate := range d.delegates {
-		programs = append(programs, delegate.child.Program)
-	}
-	return programs
-}
-
 func (d *definition) Descriptor() run.Descriptor {
 	return d.descriptor
 }
@@ -192,14 +151,6 @@ func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.E
 	return &execution{definition: d, state: state}, nil
 }
 
-func (d *definition) delegate(name string) (Delegate, bool) {
-	index, found := d.delegatesByName[name]
-	if !found {
-		return Delegate{}, false
-	}
-	return d.delegates[index], true
-}
-
 var _ run.Definition = (*definition)(nil)
 
 func definitionOf[I, O any](program run.Program[I, O]) (*definition, error) {
@@ -210,20 +161,6 @@ func definitionOf[I, O any](program run.Program[I, O]) (*definition, error) {
 	return definition, nil
 }
 
-func (d *definition) modelDefinitions(visible toolNames) []tool.Definition {
-	if d.tools.discovery != nil {
-		visible = nil
-	}
-	definitions := slices.Grow(slices.Clip(d.tools.initial), len(d.delegates)+len(visible))
-	for _, delegate := range d.delegates {
-		definitions = append(definitions, delegate.definition)
-	}
-	for _, name := range slices.Sorted(maps.Keys(visible)) {
-		definitions = append(definitions, d.tools.modelDefinition(name))
-	}
-	return definitions
-}
-
 func (d *definition) prepares(sequence uint64, request *chat.Request) bool {
 	return d.preparesContext && (d.preparationTrigger == nil || d.preparationTrigger(sequence, request.Clone()))
 }
@@ -231,7 +168,7 @@ func (d *definition) prepares(sequence uint64, request *chat.Request) bool {
 func (d *definition) offering(current workingContext) offering {
 	return offering{
 		Options:   d.output.project(current.Input).Options,
-		Tools:     d.modelDefinitions(current.visible),
+		Tools:     d.tools.offered(current.visible),
 		Discovery: d.tools.discovery,
 	}
 }
@@ -352,17 +289,11 @@ func (d *definition) validateResultOutput(name string, result toolCallResult) er
 	if result.Disposition != ResultSucceeded {
 		return nil
 	}
-	if delegate, found := d.delegate(name); found {
-		if err := delegate.validateResultOutput(result.Output); err != nil {
-			return fmt.Errorf("%w: delegate %q result: %w", ErrInvalidProtocol, name, err)
-		}
-		return nil
-	}
 	entry, found := d.tools.entries[name]
 	if !found {
-		return fmt.Errorf("%w: no bound Tool for successful result %q", ErrInvalidProtocol, name)
+		return fmt.Errorf("%w: no bound entry for successful result %q", ErrInvalidProtocol, name)
 	}
-	if err := entry.contract.ValidateResult(tool.Result{Output: result.Output}); err != nil {
+	if err := entry.validateOutput(result.Output); err != nil {
 		return fmt.Errorf("%w: tool %q result: %w", ErrInvalidProtocol, name, err)
 	}
 	return nil
