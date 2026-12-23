@@ -9,16 +9,6 @@
 // Attribute arrays, maps, bytes, empty values, and nonfinite numbers follow
 // the SDK's non-OTLP representation without flattening structured values.
 //
-//   - [SpanExporter] implements sdktrace.SpanExporter; install it with WithSyncer or WithBatcher.
-//   - [MetricExporter] implements sdkmetric.Exporter; install it with a PeriodicReader.
-//   - [LogExporter] implements sdklog.Exporter; install it with a LoggerProvider processor.
-//
 // Callers that also import the standard library log/slog must alias one of
-// the two packages:
-//
-//	tp := sdktrace.NewTracerProvider(
-//	    sdktrace.WithSyncer(slog.NewSpanExporter(stdslog.Default())),
-//	)
-//	otel.SetTracerProvider(tp)
-//	defer tp.Shutdown(context.Background())
+// the two packages.
 package slog

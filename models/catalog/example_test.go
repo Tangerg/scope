@@ -22,3 +22,13 @@ func ExamplePricingSchedule_Cost() {
 	fmt.Printf("USD %.6f\n", cost)
 	// Output: USD 0.000900
 }
+
+func ExampleLookupModel() {
+	model, found := catalog.LookupModel("openai", "gpt-4o")
+	if !found {
+		fmt.Println("unknown model")
+		return
+	}
+	fmt.Println(model.ID)
+	// Output: gpt-4o
+}

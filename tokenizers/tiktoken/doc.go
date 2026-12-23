@@ -2,13 +2,7 @@
 // tiktoken vocabularies from github.com/tiktoken-go/tokenizer.
 //
 // The vocabulary is chosen explicitly because no single encoding is correct
-// across models:
-//
-//	tokenizer, err := tiktoken.New(ctx, tiktoken.O200KBase)
-//	if err != nil {
-//	    return err
-//	}
-//	count, err := tokenizer.CountText(ctx, "hello")
+// across models.
 //
 // An unknown encoding returns ErrInvalidEncoding instead of falling back to
 // another vocabulary, because a wrong token count stays invisible until a

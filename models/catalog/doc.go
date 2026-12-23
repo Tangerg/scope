@@ -3,13 +3,8 @@
 // model costs and accepts without invoking it, holds no provider SDK, and never
 // chooses a model for the caller.
 //
-//	entry, found := catalog.LookupModel("openai", "gpt-4o")
-//	if !found {
-//	    return fmt.Errorf("unknown model")
-//	}
-//
-// [Models] lists the entries and [LookupModel] reads one. Lookups perform no I/O;
-// the first one validates the embedded snapshot and panics if it is invalid.
+// Lookups perform no I/O; the first one validates the embedded snapshot and
+// panics if it is invalid.
 //
 // A row's provider equals the adapter's Provider constant, so an
 // OpenAI-compatible provider keeps its own key. Pricing is an ascending array of
