@@ -51,27 +51,6 @@ jobs:
           MODULE: ${{ matrix.module }}
         run: scripts/check.sh
 
-  darwin-tools:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.work
-          cache: true
-          cache-dependency-path: |
-            go.work.sum
-            **/go.sum
-      - name: Install check tools
-        run: scripts/install-check-tools.sh
-      - name: Process, filesystem, and shell contracts
-        env:
-          MODULE: tools
-        run: scripts/check.sh
-      - name: Darwin cleanup of an exited process group
-        working-directory: tools
-        run: go test -race -v -count=10 -run '^TestGroupCleanupAcceptsAnExitedGroup$' ./process
-
   postgres:
     runs-on: ubuntu-latest
     steps:

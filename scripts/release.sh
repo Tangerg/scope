@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Release every workspace module at one shared version. The source is the
 # pushed main commit whose CI passed, so the candidate isolation check has
-# already tested this exact source as independent modules. The release pins
-# internal requirements layer by layer, tags each layer's commit, pushes the
-# branch and every tag in one atomic push, and publishes the GitHub release.
-# Rerunning a pushed version republishes only the GitHub release.
+# already tested this exact source as independent modules. That CI does not run
+# on macOS: run scripts/check-darwin.sh first. The release pins internal
+# requirements layer by layer, tags each layer's commit, pushes the branch and
+# every tag in one atomic push, and publishes the GitHub release. Rerunning a
+# pushed version republishes only the GitHub release.
 set -euo pipefail
 
 fail() {
