@@ -19,6 +19,8 @@ func TestConstructionRejectsInvalidDeclarations(t *testing.T) {
 	build := conformancetest.Build
 	accept := func(run.ChildKey, run.Termination) (bool, error) { return true, nil }
 	valid := FirstSuccessConfig{Name: "test.competition", Description: "Race.", MaxCandidates: 1, Accept: accept, Revision: "accept"}
+	echo := cleanupChild(build, "test.echo", func(_ context.Context, input string) (string, error) { return input, nil })
+	cleaner := cleanupChild(build, "test.cleaner", func(context.Context, CleanupInput[string]) (string, error) { return "", nil })
 	for name, compile := range map[string]func() error{
 		"deadline name": func() error {
 			_, err := CompileDeadline(build, DeadlineConfig{Name: "invalid name", Description: "Wait."})
@@ -59,6 +61,22 @@ func TestConstructionRejectsInvalidDeclarations(t *testing.T) {
 			config := valid
 			config.Revision = ""
 			_, err := CompileFirstSuccess(build, config)
+			return err
+		},
+		"cleanup without a body": func() error {
+			_, err := CompileCleanup[string, string](build, CleanupConfig{Name: "test.cleanup", Description: "Clean up.", Cleanup: cleaner, Grace: time.Second})
+			return err
+		},
+		"cleanup without a grace": func() error {
+			_, err := CompileCleanup[string, string](build, CleanupConfig{Name: "test.cleanup", Description: "Clean up.", Body: echo, Cleanup: cleaner})
+			return err
+		},
+		"cleanup of another input": func() error {
+			_, err := CompileCleanup[string, string](build, CleanupConfig{Name: "test.cleanup", Description: "Clean up.", Body: echo, Cleanup: echo, Grace: time.Second})
+			return err
+		},
+		"cleanup of another port": func() error {
+			_, err := CompileCleanup[string, int](build, CleanupConfig{Name: "test.cleanup", Description: "Clean up.", Body: echo, Cleanup: cleaner, Grace: time.Second})
 			return err
 		},
 	} {
