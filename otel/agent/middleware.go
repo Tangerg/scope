@@ -26,25 +26,25 @@ type MiddlewareConfig struct {
 // and every dispatch. The Observer separately projects the committed log. It
 // is immutable after construction and safe for concurrent use.
 type Middleware struct {
-	tracer             trace.Tracer
-	durabilityDuration metric.Float64Histogram
-	durabilityBytes    metric.Int64Histogram
-	searchDuration     metric.Float64Histogram
+	tracer               trace.Tracer
+	logOperationDuration metric.Float64Histogram
+	logBatchBytes        metric.Int64Histogram
+	searchDuration       metric.Float64Histogram
 }
 
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	meter := instrument.MeterProvider(config.MeterProvider).Meter(instrumentationName)
-	duration, durationErr := meter.Float64Histogram(durabilityDurationMetricName, metric.WithUnit(durationUnit))
-	bytes, bytesErr := meter.Int64Histogram(durabilityBatchBytesMetricName, metric.WithUnit(byteUnit))
+	duration, durationErr := meter.Float64Histogram(logOperationDurationMetricName, metric.WithUnit(durationUnit))
+	bytes, bytesErr := meter.Int64Histogram(logBatchBytesMetricName, metric.WithUnit(byteUnit))
 	search, searchErr := meter.Float64Histogram("scope.discovery.search.duration", metric.WithUnit(durationUnit))
 	if err := errors.Join(durationErr, bytesErr, searchErr); err != nil {
 		return Middleware{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	return Middleware{
-		tracer:             instrument.TracerProvider(config.TracerProvider).Tracer(instrumentationName),
-		durabilityDuration: duration,
-		durabilityBytes:    bytes,
-		searchDuration:     search,
+		tracer:               instrument.TracerProvider(config.TracerProvider).Tracer(instrumentationName),
+		logOperationDuration: duration,
+		logBatchBytes:        bytes,
+		searchDuration:       search,
 	}, nil
 }
 
@@ -86,7 +86,7 @@ func (m Middleware) start(ctx context.Context, name string, attributes ...attrib
 }
 
 func (m Middleware) validate() error {
-	if lo.IsNil(m.tracer) || lo.IsNil(m.durabilityDuration) || lo.IsNil(m.durabilityBytes) || lo.IsNil(m.searchDuration) {
+	if lo.IsNil(m.tracer) || lo.IsNil(m.logOperationDuration) || lo.IsNil(m.logBatchBytes) || lo.IsNil(m.searchDuration) {
 		return fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
 	}
 	return nil

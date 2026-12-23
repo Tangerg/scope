@@ -26,8 +26,8 @@ const (
 	processPreparedEffectsMetricName  = "agent.process.prepared_effects"
 	processAcceptedMessagesMetricName = "agent.process.accepted_messages"
 	effectDurationMetricName          = "agent.effect.duration"
-	durabilityDurationMetricName      = "agent.log.operation.duration"
-	durabilityBatchBytesMetricName    = "agent.log.batch.bytes"
+	logOperationDurationMetricName    = "agent.log.operation.duration"
+	logBatchBytesMetricName           = "agent.log.batch.bytes"
 )
 
 var (

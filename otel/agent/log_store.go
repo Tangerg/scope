@@ -42,7 +42,7 @@ func (o *observedStore) Append(ctx context.Context, batch run.Batch) (err error)
 	})
 	err = o.next.Append(ctx, batch)
 	if batch.Valid() {
-		o.middleware.durabilityBytes.Record(ctx, int64(batch.RecordBytes()))
+		o.middleware.logBatchBytes.Record(ctx, int64(batch.RecordBytes()))
 	}
 	return err
 }
@@ -92,7 +92,7 @@ func (o *observedStore) record(ctx context.Context, measurement instrument.Measu
 		errortelemetry.Class{Err: run.ErrPositionConflict, Type: logConflictClassification},
 		errortelemetry.Class{Err: run.ErrEpochConflict, Type: logConflictClassification},
 	)
-	measurement.End(ctx, o.middleware.durabilityDuration, errorType, attributes...)
+	measurement.End(ctx, o.middleware.logOperationDuration, errorType, attributes...)
 }
 
 var _ run.Store = (*observedStore)(nil)

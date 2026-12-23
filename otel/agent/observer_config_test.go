@@ -30,7 +30,7 @@ func TestObserverPreservesInstrumentConstructionFailures(t *testing.T) {
 }
 
 func TestMiddlewarePreservesInstrumentConstructionFailures(t *testing.T) {
-	for _, name := range []string{durabilityDurationMetricName, durabilityBatchBytesMetricName} {
+	for _, name := range []string{logOperationDurationMetricName, logBatchBytesMetricName} {
 		t.Run(name, func(t *testing.T) {
 			cause := errors.New("instrument configuration rejected")
 			provider := rejectingMeterProvider{MeterProvider: noop.NewMeterProvider(), name: name, cause: cause}
