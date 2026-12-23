@@ -39,7 +39,22 @@ func mapGuardrailOptions(options *GuardrailOptions) *types.GuardrailStreamConfig
 	}
 }
 
-func mapOutputFormat(format *corechat.OutputFormat) (*types.OutputConfig, error) {
+func mapOutputOptions(options corechat.Options) (*types.OutputConfig, error) {
+	format, err := mapOutputFormat(options.OutputFormat)
+	if err != nil {
+		return nil, err
+	}
+	if format == nil && options.ReasoningEffort == "" {
+		return nil, nil
+	}
+	configuration := &types.OutputConfig{TextFormat: format}
+	if options.ReasoningEffort != "" {
+		configuration.Effort = aws.String(string(options.ReasoningEffort))
+	}
+	return configuration, nil
+}
+
+func mapOutputFormat(format *corechat.OutputFormat) (*types.OutputFormat, error) {
 	if format == nil || format.Type != corechat.OutputFormatJSONSchema {
 		return nil, nil
 	}
@@ -47,14 +62,14 @@ func mapOutputFormat(format *corechat.OutputFormat) (*types.OutputConfig, error)
 	if err != nil {
 		return nil, err
 	}
-	return &types.OutputConfig{TextFormat: &types.OutputFormat{
+	return &types.OutputFormat{
 		Type: types.OutputFormatTypeJsonSchema,
 		Structure: &types.OutputFormatStructureMemberJsonSchema{Value: types.JsonSchemaDefinition{
 			Name:        aws.String(format.Name),
 			Description: aws.String(format.Description),
 			Schema:      aws.String(string(schema)),
 		}},
-	}}, nil
+	}, nil
 }
 
 func mapPerformanceOptions(latency string) *types.PerformanceConfiguration {

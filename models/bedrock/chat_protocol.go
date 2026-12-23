@@ -75,9 +75,6 @@ func admitOptions(options corechat.Options) (ChatRequestOptions, error) {
 	if options.FrequencyPenalty != nil || options.PresencePenalty != nil || options.TopK != nil {
 		return ChatRequestOptions{}, errors.New("bedrock: frequency_penalty, presence_penalty, and top_k are not supported by Converse inference configuration")
 	}
-	if options.ReasoningEffort != "" {
-		return ChatRequestOptions{}, fmt.Errorf("bedrock: options.reasoning_effort %q is not supported by this Converse binding", options.ReasoningEffort)
-	}
 	if options.MaxOutputTokens != nil && *options.MaxOutputTokens > math.MaxInt32 {
 		return ChatRequestOptions{}, fmt.Errorf("bedrock: options.max_output_tokens %d exceeds the int32 Converse accepts", *options.MaxOutputTokens)
 	}
@@ -201,7 +198,7 @@ func (c *Chat) buildConverseStreamInput(req *corechat.Request) (*bedrockruntime.
 			return nil, err
 		}
 	}
-	output, err := mapOutputFormat(req.Options.OutputFormat)
+	output, err := mapOutputOptions(req.Options)
 	if err != nil {
 		return nil, err
 	}
