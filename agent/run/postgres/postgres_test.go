@@ -224,15 +224,32 @@ func TestCorruptDatabaseRecordsCannotBecomeAcceptedHistory(t *testing.T) {
 		t.Run(corruption.name, func(t *testing.T) {
 			fixture := newPostgresFixture(t)
 			store := fixture.store(t, nil)
+			runtime, err := run.New(t.Context(), run.Config{Store: store, Build: "postgres-test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := runtime.Close(context.WithoutCancel(t.Context())); err != nil {
+					t.Error(err)
+				}
+			})
 			batch := postgresInitialBatch(t)
 			if err := store.Append(t.Context(), batch); err != nil {
 				t.Fatal(err)
 			}
+			read := func() (history, inspection error) {
+				_, history = runtime.History(t.Context(), batch.Root())
+				_, inspection = runtime.Inspect(t.Context(), batch.Root())
+				return history, inspection
+			}
+			if history, inspection := read(); history != nil || inspection != nil {
+				t.Fatalf("intact log refused: history=%v inspection=%v", history, inspection)
+			}
 			if _, err := fixture.pool.Exec(t.Context(), corruption.sql); err != nil {
 				t.Fatal(err)
 			}
-			if _, found, err := store.Load(t.Context(), batch.Root()); err == nil || found {
-				t.Fatalf("corrupt log accepted found=%t error=%v", found, err)
+			if history, inspection := read(); history == nil || inspection == nil {
+				t.Fatalf("corrupt log accepted: history=%v inspection=%v", history, inspection)
 			}
 		})
 	}
@@ -359,7 +376,7 @@ func TestRetryRequiresIdenticalStoredRecordBytes(t *testing.T) {
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("altered wire: %v %v", tag, err)
 	}
-	if err := store.Append(t.Context(), batch); !errors.Is(err, run.ErrPositionConflict) {
+	if err := store.Append(t.Context(), batch); !errors.Is(err, run.ErrEpochConflict) {
 		t.Fatalf("different record bytes acknowledged as identical: %v", err)
 	}
 }
