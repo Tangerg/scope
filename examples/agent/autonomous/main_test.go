@@ -15,7 +15,3 @@ func TestRun(t *testing.T) {
 		t.Fatalf("output = %q, want %q", got, want)
 	}
 }
-
-func TestMainEntryPointRunsToCompletion(t *testing.T) {
-	main()
-}

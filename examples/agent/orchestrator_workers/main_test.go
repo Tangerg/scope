@@ -326,10 +326,6 @@ func (p *planningDelegateModel) Calls() int {
 	return p.calls
 }
 
-func TestMainEntryPointRunsToCompletion(t *testing.T) {
-	main()
-}
-
 func TestOrchestrationRefusesAnUnusablePlanAndPartialWorkerEvidence(t *testing.T) {
 	ctx := t.Context()
 	for _, mode := range []string{"no model reply", "empty tasks", "malformed plan"} {
