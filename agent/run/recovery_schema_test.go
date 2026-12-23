@@ -93,12 +93,12 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 						Name: "test.signal_recovery_contract", Description: "Restore signals using their declared admission contract.",
 						InputSchema: schema, OutputSchema: schema, SignalSchema: must(jsonschema.For[string]()),
 					}))
-					waiting := must(Yield(0, nil, kernelWait()))
+					waiting := must(Yield(nil, kernelWait()))
 					definition := &boundaryDefinition{descriptor: descriptor, step: func(_ context.Context, turn Turn) (Transition, error) {
-						if turn.Messages.Len() == 0 {
+						if turn.Inbox.empty() {
 							return waiting, nil
 						}
-						return Complete(1, must(EncodePayload(42)))
+						return Complete(must(EncodePayload(42)))
 					}}
 					program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 					root := must(ParseProcessID("signal-recovery-contract"))
@@ -150,7 +150,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			records := []Record{started, Activated{}}
 			switch test.termination.Status() {
 			case StatusCompleted:
-				records = append(records, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: recordedNow()})
+				records = append(records, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(started.Input)), At: recordedNow()})
 				checkpoint.Processes[0].Progress.CommittedSteps = 1
 			case StatusFailed:
 				records = append(records, ExecutionFailed{Process: log.Root, Failure: test.termination.failure, At: started.At})

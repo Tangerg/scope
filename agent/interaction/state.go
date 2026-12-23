@@ -22,8 +22,13 @@ const (
 )
 
 type contextPreparation struct {
-	offer   modelRequest
-	Applied []run.SignalID `json:"applied,omitempty"`
+	offer  modelRequest
+	Steers []run.SignalID `json:"steers,omitempty"`
+}
+
+type modelOperand struct {
+	request *chat.Request
+	steers  []run.SignalID
 }
 
 type executionRecord struct {
@@ -35,7 +40,6 @@ type executionProgress struct {
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
 	ToolRound       *toolCallRound      `json:"tool_round,omitzero"`
-	PendingSteer    steerBatch          `json:"pending_steer,omitzero"`
 	ArtifactRecords []artifactRecord    `json:"artifact_records,omitempty"`
 }
 
@@ -45,7 +49,7 @@ type executionState struct {
 	WorkingContext workingContext
 
 	pending run.EffectID
-	sent    *chat.Request
+	sent    modelOperand
 
 	recorded recordedContext
 }
@@ -99,11 +103,6 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if err := e.WorkingContext.admit(definition); err != nil {
 		return fmt.Errorf("%w: WorkingContext: %w", ErrInvalidExecutionState, err)
 	}
-	if !e.PendingSteer.empty() {
-		if err := e.PendingSteer.validate(); err != nil {
-			return fmt.Errorf("%w: pending steer: %w", ErrInvalidExecutionState, err)
-		}
-	}
 	if err := e.validateArtifacts(ctx, definition); err != nil {
 		return err
 	}
@@ -113,10 +112,8 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 		if !definition.preparesContext || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
 			return ErrInvalidExecutionState
 		}
-		if len(e.Preparation.Applied) > 0 {
-			if err := validateSteerSignalIDs(e.Preparation.Applied); err != nil {
-				return err
-			}
+		if slices.ContainsFunc(e.Preparation.Steers, func(id run.SignalID) bool { return !id.Valid() }) {
+			return fmt.Errorf("%w: a pending steer has no ID", ErrInvalidExecutionState)
 		}
 		call, err := e.nextModelRequest()
 		if err != nil {
@@ -153,11 +150,17 @@ func (e *executionState) appendDeclared(messages ...chat.Message) {
 	e.WorkingContext.append(messages...)
 }
 
-func (e *executionState) applyPendingSteer() []run.SignalID {
-	applied := e.PendingSteer
-	e.PendingSteer = steerBatch{}
-	e.appendRecorded(applied.Messages...)
-	return applied.SignalIDs
+func (e *executionState) steer(inbox run.Inbox) ([]run.SignalID, error) {
+	var ids []run.SignalID
+	for signal := range inbox.Signals() {
+		messages, err := steerMessages(signal)
+		if err != nil {
+			return nil, err
+		}
+		e.appendRecorded(messages...)
+		ids = append(ids, signal.ID())
+	}
+	return ids, nil
 }
 
 func (e executionState) settledModelCalls() uint64 {

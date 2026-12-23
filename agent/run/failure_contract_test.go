@@ -91,7 +91,7 @@ func TestDeclaredClassificationsMatchRecordedFailures(t *testing.T) {
 	}
 	if undeclared := (FailureClassification{}).Failure("model rejected"); undeclared.Valid() {
 		t.Fatalf("a Failure was recorded without a classification: %+v", undeclared)
-	} else if _, err := Fail(0, undeclared); !errors.Is(err, ErrInvalidTransition) {
+	} else if _, err := Fail(undeclared); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("a Step ended with an unclassified Failure: %v", err)
 	}
 	sentinel := NewClassifiedError(FailureKindExternal, "strategy.model.invalid", "strategy: invalid model")

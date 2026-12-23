@@ -39,13 +39,13 @@ func (externalCallExecution) Snapshot() (run.ExecutionState, error) {
 
 func (e externalCallExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
 	if turn.Step == 1 {
-		return run.Yield(0, []run.Effect{e.effect})
+		return run.Yield([]run.Effect{e.effect})
 	}
 	output, err := run.EncodePayload(7)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(turn.Messages.Len(), output)
+	return run.Complete(output)
 }
 
 type blockingDispatcher struct {

@@ -363,7 +363,7 @@ func TestSteeringWhileModelIsPendingSurvivesRecovery(t *testing.T) {
 	}
 	awaitLog(t, original, handle.ID(), func(log run.Log) bool {
 		for _, entry := range log.Entries {
-			if step, ok := entry.Record.(run.Stepped); ok && step.Process == handle.ID() && step.Transition.Consumed() == 1 {
+			if step, ok := entry.Record.(run.Stepped); ok && step.Process == handle.ID() && step.Signals == 1 {
 				return true
 			}
 		}

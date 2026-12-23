@@ -207,5 +207,5 @@ func (c codecExecution) Step(ctx context.Context, _ run.Turn) (run.Transition, e
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(0, c.input)
+	return run.Complete(c.input)
 }

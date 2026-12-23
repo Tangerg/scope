@@ -150,16 +150,16 @@ type fixtureExecution struct {
 }
 
 func (f *fixtureExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	consumed := turn.Messages.Len()
+	messages := turn.Inbox.Messages()
 	switch f.definition.mode {
 	case fixtureCompletes:
-		return run.Complete(consumed, f.input)
+		return run.Complete(f.input)
 	case fixtureDiverges:
 		output, err := run.EncodePayload(fmt.Sprint(f.definition.steps.Add(1)))
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Complete(consumed, output)
+		return run.Complete(output)
 	case fixtureDispatches:
 		if !f.state.Waiting {
 			f.state.Waiting = true
@@ -171,20 +171,20 @@ func (f *fixtureExecution) Step(_ context.Context, turn run.Turn) (run.Transitio
 			if err != nil {
 				return run.Transition{}, err
 			}
-			return run.Yield(consumed, []run.Effect{effect})
+			return run.Yield([]run.Effect{effect})
 		}
-		if turn.Messages.Len() == 0 {
-			return run.Yield(0, nil)
+		if len(messages) == 0 {
+			return run.Yield(nil)
 		}
-		if turn.Messages.Len() != 1 {
+		if len(messages) != 1 {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
-		completion, ok := turn.Messages.At(0).(run.Completion)
+		completion, ok := messages[0].(run.Completion)
 		if !ok || completion.Outcome.Status() != run.SettlementStatusSucceeded {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
 		payload := completion.Outcome.Payload()
-		return run.Complete(consumed, payload)
+		return run.Complete(payload)
 	case fixtureWaits:
 		key, err := run.ParseWaitKey("answer")
 		if err != nil {
@@ -192,16 +192,16 @@ func (f *fixtureExecution) Step(_ context.Context, turn run.Turn) (run.Transitio
 		}
 		if !f.state.Waiting {
 			f.state.Waiting = true
-			return run.Yield(consumed, nil, run.Wait{Key: key})
+			return run.Yield(nil, run.Wait{Key: key})
 		}
-		if turn.Messages.Len() != 1 {
+		if len(messages) != 1 {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
-		signal, ok := turn.Messages.At(0).(run.Signal)
+		signal, ok := messages[0].(run.Signal)
 		if !ok || signal.Wait() != key {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
-		return run.Complete(consumed, signal.Payload())
+		return run.Complete(signal.Payload())
 	default:
 		return run.Transition{}, run.ErrInvalidTransition
 	}

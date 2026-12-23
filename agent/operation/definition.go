@@ -61,17 +61,18 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	if !e.call.Valid() {
 		return e.declare(turn)
 	}
-	if turn.Messages.Len() != 1 {
+	messages := turn.Inbox.Messages()
+	if len(messages) != 1 {
 		return run.Transition{}, ErrInvalidProtocol
 	}
-	completion, ok := turn.Messages.At(0).(run.Completion)
+	completion, ok := messages[0].(run.Completion)
 	if !ok || completion.Effect != e.call {
 		return run.Transition{}, ErrInvalidProtocol
 	}
 	if failure, failed := completion.Outcome.Failure(); failed {
-		return run.Fail(1, failure)
+		return run.Fail(failure)
 	}
-	return run.Complete(1, completion.Outcome.Payload())
+	return run.Complete(completion.Outcome.Payload())
 }
 
 func (e *execution) declare(turn run.Turn) (run.Transition, error) {
@@ -84,7 +85,7 @@ func (e *execution) declare(turn run.Turn) (run.Transition, error) {
 		return run.Transition{}, err
 	}
 	e.call = turn.EffectID(0)
-	return run.Yield(0, []run.Effect{effect})
+	return run.Yield([]run.Effect{effect})
 }
 
 func (e *execution) Operand(run.EffectID) any { return e.input }

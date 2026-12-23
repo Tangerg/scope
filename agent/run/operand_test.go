@@ -110,9 +110,9 @@ func TestATerminatedProcessKeepsNoOperand(t *testing.T) {
 	definition := &operandDefinition{
 		boundaryDefinition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.operand"), step: func(_ context.Context, turn Turn) (Transition, error) {
 			if turn.Step == 1 {
-				return Yield(0, []Effect{completes: call, unknown: call, draining: call})
+				return Yield([]Effect{completes: call, unknown: call, draining: call})
 			}
-			return Complete(turn.Messages.Len(), must(EncodePayload(7)))
+			return Complete(must(EncodePayload(7)))
 		}},
 		supply: func(EffectID) any { return "held" },
 	}

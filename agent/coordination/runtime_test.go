@@ -21,7 +21,7 @@ func must[T any](value T, err error) T {
 }
 
 func turn(step uint64, messages ...run.Message) run.Turn {
-	return run.Turn{Process: must(run.ParseProcessID("coordination-test")), Step: step, At: time.Unix(int64(step), 0).UTC(), Messages: must(run.NewInbox(messages...))}
+	return run.Turn{Process: must(run.ParseProcessID("coordination-test")), Step: step, At: time.Unix(int64(step), 0).UTC(), Inbox: must(run.NewInbox(messages...))}
 }
 
 func settled(value any) run.Settlement {

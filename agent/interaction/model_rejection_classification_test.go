@@ -117,8 +117,8 @@ func TestToolCallsWithoutAToolRoundHaveAPublicClassification(t *testing.T) {
 		t.Fatalf("failed Transitions = %d, want 1", len(failed))
 	}
 	stepFailure, _ := failed[0].Transition.Failure()
-	if stepFailure.Classification() != interaction.FailureToolCallsNotCompleted || failed[0].Transition.Consumed() == 0 || failed[0].Transition.Consumed() != failed[0].Delivered {
-		t.Fatalf("failed Transition = %+v, want the classified failure consuming every delivered message", failed[0])
+	if stepFailure.Classification() != interaction.FailureToolCallsNotCompleted || failed[0].Messages != 1 {
+		t.Fatalf("failed Transition = %+v, want the classified failure of the Step that received the response", failed[0])
 	}
 }
 

@@ -135,11 +135,11 @@ func (r *rejectionExecution) Snapshot() (run.ExecutionState, error) {
 func (r *rejectionExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
 	if !r.sent {
 		r.sent = true
-		return run.Yield(0, []run.Effect{r.effect})
+		return run.Yield([]run.Effect{r.effect})
 	}
 	output, err := run.EncodePayload(struct{}{})
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(turn.Messages.Len(), output)
+	return run.Complete(output)
 }

@@ -90,7 +90,7 @@ func checkReapRecovery(t *testing.T, store run.Store) {
 	}
 	var child run.ProcessID
 	view, err := log.Walk(func(entry run.Entry, consumed run.Inbox) error {
-		for _, message := range consumed.All {
+		for _, message := range consumed.Messages() {
 			if exit, ok := message.(run.Exit); ok {
 				child = exit.Child
 			}
@@ -259,16 +259,20 @@ func (c *childExecution) Step(_ context.Context, turn run.Turn) (run.Transition,
 		c.state.Started = true
 		return c.start(c.definition.duplicate)
 	case !c.state.Exited:
-		exit, ok := turn.Messages.At(0).(run.Exit)
-		if !ok || turn.Messages.Len() != 1 || exit.Termination.Status() != run.StatusCompleted {
+		messages := turn.Inbox.Messages()
+		if len(messages) != 1 {
+			return run.Transition{}, run.ErrInvalidMessage
+		}
+		exit, ok := messages[0].(run.Exit)
+		if !ok || exit.Termination.Status() != run.StatusCompleted {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
 		c.state.Exited = true
-		return run.Continue(1)
+		return run.Continue()
 	case c.definition.reuse:
 		return c.start(false)
 	default:
-		return run.Complete(0, c.input)
+		return run.Complete(c.input)
 	}
 }
 
@@ -285,7 +289,7 @@ func (c *childExecution) start(twice bool) (run.Transition, error) {
 	if twice {
 		effects = append(effects, effect)
 	}
-	return run.Yield(0, effects)
+	return run.Yield(effects)
 }
 
 func (c *childExecution) Snapshot() (run.ExecutionState, error) {

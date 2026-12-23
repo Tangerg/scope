@@ -99,20 +99,21 @@ func (i *inputGateExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
+	messages := turn.Inbox.Messages()
 	if turn.Step == 1 {
-		if turn.Messages.Len() != 0 {
+		if len(messages) != 0 {
 			return run.Transition{}, ErrInvalidProtocol
 		}
 		wait := i.definition.wait
 		wait.Question = i.question
-		return run.Yield(0, nil, wait)
+		return run.Yield(nil, wait)
 	}
-	if turn.Messages.Len() != 1 {
+	if len(messages) != 1 {
 		return run.Transition{}, ErrInvalidProtocol
 	}
-	answer, ok := turn.Messages.At(0).(run.Signal)
+	answer, ok := messages[0].(run.Signal)
 	if !ok || answer.Wait() != i.definition.wait.Key {
 		return run.Transition{}, fmt.Errorf("%w: answer does not address input gate", ErrInvalidProtocol)
 	}
-	return run.Complete(1, answer.Payload())
+	return run.Complete(answer.Payload())
 }

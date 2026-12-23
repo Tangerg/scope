@@ -79,7 +79,7 @@ func completed(value any) run.Termination {
 }
 
 func testTurn(step uint64, messages ...run.Message) run.Turn {
-	return run.Turn{Process: must(run.ParseProcessID("team-test")), Step: step, At: time.Unix(int64(step), 0).UTC(), Messages: must(run.NewInbox(messages...))}
+	return run.Turn{Process: must(run.ParseProcessID("team-test")), Step: step, At: time.Unix(int64(step), 0).UTC(), Inbox: must(run.NewInbox(messages...))}
 }
 
 func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {

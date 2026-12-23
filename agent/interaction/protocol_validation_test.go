@@ -11,10 +11,6 @@ import (
 
 func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T) {
 	whole := wholeContext(testInput())
-	id, err := run.ParseSignalID("signal:steer")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, test := range []struct {
 		name     string
 		sequence uint64
@@ -36,8 +32,6 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 	}
 	for _, call := range []modelDispatch{
 		{ModelCallIntent: ModelCallIntent{Sequence: 1}, Context: wholeContext(testInput(), tool.Definition{})},
-		{ModelCallIntent: ModelCallIntent{Sequence: 1, AppliedSteerSignalIDs: []run.SignalID{id, id}}, Context: whole},
-		{ModelCallIntent: ModelCallIntent{Sequence: 1, AppliedSteerSignalIDs: []run.SignalID{{}}}, Context: whole},
 		{ModelCallIntent: ModelCallIntent{Sequence: 1, Annotation: must(run.EncodePayload("orphan"))}, Context: whole},
 	} {
 		if _, err := (effectEnvelope{ModelCall: &call}).effect(unrepeatable); !errors.Is(err, ErrInvalidProtocol) {

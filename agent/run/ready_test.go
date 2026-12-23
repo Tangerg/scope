@@ -76,7 +76,7 @@ func TestCancellationWaitsForTheOnlyRunningStepAndDiscardsItsLateResult(t *testi
 			<-ctx.Done()
 			close(canceled)
 			<-release
-			return Complete(0, must(EncodePayload(42)))
+			return Complete(must(EncodePayload(42)))
 		}}
 		program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 		handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))

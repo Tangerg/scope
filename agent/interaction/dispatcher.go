@@ -81,12 +81,12 @@ func (d *dispatcher) Dispatch(ctx context.Context, request run.EffectRequest, em
 		}
 		return d.prepareContext(ctx, request, offered)
 	case operationModelCall:
-		sent, ok := request.Operand().(*chat.Request)
+		sent, ok := request.Operand().(modelOperand)
 		if !ok {
 			return failedSettlement(errOperandRequired)
 		}
-		ctx = context.WithValue(ctx, invocationKey{}, ModelInvocation{Effect: request, intent: envelope.ModelCall.ModelCallIntent, request: sent})
-		return d.dispatchModel(ctx, sent, emit)
+		ctx = context.WithValue(ctx, invocationKey{}, ModelInvocation{Effect: request, intent: envelope.ModelCall.ModelCallIntent, sent: sent})
+		return d.dispatchModel(ctx, sent.request, emit)
 	case operationToolCall:
 		if !d.tools.Valid() {
 			return failedSettlement(ErrInvalidToolSet)

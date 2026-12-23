@@ -62,16 +62,16 @@ func (execution) Snapshot() (run.ExecutionState, error) {
 
 func (e execution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
 	if turn.Step == 1 {
-		return run.Yield(0, nil, e.wait)
+		return run.Yield(nil, e.wait)
 	}
-	if turn.Messages.Len() != 1 {
+	if len(turn.Inbox.Messages()) != 1 {
 		return run.Transition{}, run.ErrInvalidExecutionState
 	}
-	answer, ok := turn.Messages.At(0).(run.Signal)
+	answer, ok := turn.Inbox.Messages()[0].(run.Signal)
 	if !ok || answer.Wait() != e.wait.Key {
 		return run.Transition{}, run.ErrInvalidMessage
 	}
-	return run.Complete(1, answer.Payload())
+	return run.Complete(answer.Payload())
 }
 
 func program(build run.Build, starts *atomic.Int64) run.Program[request, decision] {

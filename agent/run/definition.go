@@ -46,7 +46,7 @@ func (r RestorePoint) Effects(yield func(EffectID) bool) {
 			return
 		}
 	}
-	for _, message := range r.inbox.All {
+	for _, message := range r.inbox.messages {
 		if completion, ok := message.(Completion); ok && !yield(completion.Effect) {
 			return
 		}
@@ -94,8 +94,8 @@ type Turn struct {
 	Step    uint64
 	// At is when the Step started and the only clock it may read. It follows the
 	// writer's wall clock, so a clock change or another writer can move it back.
-	At       time.Time
-	Messages Inbox
+	At    time.Time
+	Inbox Inbox
 	// RequestedTermination is what the process has been asked to end with. It
 	// stays zero unless the Program declares a TerminationGrace, and once set it
 	// is in every later Turn. The process may still declare Effects, start

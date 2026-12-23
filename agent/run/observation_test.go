@@ -458,13 +458,13 @@ func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
 			}
 			next++
 			if step, ok := entry.Record.(Stepped); ok {
-				if step.Transition.Consumed() != consumed.Len() {
-					t.Fatal("walk lost the consumed prefix")
+				if len(consumed.Messages()) != step.Messages {
+					t.Fatal("walk lost a consumed answer")
 				}
-			} else if consumed.Len() != 0 {
+			} else if !consumed.empty() {
 				t.Fatal("a non-Step claimed an input")
 			}
-			for _, message := range consumed.All {
+			for _, message := range consumed.Messages() {
 				signal, ok := message.(Signal)
 				if !ok || signal.Wait() != kernelWait().Key || !signal.Payload().Equal(answer) {
 					t.Fatalf("unexpected consumed message: %#v", message)
@@ -723,9 +723,9 @@ func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
 	effect := must(NewDispatcherEffect(must(EncodePayload("call")), replayNever))
 	leaf := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.unknown_leaf"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(turn.Messages.Len(), []Effect{effect}, kernelWait())
+			return Yield([]Effect{effect}, kernelWait())
 		}
-		return Complete(turn.Messages.Len(), must(EncodePayload(0)))
+		return Complete(must(EncodePayload(0)))
 	}}
 	unknown := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		return NewSettlement(SettlementStatusUnknown, must(ParsePayload([]byte(`null`))))

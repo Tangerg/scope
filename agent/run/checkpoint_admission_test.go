@@ -262,10 +262,10 @@ func TestCheckpointAnswerAdmissionLeavesTheBorrowedInboxUnchanged(t *testing.T) 
 	}}}
 	batch := must(NewBatch(log.Root, 1, 4, source))
 	admitted := batch.Entries()[0].Record.(Checkpoint)
-	if source.Processes[0].Inbox.At(0).(Signal).Payload().checked.Value().Valid() {
+	if source.Processes[0].Inbox.messages[0].(Signal).Payload().checked.Value().Valid() {
 		t.Fatal("admission changed the borrowed checkpoint")
 	}
-	if !admitted.Processes[0].Inbox.At(0).(Signal).Payload().checked.Value().Equal(wait.AnswerSchema) {
+	if !admitted.Processes[0].Inbox.messages[0].(Signal).Payload().checked.Value().Equal(wait.AnswerSchema) {
 		t.Fatal("batch lost the answer's schema proof")
 	}
 	admitted.Processes[0].Waits[0].Wait.MaxAnswerBytes = 1
@@ -429,7 +429,7 @@ func TestCheckpointProgressOwnsTheNextStepIdentity(t *testing.T) {
 	}}}
 	state := must(checkpoint.tree(20, 1))
 	process := state.rootProcess
-	step := Stepped{Process: log.Root, Step: 8, Transition: must(Yield(0, nil, kernelWait())), At: recordedNow()}
+	step := Stepped{Process: log.Root, Step: 8, Transition: must(Yield(nil, kernelWait())), At: recordedNow()}
 	if _, err := state.fold(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: step}); err != nil || process.progress.CommittedSteps != 8 {
 		t.Fatalf("recovered usage did not own step admission: usage=%+v error=%v", process.usage(), err)
 	}
@@ -443,19 +443,19 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 	spawn := must(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
 
 	log = integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: must(Continue(0, spawn)), At: parent.At},
+		Stepped{Process: log.Root, Step: 1, Transition: must(Continue(spawn)), At: parent.At},
 		Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At},
-		Stepped{Process: child.Process, Step: 1, Transition: must(Complete(0, child.Input)), At: child.At})
+		Stepped{Process: child.Process, Step: 1, Transition: must(Complete(child.Input)), At: child.At})
 	exit := Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At}
 	after := integrityAppend(log, exit)
-	complete := Stepped{Process: log.Root, Step: 2, Transition: must(Complete(0, parent.Input)), At: parent.At}
-	seen := integrityAppend(after, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: must(Continue(0)), At: parent.At})
-	checkpoint := must(seen.fold(nil))
+	complete := Stepped{Process: log.Root, Step: 2, Transition: must(Complete(parent.Input)), At: parent.At}
+	unread := integrityAppend(after, Stepped{Process: log.Root, Step: 2, Transition: must(Continue()), At: parent.At})
+	checkpoint := must(unread.fold(nil))
 	if checkpoint.lookup(child.Process) == nil {
-		t.Fatal("a Step that left the exit unread retired the child")
+		t.Fatal("a Step that began before the exit retired the child")
 	}
 	captured := checkpoint.rootProcess.materialize(must(NewExecutionState("fixture", parent.Input)))
-	if captured.Inbox.Len() != 1 || captured.Inbox.At(0).(Exit).Child != child.Process {
+	if len(captured.Inbox.messages) != 1 || captured.Inbox.messages[0].(Exit).Child != child.Process {
 		t.Fatal("retirement discarded a pending exit")
 	}
 	failure := NewFailureClassification(FailureKindExecution, "test.failure").Failure("rejected")
@@ -463,7 +463,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 		name    string
 		history Log
 	}{
-		{"consumed", integrityAppend(seen, Stepped{Process: log.Root, Step: 3, Delivered: 1, Transition: must(Continue(1)), At: parent.At})},
+		{"consumed", integrityAppend(unread, Stepped{Process: log.Root, Step: 3, Messages: 1, Transition: must(Continue()), At: parent.At})},
 		{"finished before exit", integrityAppend(log, complete, exit)},
 		{"finished after exit", integrityAppend(after, complete)},
 		{"execution rejected", integrityAppend(after, ExecutionFailed{Process: log.Root, Failure: failure, At: parent.At})},
@@ -479,7 +479,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 				snapshot = must(NewExecutionState("fixture", parent.Input))
 			}
 			process := state.rootProcess.materialize(snapshot)
-			if process.Inbox.Len() != 0 || len(process.ReapedChildren) != 1 || process.ReapedChildren[0].Key != key || process.ReapedChildren[0].SpawnLSN != 4 || state.rootProcess.usage().AcceptedMessages != 1 {
+			if !process.Inbox.empty() || len(process.ReapedChildren) != 1 || process.ReapedChildren[0].Key != key || process.ReapedChildren[0].SpawnLSN != 4 || state.rootProcess.usage().AcceptedMessages != 1 {
 				t.Fatalf("retired child changed its messages or accounting: %+v", process)
 			}
 			cut := Log{Root: log.Root, Entries: []Entry{{LSN: test.history.Head() + 1, Epoch: test.history.Epoch(), Record: Checkpoint{Processes: []ProcessCheckpoint{process}}}}}
@@ -498,10 +498,10 @@ func TestFailedParentCannotLeaveARunnableChildAtARecoverySegment(t *testing.T) {
 	start := must(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
 	failure := NewFailureClassification(FailureKindExecution, "test.failed").Failure("step failed")
 	log = integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{start})), At: root.At},
+		Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{start})), At: root.At},
 		Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At},
 		ExecutionFailed{Process: log.Root, Failure: failure, At: root.At})
-	childStep := Stepped{Process: child, Step: 1, Transition: must(Complete(0, root.Input)), At: root.At}
+	childStep := Stepped{Process: child, Step: 1, Transition: must(Complete(root.Input)), At: root.At}
 	if err := integrityAppend(log, childStep).Validate(); !errors.Is(err, ErrInvalidLog) {
 		t.Fatalf("child advanced past failed parent: %v", err)
 	}
@@ -526,19 +526,19 @@ func TestCheckpointKeepsTheYieldDeliveryBoundaryAcrossPause(t *testing.T) {
 	initial := integrityInitialLog(t)
 	start := initial.Entries[0].Record.(Started)
 	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: start.Input}))
-	offer := must(Yield(0, nil, kernelWait()))
+	offer := must(Yield(nil, kernelWait()))
 	for _, sample := range []struct {
 		name      string
 		delivered int
 		want      Status
 	}{
-		{"seen but unconsumed", 1, StatusWaiting},
+		{"seen and left queued", 1, StatusWaiting},
 		{"arrived during the step", 0, StatusRunning},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			log := integrityAppend(initial,
 				SignalAdmitted{Process: initial.Root, Signal: signal, At: start.At},
-				Stepped{Process: initial.Root, Step: 1, Delivered: sample.delivered, Transition: offer, At: start.At},
+				Stepped{Process: initial.Root, Step: 1, Signals: sample.delivered, Transition: offer, At: start.At},
 				ControlRequested{Process: initial.Root, Kind: ControlKindPause, Reason: "snapshot", At: start.At})
 			process := must(log.fold(nil)).rootProcess
 			cut := Checkpoint{Processes: []ProcessCheckpoint{process.materialize(must(NewExecutionState("fixture", 0)))}}
@@ -550,8 +550,8 @@ func TestCheckpointKeepsTheYieldDeliveryBoundaryAcrossPause(t *testing.T) {
 			resume := ControlRequested{Process: log.Root, Kind: ControlKindResume, At: start.At}
 			for _, base := range []Log{log, restored} {
 				resumed := must(integrityAppend(base, resume).fold(nil)).rootProcess
-				if resumed.status() != sample.want || resumed.inbox().Len() != 1 || len(resumed.pendingWaits()) != 1 {
-					t.Fatalf("complete=%t: status=%v inbox=%d waits=%d", base.Complete(), resumed.status(), resumed.inbox().Len(), len(resumed.pendingWaits()))
+				if resumed.status() != sample.want || len(resumed.inbox.signals) != 1 || len(resumed.pendingWaits()) != 1 {
+					t.Fatalf("complete=%t: status=%v inbox=%d waits=%d", base.Complete(), resumed.status(), len(resumed.inbox.signals), len(resumed.pendingWaits()))
 				}
 			}
 		})

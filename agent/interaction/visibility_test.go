@@ -67,7 +67,7 @@ func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
 func BenchmarkToolVisibility(b *testing.B) {
 	d := must(newDefinition(Config{Name: "test.visibility", Description: "Offer admitted tools.", Tools: contextDiscoveryTools()}))
 	first, second := testTurn(1), testTurn(2)
-	second.Messages = must(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: must((resultEnvelope{ModelResult: finalResponse("done")}).settlement())}))
+	second.Inbox = must(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: must((resultEnvelope{ModelResult: finalResponse("done")}).settlement())}))
 	for _, count := range []int{0, 1, 64} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
 			ready := must(d.Start(must(run.EncodePayload(searchHistory(count))))).(*execution)
@@ -125,7 +125,7 @@ func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 	current := must(d.Start(must(run.EncodePayload(testInput()))))
 	first, second := testTurn(1), testTurn(2)
 	_ = must(current.Step(t.Context(), first))
-	second.Messages = must(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())}))
+	second.Inbox = must(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())}))
 	if _, err := current.Step(t.Context(), second); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("truncation bypassed hosted disclosure admission: %v", err)
 	}

@@ -72,11 +72,11 @@ func (d *deadlineExecution) Step(ctx context.Context, turn run.Turn) (run.Transi
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	if turn.Messages.Len() != 0 {
+	if len(turn.Inbox.Messages()) != 0 {
 		return run.Transition{}, ErrInvalidProtocol
 	}
 	if turn.At.Before(d.deadline) {
-		return run.YieldUntil(d.deadline, 0, nil)
+		return run.YieldUntil(d.deadline, nil)
 	}
-	return run.Complete(0, d.input)
+	return run.Complete(d.input)
 }

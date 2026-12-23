@@ -84,7 +84,7 @@ func TestMemoryStoreReadObservesCancellationBetweenEntries(t *testing.T) {
 func BenchmarkMemoryStoreReadOneEntry(b *testing.B) {
 	for _, laterEntries := range []int{64, 4096} {
 		b.Run(fmt.Sprint(laterEntries), func(b *testing.B) {
-			program := must(kernelTestBuild.Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.history"), step: func(context.Context, Turn) (Transition, error) { return Continue(0) }}, Revision: "benchmark"}))
+			program := must(kernelTestBuild.Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.history"), step: func(context.Context, Turn) (Transition, error) { return Continue() }}, Revision: "benchmark"}))
 			root := hostStartID().Root()
 			started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 			store := NewMemoryStore()
@@ -121,7 +121,7 @@ func BenchmarkMemoryStoreAppendPayload(b *testing.B) {
 	for _, payloadBytes := range []int{1 << 10, 1 << 20, MaxPayloadBytes} {
 		b.Run(fmt.Sprint(payloadBytes), func(b *testing.B) {
 			program := must(kernelTestBuild.Bind[int, int](BindingConfig{
-				Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.append"), step: func(context.Context, Turn) (Transition, error) { return Continue(0) }},
+				Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.append"), step: func(context.Context, Turn) (Transition, error) { return Continue() }},
 				Revision:   "benchmark",
 			}))
 			root := hostStartID().Root()

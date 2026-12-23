@@ -23,7 +23,7 @@ func TestExhaustedWorkBudgetsFailBeforeDispatch(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := kernelRuntime(t, Config{Budget: test.budget})
 			definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.budget"), step: func(context.Context, Turn) (Transition, error) {
-				return Yield(0, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
+				return Yield([]Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 			}}
 			var calls atomic.Int32
 			dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
@@ -46,9 +46,9 @@ func TestExternalSignalCannotConsumeAReservedCompletionSlot(t *testing.T) {
 	release := make(chan struct{})
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.reservation"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
+			return Yield([]Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 		}
-		return Complete(1, must(EncodePayload(1)))
+		return Complete(must(EncodePayload(1)))
 	}}
 	dispatcher := DispatcherFunc(func(ctx context.Context, _ EffectRequest, _ DeltaEmitter) (Settlement, error) {
 		select {
@@ -75,6 +75,34 @@ func TestExternalSignalCannotConsumeAReservedCompletionSlot(t *testing.T) {
 	result := must(handle.Await(ctx))
 	if output, err := result.Output(); err != nil || output != 1 || result.Usage().AcceptedMessages != 1 {
 		t.Fatalf("admitted effect could not finish: output=%d error=%v usage=%+v", output, err, result.Usage())
+	}
+}
+
+func TestQueuedSignalsNeitherFailAStepNorKeepAnAnswerOut(t *testing.T) {
+	log := integrityInitialLog(t)
+	started := log.Entries[0].Record.(Started)
+	started.Limits.MaxPendingMessages = 1
+	log.Entries[0].Record = started
+	first, second := kernelWait(), kernelWait()
+	second.Key = must(ParseWaitKey("second"))
+	admitted := func(signal Signal) SignalAdmitted {
+		return SignalAdmitted{Process: log.Root, Signal: signal, At: started.At}
+	}
+	answer := func(wait Wait) SignalAdmitted {
+		return admitted(must(answerSignal(wait.Key, must(EncodePayload(42)))))
+	}
+	full := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Yield(nil, first)), At: started.At},
+		admitted(inputSignal("queued", started.Input)))
+	if err := integrityAppend(full, admitted(inputSignal("extra", started.Input))).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
+		t.Fatalf("the queue has no bound: %v", err)
+	}
+	working := integrityAppend(full, answer(first), Stepped{Process: log.Root, Step: 2, Messages: 1, Signals: 1,
+		Transition: must(Yield([]Effect{must(NewDispatcherEffect(started.Input, replayNever))}, second)), At: started.At})
+	if err := working.Validate(); err != nil {
+		t.Fatalf("a full queue kept an answer out or failed a Step: %v", err)
+	}
+	if err := integrityAppend(working, answer(second)).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
+		t.Fatalf("an answer took the slot an Effect reserved: %v", err)
 	}
 }
 
@@ -168,13 +196,13 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 			spec := ChildSpec{Key: must(ParseChildKey("grant")), Program: child.Ref(), Input: must(EncodePayload(0)), Budget: test.childBudget, Capabilities: test.childGrants}
 			definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grant"), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
-					return Yield(0, []Effect{must(NewChildStartEffect(spec))})
+					return Yield([]Effect{must(NewChildStartEffect(spec))})
 				}
 				admitted := 0
-				if _, started := turn.Messages.At(0).(Exit); started {
+				if _, started := turn.Inbox.Messages()[0].(Exit); started {
 					admitted = 1
 				}
-				return Complete(1, must(EncodePayload(admitted)))
+				return Complete(must(EncodePayload(admitted)))
 			}}
 			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Configuration: spec, Revision: "one"}))
 			id := hostStartID()
@@ -246,12 +274,12 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 					}))
 				}
 				wait := kernelWait()
-				initial := must(Yield(0, []Effect{start(first, 2), start(second, 0)}, wait))
+				initial := must(Yield([]Effect{start(first, 2), start(second, 0)}, wait))
 				parent := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.queued_starts"), step: func(_ context.Context, turn Turn) (Transition, error) {
 					if turn.Step == 1 {
 						return initial, nil
 					}
-					return Complete(turn.Messages.Len(), must(EncodePayload(turn.Messages.Len())))
+					return Complete(must(EncodePayload(len(turn.Inbox.Messages()))))
 				}}
 				program := must(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: parent, Revision: "one", Children: []Program[Payload, Payload]{leaf.Erase()},
@@ -324,9 +352,9 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 		return must(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
-					return Yield(0, []Effect{request})
+					return Yield([]Effect{request})
 				}
-				return Complete(turn.Messages.Len(), must(EncodePayload(7)))
+				return Complete(must(EncodePayload(7)))
 			}},
 			Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return outcome, nil }),
 			Revision:   "one",

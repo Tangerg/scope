@@ -158,14 +158,12 @@ func (h *historyFold) started(id run.ProcessID, program run.ProgramRef, input ru
 func (h *historyFold) stepped(record run.Stepped, consumed run.Inbox) error {
 	process := h.processes[record.Process]
 	if process != nil {
-		for _, message := range consumed.All {
-			signal, ok := message.(run.Signal)
-			if !ok || signal.Wait().Valid() {
-				continue
-			}
-			if err := process.steer.collect(signal); err != nil {
+		for signal := range consumed.Signals() {
+			messages, err := steerMessages(signal)
+			if err != nil {
 				return err
 			}
+			process.steers = append(process.steers, messages...)
 		}
 	}
 	for intent := range record.Intents() {
@@ -281,7 +279,7 @@ type recordedProcess struct {
 	messages  []chat.Message
 	offering  *offering
 	sequence  uint64
-	steer     steerBatch
+	steers    []chat.Message
 	round     *RoundResults
 	preparing run.EffectID
 	prepared  *PreparedContext
@@ -295,7 +293,7 @@ func (r *recordedProcess) advance(sequence uint64, change contextChange, accepte
 		}
 		base = append(base, round.toolMessage())
 	}
-	base = append(base, r.steer.Messages...)
+	base = append(base, r.steers...)
 	if accepted != nil && accepted.Messages != nil {
 		base = accepted.Messages
 	}
@@ -332,7 +330,7 @@ func (r *recordedProcess) request(call modelDispatch) (*chat.Request, error) {
 	var accepted *PreparedContext
 	if call.PreparedBy.Valid() {
 		accepted = r.prepared
-		if accepted == nil || call.PreparedBy != r.preparing.Position() || call.Sequence != r.sequence || !r.steer.empty() {
+		if accepted == nil || call.PreparedBy != r.preparing.Position() || call.Sequence != r.sequence || len(r.steers) != 0 {
 			return nil, fmt.Errorf("%w: model call does not consume its preparation", ErrInvalidProtocol)
 		}
 	}

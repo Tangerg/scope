@@ -23,9 +23,9 @@ func replaceLoggedEffect(t *testing.T, log run.Log, id run.EffectID, effect run.
 			effects := record.Transition.Effects()
 			effects[id.Index] = effect
 			if record.Transition.Kind() == run.TransitionKindYield {
-				record.Transition = must(run.Yield(record.Transition.Consumed(), effects, record.Transition.Waits()...))
+				record.Transition = must(run.Yield(effects, record.Transition.Waits()...))
 			} else {
-				record.Transition = must(run.Continue(record.Transition.Consumed(), effects...))
+				record.Transition = must(run.Continue(effects...))
 			}
 			copy.Entries[index].Record = record
 		}
@@ -171,14 +171,14 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 		effect := must(run.NewDispatcherEffect(must(run.EncodePayload(envelope)), intent.Effect.Policy()))
 		assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, effect))
 	})
-	t.Run("delivered but unconsumed answer", func(t *testing.T) {
+	t.Run("answer admitted after its Step began", func(t *testing.T) {
 		prefix := must(log.Clone())
 		for index, entry := range prefix.Entries {
 			step, ok := entry.Record.(run.Stepped)
 			if !ok || step.Process != intent.ID.Process || step.Step != intent.ID.Step {
 				continue
 			}
-			step.Transition = must(run.Yield(0, step.Transition.Effects(), step.Transition.Waits()...))
+			step.Messages = 0
 			prefix.Entries[index].Record = step
 			prefix.Entries = prefix.Entries[:index+1]
 			break
@@ -283,7 +283,7 @@ func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T)
 		switch record := entry.Record.(type) {
 		case run.Stepped:
 			if record.Process.Depth() > 0 && record.Transition.Kind() == run.TransitionKindComplete {
-				record.Transition = must(run.Complete(record.Transition.Consumed(), output))
+				record.Transition = must(run.Complete(output))
 				corrupt.Entries[index].Record = record
 			}
 		case run.Exited:

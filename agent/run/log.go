@@ -109,8 +109,8 @@ func (l Log) Clone() (Log, error) {
 }
 
 // Walk visits each committed entry and returns the final root inspection.
-// A Step's visitor receives the messages it consumed in inbox order. Other
-// records consume none. A visitor may stop the walk by returning an error.
+// A Step's visitor receives what the Step consumed. Other records consume
+// nothing. A visitor may stop the walk by returning an error.
 // Use accumulated results only after Walk succeeds: a later entry can
 // invalidate the segment.
 func (l Log) Walk(visit func(Entry, Inbox) error) (ProcessInspection, error) {

@@ -24,7 +24,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		if !e.state.accept(message) {
 			return run.Transition{}, fmt.Errorf("%w: message answers no outstanding team operation", ErrInvalidProtocol)
 		}
@@ -37,11 +37,11 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 
 func (e *execution) followCoordinator(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	if !e.state.Coordinator.Done() {
-		return run.Yield(turn.Messages.Len(), nil)
+		return run.Yield(nil)
 	}
 	output, failure := e.state.Coordinator.Outcome(failureCoordinatorNotCompleted, "coordinator")
 	if failure.Valid() {
-		return run.Fail(turn.Messages.Len(), failure)
+		return run.Fail(failure)
 	}
 	decision, err := output.Decode[Decision]()
 	if err != nil {
@@ -53,7 +53,7 @@ func (e *execution) followCoordinator(ctx context.Context, turn run.Turn) (run.T
 func (e *execution) advance(turn run.Turn, effects []run.Effect) (run.Transition, error) {
 	progress := e.state.progress()
 	if e.state.awaitsControls() || e.state.awaitsTasks(progress) {
-		return run.Yield(turn.Messages.Len(), effects)
+		return run.Yield(effects)
 	}
 	if !e.definition.maxTurns.Allows(e.state.TurnNumber, 1) {
 		return run.Transition{}, ErrTurnLimitExceeded
@@ -65,7 +65,7 @@ func (e *execution) advance(turn run.Turn, effects []run.Effect) (run.Transition
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Yield(turn.Messages.Len(), append(effects, effect))
+	return run.Yield(append(effects, effect))
 }
 
 func (e *execution) startTurn(process run.ProcessID, ended uint64) (run.Effect, error) {
@@ -116,7 +116,7 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 		if outputErr != nil {
 			return run.Transition{}, outputErr
 		}
-		return run.Complete(turn.Messages.Len(), output)
+		return run.Complete(output)
 	}
 	if err = e.validateActions(decision); err != nil {
 		return run.Transition{}, err

@@ -20,7 +20,7 @@ func TestAChildStartOwesOneMessageWhicheverWayItSettles(t *testing.T) {
 	unknown := EffectSettled{ID: EffectID{Process: initial.Root, Step: 1, Index: 1},
 		Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At}
 	prepared := integrityAppend(initial, Stepped{Process: initial.Root, Step: 1,
-		Transition: must(Yield(0, []Effect{start, call})), At: parent.At}, unknown)
+		Transition: must(Yield([]Effect{start, call})), At: parent.At}, unknown)
 	state := must(prepared.fold(nil))
 	snapshot := must(NewExecutionState("fixture", parent.Input))
 	captured := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(snapshot)}}
@@ -59,7 +59,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	externalID := EffectID{Process: log.Root, Step: 1, Index: 1}
 	signal := SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: parent.Input})), At: parent.At}
 	log = integrityAppend(log, signal,
-		Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: must(Yield(1, []Effect{childStart, external})), At: recordedNow()})
+		Stepped{Process: log.Root, Step: 1, Signals: 1, Transition: consuming(must(Yield([]Effect{childStart, external})), signal.Signal), At: recordedNow()})
 	state := must(log.fold(nil))
 	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(must(NewExecutionState("fixture", parent.Input)))}}
 	checkpointIndex := len(log.Entries)
@@ -70,9 +70,9 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	}
 	settled := EffectSettled{ID: externalID, Outcome: must(NewSettlement(SettlementStatusSucceeded, parent.Input)), At: parent.At}
 	log = integrityAppend(log, settled,
-		Stepped{Process: child.Process, Step: 1, Transition: must(Complete(0, child.Input)), At: recordedNow()},
+		Stepped{Process: child.Process, Step: 1, Transition: must(Complete(child.Input)), At: recordedNow()},
 		Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At},
-		Stepped{Process: log.Root, Step: 2, Delivered: 2, Transition: must(Complete(2, parent.Input)), At: recordedNow()},
+		Stepped{Process: log.Root, Step: 2, Messages: 2, Transition: must(Complete(parent.Input)), At: recordedNow()},
 		Exited{Process: log.Root, Termination: Termination{output: parent.Input}, At: parent.At})
 	assertUsageAtEveryCheckpoint(t, log)
 	inspection := must(log.Inspect())
@@ -114,7 +114,7 @@ func TestCancellationBeforeFirstStepRetainsDiscardedSignal(t *testing.T) {
 	state := must(log.fold(nil))
 	checkpoint := must(state.checkpoint())
 	root := checkpoint.Processes[0]
-	if root.Inbox.Len() != 0 || len(root.PriorReceipts) != 1 || root.PriorReceipts[0] != signal.receipt {
+	if !root.Inbox.empty() || len(root.PriorReceipts) != 1 || root.PriorReceipts[0] != signal.receipt {
 		t.Fatal("discarding the message lost its retry identity")
 	}
 }

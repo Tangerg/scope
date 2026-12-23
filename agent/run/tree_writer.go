@@ -434,7 +434,7 @@ func (t *treeWriter) advance(p *processState) error {
 	if p.progress.CommittedSteps == math.MaxUint64 {
 		return t.reject(p, ErrCounterExhausted.failure)
 	}
-	turn := Turn{Process: p.started.Process, Step: p.progress.CommittedSteps + 1, At: at, Messages: p.inbox(), RequestedTermination: p.request.Termination}
+	turn := Turn{Process: p.started.Process, Step: p.progress.CommittedSteps + 1, At: at, Inbox: p.inbox, RequestedTermination: p.request.Termination}
 	ctx, cancel := context.WithCancel(t.ctx)
 	t.steps[p] = cancel
 	program, execution, limits := p.program, p.execution, t.state.limits
@@ -451,7 +451,7 @@ func proposeStep(ctx context.Context, program Program[Payload, Payload], executi
 		return frozenRecord{}, nil, failureOf(err, failureExecutionStepFailed)
 	}
 	step := Stepped{
-		Process: turn.Process, Step: turn.Step, At: turn.At, Delivered: turn.Messages.Len(),
+		Process: turn.Process, Step: turn.Step, At: turn.At, Messages: len(turn.Inbox.messages), Signals: len(turn.Inbox.signals),
 		Terminating: turn.RequestedTermination.Valid(), Transition: transition,
 	}
 	var frozen frozenRecord

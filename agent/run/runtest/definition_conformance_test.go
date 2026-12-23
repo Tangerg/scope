@@ -84,7 +84,7 @@ func (d *definitionConformanceExecution) Step(_ context.Context, _ run.Turn) (ru
 	} else {
 		d.value++
 	}
-	return run.Continue(0)
+	return run.Continue()
 }
 
 func (d *definitionConformanceExecution) Snapshot() (run.ExecutionState, error) {
@@ -227,7 +227,7 @@ func (c *conformanceContextExecution) Step(ctx context.Context, _ run.Turn) (run
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	return run.Continue(0)
+	return run.Continue()
 }
 
 func (c *conformanceContextExecution) Snapshot() (run.ExecutionState, error) {
@@ -301,7 +301,7 @@ type rejectingExecution struct{ err error }
 
 func (r *rejectingExecution) Step(context.Context, run.Turn) (run.Transition, error) {
 	if r.err == nil {
-		return run.Continue(0)
+		return run.Continue()
 	}
 	return run.Transition{}, r.err
 }
@@ -367,7 +367,7 @@ func (terminalExecution) Step(context.Context, run.Turn) (run.Transition, error)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(0, output)
+	return run.Complete(output)
 }
 
 func (terminalExecution) Snapshot() (run.ExecutionState, error) {
@@ -390,7 +390,7 @@ func TestDefinitionConformanceEndsAtTheTerminalTransition(t *testing.T) {
 	}
 }
 
-func TestRestorePointRetainsExactlyUnconsumedEffects(t *testing.T) {
+func TestRestorePointRetainsExactlyOutstandingEffects(t *testing.T) {
 	first, second := definitionTurn(1).EffectID(0), definitionTurn(1).EffectID(1)
 	point := RestorePoint(run.Payload{}, run.ExecutionState{}, first.Process, first.Position(), second.Position())
 	if point.Process() != first.Process || RestorePoint(run.Payload{}, run.ExecutionState{}, first.Process).Process() != first.Process {
@@ -405,7 +405,7 @@ func TestRestorePointRetainsExactlyUnconsumedEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	turn := definitionTurn(2)
-	turn.Messages, err = run.NewInbox(run.Completion{Effect: second, Outcome: outcome}, run.Completion{Effect: first, Outcome: outcome})
+	turn.Inbox, err = run.NewInbox(run.Completion{Effect: second, Outcome: outcome})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,12 +413,12 @@ func TestRestorePointRetainsExactlyUnconsumedEffects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transition, err := run.Yield(1, []run.Effect{effect})
+	transition, err := run.Yield([]run.Effect{effect})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := UnconsumedEffects(point, turn, transition); !slices.Equal(got, []run.EffectPosition{first.Position(), turn.EffectID(0).Position()}) {
-		t.Fatalf("effects after partial consumption: %v", got)
+	if got := OutstandingEffects(point, turn, transition); !slices.Equal(got, []run.EffectPosition{first.Position(), turn.EffectID(0).Position()}) {
+		t.Fatalf("effects after one answer: %v", got)
 	}
 	if got := slices.Collect(point.Effects); !slices.Equal(got, []run.EffectID{first, second}) {
 		t.Fatalf("earlier point changed: %v", got)

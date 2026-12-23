@@ -81,7 +81,7 @@ func TestEqualityFollowsTheWireForm(t *testing.T) {
 	}
 
 	question := kernelWait()
-	transition := must(Yield(1, []Effect{call, childStart}, question))
+	transition := must(Yield([]Effect{call, childStart}, question))
 	if restored := roundTrip[Transition](t, transition); !transition.equal(restored) {
 		t.Error("transition changed across its wire form")
 	}
@@ -95,25 +95,25 @@ func TestEqualityFollowsTheWireForm(t *testing.T) {
 	stringAnswer.AnswerSchema = must(jsonschema.For[string]())
 	failure := NewFailureClassification(FailureKindExecution, "tests.failed").Failure("failed")
 	for name, changed := range map[string]Transition{
-		"consumed":      must(Yield(2, []Effect{call, childStart}, question)),
-		"effect order":  must(Yield(1, []Effect{childStart, call}, question)),
-		"effect count":  must(Yield(1, []Effect{call}, question)),
-		"kind":          must(Continue(1, call, childStart)),
-		"answer schema": must(Yield(1, []Effect{call, childStart}, unvalidated)),
-		"schema shape":  must(Yield(1, []Effect{call, childStart}, stringAnswer)),
-		"answer bytes":  must(Yield(1, []Effect{call, childStart}, widened)),
-		"question":      must(Yield(1, []Effect{call, childStart}, asked)),
+		"consumed":      must(transition.ConsumeSignals(signal.ID())),
+		"effect order":  must(Yield([]Effect{childStart, call}, question)),
+		"effect count":  must(Yield([]Effect{call}, question)),
+		"kind":          must(Continue(call, childStart)),
+		"answer schema": must(Yield([]Effect{call, childStart}, unvalidated)),
+		"schema shape":  must(Yield([]Effect{call, childStart}, stringAnswer)),
+		"answer bytes":  must(Yield([]Effect{call, childStart}, widened)),
+		"question":      must(Yield([]Effect{call, childStart}, asked)),
 	} {
 		if transition.equal(changed) || changed.equal(transition) {
 			t.Errorf("%s change compared equal", name)
 		}
 	}
-	output := must(Complete(0, must(EncodePayload(1))))
-	if output.equal(must(Complete(0, must(EncodePayload(2))))) || !output.equal(must(Complete(0, must(EncodePayload(1))))) {
+	output := must(Complete(must(EncodePayload(1))))
+	if output.equal(must(Complete(must(EncodePayload(2))))) || !output.equal(must(Complete(must(EncodePayload(1))))) {
 		t.Error("completion output was not compared by value")
 	}
-	failed := must(Fail(0, failure))
-	if failed.equal(must(Fail(0, NewFailureClassification(FailureKindExecution, "tests.failed").Failure("other")))) || !failed.equal(must(Fail(0, failure))) {
+	failed := must(Fail(failure))
+	if failed.equal(must(Fail(NewFailureClassification(FailureKindExecution, "tests.failed").Failure("other")))) || !failed.equal(must(Fail(failure))) {
 		t.Error("failure was not compared by value")
 	}
 	if (Transition{}).equal(Transition{}) {

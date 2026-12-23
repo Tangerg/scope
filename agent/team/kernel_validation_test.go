@@ -256,7 +256,7 @@ func TestTeamRejectsUnportableContractsAndUnownedMessages(t *testing.T) {
 	if transition, err := execution.Step(ctx, testTurn(1)); !errors.Is(err, context.Canceled) || transition.Valid() {
 		t.Fatalf("canceled team step manufactured a coordinator start: %+v %v", transition, err)
 	}
-	signal := must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("unsolicited")), Payload: input("unowned")}))
+	signal := must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("unsolicited")), Wait: must(run.ParseWaitKey("unoffered")), Payload: input("unowned")}))
 	if transition, err := execution.Step(t.Context(), testTurn(1, signal)); !errors.Is(err, ErrInvalidProtocol) || transition.Valid() {
 		t.Fatalf("unowned input advanced the coordinator: %+v %v", transition, err)
 	}

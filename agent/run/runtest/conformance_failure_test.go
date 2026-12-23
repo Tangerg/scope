@@ -164,7 +164,7 @@ func authorizeReplay(probe *storeProbe, store run.Store) {
 					return err
 				}
 			}
-			if step.Transition, err = run.Yield(step.Transition.Consumed(), effects, step.Transition.Waits()...); err != nil {
+			if step.Transition, err = run.Yield(effects, step.Transition.Waits()...); err != nil {
 				return err
 			}
 			records[index] = step

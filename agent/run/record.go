@@ -153,13 +153,15 @@ func (s SignalAdmitted) valid() bool          { return s.Process.Valid() && s.Si
 // Stepped commits one Step. Its Transition is the only encoding of the
 // Effects the Step declared: committing it is the intent to perform them, and
 // it is appended before any of them is dispatched. The other fields recreate the
-// Turn it was given: Terminating reports whether that Turn carried the
-// Termination the process had been asked for.
+// Turn it was given: Messages and Signals count what its Inbox held, and
+// Terminating reports whether it carried the Termination the process had been
+// asked for.
 type Stepped struct {
 	Process     ProcessID  `json:"process"`
 	Step        uint64     `json:"step"`
 	At          time.Time  `json:"at"`
-	Delivered   int        `json:"delivered" jsonwire:"required"`
+	Messages    int        `json:"messages" jsonwire:"required"`
+	Signals     int        `json:"signals,omitzero"`
 	Terminating bool       `json:"terminating,omitzero"`
 	Transition  Transition `json:"transition"`
 }
@@ -168,15 +170,12 @@ func (Stepped) recordKind() RecordKind { return RecordKindStepped }
 func (s Stepped) process() ProcessID   { return s.Process }
 
 func (s Stepped) valid() bool {
-	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Transition.consumed <= s.Delivered && !s.At.IsZero()
+	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Messages >= 0 && s.Signals >= 0 && !s.At.IsZero()
 }
 
 func (s Stepped) conform(program Descriptor) (Stepped, error) {
 	if !s.Transition.Valid() {
 		return Stepped{}, fmt.Errorf("%w: the Step returned none", ErrInvalidTransition)
-	}
-	if s.Transition.consumed > s.Delivered {
-		return Stepped{}, fmt.Errorf("%w: consumed %d of %d delivered messages", ErrInvalidTransition, s.Transition.consumed, s.Delivered)
 	}
 	if !s.Transition.output.Valid() {
 		return s, nil

@@ -221,7 +221,7 @@ func (t *treeState) restoreAccounting(head LSN) error {
 				return ErrInvalidLog
 			}
 		}
-		if !t.limits.admitsChildren(children, process.activeChildren) || process.admitResources(t.limits, Usage{}, 0) != nil || !process.distinctStarts(nil, 0) {
+		if !t.limits.admitsChildren(children, process.activeChildren) || process.admitResources(t.limits, Usage{}, len(process.inbox.messages), len(process.inbox.signals)) != nil || !process.distinctStarts(nil, process.inbox) {
 			return ErrInvalidLog
 		}
 		if process.exited() && !process.drained() || !t.validExits(process) {
@@ -236,7 +236,7 @@ func (t *treeState) restoreAccounting(head LSN) error {
 
 func (t *treeState) validExits(process *processState) bool {
 	var exits uint64
-	for _, message := range process.inbox().All {
+	for _, message := range process.inbox.messages {
 		if exit, ok := message.(Exit); ok {
 			child := t.lookup(exit.Child)
 			if child == nil || !child.exited() || !exit.Termination.equal(child.terminal) {

@@ -145,7 +145,7 @@ func (d *defectiveDefinition) Restore(context.Context, RestorePoint) (Execution,
 type defectiveExecution struct{ mode definitionDefect }
 
 func (*defectiveExecution) Step(context.Context, Turn) (Transition, error) {
-	return Continue(0)
+	return Continue()
 }
 
 func (d *defectiveExecution) Snapshot() (ExecutionState, error) {

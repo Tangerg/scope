@@ -81,27 +81,34 @@ func (t *treeFixtureExecution) Snapshot() (ExecutionState, error) {
 }
 
 func (t *treeFixtureExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	consumed := turn.Messages.Len()
 	if !t.state.ChildStarted && len(t.definition.children) > 0 {
 		t.state.ChildStarted = true
 		effects := make([]Effect, len(t.definition.children))
 		for index, child := range t.definition.children {
 			effects[index] = must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("child-" + strconv.Itoa(index))), Program: child.Ref(), Input: must(EncodePayload(0)), Budget: t.definition.budget}))
 		}
-		return Yield(consumed, effects)
+		return Yield(effects)
 	}
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		if _, ok := message.(Exit); ok {
 			t.state.Exits++
 		}
 	}
 	if t.state.Exits < len(t.definition.children) {
-		return Yield(consumed, nil)
+		return Yield(nil)
 	}
 	if t.definition.hold {
-		return Yield(consumed, nil, kernelWait())
+		return Yield(nil, kernelWait())
 	}
-	return Complete(consumed, must(EncodePayload(t.state.Exits)))
+	return Complete(must(EncodePayload(t.state.Exits)))
+}
+
+func consuming(transition Transition, signals ...Signal) Transition {
+	ids := make([]SignalID, len(signals))
+	for index, signal := range signals {
+		ids[index] = signal.ID()
+	}
+	return must(transition.ConsumeSignals(ids...))
 }
 
 func treeFixtureProgram(t testing.TB, runtime *Runtime, count int, holdRoot, holdChildren bool, budget Budget) Program[int, int] {
@@ -186,7 +193,7 @@ type typedFixtureExecution struct {
 }
 
 func (t *typedFixtureExecution) Step(context.Context, Turn) (Transition, error) {
-	return Complete(0, t.state)
+	return Complete(t.state)
 }
 
 func (t *typedFixtureExecution) Snapshot() (ExecutionState, error) {

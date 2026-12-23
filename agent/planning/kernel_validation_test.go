@@ -61,7 +61,7 @@ func validationConfig(t testing.TB) Config {
 }
 
 func validationTurn(step uint64, messages ...run.Message) run.Turn {
-	return run.Turn{Process: must(run.ParseProcessID("planning-validation")), Step: step, At: time.Unix(int64(step), 0).UTC(), Messages: must(run.NewInbox(messages...))}
+	return run.Turn{Process: must(run.ParseProcessID("planning-validation")), Step: step, At: time.Unix(int64(step), 0).UTC(), Inbox: must(run.NewInbox(messages...))}
 }
 
 func validationWorld(t testing.TB) WorldState {
@@ -163,6 +163,10 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 func TestPlanningAcceptsOnlyTheChildItAwaits(t *testing.T) {
 	definition := must(validationDefinition(validationConfig(t)))
 	input := must(run.EncodePayload("task"))
+	stranger := run.Exit{Child: must(validationTurn(1).Process.Child(must(run.ParseChildKey("planning.unrelated")))), Termination: completedWith("done")}
+	if _, err := must(definition.Start(input)).Step(t.Context(), validationTurn(1, stranger)); !errors.Is(err, ErrInvalidProtocol) {
+		t.Fatal("accepted a child before starting any", err)
+	}
 	for _, sensing := range []bool{false, true} {
 		state := executionState{WorldState: validationWorld(t), Action: "action.finish", Sensing: sensing, Child: child.Unbound()}
 		parent := validationTurn(2).Process
@@ -196,7 +200,7 @@ func TestPlanningRestoresQueuedMessagesAndKeepsFailedActionsExcluded(t *testing.
 		}
 		started[start.Key] = true
 		turn := validationTurn(uint64(index+2), ends(current, outcome))
-		checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process, Input: input}, State: must(current.Snapshot()), Inbox: turn.Messages}
+		checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process, Input: input}, State: must(current.Snapshot()), Inbox: turn.Inbox}
 		current = must(d.Restore(t.Context(), checkpoint.RestorePoint()))
 		next = must(current.Step(t.Context(), turn))
 	}
@@ -285,7 +289,7 @@ func TestPlanningClassifiesPlannerFailureAndCancellation(t *testing.T) {
 				return
 			}
 			failure, failed := transition.Failure()
-			if err != nil || !failed || failure.Classification() != test.want || transition.Consumed() != 1 {
+			if err != nil || !failed || failure.Classification() != test.want {
 				t.Fatalf("planner failure classification: %+v, %v", transition, err)
 			}
 		})
@@ -310,7 +314,7 @@ func TestPlanningEndsWhenSensingDoesNotComplete(t *testing.T) {
 			must(execution.Step(t.Context(), validationTurn(1)))
 			transition := must(execution.Step(t.Context(), validationTurn(2, test.answer(execution))))
 			got, failed := transition.Failure()
-			if !failed || got.Classification() != test.want || transition.EffectCount() != 0 || transition.Consumed() != 1 {
+			if !failed || got.Classification() != test.want || transition.EffectCount() != 0 {
 				t.Fatalf("sensing failure was retried or misclassified: %+v", transition)
 			}
 		})

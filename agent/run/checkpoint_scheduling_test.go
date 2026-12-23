@@ -27,7 +27,7 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			input := must(EncodePayload(0))
 			effect := must(NewDispatcherEffect(input, replayNever))
 			settlement := must(NewSettlement(SettlementStatusSucceeded, input))
-			transition := must(Yield(0, []Effect{effect}))
+			transition := must(Yield([]Effect{effect}))
 			program := must(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_priority"), step: func(context.Context, Turn) (Transition, error) {
 					return transition, nil
@@ -145,14 +145,14 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 						if outcome == StatusFailed {
 							return Transition{}, errors.New("checkpoint fixture step failed")
 						}
-						return Complete(0, must(EncodePayload(1)))
+						return Complete(must(EncodePayload(1)))
 					}}, Revision: "checkpoint",
 				}))
 				fast := must(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_fast"), step: func(ctx context.Context, turn Turn) (Transition, error) {
 						fastSteps.Add(1)
 						if turn.Step > 1 {
-							return Complete(turn.Messages.Len(), must(EncodePayload(2)))
+							return Complete(must(EncodePayload(2)))
 						}
 						select {
 						case <-ctx.Done():
@@ -160,7 +160,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 						case <-slowEntered:
 						}
 						close(fastEntered)
-						return Yield(0, []Effect{must(NewDispatcherEffect(must(EncodePayload(0)), replayNever))})
+						return Yield([]Effect{must(NewDispatcherEffect(must(EncodePayload(0)), replayNever))})
 					}},
 					Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 						return NewSettlement(SettlementStatusSucceeded, must(EncodePayload(0)))
@@ -231,8 +231,8 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 
 func TestASnapshotFailureEndsOnlyItsProcess(t *testing.T) {
 	for name, transition := range map[string]Transition{
-		"ready":   must(Continue(0)),
-		"waiting": must(Yield(0, nil, kernelWait())),
+		"ready":   must(Continue()),
+		"waiting": must(Yield(nil, kernelWait())),
 	} {
 		t.Run(name, func(t *testing.T) { checkSnapshotFailure(t, transition) })
 	}

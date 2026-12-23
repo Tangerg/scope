@@ -154,8 +154,9 @@ func sumFits(limit uint64, quantities ...uint64) bool {
 }
 
 // Root Started owns the resolved policy. Child records never repeat these
-// limits. Message capacity reserves the answer to every Effect before dispatch,
-// so admitted work can finish even while external Signals arrive.
+// limits. MaxPendingMessages bounds the answers a process holds or awaits, and an
+// Effect reserves its answer before dispatch. The queued Signals that name no wait
+// have that bound to themselves, so they neither fail a Step nor keep an answer out.
 // A Step over MaxRecordBytes fails its process, and an outcome over it settles
 // Unknown. A checkpoint covers the whole tree, so one over its limit stops the
 // writer.

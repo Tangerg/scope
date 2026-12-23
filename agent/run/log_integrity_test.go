@@ -43,7 +43,7 @@ func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 	spawn := must(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
 	admitted.Process = child
 	lifetime := integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{spawn})), At: root.At},
+		Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{spawn})), At: root.At},
 		Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At}, admitted)
 	runtime, _ = integrityRuntime(t, &integrityStore{log: lifetime})
 	if _, err := runtime.store.reapedReceipts(t.Context(), child, child, 4); !errors.Is(err, ErrInvalidLog) {
@@ -217,7 +217,7 @@ func TestExitedMustRepeatTheCommittedTerminalIntent(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
 	accepted := must(EncodePayload("accepted"))
-	committed := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, accepted)), At: recordedNow()})
+	committed := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(accepted)), At: recordedNow()})
 	exit := Exited{Process: log.Root, Termination: Termination{output: accepted}, At: started.At}
 	if err := integrityAppend(committed, exit).Validate(); err != nil {
 		t.Fatal(err)
@@ -250,7 +250,7 @@ func TestSpawnRequiresItsExactCommittedIntent(t *testing.T) {
 	}
 	effect := must(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
 	dispatcher := must(NewDispatcherEffect(root.Input, replayNever))
-	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{effect, dispatcher})), At: root.At})
+	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{effect, dispatcher})), At: root.At})
 	successful := integrityAppend(prepared, spawned)
 	if err := successful.Validate(); err != nil {
 		t.Fatal(err)
@@ -292,11 +292,11 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 	child := Started{Process: must(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
 	childStart := must(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
 	childStarted := integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: must(Continue(0, childStart)), At: parent.At},
+		Stepped{Process: log.Root, Step: 1, Transition: must(Continue(childStart)), At: parent.At},
 		Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At})
 	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("message")), Payload: must(EncodePayload("delivered"))}))
 	prepare := func(effect Effect) Log {
-		return integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Transition: must(Yield(0, []Effect{effect})), At: parent.At})
+		return integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Transition: must(Yield([]Effect{effect})), At: parent.At})
 	}
 	receipt := EffectSettled{ID: EffectID{Process: log.Root, Step: 2}, Outcome: appliedSettlement(), At: parent.At}
 	sent := prepare(must(NewChildSignalEffect(child.Process, signal)))
@@ -360,7 +360,7 @@ func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 	}
 	policy := EffectPolicy{Replay: ReplayPolicySameIdentity, RequiredCapabilities: capabilities}
 	call := must(NewDispatcherEffect(started.Input, policy))
-	step := Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{call})), At: started.At}
+	step := Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{call})), At: started.At}
 	kind, encoded, err := EncodeRecord(step)
 	if err != nil {
 		t.Fatal(err)
@@ -389,7 +389,7 @@ func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
 			terminal := Termination{output: started.Input}
-			log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: recordedNow()})
+			log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(started.Input)), At: recordedNow()})
 			process := ProcessCheckpoint{Started: started, Progress: ProcessProgress{CommittedSteps: 1}, Terminal: terminal}
 			if exited {
 				exit := Exited{Process: log.Root, Termination: terminal, At: started.At}
@@ -554,7 +554,7 @@ func TestSteppedIntentsRetainTheIdentitiesDeclaredByTheTurn(t *testing.T) {
 		declared = append(declared, EffectIntent{ID: turn.NextEffectID(effects), Effect: effect})
 		effects = append(effects, effect)
 	}
-	step := Stepped{Process: turn.Process, Step: turn.Step, Transition: must(Yield(0, effects))}
+	step := Stepped{Process: turn.Process, Step: turn.Step, Transition: must(Yield(effects))}
 	intents := step.Intents()
 	clear(effects)
 	clear(step.Transition.Effects())
@@ -604,7 +604,7 @@ func TestRepeatedUnknownRequiresAReplayableEffect(t *testing.T) {
 			id := EffectID{Process: log.Root, Step: 1}
 			unknown := must(NewSettlement(SettlementStatusUnknown, started.Input))
 			log = integrityAppend(log,
-				Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{effect})), At: started.At},
+				Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{effect})), At: started.At},
 				EffectSettled{ID: id, Outcome: unknown, At: started.At})
 			if err := log.Validate(); err != nil {
 				t.Fatal(err)
@@ -625,7 +625,7 @@ func TestRepeatedUnknownRequiresAReplayableEffect(t *testing.T) {
 func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	var calls int
-	yield := must(Yield(0, nil, kernelWait()))
+	yield := must(Yield(nil, kernelWait()))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.causal_step"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		calls++
 		return yield, nil
@@ -668,9 +668,9 @@ func TestSettlementsAreLocalToTheirProcess(t *testing.T) {
 	dispatch := must(NewDispatcherEffect(start.Input, replaySameIdentity))
 	pos := EffectPosition{Step: 1}
 	outstanding := integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{dispatch, launch})), At: start.At},
+		Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{dispatch, launch})), At: start.At},
 		Spawned{Process: child, Program: start.Program, Position: EffectPosition{Step: 1, Index: 1}, At: start.At},
-		Stepped{Process: child, Step: 1, Transition: must(Yield(0, []Effect{dispatch})), At: start.At})
+		Stepped{Process: child, Step: 1, Transition: must(Yield([]Effect{dispatch})), At: start.At})
 	settled := EffectSettled{ID: pos.ID(child), Outcome: must(NewSettlement(SettlementStatusSucceeded, start.Input)), At: start.At}
 	after := integrityAppend(outstanding, settled)
 	view := must(after.Inspect())

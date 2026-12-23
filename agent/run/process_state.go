@@ -41,8 +41,7 @@ type processState struct {
 	done           chan struct{}
 	nextReady      *processState
 	started        Started
-	messages       []Message
-	nextMessage    int
+	inbox          Inbox
 	receipts       signalReceipts
 	spawnLSN       LSN
 	children       map[ChildKey]*processState
@@ -97,7 +96,7 @@ func (p *processState) control(control ControlRequested) {
 	switch control.Kind {
 	case ControlKindPause:
 		p.paused = true
-		p.compactInbox()
+		p.inbox = p.inbox.clone()
 	case ControlKindResume:
 		p.paused = false
 	case ControlKindExpire:
@@ -174,11 +173,11 @@ func (p *processState) conform() error {
 			return err
 		}
 	}
-	inbox, err := p.inbox().conform(p.conformSignal)
+	inbox, err := p.inbox.conform(p.conformSignal)
 	if err != nil {
 		return err
 	}
-	p.messages, p.nextMessage = inbox.messages, 0
+	p.inbox = inbox
 	return nil
 }
 
@@ -186,6 +185,7 @@ func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
 	if p.terminal.Valid() {
 		return ErrProcessFinished
 	}
+	answers := 0
 	for _, signal := range signals {
 		key := signal.Wait()
 		if !key.Valid() {
@@ -198,8 +198,10 @@ func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
 		if _, err := binding.wait.AdmitAnswer(signal.payload); err != nil {
 			return err
 		}
+		answers++
 	}
-	return p.admitResources(limits, Usage{AcceptedMessages: uint64(len(signals))}, 0)
+	charge := Usage{AcceptedMessages: uint64(len(signals))}
+	return p.admitResources(limits, charge, len(p.inbox.messages)+answers, len(p.inbox.signals)+len(signals)-answers)
 }
 
 func (p *processState) admitRecordedSignal(signal Signal, limits TreeLimits) error {
@@ -214,27 +216,15 @@ func (p *processState) accept(signal Signal) {
 	p.deliver(signal)
 }
 
-func (p *processState) inbox() Inbox {
-	return Inbox{messages: p.messages[p.nextMessage:]}
-}
-
 func (p *processState) deliver(message Message) {
-	p.messages = append(p.messages, message)
+	p.inbox.add(message)
 	p.wake()
 }
 
 func (p *processState) wake() { p.yielded, p.wakeAt = false, time.Time{} }
 
-func (p *processState) compactInbox() {
-	if p.nextMessage == 0 {
-		return
-	}
-	p.messages = slices.Clone(p.messages[p.nextMessage:])
-	p.nextMessage = 0
-}
-
-func (p *processState) consume(messages Inbox) {
-	for _, message := range messages.All {
+func (p *processState) consume(messages []Message) {
+	for _, message := range messages {
 		switch value := message.(type) {
 		case Exit:
 			key, _ := value.Child.Key()
@@ -243,14 +233,10 @@ func (p *processState) consume(messages Inbox) {
 			delete(p.waits, value.Wait())
 		}
 	}
-	p.nextMessage += messages.Len()
-	if !p.ready() || p.nextMessage >= p.inbox().Len() {
-		p.compactInbox()
-	}
 }
 
 func (p *processState) verifyStep(ctx context.Context, stepped Stepped) (effectOperands, error) {
-	turn := Turn{Process: stepped.Process, Step: stepped.Step, At: stepped.At, Messages: p.inbox().prefix(stepped.Delivered)}
+	turn := Turn{Process: stepped.Process, Step: stepped.Step, At: stepped.At, Inbox: p.inbox.prefix(stepped.Messages, stepped.Signals)}
 	if stepped.Terminating {
 		turn.RequestedTermination = p.request.Termination
 	}
@@ -267,7 +253,7 @@ func (p *processState) verifyStep(ctx context.Context, stepped Stepped) (effectO
 func (p *processState) advance(stepped Stepped) Inbox {
 	p.progress.CommittedSteps = stepped.Step
 	transition := stepped.Transition
-	consumed := p.inbox().prefix(transition.consumed)
+	consumed, left, _ := p.inbox.split(stepped)
 	if termination, ends := p.terminationBy(transition); ends {
 		p.terminate(termination)
 		return consumed
@@ -279,7 +265,11 @@ func (p *processState) advance(stepped Stepped) Inbox {
 	if stepped.Terminating && p.request.Step == 0 {
 		p.request.Step = stepped.Step
 	}
-	p.consume(consumed)
+	p.consume(consumed.messages)
+	p.inbox = left
+	if !p.ready() {
+		p.inbox = left.clone()
+	}
 	if len(transition.waits) != 0 && p.waits == nil {
 		p.waits = make(map[WaitKey]waitBinding, len(transition.waits))
 	}
@@ -307,7 +297,8 @@ func (p *processState) terminationBy(transition Transition) (Termination, bool) 
 }
 
 func (p *processState) suspends(step Stepped) bool {
-	return step.Transition.kind == TransitionKindYield && step.Delivered == p.inbox().Len() && step.Terminating == p.request.Valid()
+	return step.Transition.kind == TransitionKindYield && step.Terminating == p.request.Valid() &&
+		step.Messages == len(p.inbox.messages) && step.Signals == len(p.inbox.signals)
 }
 
 func (p *processState) requestTermination(termination Termination) {
@@ -357,8 +348,7 @@ func (p *processState) drain(termination Termination) {
 	p.terminal = termination
 	p.request = TerminationRequest{}
 	p.execution = nil
-	p.messages = nil
-	p.nextMessage = 0
+	p.inbox = Inbox{}
 	for pos, pending := range p.pending {
 		if pending.dispatch != nil {
 			pending.dispatch.stream = nil
@@ -517,10 +507,10 @@ func (p *processState) hasStarted(key ChildKey) bool {
 	return reaped || p.children[key] != nil
 }
 
-func (p *processState) distinctStarts(declared []Effect, consumed int) bool {
+func (p *processState) distinctStarts(declared []Effect, queued Inbox) bool {
 	reserved := make(map[ChildKey]struct{})
 	reserve := func(key ChildKey) bool { return !p.hasStarted(key) && claim(reserved, key) }
-	for _, message := range p.inbox().messages[consumed:] {
+	for _, message := range queued.messages {
 		if rejection, ok := message.(StartRejection); ok {
 			if key, _ := rejection.Child.Key(); !reserve(key) {
 				return false
@@ -640,13 +630,12 @@ func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 			return ProcessCheckpoint{}, err
 		}
 	}
-	p.compactInbox()
 	return p.materialize(state), nil
 }
 
 func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 	value := ProcessCheckpoint{
-		Started: p.started, SpawnLSN: p.spawnLSN, State: state, Inbox: p.inbox(), Progress: p.progress,
+		Started: p.started, SpawnLSN: p.spawnLSN, State: state, Inbox: p.inbox, Progress: p.progress,
 		Paused: p.paused, Yielded: p.yielded, WakeAt: p.wakeAt, TerminationRequest: p.request, Terminal: p.terminal, ExitedAt: p.exitedAt,
 	}
 	value.PriorReceipts = p.receipts.prior(value.Inbox)
@@ -742,24 +731,25 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 	if !p.canStep(step.At) || step.Step != p.progress.CommittedSteps+1 || !p.request.admits(step) {
 		return ErrInvalidLog
 	}
-	transition, delivered := step.Transition, step.Delivered
+	transition := step.Transition
 	if transition.kind == TransitionKindTerminate && !step.Terminating {
 		return fmt.Errorf("%w: no termination was requested", ErrInvalidTransition)
 	}
-	if delivered > p.inbox().Len() {
-		return ErrInvalidTransition
-	}
-	_, charge := UsageFromRecord(step)
-	if err := p.admitResources(limits, charge, transition.consumed); err != nil {
+	_, left, err := p.inbox.split(step)
+	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(transition.effects, Effect.startsChild) && !p.distinctStarts(transition.effects, transition.consumed) {
+	_, charge := UsageFromRecord(step)
+	if err := p.admitResources(limits, charge, len(left.messages), len(left.signals)); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(transition.effects, Effect.startsChild) && !p.distinctStarts(transition.effects, left) {
 		return fmt.Errorf("%w: child key already names another child", ErrInvalidTransition)
 	}
 	if p.suspends(step) && !hasWakeSource(len(p.pending)+len(transition.effects), p.activeChildren, len(transition.waits) != 0, transition.wakeAt) {
 		return fmt.Errorf("%w: yield has no input or work to await", ErrInvalidTransition)
 	}
-	if err := p.admitWaits(transition.waits, delivered); err != nil {
+	if err := p.admitWaits(transition.waits, left); err != nil {
 		return err
 	}
 	for _, effect := range transition.effects {
@@ -770,7 +760,7 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 	return nil
 }
 
-func (p *processState) admitWaits(waits []Wait, delivered int) error {
+func (p *processState) admitWaits(waits []Wait, queued Inbox) error {
 	answered := 0
 	for _, wait := range waits {
 		if captured, exists := p.waits[wait.Key]; exists && !captured.wait.equal(wait) {
@@ -783,7 +773,7 @@ func (p *processState) admitWaits(waits []Wait, delivered int) error {
 	if answered == 0 {
 		return nil
 	}
-	for _, message := range p.inbox().messages[delivered:] {
+	for _, message := range queued.messages {
 		if signal, ok := message.(Signal); ok {
 			if _, offered := slices.BinarySearchFunc(waits, signal.Wait(), Wait.compareKey); offered {
 				answered--
@@ -811,7 +801,7 @@ func (p *processState) reservedMessages() uint64 {
 	return uint64(len(p.pending)) + p.activeChildren
 }
 
-func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed int) error {
+func (p *processState) admitResources(limits TreeLimits, charge Usage, messages, signals int) error {
 	usage, err := p.usage().add(charge)
 	if err != nil {
 		return err
@@ -823,8 +813,7 @@ func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed 
 	if !p.started.Budget.covers(usage, p.allocated, reserved) {
 		return ErrResourceLimitExceeded
 	}
-	remaining := uint64(p.inbox().Len() - consumed)
-	if !sumFits(limits.MaxPendingMessages, remaining, charge.AcceptedMessages, reserved) {
+	if !sumFits(limits.MaxPendingMessages, uint64(messages), reserved) || !sumFits(limits.MaxPendingMessages, uint64(signals)) {
 		return ErrResourceLimitExceeded
 	}
 	return nil

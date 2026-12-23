@@ -19,24 +19,21 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	if !e.state.Child.Valid() {
-		if turn.Messages.Len() != 0 {
-			return run.Transition{}, fmt.Errorf("%w: initial sensing does not accept Signals", ErrInvalidProtocol)
-		}
-		return e.sense(turn, "")
-	}
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		if !e.state.Child.Accept(message) {
 			return run.Transition{}, fmt.Errorf("%w: message answers no outstanding child", ErrInvalidProtocol)
 		}
 	}
-	if !e.state.Child.Done() {
-		return run.Yield(turn.Messages.Len(), nil)
-	}
-	if e.state.Sensing {
+	switch {
+	case !e.state.Child.Valid():
+		return e.sense(turn, "")
+	case !e.state.Child.Done():
+		return run.Yield(nil)
+	case e.state.Sensing:
 		return e.acceptObservation(ctx, turn)
+	default:
+		return e.acceptAction(turn)
 	}
-	return e.acceptAction(turn)
 }
 
 func (e *execution) Snapshot() (run.ExecutionState, error) {
@@ -55,20 +52,20 @@ func (e *execution) start(turn run.Turn, binding run.ChildBinding, input run.Pay
 	}
 	spec, err := binding.Spec(key, input)
 	if err != nil {
-		return run.Fail(turn.Messages.Len(), failureChildInputInvalid.Failure(err.Error()))
+		return run.Fail(failureChildInputInvalid.Failure(err.Error()))
 	}
 	invocation, effect, err := child.Start(turn.Process, spec)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	e.state.Child = invocation
-	return run.Yield(turn.Messages.Len(), []run.Effect{effect})
+	return run.Yield([]run.Effect{effect})
 }
 
 func (e *execution) acceptObservation(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	output, failure := e.state.Child.Outcome(failureSensorNotCompleted, "Sensor")
 	if failure.Valid() {
-		return run.Fail(turn.Messages.Len(), failure)
+		return run.Fail(failure)
 	}
 	observed, err := output.Decode[WorldState]()
 	if err != nil {
@@ -107,7 +104,7 @@ func (e *execution) problem() Problem {
 
 func (e *execution) decide(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	if outcome, settled := e.state.settled(e.definition); settled {
-		return e.complete(turn, outcome)
+		return e.complete(outcome)
 	}
 	problem := e.problem()
 	plan, found, err := e.definition.planner.Plan(ctx, problem)
@@ -115,16 +112,16 @@ func (e *execution) decide(ctx context.Context, turn run.Turn) (run.Transition, 
 		return run.Transition{}, cancelErr
 	}
 	if err != nil {
-		return e.failPlanning(turn, failurePlannerFailed, err)
+		return failPlanning(failurePlannerFailed, err)
 	}
 	if !found {
 		if len(e.state.Attempts) == 0 {
-			return e.complete(turn, OutcomeUnreachable)
+			return e.complete(OutcomeUnreachable)
 		}
-		return e.complete(turn, OutcomeStuck)
+		return e.complete(OutcomeStuck)
 	}
 	if _, err := problem.EvaluatePlan(ctx, plan); err != nil {
-		return e.failPlanning(turn, failurePlanInvalid, err)
+		return failPlanning(failurePlanInvalid, err)
 	}
 	binding, _ := e.definition.action(plan.actions[0])
 	return e.act(turn, binding)
@@ -135,26 +132,26 @@ func (e *execution) act(turn run.Turn, binding ActionBinding) (run.Transition, e
 	if binding.Input != nil {
 		var err error
 		if input, err = binding.Input(e.input, e.state.WorldState); err != nil {
-			return run.Fail(turn.Messages.Len(), failureChildInputFailed.Failure(err.Error()))
+			return run.Fail(failureChildInputFailed.Failure(err.Error()))
 		}
 	}
 	e.state.Action, e.state.Sensing = binding.Action.name, false
 	return e.start(turn, binding.Child, input)
 }
 
-func (e *execution) failPlanning(turn run.Turn, classification run.FailureClassification, err error) (run.Transition, error) {
+func failPlanning(classification run.FailureClassification, err error) (run.Transition, error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return run.Transition{}, err
 	}
-	return run.Fail(turn.Messages.Len(), classification.Failure(err.Error()))
+	return run.Fail(classification.Failure(err.Error()))
 }
 
-func (e *execution) complete(turn run.Turn, outcome Outcome) (run.Transition, error) {
+func (e *execution) complete(outcome Outcome) (run.Transition, error) {
 	output, err := run.EncodePayload(Output{Outcome: outcome, WorldState: e.state.WorldState, Attempts: e.state.Attempts})
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(turn.Messages.Len(), output)
+	return run.Complete(output)
 }
 
 var (

@@ -14,11 +14,13 @@ func TestInvalidStepCandidatesCannotPublishProgress(t *testing.T) {
 		step func(context.Context, Turn) (Transition, error)
 	}{
 		{"absent transition", func(context.Context, Turn) (Transition, error) { return Transition{}, nil }},
-		{"consumes undelivered message", func(context.Context, Turn) (Transition, error) { return Complete(1, must(EncodePayload(0))) }},
-		{"wrong output contract", func(context.Context, Turn) (Transition, error) {
-			return Complete(0, must(EncodePayload("wrong type")))
+		{"consumes an undelivered signal", func(context.Context, Turn) (Transition, error) {
+			return must(Complete(must(EncodePayload(0)))).ConsumeSignals(must(ParseSignalID("undelivered")))
 		}},
-		{"yield without a wake source", func(context.Context, Turn) (Transition, error) { return Yield(0, nil) }},
+		{"wrong output contract", func(context.Context, Turn) (Transition, error) {
+			return Complete(must(EncodePayload("wrong type")))
+		}},
+		{"yield without a wake source", func(context.Context, Turn) (Transition, error) { return Yield(nil) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := NewMemoryStore()
@@ -235,12 +237,14 @@ func TestWriterFailureJoinsOtherDispatchesWithoutInventingTheirOutcomes(t *testi
 	effect := must(NewDispatcherEffect(must(ParsePayload([]byte(`0`))), replayNever))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.writer_failure"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{effect, effect})
+			return Yield([]Effect{effect, effect})
 		}
-		if turn.Messages.Len() != 2 {
-			return Yield(0, nil)
+		for _, message := range turn.Inbox.Messages() {
+			if message.(Completion).Effect.Index == 1 {
+				return Complete(must(EncodePayload(7)))
+			}
 		}
-		return Complete(2, must(EncodePayload(7)))
+		return Yield(nil)
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
@@ -295,7 +299,7 @@ func TestPauseKeepsAnAlreadyDispatchedStepReplayable(t *testing.T) {
 		entered <- struct{}{}
 		select {
 		case <-release:
-			return Complete(0, must(EncodePayload(42)))
+			return Complete(must(EncodePayload(42)))
 		case <-ctx.Done():
 			return Transition{}, ctx.Err()
 		}
@@ -326,7 +330,7 @@ func TestRecoveryResumesOnlyUnsettledPositionsInDeclarationOrder(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})
 	call := must(NewDispatcherEffect(nullPayload, replayNever))
-	transition := must(Yield(0, []Effect{call, call, call, call, call}))
+	transition := must(Yield([]Effect{call, call, call, call, call}))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.recover-order"), step: func(context.Context, Turn) (Transition, error) { return transition, nil }}
 	var calls atomic.Int32
 	unknown := must(NewSettlement(SettlementStatusUnknown, nullPayload))

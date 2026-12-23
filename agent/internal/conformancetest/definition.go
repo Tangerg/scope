@@ -136,6 +136,6 @@ func (r *recordingExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 	}
 	point := runtest.RestorePoint(r.input, state, turn.Process, r.effects...)
 	r.recorder.record(point, turn)
-	r.effects = runtest.UnconsumedEffects(point, turn, transition)
+	r.effects = runtest.OutstandingEffects(point, turn, transition)
 	return transition, nil
 }

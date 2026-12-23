@@ -74,7 +74,7 @@ func TestPreparationAndModelDispatchOnlyCarryTheirOwnInputs(t *testing.T) {
 	for _, op := range []operation{operationPrepare, operationModelCall} {
 		fields := []string{`"tools":[]`, `"tool_discovery":{}`, fmt.Sprintf(`"sent_request":%s`, messages)}
 		if op == operationPrepare {
-			fields = append(fields, `"prepared_by":"1/0"`, `"applied_steer_signal_ids":["signal:steer"]`, `"annotation":"premature"`)
+			fields = append(fields, `"prepared_by":"1/0"`, `"annotation":"premature"`)
 		}
 		for _, field := range fields {
 			if err := decode(op, field); !errors.Is(err, ErrInvalidProtocol) {

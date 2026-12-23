@@ -24,7 +24,7 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 				started := log.Entries[0].Record.(Started)
 				terminal := Termination{output: started.Input}
 				log = integrityAppend(log,
-					Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, terminal.output)), At: recordedNow()},
+					Stepped{Process: log.Root, Step: 1, Transition: must(Complete(terminal.output)), At: recordedNow()},
 					Exited{Process: log.Root, Termination: terminal, At: started.At})
 				state := must(log.fold(nil))
 				writer := newTreeWriter(t.Context(), nil, state)

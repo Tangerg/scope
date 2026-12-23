@@ -15,14 +15,13 @@ import (
 func lifecycleEchoProgram(t testing.TB, runtime *Runtime, name string) Program[int, int] {
 	t.Helper()
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: func(_ context.Context, turn Turn) (Transition, error) {
-		if turn.Messages.Len() == 0 {
-			return Yield(0, nil, kernelWait())
+		for signal := range turn.Inbox.Signals() {
+			return must(Complete(signal.Payload())).ConsumeSignals(signal.ID())
 		}
-		signal, ok := turn.Messages.At(0).(Signal)
-		if !ok {
-			return Transition{}, ErrInvalidMessage
+		for _, answer := range turn.Inbox.Messages() {
+			return Complete(answer.(Signal).Payload())
 		}
-		return Complete(1, signal.Payload())
+		return Yield(nil, kernelWait())
 	}}
 	return must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 }
@@ -32,9 +31,9 @@ func lifecycleCallDefinition(t testing.TB, policy EffectPolicy) *boundaryDefinit
 	effect := must(NewDispatcherEffect(must(ParsePayload([]byte(`0`))), policy))
 	return &boundaryDefinition{descriptor: kernelDescriptor(t, "test.lifecycle.call"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{effect})
+			return Yield([]Effect{effect})
 		}
-		return Complete(turn.Messages.Len(), must(EncodePayload(7)))
+		return Complete(must(EncodePayload(7)))
 	}}
 }
 
@@ -167,7 +166,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 				if turn.Step == 1 {
 					started <- turn.Process
 				}
-				return Yield(turn.Messages.Len(), nil, kernelWait())
+				return Yield(nil, kernelWait())
 			}}
 			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 			ctx, cancel := context.WithCancel(t.Context())
@@ -727,7 +726,7 @@ func TestRejectedSignalDoesNotClaimAcceptanceWhileTheWriterDrains(t *testing.T) 
 	})
 	effect := must(NewDispatcherEffect(must(ParsePayload([]byte(`0`))), replayNever))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.admission_failure"), step: func(context.Context, Turn) (Transition, error) {
-		return Yield(0, []Effect{effect}, kernelWait())
+		return Yield([]Effect{effect}, kernelWait())
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
@@ -781,7 +780,6 @@ func (c *childControlExecution) Snapshot() (ExecutionState, error) {
 }
 
 func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	consumed := turn.Messages.Len()
 	if !c.started {
 		c.started = true
 		key := must(ParseChildKey("controlled"))
@@ -790,14 +788,14 @@ func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, 
 		if err != nil {
 			return Transition{}, err
 		}
-		return Yield(consumed, []Effect{start, control})
+		return Yield([]Effect{start, control})
 	}
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		if _, ok := message.(Exit); ok {
-			return Complete(consumed, must(EncodePayload(1)))
+			return Complete(must(EncodePayload(1)))
 		}
 	}
-	return Yield(consumed, nil)
+	return Yield(nil)
 }
 
 func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) {
@@ -896,9 +894,9 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 						case "root":
 							recipient = turn.Process
 						}
-						return Yield(0, []Effect{must(test.control(recipient))})
+						return Yield([]Effect{must(test.control(recipient))})
 					}
-					completion, ok := turn.Messages.At(0).(Completion)
+					completion, ok := turn.Inbox.Messages()[0].(Completion)
 					if !ok || completion.Outcome.Status() != SettlementStatusFailed {
 						return Transition{}, errors.New("unauthorized framework operation succeeded")
 					}
@@ -906,7 +904,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 					if failure.Kind() != FailureKindContract || failure.Code() != failureChildRequestInvalid.Code() {
 						return Transition{}, errors.New("framework rejection lost its contract classification")
 					}
-					return Complete(1, must(EncodePayload(1)))
+					return Complete(must(EncodePayload(1)))
 				}}
 				program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: test.name + target}))
 				if output, err := runtime.Run(ctx, program, 0); err != nil || output != 1 {
@@ -945,7 +943,7 @@ func TestForeignBuildCannotStartDurableWork(t *testing.T) {
 func TestStartAndRecoverUseTheContractAndChildrenFrozenAtBind(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	leaf := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.frozen_leaf"), step: func(context.Context, Turn) (Transition, error) {
-		return Complete(0, must(EncodePayload(7)))
+		return Complete(must(EncodePayload(7)))
 	}}
 	child := must(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "one"}))
 	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.frozen_parent"), children: []Program[Payload, Payload]{child.Erase()}}
@@ -1076,7 +1074,7 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 		t.Fatalf("log invalid after a replay settled during termination: %v", err)
 	}
 	cut := must(state.rootProcess.checkpoint())
-	if cut.Inbox.Len() != 0 || len(cut.Pending) != 0 || result.Usage().AcceptedMessages != 1 || state.rootProcess.usage().AcceptedMessages != 1 {
+	if !cut.Inbox.empty() || len(cut.Pending) != 0 || result.Usage().AcceptedMessages != 1 || state.rootProcess.usage().AcceptedMessages != 1 {
 		t.Fatalf("late settlement was not counted exactly once and retired: %+v", cut)
 	}
 	var settledAt, exitedAt LSN
@@ -1111,18 +1109,18 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 	requester := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.requester"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		switch turn.Step {
 		case 1:
-			return Yield(0, nil, kernelWait())
+			return Yield(nil, kernelWait())
 		case 2:
 			parent, _ := turn.Process.Parent()
 			sibling := must(parent.Child(must(ParseChildKey("child-0"))))
-			return Yield(1, []Effect{must(NewChildCancelEffect(sibling, "outside my subtree"))})
+			return Yield([]Effect{must(NewChildCancelEffect(sibling, "outside my subtree"))})
 		default:
-			completion := turn.Messages.At(0).(Completion)
+			completion := turn.Inbox.Messages()[0].(Completion)
 			failure, failed := completion.Outcome.Failure()
 			if !failed || failure.Code() != failureChildRequestInvalid.Code() {
 				return Transition{}, errors.New("sibling cancellation was not rejected")
 			}
-			return Complete(1, must(EncodePayload(1)))
+			return Complete(must(EncodePayload(1)))
 		}
 	}}
 	sender := must(runtime.Build().Bind[int, int](BindingConfig{Definition: requester, Revision: "one"}))

@@ -44,20 +44,20 @@ func (d *dynamicChildExecution) Snapshot() (ExecutionState, error) {
 func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, error) {
 	if turn.Step == 1 {
 		childStart := must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("temporary")), Program: d.definition.child, Input: must(EncodePayload(0)), Budget: Budget{Steps: NewQuota(8)}}))
-		return Yield(0, []Effect{childStart})
+		return Yield([]Effect{childStart})
 	}
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		switch value := message.(type) {
 		case Exit:
 			d.exited = true
 		case Signal:
-			return Complete(turn.Messages.Len(), value.Payload())
+			return Complete(value.Payload())
 		}
 	}
 	if d.exited {
-		return Yield(turn.Messages.Len(), nil, kernelWait())
+		return Yield(nil, kernelWait())
 	}
-	return Yield(turn.Messages.Len(), nil)
+	return Yield(nil)
 }
 
 func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
@@ -131,9 +131,9 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	})})
 	grandchild := must(runtime.Build().Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grandchild"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Continue(0)
+			return Continue()
 		}
-		return Complete(0, must(EncodePayload(0)))
+		return Complete(must(EncodePayload(0)))
 	}}, Revision: "one"}))
 	child = treeFixtureParent(t, runtime, false, Budget{Steps: NewQuota(2)}, grandchild.Erase())
 	definition := &dynamicChildDefinition{descriptor: kernelDescriptor(t, "test.dynamic_parent"), child: child.Ref()}
@@ -230,10 +230,10 @@ func (contextExecution) Step(ctx context.Context, turn Turn) (Transition, error)
 	if ctx.Value(contextValueKey{}) != nil {
 		return Transition{}, errors.New("host context became an unrecorded Step input")
 	}
-	if turn.Messages.Len() == 0 {
-		return Yield(0, nil, kernelWait())
+	if len(turn.Inbox.Messages()) == 0 {
+		return Yield(nil, kernelWait())
 	}
-	return Complete(1, turn.Messages.At(0).(Signal).Payload())
+	return Complete(turn.Inbox.Messages()[0].(Signal).Payload())
 }
 
 func TestHostContextValuesCannotChangeLiveOrRecoveredSteps(t *testing.T) {
@@ -581,7 +581,7 @@ func (r *resumeDefinition) Restore(_ context.Context, point RestorePoint) (Execu
 }
 
 func (*resumeDefinition) execution(input Payload) Execution {
-	return &boundaryExecution{step: func(context.Context, Turn) (Transition, error) { return Complete(0, input) }}
+	return &boundaryExecution{step: func(context.Context, Turn) (Transition, error) { return Complete(input) }}
 }
 
 func TestRecoveryStartsAProcessThatNeverSteppedAndRestoresOneThatDid(t *testing.T) {
@@ -602,7 +602,7 @@ func TestRecoveryStartsAProcessThatNeverSteppedAndRestoresOneThatDid(t *testing.
 			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: must(EncodePayload(42)), Limits: DefaultTreeLimits(), At: recordedNow()}
 			records := []Record{started, Activated{}}
 			if test.progress.CommittedSteps != 0 {
-				records = append(records, Stepped{Process: started.Process, Step: 1, Transition: must(Continue(0)), At: started.At})
+				records = append(records, Stepped{Process: started.Process, Step: 1, Transition: must(Continue()), At: started.At})
 			}
 			records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{Started: started, Progress: test.progress, State: test.state}}})
 			if err := store.Append(t.Context(), must(NewBatch(started.Process, 0, 0, records...))); err != nil {

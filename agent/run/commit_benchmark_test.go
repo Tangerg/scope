@@ -101,7 +101,9 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 	runtime := kernelRuntime(b, Config{})
 	definition := &boundaryDefinition{
 		descriptor: kernelDescriptor(b, "test.delivery"),
-		step:       func(context.Context, Turn) (Transition, error) { return Continue(1) },
+		step: func(_ context.Context, turn Turn) (Transition, error) {
+			return must(Continue()).ConsumeSignals(turn.Inbox.signals[0].ID())
+		},
 	}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	root := hostStartID().Root()
@@ -116,7 +118,8 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 			records = append(records, SignalAdmitted{Process: root, Signal: signal, At: now})
 		}
 		for index := range count {
-			records = append(records, Stepped{Process: root, Step: uint64(index + 1), Delivered: count - index, Transition: must(Continue(1)), At: now})
+			next := must(must(Continue()).ConsumeSignals(records[index].(SignalAdmitted).Signal.ID()))
+			records = append(records, Stepped{Process: root, Step: uint64(index + 1), Signals: count - index, Transition: next, At: now})
 		}
 		log := integrityAppend(initial, records...)
 		b.Run(strconv.Itoa(count), func(b *testing.B) {
@@ -209,18 +212,17 @@ func (e *effectCommitExecution) Snapshot() (ExecutionState, error) {
 }
 
 func (e *effectCommitExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		if _, ok := message.(Completion); !ok {
 			return Transition{}, fmt.Errorf("unexpected benchmark message %T", message)
 		}
 		e.completed++
 	}
-	consumed := turn.Messages.Len()
 	if e.completed == benchmarkEffectCount {
-		return Complete(consumed, must(EncodePayload(e.completed)))
+		return Complete(must(EncodePayload(e.completed)))
 	}
 	e.marks <- time.Now()
-	return Yield(consumed, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
+	return Yield([]Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 }
 
 func durationMedian(samples []time.Duration) time.Duration {
@@ -244,11 +246,10 @@ func BenchmarkSiblingEffectCommit(b *testing.B) {
 					runtime := must(New(b.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore(), TreeLimits: limits}))
 					child := must(runtime.Build().Bind[int, int](BindingConfig{
 						Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.sibling"), step: func(_ context.Context, turn Turn) (Transition, error) {
-							consumed := turn.Messages.Len()
 							if turn.Step > effects {
-								return Complete(consumed, must(EncodePayload(0)))
+								return Complete(must(EncodePayload(0)))
 							}
-							return Yield(consumed, []Effect{must(NewDispatcherEffect(payload, replayNever))})
+							return Yield([]Effect{must(NewDispatcherEffect(payload, replayNever))})
 						}},
 						Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 							return NewSettlement(SettlementStatusSucceeded, payload)
@@ -332,13 +333,12 @@ func (b *boundedEffectExecution) Snapshot() (ExecutionState, error) {
 }
 
 func (b *boundedEffectExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	b.completed += turn.Messages.Len()
-	consumed := turn.Messages.Len()
+	b.completed += len(turn.Inbox.Messages())
 	if b.completed == b.effects {
-		return Complete(consumed, must(EncodePayload(b.completed)))
+		return Complete(must(EncodePayload(b.completed)))
 	}
 	b.marks <- time.Now()
-	return Yield(consumed, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
+	return Yield([]Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 }
 
 func BenchmarkOutputAdmission(b *testing.B) {
@@ -348,7 +348,7 @@ func BenchmarkOutputAdmission(b *testing.B) {
 	for _, size := range []int{1, 1024} {
 		b.Run(fmt.Sprint(size), func(b *testing.B) {
 			payload := must(EncodePayload(make([]int, size)))
-			definition := &boundaryDefinition{descriptor: descriptor, step: func(context.Context, Turn) (Transition, error) { return Complete(0, payload) }}
+			definition := &boundaryDefinition{descriptor: descriptor, step: func(context.Context, Turn) (Transition, error) { return Complete(payload) }}
 			build := kernelRuntime(b, Config{}).Build()
 			program := must(build.Bind[int, []int](BindingConfig{Definition: definition, Revision: "one"}))
 			b.ReportAllocs()

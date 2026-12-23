@@ -522,7 +522,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := testTurn(2)
-	second.Messages = must(run.NewInbox(run.Completion{Effect: testTurn(1).EffectID(0), Outcome: response}))
+	second.Inbox = must(run.NewInbox(run.Completion{Effect: testTurn(1).EffectID(0), Outcome: response}))
 	effects, err := execution.Step(t.Context(), second)
 	if err != nil || effects.EffectCount() != 1 {
 		t.Fatalf("tool effects=%v err=%v", effects, err)
@@ -536,7 +536,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := testTurn(3)
-	third.Messages = must(run.NewInbox(run.Completion{Effect: second.EffectID(0), Outcome: settlement}))
+	third.Inbox = must(run.NewInbox(run.Completion{Effect: second.EffectID(0), Outcome: settlement}))
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", Point: runtest.RestorePoint(input, state, testTurn(1).Process, second.EffectID(0).Position()), Turn: third}}})
 }
 

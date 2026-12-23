@@ -57,7 +57,7 @@ func BenchmarkReversedToolCompletions(b *testing.B) {
 				}
 			}
 			round.Batch.window = admittedCalls(b, d.tools, calls...)
-			turn.Messages = must(run.NewInbox(messages...))
+			turn.Inbox = must(run.NewInbox(messages...))
 			e := execution{definition: d, state: executionState{ToolRound: round}}
 			b.ReportAllocs()
 			for b.Loop() {

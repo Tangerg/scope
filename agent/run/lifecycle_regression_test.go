@@ -18,7 +18,7 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 		return NewSettlement(SettlementStatusUnknown, must(ParsePayload([]byte(`null`))))
 	})
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.draining_wait"), step: func(context.Context, Turn) (Transition, error) {
-		return Yield(0, []Effect{effect}, kernelWait())
+		return Yield([]Effect{effect}, kernelWait())
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
@@ -49,7 +49,7 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 func TestForegroundRunReleasesAnonymousLocalTrees(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.foreground_retention"), step: func(context.Context, Turn) (Transition, error) {
-		return Complete(0, must(EncodePayload(42)))
+		return Complete(must(EncodePayload(42)))
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	for range 32 {
@@ -222,8 +222,8 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	key := must(ParseChildKey("worker"))
 	input := must(EncodePayload(0))
 	spawn := must(NewChildStartEffect(ChildSpec{Key: key, Program: worker.Ref(), Input: input}))
-	begin := must(Continue(0, spawn))
-	end := must(Complete(0, input))
+	begin := must(Continue(spawn))
+	end := must(Complete(input))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.finish"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return begin, nil
@@ -240,7 +240,7 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 		Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
 		Stepped{Process: root, Step: 1, Transition: begin, At: at},
 		Spawned{Process: child, Program: worker.Ref(), Position: EffectPosition{Step: 1}, At: at},
-		Stepped{Process: child, Step: 1, Transition: must(Yield(0, []Effect{call})), At: at},
+		Stepped{Process: child, Step: 1, Transition: must(Yield([]Effect{call})), At: at},
 		Stepped{Process: root, Step: 2, Transition: end, At: at},
 	))
 	if err := store.Append(ctx, batch); err != nil {

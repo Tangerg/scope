@@ -119,11 +119,11 @@ func (c *capabilityTestExecution) Step(context.Context, Turn) (Transition, error
 			return Transition{}, err
 		}
 		c.phase = 1
-		return Yield(0, []Effect{effect})
+		return Yield([]Effect{effect})
 	}
 	c.phase = 2
 	output, _ := EncodePayload(struct{}{})
-	return Complete(1, output)
+	return Complete(output)
 }
 
 func (c *capabilityTestExecution) Snapshot() (ExecutionState, error) {

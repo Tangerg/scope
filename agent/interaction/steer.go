@@ -22,62 +22,26 @@ func (steerInput) JSONSchemaConstraints() jsonschema.Constraints {
 	}}
 }
 
-type steerBatch struct {
-	Messages  []chat.Message `json:"messages"`
-	SignalIDs []run.SignalID `json:"signal_ids"`
-}
-
-func (s steerBatch) empty() bool {
-	return len(s.Messages) == 0 && len(s.SignalIDs) == 0
-}
-
-func (s steerBatch) validate() error {
-	if err := validateSteerMessages(s.Messages); err != nil {
-		return err
+func steered(turn run.Turn) bool {
+	for range turn.Inbox.Signals() {
+		return true
 	}
-	return validateSteerSignalIDs(s.SignalIDs)
+	return false
 }
 
-func (s *steerBatch) collect(signal run.Signal) error {
-	if signal.Wait().Valid() {
-		return fmt.Errorf("%w: Signal answers Wait %q", ErrInvalidSteer, signal.Wait())
-	}
+func steerMessages(signal run.Signal) ([]chat.Message, error) {
 	envelope, err := signal.Payload().Decode[steerSignal]()
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidSteer, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidSteer, err)
 	}
 	messages := envelope.Steer.Messages
-	if err := validateSteerMessages(messages); err != nil {
-		return err
-	}
-	s.Messages = append(s.Messages, messages...)
-	s.SignalIDs = append(s.SignalIDs, signal.ID())
-	return nil
+	return messages, validateSteerMessages(messages)
 }
 
-func validateSteerSignalIDs(ids []run.SignalID) error {
-	if len(ids) == 0 {
-		return fmt.Errorf("%w: at least one SignalID is required", ErrInvalidSteer)
-	}
-	seen := make(map[run.SignalID]struct{}, len(ids))
-	for index, id := range ids {
-		if !id.Valid() {
-			return fmt.Errorf("%w: SignalID %d is invalid", ErrInvalidSteer, index)
-		}
-		if _, duplicate := seen[id]; duplicate {
-			return fmt.Errorf("%w: duplicate SignalID %q", ErrInvalidSteer, id.String())
-		}
-		seen[id] = struct{}{}
-	}
-	return nil
-}
-
-// NewSteerSignal wraps user messages as an unaddressed Signal. It applies at
-// the next safe boundary, before the next model request, and never cancels
-// work in flight. The mailbox makes steering deduplicated, ordered, and
-// log-visible, so a resumed Process sees the same guidance. Steering admitted
-// before a Tool input wait remains pending until the Tool batch settles,
-// including admission during the Step that enters Waiting.
+// NewSteerSignal wraps user messages as an unaddressed Signal. It never cancels
+// work in flight: it stays in the [run.Inbox], deduplicated and ordered, until the
+// next model request consumes it, however many Tool calls or input waits settle
+// first. A resumed Process therefore sees the same guidance.
 func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, error) {
 	if !id.Valid() {
 		return run.Signal{}, fmt.Errorf("%w: SignalID is required", ErrInvalidSteer)

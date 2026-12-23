@@ -31,19 +31,19 @@ func holdUntilAsked(turn Turn) (Transition, bool) {
 	if turn.RequestedTermination.Valid() {
 		return Transition{}, false
 	}
-	return must(Yield(turn.Messages.Len(), nil, kernelWait())), true
+	return must(Yield(nil, kernelWait())), true
 }
 
 func TestRequestedTerminationRunsCleanupBeforeTheProcessEnds(t *testing.T) {
 	broken := NewFailureClassification(FailureKindExternal, "test.cleanup").Failure("cleanup failed")
 	for _, test := range []struct {
 		name   string
-		finish func(int) (Transition, error)
+		finish func() (Transition, error)
 		status Status
 	}{
-		{"terminate", Terminate, StatusCanceled},
-		{"complete with partial output", func(consumed int) (Transition, error) { return Complete(consumed, must(EncodePayload(7))) }, StatusCompleted},
-		{"fail", func(consumed int) (Transition, error) { return Fail(consumed, broken) }, StatusFailed},
+		{"terminate", func() (Transition, error) { return Terminate(), nil }, StatusCanceled},
+		{"complete with partial output", func() (Transition, error) { return Complete(must(EncodePayload(7))) }, StatusCompleted},
+		{"fail", func() (Transition, error) { return Fail(broken) }, StatusFailed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -66,12 +66,12 @@ func TestRequestedTerminationRunsCleanupBeforeTheProcessEnds(t *testing.T) {
 				program := gracefulProgram(t, runtime, dispatcher, func(_ context.Context, turn Turn) (Transition, error) {
 					switch {
 					case turn.Step == 1:
-						return Yield(0, []Effect{namedEffect("work", replayNever)})
-					case turn.Messages.Len() == 0:
+						return Yield([]Effect{namedEffect("work", replayNever)})
+					case len(turn.Inbox.Messages()) == 0:
 						asked = turn.RequestedTermination
-						return Yield(0, []Effect{namedEffect("cleanup", replayNever)})
+						return Yield([]Effect{namedEffect("cleanup", replayNever)})
 					default:
-						return test.finish(turn.Messages.Len())
+						return test.finish()
 					}
 				})
 				handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
@@ -114,7 +114,7 @@ func TestGraceBoundsCleanupAndKillSkipsIt(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				runtime := kernelRuntime(t, Config{})
 				program := gracefulProgram(t, runtime, nil, func(_ context.Context, turn Turn) (Transition, error) {
-					return Yield(turn.Messages.Len(), nil, kernelWait())
+					return Yield(nil, kernelWait())
 				})
 				handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 				synctest.Wait()
@@ -166,7 +166,7 @@ func TestGraceNeedsACommittedStepAndTerminateNeedsARequest(t *testing.T) {
 		if status := must(handle.Await(t.Context())).Termination().Status(); status != StatusCanceled || time.Since(asked) != 0 {
 			t.Fatalf("a process without progress ended %s after %v", status, time.Since(asked))
 		}
-		unasked := gracefulProgram(t, runtime, nil, func(context.Context, Turn) (Transition, error) { return Terminate(0) })
+		unasked := gracefulProgram(t, runtime, nil, func(context.Context, Turn) (Transition, error) { return Terminate(), nil })
 		failure, failed := must(must(runtime.Start(t.Context(), unasked, StartRequest[int]{ID: hostStartID()})).Await(t.Context())).Termination().Failure()
 		if !failed || failure.Classification() != ErrInvalidTransition.Classification() {
 			t.Fatalf("a process terminated itself unasked: %+v", failure)
@@ -204,7 +204,7 @@ func checkStepUnawareOfTheRequest(t *testing.T, late []Effect, refused bool) {
 		program := gracefulProgram(t, runtime, dispatcher, func(_ context.Context, turn Turn) (Transition, error) {
 			switch turn.Step {
 			case 1:
-				return Continue(0)
+				return Continue()
 			case 2:
 				if !replaying {
 					close(stepping)
@@ -213,12 +213,12 @@ func checkStepUnawareOfTheRequest(t *testing.T, late []Effect, refused bool) {
 				if turn.RequestedTermination.Valid() {
 					return Transition{}, errors.New("the running step was told about a later request")
 				}
-				return Yield(0, late, kernelWait())
+				return Yield(late, kernelWait())
 			default:
-				if turn.Messages.Len() != 0 {
-					refusal, _ = turn.Messages.At(0).(Completion).Outcome.Failure()
+				if len(turn.Inbox.Messages()) != 0 {
+					refusal, _ = turn.Inbox.Messages()[0].(Completion).Outcome.Failure()
 				}
-				return Terminate(turn.Messages.Len())
+				return Terminate(), nil
 			}
 		})
 		handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
@@ -255,11 +255,11 @@ func TestCleanupContinuesAfterRecovery(t *testing.T) {
 				step := func(_ context.Context, turn Turn) (Transition, error) {
 					switch {
 					case turn.Step == 1:
-						return Yield(0, []Effect{namedEffect("work", replaySameIdentity)})
-					case turn.Messages.Len() == 0:
-						return Yield(0, []Effect{namedEffect("cleanup", replaySameIdentity)})
+						return Yield([]Effect{namedEffect("work", replaySameIdentity)})
+					case len(turn.Inbox.Messages()) == 0:
+						return Yield([]Effect{namedEffect("cleanup", replaySameIdentity)})
 					default:
-						return Terminate(turn.Messages.Len())
+						return Terminate(), nil
 					}
 				}
 				store := NewMemoryStore()
@@ -319,18 +319,18 @@ func TestFinishedParentDrainsUntilItsGracefulChildHasCleanedUp(t *testing.T) {
 					return waiting, nil
 				}
 				if turn.Step == 2 {
-					return YieldUntil(turn.At.Add(testGrace/2), turn.Messages.Len(), nil)
+					return YieldUntil(turn.At.Add(testGrace/2), nil)
 				}
-				return Terminate(turn.Messages.Len())
+				return Terminate(), nil
 			})
 			start := must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("child")), Program: child.Ref(), Input: must(EncodePayload(0))}))
 			return must(runtime.Build().Bind[int, int](BindingConfig{
 				Children: []Program[Payload, Payload]{child.Erase()}, Revision: "parent",
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.parent"), step: func(_ context.Context, turn Turn) (Transition, error) {
 					if turn.Step == 1 {
-						return YieldUntil(turn.At.Add(time.Second), 0, []Effect{start})
+						return YieldUntil(turn.At.Add(time.Second), []Effect{start})
 					}
-					return Complete(turn.Messages.Len(), must(EncodePayload(1)))
+					return Complete(must(EncodePayload(1)))
 				}},
 			}))
 		}
@@ -392,10 +392,10 @@ func TestRunReturnsAfterCleanup(t *testing.T) {
 					if waiting, holds := holdUntilAsked(turn); holds {
 						return waiting, nil
 					}
-					if turn.Messages.Len() == 0 {
-						return Yield(0, []Effect{namedEffect("cleanup", replayNever)})
+					if len(turn.Inbox.Messages()) == 0 {
+						return Yield([]Effect{namedEffect("cleanup", replayNever)})
 					}
-					return Terminate(turn.Messages.Len())
+					return Terminate(), nil
 				})
 				ctx, cancel := test.stop(t.Context())
 				defer cancel()
@@ -419,7 +419,7 @@ func TestCheckpointRejectsContradictoryRequests(t *testing.T) {
 			if waiting, holds := holdUntilAsked(turn); holds {
 				return waiting, nil
 			}
-			return YieldUntil(turn.At.Add(time.Hour), turn.Messages.Len(), nil)
+			return YieldUntil(turn.At.Add(time.Hour), nil)
 		})
 		handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 		synctest.Wait()

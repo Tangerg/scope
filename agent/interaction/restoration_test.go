@@ -96,8 +96,8 @@ func TestCheckpointOwnsAwaitedModelAcrossSettlement(t *testing.T) {
 			t.Fatalf("queued completion lost its binding: %v", err)
 		}
 		execution := must(program.Definition().Restore(t.Context(), process.RestorePoint()))
-		result := must(execution.Step(t.Context(), run.Turn{Process: handle.ID(), Step: 2, Messages: process.Inbox}))
-		if result.Kind() != run.TransitionKindComplete || result.Consumed() != 1 {
+		result := must(execution.Step(t.Context(), run.Turn{Process: handle.ID(), Step: 2, Inbox: process.Inbox}))
+		if result.Kind() != run.TransitionKindComplete {
 			t.Fatalf("queued model completion: %v", result)
 		}
 		return
@@ -118,6 +118,23 @@ func TestRestoreRequiresExplicitModelCallCount(t *testing.T) {
 		incomplete := must(run.NewExecutionState(executionStateKind, must(run.ParsePayload(raw))))
 		if _, err := definition.Restore(t.Context(), statePoint(incomplete, pending)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Errorf("accepted incomplete checkpoint %s: %v", raw, err)
+		}
+	}
+}
+
+func TestRestorePreparationIdentifiesItsSteers(t *testing.T) {
+	d := must(newDefinition(Config{Name: "test.steered", Description: "Prepare a steered call.", ContextPreparer: unusedPreparer}))
+	current := must(d.Start(testPayload()))
+	advance(t, current, 1, steer(t, "guidance"))
+	captured, pending := must(current.Snapshot()), testTurn(1).EffectID(0).Position()
+	for _, test := range []struct {
+		steers string
+		want   error
+	}{{`["guidance"]`, nil}, {`[null]`, ErrInvalidExecutionState}} {
+		raw := bytes.Replace(captured.Payload().JSON(), []byte(`"steers":["guidance"]`), []byte(`"steers":`+test.steers), 1)
+		state := must(run.NewExecutionState(executionStateKind, must(run.ParsePayload(raw))))
+		if _, err := d.Restore(t.Context(), statePoint(state, pending)); !errors.Is(err, test.want) {
+			t.Errorf("steers %s: %v", test.steers, err)
 		}
 	}
 }
@@ -145,7 +162,6 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	second := requested("echo", "second")
 	reference := testTurn(3).EffectID(0)
 	otherReference := testTurn(3).EffectID(1)
-	steerID := must(run.ParseSignalID("guidance"))
 	validArtifact := artifactRecord{ModelCallSequence: 1, ToolCallID: "evidence", DelegateName: "worker", Output: must(run.EncodePayload(delegateValue{Value: 1}))}
 	state := func() executionRecord {
 		return recordedProgress(executionProgress{ModelCallCount: 1})
@@ -190,10 +206,6 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		{"conversation keeps more than the input declares", state, func(record *executionRecord) { record.Conversation.Keep++ }},
 		{"nothing in flight", state, func(record *executionRecord) { record.ModelCallCount = 0 }},
 		{"past model quota", state, func(record *executionRecord) { record.ModelCallCount = 5 }},
-		{"unidentified steering", state, func(record *executionRecord) { record.PendingSteer = steerBatch{Messages: testInput().Messages} }},
-		{"repeated steering", state, func(record *executionRecord) {
-			record.PendingSteer = steerBatch{Messages: testInput().Messages, SignalIDs: []run.SignalID{steerID, steerID}}
-		}},
 		{"undeclared preparation", state, func(record *executionRecord) { record.Preparation = new(contextPreparation) }},
 		{"pending model already has evidence", state, func(record *executionRecord) { record.ArtifactRecords = []artifactRecord{validArtifact} }},
 		{"unknown artifact owner", withEvidence, func(record *executionRecord) {
@@ -344,7 +356,7 @@ func TestDelegateCallsAcceptOnlyTheirOwnOpenChildren(t *testing.T) {
 			t.Fatal("one answered delegate ended the batch")
 		}
 		turn := testTurn(4)
-		turn.Messages = must(run.NewInbox(message))
+		turn.Inbox = must(run.NewInbox(message))
 		if _, err := current.Step(t.Context(), turn); !errors.Is(err, ErrInvalidProtocol) {
 			t.Errorf("%s: %v", name, err)
 		}

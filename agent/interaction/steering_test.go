@@ -22,7 +22,7 @@ func steer(t testing.TB, name string) run.Signal {
 func advance(t testing.TB, execution run.Execution, step uint64, messages ...run.Message) run.Transition {
 	t.Helper()
 	turn := testTurn(step)
-	turn.Messages = must(run.NewInbox(messages...))
+	turn.Inbox = must(run.NewInbox(messages...))
 	transition, err := execution.Step(t.Context(), turn)
 	if err != nil {
 		t.Fatal(err)
@@ -33,29 +33,31 @@ func advance(t testing.TB, execution run.Execution, step uint64, messages ...run
 func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.T) {
 	definition := must(newDefinition(Config{Name: "test.steering", Description: "Apply each committed instruction once."}))
 	execution := must(definition.Start(must(run.EncodePayload(testInput()))))
-	first := advance(t, execution, 1, steer(t, "initial"))
-	request := must(decodeEffect(first.Effects()[0].Payload())).ModelCall
-	sent := sentRequest(t, execution, testTurn(1).EffectID(0)).Messages
-	if !slices.Equal(request.AppliedSteerSignalIDs, []run.SignalID{must(run.ParseSignalID("initial"))}) || sent[len(sent)-1].Text() != "initial" {
+	initial := steer(t, "initial")
+	opening := advance(t, execution, 1, initial)
+	call := sentCall(t, execution, testTurn(1).EffectID(0))
+	sent := call.request.Messages
+	if !slices.Equal(opening.ConsumedSignals(), []run.SignalID{initial.ID()}) || !slices.Equal(call.steers, opening.ConsumedSignals()) || sent[len(sent)-1].Text() != "initial" {
 		t.Fatal("initial steering did not belong to the first request")
 	}
-	for index, signal := range []run.Signal{steer(t, "first"), steer(t, "second")} {
-		transition := advance(t, execution, uint64(index+2), signal)
-		if transition.Kind() != run.TransitionKindYield || transition.Consumed() != 1 || transition.EffectCount() != 0 {
-			t.Fatal("steering repeated a model effect")
+	first, second := steer(t, "first"), steer(t, "second")
+	for index, queued := range [][]run.Message{{first}, {first, second}} {
+		transition := advance(t, execution, uint64(index+2), queued...)
+		if transition.Kind() != run.TransitionKindYield || len(transition.ConsumedSignals()) != 0 || transition.EffectCount() != 0 {
+			t.Fatal("steering was applied without a model request")
 		}
 		execution = must(definition.Restore(t.Context(), statePoint(must(execution.Snapshot()), testTurn(1).EffectID(0).Position())))
 	}
 	completion := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: finalResponse("candidate before steering")}).settlement())}
-	revised := advance(t, execution, 4, completion)
+	revised := advance(t, execution, 4, first, second, completion)
 	if revised.EffectCount() != 1 || revised.Kind() != run.TransitionKindYield {
 		t.Fatal("pending guidance was discarded by a final model response")
 	}
-	model := must(decodeEffect(revised.Effects()[0].Payload())).ModelCall
-	if !slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{must(run.ParseSignalID("first")), must(run.ParseSignalID("second"))}) {
+	call = sentCall(t, execution, testTurn(4).EffectID(0))
+	if !slices.Equal(revised.ConsumedSignals(), []run.SignalID{first.ID(), second.ID()}) || !slices.Equal(call.steers, revised.ConsumedSignals()) {
 		t.Fatal("applied instructions lost durable receipt order")
 	}
-	sent = sentRequest(t, execution, testTurn(4).EffectID(0)).Messages
+	sent = call.request.Messages
 	var tail []string
 	for _, message := range sent[len(sent)-3:] {
 		tail = append(tail, message.Text())
@@ -94,19 +96,16 @@ func TestRestoredModelConsumesSteeringOnBothSidesOfItsReceipt(t *testing.T) {
 	first, last := steer(t, "first"), steer(t, "last")
 	receipt := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: finalResponse("candidate")}).settlement())}
 	turn := testTurn(2)
-	turn.Messages = must(run.NewInbox(first, receipt, last))
-	checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process, Input: testPayload()}, State: must(current.Snapshot()), Inbox: turn.Messages}
+	turn.Inbox = must(run.NewInbox(first, receipt, last))
+	checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process, Input: testPayload()}, State: must(current.Snapshot()), Inbox: turn.Inbox}
 	current = must(d.Restore(t.Context(), checkpoint.RestorePoint()))
 	next := must(current.Step(t.Context(), turn))
-	if next.Consumed() != 3 || next.EffectCount() != 1 {
-		t.Fatalf("consumed %d, emitted %d", next.Consumed(), next.EffectCount())
-	}
-	call := must(decodeEffect(next.Effects()[0].Payload())).ModelCall
-	if call == nil || !slices.Equal(call.AppliedSteerSignalIDs, []run.SignalID{first.ID(), last.ID()}) {
+	both := []run.SignalID{first.ID(), last.ID()}
+	if next.EffectCount() != 1 || !slices.Equal(next.ConsumedSignals(), both) || !slices.Equal(sentCall(t, current, turn.EffectID(0)).steers, both) {
 		t.Fatal("steering did not reach the new request exactly once in delivery order")
 	}
 	retry := testTurn(3)
-	retry.Messages = must(run.NewInbox(receipt))
+	retry.Inbox = must(run.NewInbox(receipt))
 	if _, err := current.Step(t.Context(), retry); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("reused the previous model receipt: %v", err)
 	}
@@ -125,10 +124,12 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 		t.Fatal("empty preparation turn repeated work")
 	}
 	correction := steer(t, "correction")
-	advance(t, execution, 3, correction)
+	if waiting := advance(t, execution, 3, correction); len(waiting.ConsumedSignals()) != 0 {
+		t.Fatal("a correction was applied to a request already offered")
+	}
 	execution = must(definition.Restore(t.Context(), statePoint(must(execution.Snapshot()), testTurn(1).EffectID(0).Position())))
 	stale := must((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}}).settlement())
-	revised := advance(t, execution, 4, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: stale})
+	revised := advance(t, execution, 4, correction, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: stale})
 	if must(decodeEffect(revised.Effects()[0].Payload())).Preparation == nil {
 		t.Fatal("revised input bypassed preparation")
 	}
@@ -153,8 +154,9 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 		prepared := must((resultEnvelope{Prepared: &test.change}).settlement())
 		transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 		model := must(decodeEffect(transition.Effects()[0].Payload())).ModelCall
-		if model == nil || !reflect.DeepEqual(sentRequest(t, execution, testTurn(5).EffectID(0)).Messages, test.want) || model.Sequence != 1 || model.PreparedBy != testTurn(4).EffectID(0).Position() ||
-			!slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{initial.ID(), correction.ID()}) {
+		call := sentCall(t, execution, testTurn(5).EffectID(0))
+		if model == nil || !reflect.DeepEqual(call.request.Messages, test.want) || model.Sequence != 1 || model.PreparedBy != testTurn(4).EffectID(0).Position() ||
+			!slices.Equal(call.steers, []run.SignalID{initial.ID(), correction.ID()}) {
 			t.Fatalf("model request = %+v", model)
 		}
 	}
@@ -170,12 +172,11 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.ParsePayload([]byte(`{}`)))))}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.EncodePayload(resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: testInput().Messages}}}))))}},
-		{must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("wrong")), Payload: must(run.EncodePayload("not steering"))}))},
 	} {
 		execution := must(definition.Start(input))
 		advance(t, execution, 1)
 		turn := testTurn(2)
-		turn.Messages = must(run.NewInbox(messages...))
+		turn.Inbox = must(run.NewInbox(messages...))
 		if _, err := execution.Step(t.Context(), turn); err == nil {
 			t.Fatalf("foreign message admitted: %+v", messages)
 		}
@@ -186,11 +187,12 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 	}{
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, ErrInvalidProtocol},
 		{foreignExit(), ErrInvalidProtocol},
-		{must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("wait")), Wait: must(run.ParseWaitKey("answer")), Payload: must(run.EncodePayload("answer"))})), ErrInvalidSteer},
+		{must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("wait")), Wait: must(run.ParseWaitKey("answer")), Payload: must(run.EncodePayload("answer"))})), ErrInvalidProtocol},
+		{must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("wrong")), Payload: must(run.EncodePayload("not steering"))})), ErrInvalidSteer},
 	} {
 		execution := must(definition.Start(input))
 		turn := testTurn(1)
-		turn.Messages = must(run.NewInbox(test.message))
+		turn.Inbox = must(run.NewInbox(test.message))
 		if _, err := execution.Step(t.Context(), turn); !errors.Is(err, test.want) {
 			t.Fatalf("%T crossed initial admission: %v", test.message, err)
 		}
@@ -273,11 +275,7 @@ func TestSteeringDuringToolInputWaitSurvivesRecoveryAndRevisesDirectOutput(t *te
 		for _, entry := range log.Entries {
 			if checkpoint, ok := entry.Record.(run.Checkpoint); ok {
 				for _, process := range checkpoint.Processes {
-					if process.Started.Process != handle.ID() || !process.State.Valid() {
-						continue
-					}
-					state := must(process.State.Payload().Decode[executionRecord]())
-					if !state.PendingSteer.empty() {
+					if process.Started.Process == handle.ID() && process.Yielded && len(slices.Collect(process.Inbox.Signals())) == 1 {
 						return true
 					}
 				}

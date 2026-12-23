@@ -145,14 +145,14 @@ func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Pay
 	start := must(NewChildStartEffect(spec))
 	parent := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.parent"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{start})
+			return Yield([]Effect{start})
 		}
-		rejection, ok := turn.Messages.At(0).(StartRejection)
+		rejection, ok := turn.Inbox.Messages()[0].(StartRejection)
 		child, err := turn.Process.Child(spec.Key)
 		if !ok || err != nil || rejection.Child != child || rejection.Failure.Classification() != want {
 			return Transition{}, errors.New("expected a rejected child start")
 		}
-		return Complete(1, must(EncodePayload(0)))
+		return Complete(must(EncodePayload(0)))
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{
 		Definition: parent, Children: []Program[Payload, Payload]{child}, Revision: "parent", Configuration: spec,

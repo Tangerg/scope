@@ -43,16 +43,16 @@ func TestResultsThatArriveDuringAnAppendShareTheNext(t *testing.T) {
 		program := must(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.group"), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step > 1 {
-					if turn.Messages.Len() < 4 {
-						return Yield(0, nil)
+					if len(turn.Inbox.Messages()) < 4 {
+						return Yield(nil)
 					}
-					return Complete(4, must(EncodePayload(1)))
+					return Complete(must(EncodePayload(1)))
 				}
 				var effects []Effect
 				for i := range 4 {
 					effects = append(effects, must(NewDispatcherEffect(must(EncodePayload(i)), replayNever)))
 				}
-				return Yield(0, effects)
+				return Yield(effects)
 			}},
 			Dispatcher: DispatcherFunc(func(_ context.Context, request EffectRequest, _ DeltaEmitter) (Settlement, error) {
 				if request.ID().Position().Index > 0 {
@@ -86,7 +86,7 @@ func TestACanceledChildStartsNoWorkFromAWaitingStep(t *testing.T) {
 		child := must(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.canceled"), step: func(context.Context, Turn) (Transition, error) {
 				<-finishStep
-				return Yield(0, []Effect{must(NewDispatcherEffect(must(EncodePayload(0)), replayNever))})
+				return Yield([]Effect{must(NewDispatcherEffect(must(EncodePayload(0)), replayNever))})
 			}},
 			Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 				t.Error("a canceled child dispatched an Effect")
@@ -97,20 +97,19 @@ func TestACanceledChildStartsNoWorkFromAWaitingStep(t *testing.T) {
 		parent := must(runtime.Build().Bind[int, int](BindingConfig{
 			Children: []Program[Payload, Payload]{child.Erase()},
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.canceling"), step: func(_ context.Context, turn Turn) (Transition, error) {
-				consumed := turn.Messages.Len()
-				for _, message := range turn.Messages.All {
+				for _, message := range turn.Inbox.Messages() {
 					if _, exited := message.(Exit); exited {
-						return Complete(consumed, must(EncodePayload(1)))
+						return Complete(must(EncodePayload(1)))
 					}
 				}
 				switch turn.Step {
 				case 1:
-					return Continue(0, must(NewChildStartEffect(ChildSpec{Key: key, Program: child.Ref(), Input: must(EncodePayload(0))})))
+					return Continue(must(NewChildStartEffect(ChildSpec{Key: key, Program: child.Ref(), Input: must(EncodePayload(0))})))
 				case 2:
 					<-cancelChild
-					return Yield(consumed, []Effect{must(NewChildCancelEffect(must(turn.Process.Child(key)), "no longer needed"))})
+					return Yield([]Effect{must(NewChildCancelEffect(must(turn.Process.Child(key)), "no longer needed"))})
 				default:
-					return Yield(consumed, nil)
+					return Yield(nil)
 				}
 			}}, Revision: "group",
 		}))
@@ -156,12 +155,12 @@ func TestASettlementThatWaitedCommitsAsItWasAdmitted(t *testing.T) {
 		program := must(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.boundary"), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
-					return Yield(0, []Effect{must(NewDispatcherEffect(must(EncodePayload(0)), replayNever))})
+					return Yield([]Effect{must(NewDispatcherEffect(must(EncodePayload(0)), replayNever))})
 				}
-				if turn.Messages.Len() < 2 {
-					return Yield(0, nil)
+				if len(turn.Inbox.messages) == 0 || len(turn.Inbox.signals) == 0 {
+					return Yield(nil)
 				}
-				return Complete(2, must(EncodePayload(1)))
+				return Complete(must(EncodePayload(1)))
 			}},
 			Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 				<-entered

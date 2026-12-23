@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -325,7 +326,7 @@ func verifyExecutionStep(
 	if checkErr := requireState("original versus recovered resulting state", state, recovered); checkErr != nil {
 		return false, checkErr
 	}
-	*point = RestorePoint(point.Input, state, turn.Process, UnconsumedEffects(*point, turn, transition)...)
+	*point = RestorePoint(point.Input, state, turn.Process, OutstandingEffects(*point, turn, transition)...)
 	restored, err := callRestore(ctx, definition, *point)
 	if err != nil {
 		return false, err
@@ -353,22 +354,19 @@ func RestorePoint(input run.Payload, state run.ExecutionState, process run.Proce
 	return checkpoint.RestorePoint()
 }
 
-// UnconsumedEffects projects the outstanding positions after a successful
-// Step. A Completion remains outstanding until the Step consumes its message;
-// a child start never is, because its answer names the child.
-func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Transition) []run.EffectPosition {
-	consumed := make(map[run.EffectID]struct{})
-	for i, message := range turn.Messages.All {
-		if i == transition.Consumed() {
-			break
-		}
+// OutstandingEffects projects the positions whose answer a process still awaits
+// after a successful Step. A child start is never among them, because its answer
+// names the child.
+func OutstandingEffects(before run.RestorePoint, turn run.Turn, transition run.Transition) []run.EffectPosition {
+	answered := make(map[run.EffectID]struct{})
+	for _, message := range turn.Inbox.Messages() {
 		if completion, ok := message.(run.Completion); ok {
-			consumed[completion.Effect] = struct{}{}
+			answered[completion.Effect] = struct{}{}
 		}
 	}
 	var remaining []run.EffectPosition
 	for id := range before.Effects {
-		if _, done := consumed[id]; !done {
+		if _, done := answered[id]; !done {
 			remaining = append(remaining, id.Position())
 		}
 	}
@@ -429,23 +427,18 @@ func callValidStep(ctx context.Context, execution run.Execution, turn run.Turn) 
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if err := validateTransition(transition, turn.Messages.Len()); err != nil {
-		return run.Transition{}, err
+	if !transition.Valid() {
+		return run.Transition{}, errors.New("runtest: Step returned an invalid Transition")
+	}
+	queued := slices.Collect(turn.Inbox.Signals())
+	for _, consumed := range transition.ConsumedSignals() {
+		index := slices.IndexFunc(queued, func(signal run.Signal) bool { return signal.ID() == consumed })
+		if index < 0 {
+			return run.Transition{}, fmt.Errorf("runtest: Step consumed signal %q, which its Turn did not deliver in that order", consumed)
+		}
+		queued = queued[index+1:]
 	}
 	return transition, nil
-}
-
-func validateTransition(transition run.Transition, messageCount int) error {
-	if !transition.Valid() {
-		return errors.New("runtest: Step returned an invalid Transition")
-	}
-	if transition.Consumed() > messageCount {
-		return fmt.Errorf(
-			"runtest: Step consumed %d messages from a prefix of %d",
-			transition.Consumed(), messageCount,
-		)
-	}
-	return nil
 }
 
 func requireEquivalent(label string, left, right any) error {

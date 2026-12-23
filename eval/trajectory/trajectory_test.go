@@ -64,7 +64,7 @@ func (f fixtureExecution) Step(context.Context, run.Turn) (run.Transition, error
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(0, output)
+	return run.Complete(output)
 }
 
 func (fixtureExecution) Snapshot() (run.ExecutionState, error) {

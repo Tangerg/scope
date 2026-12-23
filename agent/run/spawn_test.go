@@ -17,7 +17,7 @@ func TestChildUsesTheTermsOfItsOwnIntent(t *testing.T) {
 	second.Key = must(ParseChildKey("second"))
 	second.Input = must(EncodePayload("different"))
 	second.Budget.Steps = NewQuota(3)
-	transition := must(Yield(0, []Effect{must(NewChildStartEffect(first)), must(NewChildStartEffect(second))}))
+	transition := must(Yield([]Effect{must(NewChildStartEffect(first)), must(NewChildStartEffect(second))}))
 	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: transition, At: root.At})
 	for index, want := range []ChildSpec{first, second} {
 		child := must(log.Root.Child(want.Key))
@@ -34,8 +34,8 @@ func TestChildUsesTheTermsOfItsOwnIntent(t *testing.T) {
 			t.Fatalf("intent %d got %+v, want %+v", index, got, want)
 		}
 		parent := state.rootProcess
-		if _, pending := parent.pending[spawned.Position]; pending || len(parent.pending) != 1 || parent.inbox().Len() != 0 {
-			t.Fatalf("intent %d: pending=%d messages=%d", index, len(parent.pending), parent.inbox().Len())
+		if _, pending := parent.pending[spawned.Position]; pending || len(parent.pending) != 1 || !parent.inbox.empty() {
+			t.Fatalf("intent %d: pending=%d inbox=%+v", index, len(parent.pending), parent.inbox)
 		}
 	}
 }
@@ -58,7 +58,7 @@ func BenchmarkChildAdmission(b *testing.B) {
 			child := must(root.Child(key))
 			records = append(records, Spawned{Process: child, Program: start.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: at})
 		}
-		step := Stepped{Process: root, Step: 1, Transition: must(Yield(0, effects)), At: at}
+		step := Stepped{Process: root, Step: 1, Transition: must(Yield(effects)), At: at}
 		batch := must(NewBatch(root, 0, 0, append([]Record{start, Activated{}, step}, records...)...))
 		log := Log{Root: root, Entries: batch.Entries()}
 		b.Run(fmt.Sprintf("replay-%d", count), func(b *testing.B) {
@@ -97,11 +97,11 @@ func TestActiveChildLimitReleasesAtExitBeforeConsumption(t *testing.T) {
 		effects = append(effects, must(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input})))
 		children = append(children, Spawned{Process: must(root.Process.Child(key)), Program: root.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: root.At})
 	}
-	log := integrityAppend(initial, Stepped{Process: root.Process, Step: 1, Transition: must(Yield(0, effects)), At: root.At}, children[0])
+	log := integrityAppend(initial, Stepped{Process: root.Process, Step: 1, Transition: must(Yield(effects)), At: root.At}, children[0])
 	if err := integrityAppend(log, children[1]).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
 		t.Fatalf("two active children: %v", err)
 	}
-	after := integrityAppend(log, Stepped{Process: children[0].Process, Step: 1, Transition: must(Complete(0, root.Input)), At: root.At}, Exited{Process: children[0].Process, Termination: Termination{output: root.Input}, At: root.At}, children[1])
+	after := integrityAppend(log, Stepped{Process: children[0].Process, Step: 1, Transition: must(Complete(root.Input)), At: root.At}, Exited{Process: children[0].Process, Termination: Termination{output: root.Input}, At: root.At}, children[1])
 	if err := after.Validate(); err != nil {
 		t.Fatal(err)
 	}

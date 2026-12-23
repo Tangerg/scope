@@ -78,17 +78,17 @@ func (testExecution) Step(_ context.Context, turn run.Turn) (run.Transition, err
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Yield(0, []run.Effect{effect})
+		return run.Yield([]run.Effect{effect})
 	}
-	if turn.Messages.Len() != 1 {
+	if len(turn.Inbox.Messages()) != 1 {
 		return run.Transition{}, run.ErrInvalidMessage
 	}
-	completion, ok := turn.Messages.At(0).(run.Completion)
+	completion, ok := turn.Inbox.Messages()[0].(run.Completion)
 	if !ok {
 		return run.Transition{}, run.ErrInvalidMessage
 	}
 	payload := completion.Outcome.Payload()
-	return run.Complete(1, payload)
+	return run.Complete(payload)
 }
 
 type testDispatcher struct{ err error }

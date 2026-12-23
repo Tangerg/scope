@@ -218,7 +218,7 @@ func (p ProcessCheckpoint) valid(retained uint64, limits TreeLimits) bool {
 	if p.State.Valid() != p.Progress.restorable(p.Terminal) || !p.validReapedChildren(limits) || !p.validPending() || !p.validDelivery(retained) {
 		return false
 	}
-	if p.Terminal.Valid() && (p.Paused || p.Yielded || p.Inbox.Len() != 0) {
+	if p.Terminal.Valid() && (p.Paused || p.Yielded || !p.Inbox.empty()) {
 		return false
 	}
 	if !p.WakeAt.IsZero() && !p.Yielded || p.TerminationRequest.Valid() && !p.validRequest() {
@@ -273,7 +273,7 @@ func (p ProcessCheckpoint) validWaits(queuedAnswers map[WaitKey]struct{}, active
 	if p.Yielded {
 		return hasWakeSource(len(p.Pending), activeChildren, offered, p.WakeAt)
 	}
-	return !offered || p.Inbox.Len() != 0 || p.TerminationRequest.unseen()
+	return !offered || !p.Inbox.empty() || p.TerminationRequest.unseen()
 }
 
 func (p ProcessCheckpoint) prepared(pos EffectPosition) bool {
@@ -292,18 +292,20 @@ func (p ProcessCheckpoint) validPending() bool {
 }
 
 func (p ProcessCheckpoint) validDelivery(retained uint64) bool {
-	signals := make(map[SignalID]struct{}, p.Inbox.signalCount())
+	signals := make(map[SignalID]struct{}, p.Inbox.receiptCount())
+	for receipt := range p.Inbox.receipts {
+		if !claim(signals, receipt.ID) {
+			return false
+		}
+	}
 	queuedAnswers := make(map[WaitKey]struct{})
 	effects := make(map[EffectID]struct{})
 	children := make(map[ProcessID]struct{})
 	var exits, rejections uint64
-	for _, message := range p.Inbox.All {
+	for _, message := range p.Inbox.messages {
 		switch value := message.(type) {
 		case Signal:
-			if !claim(signals, value.ID()) {
-				return false
-			}
-			if key := value.Wait(); key.Valid() && !claim(queuedAnswers, key) {
+			if !claim(queuedAnswers, value.Wait()) {
 				return false
 			}
 		case Completion:
@@ -399,7 +401,7 @@ func (p ProcessCheckpoint) validReapedChildren(limits TreeLimits) bool {
 func (p ProcessCheckpoint) process() *processState {
 	process := newProcessState(p.Started)
 	process.spawnLSN = p.SpawnLSN
-	process.messages, process.progress = slices.Clip(p.Inbox.messages), p.Progress
+	process.inbox, process.progress = p.Inbox.clone(), p.Progress
 	process.paused, process.yielded, process.wakeAt, process.request = p.Paused, p.Yielded, p.WakeAt, p.TerminationRequest
 	process.receipts.restore(p.PriorReceipts, p.Inbox)
 	if len(p.ReapedChildren) > 0 {

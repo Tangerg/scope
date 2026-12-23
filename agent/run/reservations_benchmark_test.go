@@ -17,7 +17,7 @@ func BenchmarkMessageReservations(b *testing.B) {
 		limits.MaxActiveChildren = uint32(count)
 		start := Started{Process: root, Program: program.Ref(), Input: input, Limits: limits, At: at}
 		measure := func(name string, effects []Effect, records []Record) {
-			step := Stepped{Process: root, Step: 1, Transition: must(Yield(0, effects)), At: at}
+			step := Stepped{Process: root, Step: 1, Transition: must(Yield(effects)), At: at}
 			batch := must(NewBatch(root, 0, 0, append([]Record{start, Activated{}, step}, records...)...))
 			log := Log{Root: root, Entries: batch.Entries()}
 			b.Run(fmt.Sprintf("%s-%d", name, count), func(b *testing.B) {

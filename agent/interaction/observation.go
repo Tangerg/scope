@@ -20,14 +20,12 @@ func (PreparationIntent) dispatchIntent() {}
 // ModelCallIntent identifies one model call. The committed sequence
 // preserves child identity even in a filtered history. PreparedBy identifies
 // the preparation within the same process, or is zero if none was applied.
-// AppliedSteerSignalIDs identify the signals whose messages the call carries
-// first. Annotation is the context preparer's committed note for the host.
+// Annotation is the context preparer's committed note for the host.
 // [HistoryProjection.ModelRequest] rebuilds the request from the history.
 type ModelCallIntent struct {
-	Sequence              uint64             `json:"model_call_sequence"`
-	PreparedBy            run.EffectPosition `json:"prepared_by,omitzero"`
-	AppliedSteerSignalIDs []run.SignalID     `json:"applied_steer_signal_ids,omitempty"`
-	Annotation            run.Payload        `json:"annotation,omitzero"`
+	Sequence   uint64             `json:"model_call_sequence"`
+	PreparedBy run.EffectPosition `json:"prepared_by,omitzero"`
+	Annotation run.Payload        `json:"annotation,omitzero"`
 }
 
 func (ModelCallIntent) dispatchIntent() {}
@@ -38,11 +36,6 @@ func (m ModelCallIntent) validate() error {
 	}
 	if m.Annotation.Valid() && !m.PreparedBy.Valid() {
 		return fmt.Errorf("%w: model annotation without a preparation", ErrInvalidProtocol)
-	}
-	if len(m.AppliedSteerSignalIDs) > 0 {
-		if err := validateSteerSignalIDs(m.AppliedSteerSignalIDs); err != nil {
-			return fmt.Errorf("%w: model call applied steer SignalIDs: %w", ErrInvalidProtocol, err)
-		}
 	}
 	return nil
 }

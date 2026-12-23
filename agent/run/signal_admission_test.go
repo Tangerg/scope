@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/jsonschema"
@@ -18,13 +19,13 @@ func TestSignalAdmissionReachesStep(t *testing.T) {
 			seen := make(chan bool, 2)
 			definition := &boundaryDefinition{descriptor: d, step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
-					return Yield(0, nil, kernelWait())
+					return Yield(nil, kernelWait())
 				}
-				for _, message := range turn.Messages.All {
-					signal := message.(Signal)
+				answer := turn.Inbox.Messages()[0].(Signal)
+				for _, signal := range append(slices.Collect(turn.Inbox.Signals()), answer) {
 					seen <- signal.Payload().checked.Value().Equal(d.SignalSchema())
 				}
-				return Complete(2, turn.Messages.At(0).(Signal).Payload())
+				return Complete(answer.Payload())
 			}}
 			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "test"}))
 			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))

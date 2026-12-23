@@ -106,11 +106,21 @@ func TestDefinitionConformanceRejectsBrokenLifecycleContracts(t *testing.T) {
 				return &executionProbe{snapshot: execution.Snapshot, step: func(context.Context, run.Turn) (run.Transition, error) { return run.Transition{}, nil }}
 			})
 		}, "Step returned an invalid Transition"},
-		{"consumption beyond admitted signals", func(probe *definitionProbe) {
+		{"consumption beyond delivered signals", func(probe *definitionProbe) {
 			probe.decorateStart(func(execution run.Execution) run.Execution {
-				return &executionProbe{snapshot: execution.Snapshot, step: func(context.Context, run.Turn) (run.Transition, error) { return run.Continue(1) }}
+				return &executionProbe{snapshot: execution.Snapshot, step: func(context.Context, run.Turn) (run.Transition, error) {
+					id, err := run.ParseSignalID("undelivered")
+					if err != nil {
+						return run.Transition{}, err
+					}
+					transition, err := run.Continue()
+					if err != nil {
+						return run.Transition{}, err
+					}
+					return transition.ConsumeSignals(id)
+				}}
 			})
-		}, "consumed 1 messages from a prefix of 0"},
+		}, `consumed signal "undelivered"`},
 		{"step failure", func(probe *definitionProbe) {
 			probe.decorateStart(func(execution run.Execution) run.Execution {
 				return &executionProbe{snapshot: execution.Snapshot, step: func(context.Context, run.Turn) (run.Transition, error) { return run.Transition{}, cause }}
@@ -285,7 +295,7 @@ func TestConformanceReportsFailuresAtEachExecutionComparisonBoundary(t *testing.
 			probe := &definitionProbe{describe: base.Descriptor, start: base.Start, restore: base.Restore}
 			badStep := func(context.Context, run.Turn) (run.Transition, error) {
 				if test.different {
-					return run.Complete(0, input)
+					return run.Complete(input)
 				}
 				return run.Transition{}, cause
 			}

@@ -259,7 +259,7 @@ func TestBatchRefillsUntilAChildEndsWithoutAnOutput(t *testing.T) {
 						}
 						messages = append(messages, run.Exit{Child: process, Termination: mustTermination(t, answer.outcome)})
 					}
-					if turn.Messages, err = run.NewInbox(messages...); err != nil {
+					if turn.Inbox, err = run.NewInbox(messages...); err != nil {
 						t.Fatal(err)
 					}
 					if transition, err = execution.Step(t.Context(), turn); err != nil {
@@ -310,7 +310,7 @@ func TestStepAcceptsOnlyTheAnswersItAwaits(t *testing.T) {
 			}
 		}
 		turn := testTurn(step)
-		if turn.Messages, err = run.NewInbox(run.Exit{Child: stranger, Termination: mustTermination(t, `{"output":1}`)}); err != nil {
+		if turn.Inbox, err = run.NewInbox(run.Exit{Child: stranger, Termination: mustTermination(t, `{"output":1}`)}); err != nil {
 			t.Fatal(err)
 		}
 		if transition, err := execution.Step(t.Context(), turn); !errors.Is(err, ErrInvalidProtocol) || transition.Valid() {

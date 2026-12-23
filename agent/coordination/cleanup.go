@@ -146,7 +146,7 @@ func (c *cleanupExecution) Step(ctx context.Context, turn run.Turn) (run.Transit
 	if turn.Step == 1 {
 		return c.start(turn, c.definition.body, bodyKey, c.input, &c.state.Body)
 	}
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		if _, ok := message.(run.Completion); ok && c.state.Canceled {
 			continue
 		}
@@ -158,15 +158,15 @@ func (c *cleanupExecution) Step(ctx context.Context, turn run.Turn) (run.Transit
 	case c.state.Cleanup != nil && c.state.Cleanup.Done():
 		return c.conclude(turn)
 	case c.state.Cleanup != nil:
-		return run.Yield(turn.Messages.Len(), nil)
+		return run.Yield(nil)
 	case c.state.Body.Rejection().Valid():
-		return run.Fail(turn.Messages.Len(), c.state.Body.Rejection())
+		return run.Fail(c.state.Body.Rejection())
 	case c.state.Body.Done():
 		return c.startCleanup(turn)
 	case turn.RequestedTermination.Valid() && !c.state.Canceled:
 		return c.cancelBody(turn)
 	default:
-		return run.Yield(turn.Messages.Len(), nil)
+		return run.Yield(nil)
 	}
 }
 
@@ -191,7 +191,7 @@ func (c *cleanupExecution) start(turn run.Turn, binding run.ChildBinding, name s
 		return run.Transition{}, err
 	}
 	*invocation = started
-	return run.Yield(turn.Messages.Len(), []run.Effect{effect})
+	return run.Yield([]run.Effect{effect})
 }
 
 func (c *cleanupExecution) cancelBody(turn run.Turn) (run.Transition, error) {
@@ -200,7 +200,7 @@ func (c *cleanupExecution) cancelBody(turn run.Turn) (run.Transition, error) {
 		return run.Transition{}, err
 	}
 	c.state.Canceled = true
-	return run.Yield(turn.Messages.Len(), []run.Effect{effect})
+	return run.Yield([]run.Effect{effect})
 }
 
 func (c *cleanupExecution) startCleanup(turn run.Turn) (run.Transition, error) {
@@ -213,20 +213,19 @@ func (c *cleanupExecution) startCleanup(turn run.Turn) (run.Transition, error) {
 }
 
 func (c *cleanupExecution) conclude(turn run.Turn) (run.Transition, error) {
-	consumed := turn.Messages.Len()
 	if failure, failed := c.state.Body.Termination().Failure(); failed {
-		return run.Fail(consumed, failure)
+		return run.Fail(failure)
 	}
 	if _, failure := c.state.Cleanup.Outcome(failureCleanupEnded, "cleanup"); failure.Valid() {
-		return run.Fail(consumed, failure)
+		return run.Fail(failure)
 	}
 	output, failure := c.state.Body.Outcome(failureBodyEnded, "body")
 	switch {
 	case output.Valid():
-		return run.Complete(consumed, output)
+		return run.Complete(output)
 	case turn.RequestedTermination.Valid():
-		return run.Terminate(consumed)
+		return run.Terminate(), nil
 	default:
-		return run.Fail(consumed, failure)
+		return run.Fail(failure)
 	}
 }

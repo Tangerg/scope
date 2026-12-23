@@ -25,7 +25,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 	}
 	turn := testTurn(2)
 	response := callResponse(requested("checked", "a"), requested("checked", "b"))
-	turn.Messages = must(run.NewInbox(run.Completion{Effect: start.EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())}))
+	turn.Inbox = must(run.NewInbox(run.Completion{Effect: start.EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())}))
 	transition, err := e.Step(t.Context(), turn)
 	effects := transition.Effects()
 	if err != nil || len(effects) != 2 || checked != 2 {

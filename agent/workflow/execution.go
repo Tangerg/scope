@@ -29,7 +29,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 }
 
 func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		if !e.state.accept(message) {
 			return run.Transition{}, ErrInvalidProtocol
 		}
@@ -45,11 +45,11 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 			return run.Transition{}, err
 		}
 		if e.state.Children.Open() > 0 {
-			return run.Yield(turn.Messages.Len(), starts)
+			return run.Yield(starts)
 		}
 		outputs, failure := e.outputs()
 		if failure.Valid() {
-			return run.Fail(turn.Messages.Len(), failure)
+			return run.Fail(failure)
 		}
 		result, err := e.state.batch.finish(ctx, outputs)
 		if err != nil {
@@ -59,7 +59,7 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 		case result.repeatAt != nil:
 			err = e.visit(*result.repeatAt, result.value)
 		case uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)):
-			return run.Complete(turn.Messages.Len(), result.value)
+			return run.Complete(result.value)
 		default:
 			err = e.enter(e.state.StageIndex+1, result.value)
 		}

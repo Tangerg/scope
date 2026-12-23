@@ -34,16 +34,10 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 }
 
 func (e *execution) startModelCall(turn run.Turn) (run.Transition, error) {
-	for _, message := range turn.Messages.All {
-		signal, ok := message.(run.Signal)
-		if !ok {
-			return run.Transition{}, fmt.Errorf("%w: no operation awaits a %T", ErrInvalidProtocol, message)
-		}
-		if err := e.state.PendingSteer.collect(signal); err != nil {
-			return run.Transition{}, err
-		}
+	if len(turn.Inbox.Messages()) != 0 {
+		return run.Transition{}, fmt.Errorf("%w: no operation awaits an answer", ErrInvalidProtocol)
 	}
-	return e.requestModel(turn, e.state.applyPendingSteer())
+	return e.requestModel(turn, nil)
 }
 
 func (e *execution) Snapshot() (run.ExecutionState, error) {
@@ -56,33 +50,45 @@ func (e *execution) Operand(effect run.EffectID) any {
 		return nil
 	case e.state.Preparation != nil:
 		return e.state.Preparation.offer
-	case e.state.sent != nil:
+	case e.state.sent.request != nil:
 		return e.state.sent
 	default:
 		return nil
 	}
 }
 
-func (e *execution) requestModel(turn run.Turn, appliedSteerSignalIDs []run.SignalID) (run.Transition, error) {
+func (e *execution) requestModel(turn run.Turn, superseded []run.SignalID) (run.Transition, error) {
 	if !e.definition.maxModelCalls.Allows(e.state.ModelCallCount, 1) {
-		return run.Fail(turn.Messages.Len(), FailureModelCallLimitExceeded.Failure("Interaction reached its configured model-call limit before a final response"))
+		return run.Fail(FailureModelCallLimitExceeded.Failure("Interaction reached its configured model-call limit before a final response"))
 	}
+	consumed, err := e.state.steer(turn.Inbox)
+	if err != nil {
+		return run.Transition{}, err
+	}
+	transition, err := e.declareModelCall(turn, slices.Concat(superseded, consumed))
+	if err != nil {
+		return run.Transition{}, err
+	}
+	return transition.ConsumeSignals(consumed...)
+}
+
+func (e *execution) declareModelCall(turn run.Turn, steers []run.SignalID) (run.Transition, error) {
 	original, err := e.state.nextModelRequest()
 	if err != nil {
 		return run.Transition{}, err
 	}
 	request, err := original.applyPolicy(e.definition)
 	if err != nil {
-		return run.Fail(turn.Messages.Len(), FailureContextPolicyFailed.Failure(err.Error()))
+		return run.Fail(FailureContextPolicyFailed.Failure(err.Error()))
 	}
 	sent := request.offer(e.definition, nil)
 	if e.definition.prepares(request.sequence, sent) {
-		return e.emitPreparation(turn, request, appliedSteerSignalIDs)
+		return e.emitPreparation(turn, request, steers)
 	}
-	return e.emitModel(turn, request, sent, ModelCallIntent{AppliedSteerSignalIDs: appliedSteerSignalIDs})
+	return e.emitModel(turn, request, modelOperand{request: sent, steers: steers}, ModelCallIntent{})
 }
 
-func (e *execution) emitModel(turn run.Turn, request modelRequest, sent *chat.Request, intent ModelCallIntent) (run.Transition, error) {
+func (e *execution) emitModel(turn run.Turn, request modelRequest, sent modelOperand, intent ModelCallIntent) (run.Transition, error) {
 	intent.Sequence = request.sequence
 	effect, err := effectEnvelope{ModelCall: &modelDispatch{
 		ModelCallIntent: intent, Context: e.state.recorded.declare(e.definition, request.context),
@@ -93,10 +99,10 @@ func (e *execution) emitModel(turn run.Turn, request modelRequest, sent *chat.Re
 	e.state.WorkingContext = request.context
 	e.state.pending, e.state.sent = turn.EffectID(0), sent
 	e.state.ModelCallCount = request.sequence
-	return run.Yield(turn.Messages.Len(), []run.Effect{effect})
+	return run.Yield([]run.Effect{effect})
 }
 
-func (e *execution) emitPreparation(turn run.Turn, request modelRequest, applied []run.SignalID) (run.Transition, error) {
+func (e *execution) emitPreparation(turn run.Turn, request modelRequest, steers []run.SignalID) (run.Transition, error) {
 	effect, err := effectEnvelope{Preparation: &preparationDispatch{
 		Sequence: request.sequence, Context: e.state.recorded.declare(e.definition, request.context),
 	}}.effect(unrepeatable)
@@ -104,46 +110,46 @@ func (e *execution) emitPreparation(turn run.Turn, request modelRequest, applied
 		return run.Transition{}, err
 	}
 	e.state.pending = turn.EffectID(0)
-	e.state.Preparation = &contextPreparation{Applied: applied, offer: request}
-	return run.Yield(turn.Messages.Len(), []run.Effect{effect})
+	e.state.Preparation = &contextPreparation{Steers: steers, offer: request}
+	return run.Yield([]run.Effect{effect})
 }
 
 func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
-	arrival, err := e.collectEffectResult(turn.Messages, operationPrepare)
+	arrival, err := e.collectEffectResult(turn, operationPrepare)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	if !arrival.position.Valid() {
-		return run.Yield(turn.Messages.Len(), nil)
+		return run.Yield(nil)
 	}
 	if arrival.failure.Valid() {
-		return run.Fail(turn.Messages.Len(), arrival.failure)
+		return run.Fail(arrival.failure)
 	}
 	pending := e.state.Preparation
 	e.state.Preparation = nil
-	if !e.state.PendingSteer.empty() {
-		return e.requestModel(turn, append(pending.Applied, e.state.applyPendingSteer()...))
+	if steered(turn) {
+		return e.requestModel(turn, pending.Steers)
 	}
 	request, once, err := pending.offer.accept(e.definition, *arrival.result.Prepared)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	e.state.recorded.messages = request.context.Messages
-	return e.emitModel(turn, request, request.offer(e.definition, once), ModelCallIntent{
-		PreparedBy: arrival.position, AppliedSteerSignalIDs: pending.Applied, Annotation: arrival.result.Prepared.Annotation,
+	return e.emitModel(turn, request, modelOperand{request: request.offer(e.definition, once), steers: pending.Steers}, ModelCallIntent{
+		PreparedBy: arrival.position, Annotation: arrival.result.Prepared.Annotation,
 	})
 }
 
 func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	arrival, err := e.collectEffectResult(turn.Messages, operationModelCall)
+	arrival, err := e.collectEffectResult(turn, operationModelCall)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	if !arrival.position.Valid() {
-		return run.Yield(turn.Messages.Len(), nil)
+		return run.Yield(nil)
 	}
 	if arrival.failure.Valid() {
-		return run.Fail(turn.Messages.Len(), arrival.failure)
+		return run.Fail(arrival.failure)
 	}
 	response := arrival.result.ModelResult
 	calls, err := e.definition.tools.propose(response.Message, e.state.WorkingContext.visible)
@@ -163,12 +169,12 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	case chat.FinishReasonLength:
 		rejection = "tool call was not executed because model output reached its token limit; emit the complete call again"
 	default:
-		return run.Fail(turn.Messages.Len(), FailureToolCallsNotCompleted.Failure(fmt.Sprintf("model output ended with %q; tool calls were not executed", response.FinishReason)))
+		return run.Fail(FailureToolCallsNotCompleted.Failure(fmt.Sprintf("model output ended with %q; tool calls were not executed", response.FinishReason)))
 	}
 	if rejection != "" {
 		e.state.appendRecorded(*response.Message)
 		e.state.appendDeclared(calls.rejected(rejection))
-		return e.requestModel(turn, e.state.applyPendingSteer())
+		return e.requestModel(turn, nil)
 	}
 	return e.advanceRound(ctx, turn, &toolCallRound{Response: response, calls: calls})
 }
@@ -178,25 +184,25 @@ func (e *execution) acceptFinalModelResponse(turn run.Turn, response *chat.Respo
 	if message == nil {
 		return run.Transition{}, fmt.Errorf("%w: model response has no finished assistant message", ErrInvalidModelResponse)
 	}
-	if e.state.PendingSteer.empty() {
-		return e.finishOrRetry(turn, Output{
-			ModelResponse: response,
-			ModelCalls:    e.state.ModelCallCount,
-		}, []chat.Message{*message})
+	if steered(turn) {
+		e.state.appendRecorded(*message)
+		return e.requestModel(turn, nil)
 	}
-	e.state.appendRecorded(*message)
-	return e.requestModel(turn, e.state.applyPendingSteer())
+	return e.finishOrRetry(turn, Output{
+		ModelResponse: response,
+		ModelCalls:    e.state.ModelCallCount,
+	}, []chat.Message{*message})
 }
 
-func (e *execution) complete(turn run.Turn, output Output) (run.Transition, error) {
+func (e *execution) complete(output Output) (run.Transition, error) {
 	encoded, err := run.EncodePayload(output)
 	if err != nil {
 		if errors.Is(err, run.ErrPayloadTooLarge) {
-			return run.Fail(turn.Messages.Len(), FailureOutputTooLarge.Failure("final response exceeds the deliverable payload size limit"))
+			return run.Fail(FailureOutputTooLarge.Failure("final response exceeds the deliverable payload size limit"))
 		}
 		return run.Transition{}, err
 	}
-	return run.Complete(turn.Messages.Len(), encoded)
+	return run.Complete(encoded)
 }
 
 func (e *execution) finishOrRetry(turn run.Turn, output Output, completionContext []chat.Message) (run.Transition, error) {
@@ -209,13 +215,13 @@ func (e *execution) finishOrRetry(turn run.Turn, output Output, completionContex
 		})
 	}
 	if err != nil {
-		return run.Fail(turn.Messages.Len(), FailureCompletionValidatorFailed.Failure(err.Error()))
+		return run.Fail(FailureCompletionValidatorFailed.Failure(err.Error()))
 	}
 	if !decision.Valid() {
-		return run.Fail(turn.Messages.Len(), FailureCompletionDecisionInvalid.Failure("CompletionValidator returned an invalid decision"))
+		return run.Fail(FailureCompletionDecisionInvalid.Failure("CompletionValidator returned an invalid decision"))
 	}
 	if decision.Accepted() {
-		return e.complete(turn, output)
+		return e.complete(output)
 	}
 	e.state.appendRecorded(completionContext...)
 	e.state.appendDeclared(chat.NewUserMessage(chat.NewTextPart(decision.Feedback())))
@@ -237,7 +243,7 @@ func (e *execution) advanceRound(ctx context.Context, turn run.Turn, round *tool
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Yield(turn.Messages.Len(), effects)
+		return run.Yield(effects)
 	}
 	round.Batch = callBatch{window: window}
 	return e.scheduleCalls(ctx, turn, nil)
@@ -245,7 +251,7 @@ func (e *execution) advanceRound(ctx context.Context, turn run.Turn, round *tool
 
 func (e *execution) finishToolRound(turn run.Turn, round *toolCallRound) (run.Transition, error) {
 	results := make([]chat.ToolResult, len(round.Results))
-	direct := e.state.PendingSteer.empty()
+	direct := !steered(turn)
 	for index, result := range round.Results {
 		call := *round.calls[index].ToolCall
 		results[index] = result.toolResult(call)
@@ -262,7 +268,7 @@ func (e *execution) finishToolRound(turn run.Turn, round *toolCallRound) (run.Tr
 		}, completionContext)
 	}
 	e.state.appendRecorded(completionContext...)
-	return e.requestModel(turn, e.state.applyPendingSteer())
+	return e.requestModel(turn, nil)
 }
 
 type effectArrival struct {
@@ -270,27 +276,19 @@ type effectArrival struct {
 	position run.EffectPosition
 }
 
-func (e *execution) collectEffectResult(messages run.Inbox, expected operation) (effectArrival, error) {
+func (e *execution) collectEffectResult(turn run.Turn, expected operation) (effectArrival, error) {
 	var arrival effectArrival
-	for _, message := range messages.All {
-		switch value := message.(type) {
-		case run.Signal:
-			if err := e.state.PendingSteer.collect(value); err != nil {
-				return effectArrival{}, err
-			}
-		case run.Completion:
-			if value.Effect != e.state.pending {
-				return effectArrival{}, ErrInvalidProtocol
-			}
-			settled, err := e.definition.readDelivered(expected, value.Outcome)
-			if err != nil {
-				return effectArrival{}, err
-			}
-			arrival.position, arrival.attempt = value.Effect.Position(), settled
-			e.state.pending, e.state.sent = run.EffectID{}, nil
-		default:
+	for _, message := range turn.Inbox.Messages() {
+		completion, ok := message.(run.Completion)
+		if !ok || completion.Effect != e.state.pending {
 			return effectArrival{}, ErrInvalidProtocol
 		}
+		settled, err := e.definition.readDelivered(expected, completion.Outcome)
+		if err != nil {
+			return effectArrival{}, err
+		}
+		arrival.position, arrival.attempt = completion.Effect.Position(), settled
+		e.state.pending, e.state.sent = run.EffectID{}, modelOperand{}
 	}
 	return arrival, nil
 }
@@ -323,14 +321,14 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, effects []
 		round.finishBatch()
 		return e.advanceRound(ctx, turn, round)
 	}
-	return run.Yield(turn.Messages.Len(), effects, waits...)
+	return run.Yield(effects, waits...)
 }
 
 func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	round := e.state.ToolRound
 	batch := &round.Batch
 	var effects []run.Effect
-	for offset, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		switch value := message.(type) {
 		case run.Completion:
 			if value.Effect.Process != turn.Process {
@@ -341,19 +339,13 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 				return run.Transition{}, err
 			}
 			if failure.Valid() {
-				return run.Fail(offset+1, failure)
+				return run.Fail(failure)
 			}
 		case run.Exit, run.StartRejection:
 			if round.Delegates.Accept(message) < 0 {
 				return run.Transition{}, ErrInvalidProtocol
 			}
 		case run.Signal:
-			if !value.Wait().Valid() {
-				if err := e.state.PendingSteer.collect(value); err != nil {
-					return run.Transition{}, err
-				}
-				continue
-			}
 			effect, err := batch.answer(value, turn.NextEffectID(effects), e.definition.tools)
 			if err != nil {
 				return run.Transition{}, err
@@ -372,7 +364,7 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 func (e *execution) followDelegates(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	round := e.state.ToolRound
 	if round.Delegates.Open() > 0 {
-		return run.Yield(turn.Messages.Len(), nil)
+		return run.Yield(nil)
 	}
 	if err := round.finishDelegates(); err != nil {
 		return run.Transition{}, err

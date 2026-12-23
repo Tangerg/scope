@@ -380,13 +380,13 @@ func (m *managedBranchExecution) Step(_ context.Context, turn run.Turn) (run.Tra
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Yield(0, []run.Effect{effect})
+		return run.Yield([]run.Effect{effect})
 	case 2:
-		if turn.Messages.Len() != 1 {
+		if len(turn.Inbox.Messages()) != 1 {
 			return run.Transition{}, errors.New("managed branch expected one settlement Signal")
 		}
-		output := turn.Messages.At(0).(run.Completion).Outcome.Payload()
-		return run.Complete(1, output)
+		output := turn.Inbox.Messages()[0].(run.Completion).Outcome.Payload()
+		return run.Complete(output)
 	default:
 		return run.Transition{}, errors.New("managed branch already completed")
 	}

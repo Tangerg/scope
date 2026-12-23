@@ -128,7 +128,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 		return f.start(turn)
 	}
 	var answered []int
-	for _, message := range turn.Messages.All {
+	for _, message := range turn.Inbox.Messages() {
 		if _, ok := message.(run.Completion); ok && f.state.Winner != nil {
 			continue
 		}
@@ -155,11 +155,11 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	if f.state.Calls.Open() == 0 {
 		return f.complete(turn)
 	}
-	return run.Yield(turn.Messages.Len(), effects)
+	return run.Yield(effects)
 }
 
 func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
-	if turn.Messages.Len() != 0 {
+	if len(turn.Inbox.Messages()) != 0 {
 		return run.Transition{}, ErrInvalidProtocol
 	}
 	effects := make([]run.Effect, len(f.state.candidates))
@@ -169,7 +169,7 @@ func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
 			return run.Transition{}, err
 		}
 	}
-	return run.Yield(0, effects)
+	return run.Yield(effects)
 }
 
 func (f *firstSuccessExecution) cancelRemaining() ([]run.Effect, error) {
@@ -192,5 +192,5 @@ func (f *firstSuccessExecution) complete(turn run.Turn) (run.Transition, error) 
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(turn.Messages.Len(), output)
+	return run.Complete(output)
 }

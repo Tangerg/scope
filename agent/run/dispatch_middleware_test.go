@@ -233,9 +233,9 @@ func TestStepEncodesEachEffectOnce(t *testing.T) {
 	effect := must(NewDispatcherEffect(must(EncodePayload(string(marker))), replayNever))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.single_encoding"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{effect})
+			return Yield([]Effect{effect})
 		}
-		return Complete(turn.Messages.Len(), must(EncodePayload(7)))
+		return Complete(must(EncodePayload(7)))
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: succeedingDispatcher(&dispatchJournal{}), Revision: "one"}))
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))

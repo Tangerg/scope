@@ -13,32 +13,32 @@ func TestAStepCannotNameAClaimedChild(t *testing.T) {
 	key := must(ParseChildKey("child"))
 	child := must(log.Root.Child(key))
 	start := must(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
-	stepped := func(step uint64, delivered int, transition Transition) Stepped {
-		return Stepped{Process: log.Root, Step: step, Delivered: delivered, Transition: transition, At: root.At}
+	stepped := func(step uint64, messages int, transition Transition) Stepped {
+		return Stepped{Process: log.Root, Step: step, Messages: messages, Transition: transition, At: root.At}
 	}
-	again := must(Yield(0, []Effect{start}))
-	pending := integrityAppend(log, stepped(1, 0, must(Continue(0, start))))
+	again := must(Yield([]Effect{start}))
+	pending := integrityAppend(log, stepped(1, 0, must(Continue(start))))
 	live := integrityAppend(pending, Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At})
 	exited := integrityAppend(live,
-		Stepped{Process: child, Step: 1, Transition: must(Complete(0, root.Input)), At: root.At},
+		Stepped{Process: child, Step: 1, Transition: must(Complete(root.Input)), At: root.At},
 		Exited{Process: child, Termination: Termination{output: root.Input}, At: root.At})
 	failure := NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")
 	rejected := integrityAppend(pending, EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: must(NewFailedSettlement(failure, Payload{})), At: root.At})
-	consume := stepped(2, 1, must(Continue(1)))
+	consume := stepped(2, 1, must(Continue()))
 	for name, claimed := range map[string]Log{
-		"twice in one Step": integrityAppend(log, stepped(1, 0, must(Yield(0, []Effect{start, start})))),
+		"twice in one Step": integrityAppend(log, stepped(1, 0, must(Yield([]Effect{start, start})))),
 		"pending":           integrityAppend(pending, stepped(2, 0, again)),
 		"live":              integrityAppend(live, stepped(2, 0, again)),
-		"unread exit":       integrityAppend(exited, stepped(2, 1, again)),
+		"unread exit":       integrityAppend(exited, stepped(2, 0, again)),
 		"reaped":            integrityAppend(exited, consume, stepped(3, 0, again)),
-		"unread rejection":  integrityAppend(rejected, stepped(2, 1, again)),
+		"unread rejection":  integrityAppend(rejected, stepped(2, 0, again)),
 	} {
 		if err := claimed.Validate(); !errors.Is(err, ErrInvalidTransition) {
 			t.Errorf("%s: a claimed child was named again: %v", name, err)
 		}
 	}
 	state := must(rejected.fold(nil))
-	if inbox := state.rootProcess.inbox(); inbox.Len() != 1 || inbox.At(0) != (StartRejection{Child: child, Failure: failure}) {
+	if inbox := state.rootProcess.inbox.messages; len(inbox) != 1 || inbox[0] != (StartRejection{Child: child, Failure: failure}) {
 		t.Fatalf("a rejected start did not name its child: %+v", inbox)
 	}
 	if err := integrityAppend(rejected, consume, stepped(3, 0, again)).Validate(); err != nil {
@@ -73,17 +73,17 @@ func TestRecoveryAppliesAControlOnlyAfterItsChildStarts(t *testing.T) {
 			stop := must(NewChildCancelEffect(must(root.Child(key)), "no longer needed"))
 			program := must(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.controls"), step: func(_ context.Context, turn Turn) (Transition, error) {
-					if turn.Messages.Len() < 2 {
-						return Yield(0, nil)
+					if len(turn.Inbox.Messages()) < 2 {
+						return Yield(nil)
 					}
-					return Complete(2, input)
+					return Complete(input)
 				}},
 				Children: []Program[Payload, Payload]{leaf.Erase()}, Revision: "one",
 			}))
 			at := recordedNow()
 			batch := must(NewBatch(root, 0, 0,
 				Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
-				Stepped{Process: root, Step: 1, Transition: must(Yield(0, []Effect{start, stop})), At: at},
+				Stepped{Process: root, Step: 1, Transition: must(Yield([]Effect{start, stop})), At: at},
 				Checkpoint{Processes: []ProcessCheckpoint{{
 					Started: Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at},
 					State:   must(NewExecutionState("test.boundary", 0)), Progress: ProcessProgress{CommittedSteps: 1}, Yielded: true,

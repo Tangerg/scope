@@ -175,7 +175,7 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 		{"missing started record", func(log *Log) { log.Entries[0].Record = Activated{} }},
 		{"first epoch skipped", func(log *Log) { log.Entries[1].Epoch = 2 }},
 		{"first activation replaced", func(log *Log) {
-			log.Entries[1].Record = Stepped{Process: log.Root, Step: 1, Transition: must(Continue(0)), At: recordedNow()}
+			log.Entries[1].Record = Stepped{Process: log.Root, Step: 1, Transition: must(Continue()), At: recordedNow()}
 		}},
 		{"LSN gap", func(log *Log) { log.Entries[1].LSN++ }},
 		{"unadvanced epoch", func(log *Log) {
@@ -317,7 +317,7 @@ func TestLogRejectsFactsWithoutTheirOwningProcess(t *testing.T) {
 	failure := NewFailureClassification(FailureKindExecution, "test.failure").Failure("missing process")
 	for _, record := range []Record{
 		SignalAdmitted{Process: missing, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("signal")), Payload: started.Input})), At: started.At},
-		Stepped{Process: missing, Step: 1, Transition: must(Continue(0)), At: recordedNow()},
+		Stepped{Process: missing, Step: 1, Transition: must(Continue()), At: recordedNow()},
 		EffectSettled{ID: id, Outcome: must(NewSettlement(SettlementStatusSucceeded, started.Input)), At: started.At},
 		Exited{Process: missing, Termination: Termination{output: started.Input}, At: started.At},
 		ExecutionFailed{Process: missing, Failure: failure, At: started.At},
@@ -339,7 +339,7 @@ func TestLogRejectsProgressThatDoesNotFollowItsPrefix(t *testing.T) {
 	conflict := signal
 	conflict.Signal = must(NewSignal(SignalConfig{ID: conflict.Signal.ID(), Wait: conflict.Signal.Wait(), Payload: must(EncodePayload("changed"))}))
 	escalated := must(NewDispatcherEffect(started.Input, EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: must(NewCapabilitySet(must(ParseCapability("files.write"))))}))
-	complete := Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: recordedNow()}
+	complete := Stepped{Process: log.Root, Step: 1, Transition: must(Complete(started.Input)), At: recordedNow()}
 	failure := ExecutionFailed{Process: log.Root, Failure: NewFailureClassification(FailureKindExecution, "test.failure").Failure("rejected"), At: started.At}
 	pause := ControlRequested{Process: log.Root, Kind: ControlKindPause, Reason: "hold", At: started.At}
 	resume := ControlRequested{Process: log.Root, Kind: ControlKindResume, At: started.At}
@@ -351,9 +351,9 @@ func TestLogRejectsProgressThatDoesNotFollowItsPrefix(t *testing.T) {
 		{"repeated signal", []Record{signal, signal}},
 		{"conflicting signal", []Record{signal, conflict}},
 		{"signal after terminal intent", []Record{complete, signal}},
-		{"step skipped", []Record{Stepped{Process: log.Root, Step: 2, Transition: must(Continue(0)), At: recordedNow()}}},
-		{"message never delivered", []Record{Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: must(Continue(1)), At: recordedNow()}}},
-		{"effect exceeds capabilities", []Record{Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{escalated})), At: recordedNow()}}},
+		{"step skipped", []Record{Stepped{Process: log.Root, Step: 2, Transition: must(Continue()), At: recordedNow()}}},
+		{"message never delivered", []Record{Stepped{Process: log.Root, Step: 1, Messages: 1, Transition: must(Continue()), At: recordedNow()}}},
+		{"effect exceeds capabilities", []Record{Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{escalated})), At: recordedNow()}}},
 		{"failure after terminal intent", []Record{complete, failure}},
 		{"repeated failure", []Record{failure, failure}},
 		{"repeated pause", []Record{pause, pause}},
@@ -398,7 +398,7 @@ func TestPersistedAnswersCannotInventOrReuseAWait(t *testing.T) {
 	started := log.Entries[0].Record.(Started)
 	wait := kernelWait()
 	wait.MaxAnswerBytes = 2
-	yield := Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, nil, wait)), At: recordedNow()}
+	yield := Stepped{Process: log.Root, Step: 1, Transition: must(Yield(nil, wait)), At: recordedNow()}
 	answer := SignalAdmitted{Process: log.Root, Signal: must(answerSignal(wait.Key, must(EncodePayload(1)))), At: started.At}
 	for _, test := range []struct {
 		name    string
@@ -407,7 +407,7 @@ func TestPersistedAnswersCannotInventOrReuseAWait(t *testing.T) {
 		{"wait never declared", []Record{answer}},
 		{"answer exceeds byte limit", []Record{yield, SignalAdmitted{Process: log.Root, Signal: must(answerSignal(wait.Key, must(EncodePayload(100)))), At: started.At}}},
 		{"answer violates schema", []Record{yield, SignalAdmitted{Process: log.Root, Signal: must(answerSignal(wait.Key, must(EncodePayload("")))), At: started.At}}},
-		{"answered wait reused", []Record{yield, answer, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: must(Yield(1, nil, wait)), At: recordedNow()}}},
+		{"answered wait reused", []Record{yield, answer, Stepped{Process: log.Root, Step: 2, Messages: 1, Transition: must(Yield(nil, wait)), At: recordedNow()}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if err := integrityAppend(log, test.records...).Validate(); !errors.Is(err, ErrInvalidLog) {
@@ -424,7 +424,7 @@ func TestPersistedWorkCannotSpendUnfundedBudgets(t *testing.T) {
 		started.Budget = budget
 		log.Entries[0].Record = started
 		effect := must(NewDispatcherEffect(started.Input, replayNever))
-		step := Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{effect})), At: recordedNow()}
+		step := Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{effect})), At: recordedNow()}
 		if err := integrityAppend(log, step).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
 			t.Fatalf("persisted work escaped accepted budgets: %+v %v", budget, err)
 		}

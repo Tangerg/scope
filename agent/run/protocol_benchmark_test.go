@@ -56,7 +56,7 @@ func BenchmarkProtocol(b *testing.B) {
 		)
 	}
 	wire := must(jsonv2.Marshal(must(NewInbox(inbox...))))
-	declared := must(Yield(0, effects))
+	declared := must(Yield(effects))
 	encoded := must(jsonv2.Marshal(declared))
 	b.Run("restore_effects", func(b *testing.B) {
 		b.ReportAllocs()
@@ -79,7 +79,7 @@ func BenchmarkProtocol(b *testing.B) {
 	b.Run("yield", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := Yield(0, effects); err != nil {
+			if _, err := Yield(effects); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -169,7 +169,7 @@ func BenchmarkAnsweredWaitCheckpoint(b *testing.B) {
 		var delivered int
 		for i := 0; i <= n; i++ {
 			wait.Key = must(ParseWaitKey(fmt.Sprintf("wait-%d", i)))
-			records = append(records, Stepped{Process: root, Step: uint64(i + 1), Delivered: delivered, Transition: must(Yield(delivered, nil, wait)), At: at})
+			records = append(records, Stepped{Process: root, Step: uint64(i + 1), Messages: delivered, Transition: must(Yield(nil, wait)), At: at})
 			if i < n {
 				signal := must(answerSignal(wait.Key, payload))
 				records = append(records, SignalAdmitted{Process: root, Signal: signal, At: at})

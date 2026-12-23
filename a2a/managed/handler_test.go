@@ -60,16 +60,16 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Yield(0, nil, run.Wait{Key: key, Question: question, AnswerSchema: schema})
+		return run.Yield(nil, run.Wait{Key: key, Question: question, AnswerSchema: schema})
 	case e.text == "ask":
-		if turn.Messages.Len() != 1 {
+		if len(turn.Inbox.Messages()) != 1 {
 			return run.Transition{}, errors.New("missing answer")
 		}
-		answer, ok := turn.Messages.At(0).(run.Signal)
+		answer, ok := turn.Inbox.Messages()[0].(run.Signal)
 		if !ok {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
-		return run.Complete(1, answer.Payload())
+		return run.Complete(answer.Payload())
 	case e.text == "slow" && turn.Step == 1:
 		blocked, err := run.EncodePayload("blocked")
 		if err != nil {
@@ -79,13 +79,13 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Yield(0, []run.Effect{effect})
+		return run.Yield([]run.Effect{effect})
 	default:
 		payload, err := run.EncodePayload(e.text)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Complete(turn.Messages.Len(), payload)
+		return run.Complete(payload)
 	}
 }
 

@@ -11,19 +11,14 @@ import (
 )
 
 func FuzzInteractionEffectProtocol(f *testing.F) {
-	signalID, err := run.ParseSignalID("signal:steer")
-	if err != nil {
-		f.Fatal(err)
-	}
 	call := chat.ToolCall{ID: "call", Name: "ask", Arguments: `{}`}
 	for _, effect := range []effectEnvelope{
 		{
 			ModelCall: &modelDispatch{
 				ModelCallIntent: ModelCallIntent{
-					Sequence:              1,
-					PreparedBy:            run.EffectPosition{Step: 1},
-					Annotation:            must(run.EncodePayload("selected")),
-					AppliedSteerSignalIDs: []run.SignalID{signalID},
+					Sequence:   1,
+					PreparedBy: run.EffectPosition{Step: 1},
+					Annotation: must(run.EncodePayload("selected")),
 				},
 				Context: wholeContext(testInput(), scriptTool{name: "ask"}.Definition()),
 			},
@@ -142,16 +137,16 @@ func FuzzInteractionSteeringSignal(f *testing.F) {
 		if err != nil {
 			return
 		}
-		var batch steerBatch
-		if batch.collect(signal) != nil {
+		messages, err := steerMessages(signal)
+		if err != nil {
 			return
 		}
-		encoded := must(NewSteerSignal(id, batch.Messages...))
-		var restored steerBatch
-		if restoreErr := restored.collect(encoded); restoreErr != nil {
-			t.Fatal("accepted external guidance did not round trip", restoreErr)
+		encoded := must(NewSteerSignal(id, messages...))
+		restored, err := steerMessages(encoded)
+		if err != nil {
+			t.Fatal("accepted external guidance did not round trip", err)
 		}
-		reencoded := must(NewSteerSignal(id, restored.Messages...))
+		reencoded := must(NewSteerSignal(id, restored...))
 		if !encoded.Payload().Equal(reencoded.Payload()) {
 			t.Fatal("external guidance changed its canonical encoding")
 		}

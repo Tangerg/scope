@@ -302,7 +302,7 @@ func checkLocalWait(t *testing.T, store run.Store) {
 				t.Fatal("local wait manufactured an effect")
 			}
 			steps++
-			if record.Step == 1 && record.Delivered != 0 || record.Step == 2 && record.Delivered != 1 {
+			if record.Step == 1 && record.Messages != 0 || record.Step == 2 && record.Messages != 1 {
 				t.Fatalf("wait inbox had handshake messages: %+v", record)
 			}
 		}

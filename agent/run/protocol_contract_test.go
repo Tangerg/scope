@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,28 +114,29 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	if err := jsonv2.Unmarshal(wire, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if !(Turn{Process: root, Step: 2, At: recordedNow(), Messages: restored}).Valid() {
+	if !(Turn{Process: root, Step: 2, At: recordedNow(), Inbox: restored}).Valid() {
 		t.Fatal("valid typed messages did not survive persistence")
 	}
-	if _, ok := restored.At(0).(Signal); !ok {
+	signal, answers := inbox.signals[0], inbox.messages
+	if queued := restored.signals; len(queued) != 1 || !queued[0].equal(signal) {
 		t.Fatal("a user signal's identifier or payload changed its kind")
 	}
-	if restored.At(3) != inbox.At(3) {
-		t.Fatalf("a rejection changed across persistence: %+v", restored.At(3))
+	if rejection := restored.messages[2]; rejection != answers[2] {
+		t.Fatalf("a rejection changed across persistence: %+v", rejection)
 	}
-	for _, bad := range []Message{nil, new(inbox.At(0).(Signal)), Signal{}, Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload))}, Exit{}, StartRejection{Child: child}} {
-		if value, err := NewInbox(bad); !errors.Is(err, ErrInvalidMessage) || value.Len() != 0 {
+	for _, bad := range []Message{nil, new(signal), Signal{}, Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload))}, Exit{}, StartRejection{Child: child}} {
+		if value, err := NewInbox(bad); !errors.Is(err, ErrInvalidMessage) || !value.empty() {
 			t.Fatalf("invalid message %#v admitted: %v", bad, err)
 		}
 	}
 	replaced := restored
-	replacement := must(jsonv2.Marshal(must(NewInbox(inbox.At(2)))))
-	if err := jsonv2.Unmarshal(replacement, &replaced); err != nil || replaced.Len() != 1 || string(must(jsonv2.Marshal(restored))) != string(wire) {
+	replacement := must(jsonv2.Marshal(must(NewInbox(answers[1]))))
+	if err := jsonv2.Unmarshal(replacement, &replaced); err != nil || len(replaced.messages) != 1 || len(replaced.signals) != 0 || string(must(jsonv2.Marshal(restored))) != string(wire) {
 		t.Fatalf("replacing one inbox changed a retained copy: %v", err)
 	}
 	mixed := must(jsonv2.Marshal([]messageWire{
-		{Signal: new(inbox.At(0).(Signal))},
-		{Signal: new(inbox.At(0).(Signal)), Completion: new(inbox.At(1).(Completion))},
+		{Signal: &signal},
+		{Signal: &signal, Completion: new(answers[0].(Completion))},
 	}))
 	if err := jsonv2.Unmarshal(mixed, &restored); !errors.Is(err, ErrInvalidMessage) {
 		t.Fatalf("signal and completion accepted together: %v", err)
@@ -167,7 +169,7 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 		if err := jsonv2.Unmarshal(wire, &restored); err != nil || !restored.Equal(effect) {
 			t.Fatalf("effect wire %s: %v", wire, err)
 		}
-		transition := must(Yield(0, []Effect{effect}, kernelWait()))
+		transition := must(Yield([]Effect{effect}, kernelWait()))
 		wire = must(jsonv2.Marshal(transition))
 		var decoded Transition
 		if err := jsonv2.Unmarshal(wire, &decoded); err != nil || !decoded.equal(transition) {
@@ -193,13 +195,13 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 			t.Fatalf("invalid Effect accepted: %s", raw)
 		}
 	}
-	for _, raw := range []string{`{}`, `{"kind":"continue"}`, `{"kind":"continue","consumed":null}`, `{"kind":"continue","consumed":-1}`, `{"kind":"continue","consumed":0,"output":null}`, `{"kind":"checkpoint","consumed":0}`, `{"kind":"yield","consumed":0,"waits":[{}]}`, `{"kind":"fail","consumed":0}`} {
+	for _, raw := range []string{`{}`, `{"kind":"continue","consumed_signals":[null]}`, `{"kind":"continue","consumed_signals":[""]}`, `{"kind":"continue","output":null}`, `{"kind":"checkpoint"}`, `{"kind":"yield","waits":[{}]}`, `{"kind":"fail"}`} {
 		var transition Transition
 		if err := jsonv2.Unmarshal([]byte(raw), &transition); err == nil {
 			t.Fatalf("invalid Transition accepted: %s", raw)
 		}
 	}
-	if !must(Continue(0)).equal(must(Continue(0, []Effect{}...))) {
+	if !must(Continue()).equal(must(Continue([]Effect{}...))) {
 		t.Fatal("empty and absent effect lists changed the same transition")
 	}
 	var policy EffectPolicy
@@ -218,11 +220,13 @@ func TestTransitionConstructionRejectsIncompleteDecisions(t *testing.T) {
 		name string
 		make func() (Transition, error)
 	}{
-		{"invalid effect", func() (Transition, error) { return Continue(0, Effect{}) }},
-		{"invalid wait", func() (Transition, error) { return Yield(0, nil, Wait{}) }},
-		{"repeated wait", func() (Transition, error) { return Yield(0, nil, kernelWait(), kernelWait()) }},
-		{"absent output", func() (Transition, error) { return Complete(0, Payload{}) }},
-		{"absent failure", func() (Transition, error) { return Fail(0, Failure{}) }},
+		{"invalid effect", func() (Transition, error) { return Continue(Effect{}) }},
+		{"invalid wait", func() (Transition, error) { return Yield(nil, Wait{}) }},
+		{"repeated wait", func() (Transition, error) { return Yield(nil, kernelWait(), kernelWait()) }},
+		{"absent output", func() (Transition, error) { return Complete(Payload{}) }},
+		{"absent failure", func() (Transition, error) { return Fail(Failure{}) }},
+		{"unidentified signal", func() (Transition, error) { return must(Continue()).ConsumeSignals(SignalID{}) }},
+		{"signals without a decision", func() (Transition, error) { return Transition{}.ConsumeSignals(must(ParseSignalID("input"))) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			transition, err := test.make()
@@ -240,12 +244,13 @@ func TestTransitionConstructionRejectsIncompleteDecisions(t *testing.T) {
 		t.Fatal("unknown transition became a public state")
 	}
 	failure := NewFailureClassification(FailureKindExecution, "test.failed").Failure("step rejected")
-	decision := must(Fail(2, failure))
+	consumed := []SignalID{must(ParseSignalID("first")), must(ParseSignalID("second"))}
+	decision := must(must(must(Fail(failure)).ConsumeSignals(consumed[0])).ConsumeSignals(consumed[1]))
 	var restored Transition
 	if err := jsonv2.Unmarshal(must(jsonv2.Marshal(decision)), &restored); err != nil {
 		t.Fatal(err)
 	}
-	if actual, ok := restored.Failure(); !ok || actual != failure || restored.Kind() != TransitionKindFail || restored.Consumed() != 2 {
+	if actual, ok := restored.Failure(); !ok || actual != failure || restored.Kind() != TransitionKindFail || !slices.Equal(restored.ConsumedSignals(), consumed) {
 		t.Fatal("failure transition lost its domain decision")
 	}
 	if _, err := jsonv2.Marshal(Transition{}); !errors.Is(err, ErrInvalidTransition) {

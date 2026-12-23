@@ -518,7 +518,7 @@ func publicBoundaryLog(t *testing.T, completed bool) Log {
 	if completed {
 		termination := Termination{output: started.Input}
 		log = integrityAppend(log,
-			Stepped{Process: log.Root, Step: 1, Transition: must(Complete(0, started.Input)), At: recordedNow()},
+			Stepped{Process: log.Root, Step: 1, Transition: must(Complete(started.Input)), At: recordedNow()},
 			Exited{Process: log.Root, Termination: termination, At: started.At},
 		)
 	} else {
@@ -528,7 +528,7 @@ func publicBoundaryLog(t *testing.T, completed bool) Log {
 		remaining.Key = must(ParseWaitKey("confirmation"))
 		failure := NewFailureClassification(FailureKindExternal, "test.dispatch.failed").Failure("external outcome is unknown")
 		log = integrityAppend(log,
-			Stepped{Process: log.Root, Step: 1, Transition: must(Yield(0, []Effect{effect}, wait, remaining)), At: recordedNow()},
+			Stepped{Process: log.Root, Step: 1, Transition: must(Yield([]Effect{effect}, wait, remaining)), At: recordedNow()},
 			EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: interruptedSettlement(failure), At: started.At},
 			SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("answer")), Wait: wait.Key, Payload: must(EncodePayload(1))})), At: started.At},
 		)
@@ -566,9 +566,9 @@ func TestBoundedDeltasDoNotChangeCommittedResults(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: store, Deltas: deltas})
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.delta-boundary"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
+			return Yield([]Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 		}
-		return Complete(turn.Messages.Len(), must(EncodePayload(7)))
+		return Complete(must(EncodePayload(7)))
 	}}
 	requests := make(chan EffectRequest, 1)
 	dispatcher := DispatcherFunc(func(_ context.Context, request EffectRequest, emit DeltaEmitter) (Settlement, error) {

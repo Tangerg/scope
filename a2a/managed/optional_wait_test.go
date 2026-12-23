@@ -55,13 +55,13 @@ func (u unconstrainedWaitExecution) Step(_ context.Context, turn run.Turn) (run.
 				return run.Transition{}, err
 			}
 		}
-		return run.Yield(0, nil, wait)
+		return run.Yield(nil, wait)
 	}
-	signal, ok := turn.Messages.At(0).(run.Signal)
+	signal, ok := turn.Inbox.Messages()[0].(run.Signal)
 	if !ok {
 		return run.Transition{}, run.ErrInvalidMessage
 	}
-	return run.Complete(1, signal.Payload())
+	return run.Complete(signal.Payload())
 }
 
 func unconstrainedWaitProgram(t *testing.T, build run.Build, includeQuestion bool) run.Program[string, run.Payload] {

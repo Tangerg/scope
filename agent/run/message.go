@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"slices"
 	"strings"
 
@@ -150,13 +151,13 @@ func (s signalReceipts) prior(inbox Inbox) []SignalReceipt {
 	if len(s.byID) == 0 {
 		return nil
 	}
-	n := inbox.signalCount()
+	n := inbox.receiptCount()
 	if n == len(s.byID) {
 		return nil
 	}
 	queued := make(map[SignalID]struct{}, n)
-	for signal := range inbox.signals {
-		queued[signal.ID()] = struct{}{}
+	for receipt := range inbox.receipts {
+		queued[receipt.ID] = struct{}{}
 	}
 	prior := make([]SignalReceipt, 0, len(s.byID)-n)
 	for id, receipt := range s.byID {
@@ -169,12 +170,12 @@ func (s signalReceipts) prior(inbox Inbox) []SignalReceipt {
 }
 
 func (s *signalReceipts) restore(prior []SignalReceipt, inbox Inbox) {
-	n := len(prior) + inbox.signalCount()
+	n := len(prior) + inbox.receiptCount()
 	for _, receipt := range prior {
 		s.add(receipt, n)
 	}
-	for signal := range inbox.signals {
-		s.add(signal.receipt, n)
+	for receipt := range inbox.receipts {
+		s.add(receipt, n)
 	}
 }
 
@@ -223,97 +224,161 @@ func validMessage(message Message) bool {
 	}
 }
 
-// Inbox is an immutable, ordered delivery. Its zero value is empty. Strategies
-// and log visitors may retain the whole delivery or individual messages.
+// Inbox is an immutable delivery. Its Messages answer what the process awaits, and
+// one Step receives and consumes them. A Signal without a wait answers nothing: it
+// stays queued, visible to every Step, until one consumes it with
+// [Transition.ConsumeSignals].
 type Inbox struct {
 	messages []Message
+	signals  []Signal
 }
 
-// NewInbox snapshots admitted message values for a host-constructed Turn.
+// NewInbox admits message values in delivery order for a host-constructed Turn.
 func NewInbox(messages ...Message) (Inbox, error) {
+	var inbox Inbox
 	for _, message := range messages {
 		if !validMessage(message) {
 			return Inbox{}, ErrInvalidMessage
 		}
+		inbox.add(message)
 	}
-	return Inbox{messages: slices.Clone(messages)}, nil
+	return inbox, nil
+}
+
+// Messages returns the answers in the order they were committed.
+func (i Inbox) Messages() []Message { return slices.Clone(i.messages) }
+
+// Signals visits the queued Signals that name no wait, in admission order.
+func (i Inbox) Signals() iter.Seq[Signal] { return slices.Values(i.signals) }
+
+func (i Inbox) empty() bool { return len(i.messages) == 0 && len(i.signals) == 0 }
+
+func (i *Inbox) add(message Message) {
+	if signal, ok := message.(Signal); ok && !signal.Wait().Valid() {
+		i.signals = append(i.signals, signal)
+		return
+	}
+	i.messages = append(i.messages, message)
+}
+
+func (i Inbox) prefix(messages, signals int) Inbox {
+	return Inbox{messages: prefix(i.messages, messages), signals: prefix(i.signals, signals)}
+}
+
+func prefix[T any](queue []T, count int) []T {
+	if count == 0 {
+		return nil
+	}
+	return queue[:count:count]
+}
+
+func (i Inbox) clone() Inbox {
+	return Inbox{messages: slices.Clone(i.messages), signals: slices.Clone(i.signals)}
+}
+
+func (i Inbox) split(step Stepped) (consumed, left Inbox, err error) {
+	if step.Messages > len(i.messages) || step.Signals > len(i.signals) {
+		return Inbox{}, Inbox{}, fmt.Errorf("%w: the Step was given more than its process received", ErrInvalidTransition)
+	}
+	consumed.messages, left.messages = prefix(i.messages, step.Messages), i.messages[step.Messages:]
+	named, visited := step.Transition.consumedSignals, 0
+	var skipped []Signal
+	for ; len(named) != 0 && visited < step.Signals; visited++ {
+		if signal := i.signals[visited]; signal.ID() == named[0] {
+			consumed.signals, named = append(consumed.signals, signal), named[1:]
+		} else {
+			skipped = append(skipped, signal)
+		}
+	}
+	if len(named) != 0 {
+		return Inbox{}, Inbox{}, fmt.Errorf("%w: signal %q was not delivered or is named out of order", ErrInvalidTransition, named[0])
+	}
+	left.signals = i.signals[visited:]
+	if len(skipped) != 0 {
+		left.signals = slices.Concat(skipped, left.signals)
+	}
+	return consumed, left, nil
 }
 
 func (i Inbox) conform(conformSignal func(Signal) (Signal, error)) (Inbox, error) {
-	conformed := i
-	for index, message := range i.All {
-		if signal, ok := message.(Signal); ok {
-			checked, err := conformSignal(signal)
-			if err != nil {
-				return Inbox{}, err
-			}
-			conformed.retainCheck(i, index, checked)
+	messages, err := conformSignals(i.messages, conformSignal)
+	if err != nil {
+		return Inbox{}, err
+	}
+	signals, err := conformSignals(i.signals, conformSignal)
+	if err != nil {
+		return Inbox{}, err
+	}
+	return Inbox{messages: messages, signals: signals}, nil
+}
+
+func conformSignals[M Message](queue []M, conformSignal func(Signal) (Signal, error)) ([]M, error) {
+	conformed := queue
+	for index, message := range queue {
+		signal, ok := Message(message).(Signal)
+		if !ok {
+			continue
 		}
+		checked, err := conformSignal(signal)
+		if err != nil {
+			return nil, err
+		}
+		if checked.payload.checked == signal.payload.checked {
+			continue
+		}
+		if shares(conformed, queue) {
+			conformed = slices.Clone(queue)
+		}
+		conformed[index] = Message(checked).(M)
 	}
 	return conformed, nil
 }
 
-func (i *Inbox) retainCheck(original Inbox, index int, checked Signal) {
-	if original.messages[index].(Signal).payload.checked == checked.payload.checked {
-		return
-	}
-	if i.shares(original) {
-		i.messages = slices.Clone(original.messages)
-	}
-	i.messages[index] = checked
-}
-
 func (i Inbox) shares(other Inbox) bool {
-	return len(i.messages) == len(other.messages) && (len(i.messages) == 0 || &i.messages[0] == &other.messages[0])
+	return shares(i.messages, other.messages) && shares(i.signals, other.signals)
 }
 
-func (i Inbox) prefix(count int) Inbox {
-	if count == 0 {
-		return Inbox{}
-	}
-	return Inbox{messages: i.messages[:count:count]}
+func shares[M Message](queue, other []M) bool {
+	return len(queue) == len(other) && (len(queue) == 0 || &queue[0] == &other[0])
 }
 
-func (i Inbox) Len() int             { return len(i.messages) }
-func (i Inbox) At(index int) Message { return i.messages[index] }
-
-func (i Inbox) All(yield func(int, Message) bool) {
-	for index, message := range i.messages {
-		if !yield(index, message) {
-			return
-		}
-	}
-}
-
-func (i Inbox) signals(yield func(Signal) bool) {
+func (i Inbox) receipts(yield func(SignalReceipt) bool) {
 	for _, message := range i.messages {
-		if signal, ok := message.(Signal); ok && !yield(signal) {
+		if signal, ok := message.(Signal); ok && !yield(signal.receipt) {
+			return
+		}
+	}
+	for _, signal := range i.signals {
+		if !yield(signal.receipt) {
 			return
 		}
 	}
 }
 
-func (i Inbox) signalCount() int {
+func (i Inbox) receiptCount() int {
 	count := 0
-	for range i.signals {
+	for range i.receipts {
 		count++
 	}
 	return count
 }
 
 func (i *Inbox) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	wire := make([]messageWire, i.Len())
-	for index, message := range i.messages {
+	wire := make([]messageWire, 0, len(i.messages)+len(i.signals))
+	for _, message := range i.messages {
 		switch value := message.(type) {
 		case Signal:
-			wire[index].Signal = &value
+			wire = append(wire, messageWire{Signal: &value})
 		case Completion:
-			wire[index].Completion = &value
+			wire = append(wire, messageWire{Completion: &value})
 		case Exit:
-			wire[index].Exit = &value
+			wire = append(wire, messageWire{Exit: &value})
 		case StartRejection:
-			wire[index].StartRejection = &value
+			wire = append(wire, messageWire{StartRejection: &value})
 		}
+	}
+	for index := range i.signals {
+		wire = append(wire, messageWire{Signal: &i.signals[index]})
 	}
 	return jsoncodec.Encode(encoder, &wire)
 }
@@ -323,27 +388,27 @@ func (i *Inbox) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if err != nil {
 		return err
 	}
-	value := make([]Message, len(wire))
+	messages := make([]Message, len(wire))
 	for index, item := range wire {
 		if !jsonwire.ExactlyOne(item.Signal != nil, item.Completion != nil, item.Exit != nil, item.StartRejection != nil) {
 			return fmt.Errorf("%w: exactly one message variant is required", ErrInvalidMessage)
 		}
 		switch {
 		case item.Signal != nil:
-			value[index] = *item.Signal
+			messages[index] = *item.Signal
 		case item.Completion != nil:
-			value[index] = *item.Completion
+			messages[index] = *item.Completion
 		case item.Exit != nil:
-			value[index] = *item.Exit
+			messages[index] = *item.Exit
 		default:
-			value[index] = *item.StartRejection
-		}
-		if !validMessage(value[index]) {
-			return ErrInvalidMessage
+			messages[index] = *item.StartRejection
 		}
 	}
-	*i = Inbox{messages: value}
-	return nil
+	inbox, err := NewInbox(messages...)
+	if err == nil {
+		*i = inbox
+	}
+	return err
 }
 
 type messageWire struct {

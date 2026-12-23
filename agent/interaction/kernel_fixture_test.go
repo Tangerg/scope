@@ -33,7 +33,12 @@ func statePoint(state run.ExecutionState, effects ...run.EffectPosition) run.Res
 
 func sentRequest(t testing.TB, current run.Execution, effect run.EffectID) *chat.Request {
 	t.Helper()
-	sent, ok := current.(run.OperandSource).Operand(effect).(*chat.Request)
+	return sentCall(t, current, effect).request
+}
+
+func sentCall(t testing.TB, current run.Execution, effect run.EffectID) modelOperand {
+	t.Helper()
+	sent, ok := current.(run.OperandSource).Operand(effect).(modelOperand)
 	if !ok {
 		t.Fatalf("%s is not a model call in flight", effect)
 	}

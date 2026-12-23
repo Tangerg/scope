@@ -112,9 +112,9 @@ func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 	effect := must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replaySameIdentity))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.delta"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
-			return Yield(0, []Effect{effect})
+			return Yield([]Effect{effect})
 		}
-		return Complete(turn.Messages.Len(), must(EncodePayload(1)))
+		return Complete(must(EncodePayload(1)))
 	}}
 	var calls atomic.Uint32
 	dispatcher := DispatcherFunc(func(_ context.Context, _ EffectRequest, emit DeltaEmitter) (Settlement, error) {
@@ -239,12 +239,12 @@ func TestContinueDoesNotWaitForUnrelatedPendingWork(t *testing.T) {
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.continue"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		switch turn.Step {
 		case 1:
-			return Continue(0, must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever)))
+			return Continue(must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever)))
 		case 2:
 			close(continued)
-			return Yield(0, nil, kernelWait())
+			return Yield(nil, kernelWait())
 		default:
-			return Complete(turn.Messages.Len(), must(EncodePayload(1)))
+			return Complete(must(EncodePayload(1)))
 		}
 	}}
 	dispatcher := DispatcherFunc(func(ctx context.Context, _ EffectRequest, _ DeltaEmitter) (Settlement, error) {
@@ -263,17 +263,17 @@ func TestContinueDoesNotWaitForUnrelatedPendingWork(t *testing.T) {
 	}
 }
 
-func TestYieldDoesNotSpinOnUnconsumedMessages(t *testing.T) {
+func TestYieldDoesNotSpinOnQueuedSignals(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	unexpectedStep := make(chan struct{}, 1)
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.yield"), step: func(_ context.Context, turn Turn) (Transition, error) {
-		if turn.Messages.Len() == 2 {
-			return Complete(2, must(EncodePayload(2)))
+		if len(turn.Inbox.signals) == 2 {
+			return Complete(must(EncodePayload(2)))
 		}
 		if turn.Step > 2 {
 			unexpectedStep <- struct{}{}
 		}
-		return Yield(0, nil, kernelWait())
+		return Yield(nil, kernelWait())
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
@@ -295,7 +295,7 @@ func TestYieldDoesNotSpinOnUnconsumedMessages(t *testing.T) {
 	}
 	result := must(handle.Await(ctx))
 	if output, err := result.Output(); err != nil || output != 2 || result.Usage().CommittedSteps != 3 {
-		t.Fatalf("Yield lost the unconsumed prefix: output=%d err=%v usage=%+v", output, err, result.Usage())
+		t.Fatalf("Yield lost a queued signal: output=%d err=%v usage=%+v", output, err, result.Usage())
 	}
 }
 
@@ -305,18 +305,18 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.concurrent_answer"), step: func(ctx context.Context, turn Turn) (Transition, error) {
 		switch turn.Step {
 		case 1:
-			return Yield(0, nil, kernelWait())
+			return Yield(nil, kernelWait())
 		case 2:
 			close(entered)
 			select {
 			case <-release:
-				return Yield(turn.Messages.Len(), nil, kernelWait())
+				return Yield(nil, kernelWait())
 			case <-ctx.Done():
 				return Transition{}, ctx.Err()
 			}
 		default:
-			signal := turn.Messages.At(0).(Signal)
-			return Complete(1, signal.Payload())
+			signal := turn.Inbox.Messages()[0].(Signal)
+			return Complete(signal.Payload())
 		}
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))

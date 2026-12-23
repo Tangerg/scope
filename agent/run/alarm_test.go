@@ -14,9 +14,9 @@ func sleeperProgram(t testing.TB, runtime *Runtime, pause time.Duration) Program
 		descriptor: kernelDescriptor(t, "test.sleeper"),
 		step: func(_ context.Context, turn Turn) (Transition, error) {
 			if turn.Step == 1 {
-				return YieldUntil(turn.At.Add(pause), 0, nil)
+				return YieldUntil(turn.At.Add(pause), nil)
 			}
-			return Complete(turn.Messages.Len(), must(EncodePayload(turn.Messages.Len())))
+			return Complete(must(EncodePayload(len(turn.Inbox.messages) + len(turn.Inbox.signals))))
 		},
 	}}))
 }
@@ -132,9 +132,9 @@ func TestPausedProcessHoldsItsAlarm(t *testing.T) {
 func TestLogRejectsAStepBeforeItsAlarm(t *testing.T) {
 	log := integrityInitialLog(t)
 	at := log.Entries[0].Record.(Started).At
-	asleep := integrityAppend(log, Stepped{Process: log.Root, Step: 1, At: at, Transition: must(YieldUntil(at.Add(time.Hour), 0, nil))})
+	asleep := integrityAppend(log, Stepped{Process: log.Root, Step: 1, At: at, Transition: must(YieldUntil(at.Add(time.Hour), nil))})
 	wake := func(at time.Time) error {
-		return integrityAppend(asleep, Stepped{Process: log.Root, Step: 2, At: at, Transition: must(Continue(0))}).Validate()
+		return integrityAppend(asleep, Stepped{Process: log.Root, Step: 2, At: at, Transition: must(Continue())}).Validate()
 	}
 	signaled := integrityAppend(asleep, SignalAdmitted{Process: log.Root, At: at, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("early")), Payload: must(EncodePayload(1))}))})
 	if awake := must(signaled.Inspect()).Processes[0]; awake.Status != StatusRunning || !awake.WakeAt.IsZero() {
@@ -146,7 +146,7 @@ func TestLogRejectsAStepBeforeItsAlarm(t *testing.T) {
 	if err := wake(at.Add(time.Hour - 1)); !errors.Is(err, ErrInvalidLog) {
 		t.Fatalf("an early step was admitted: %v", err)
 	}
-	if _, err := YieldUntil(time.Time{}, 0, nil); !errors.Is(err, ErrInvalidTransition) {
+	if _, err := YieldUntil(time.Time{}, nil); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("an absent instant was admitted: %v", err)
 	}
 }

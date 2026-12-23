@@ -64,7 +64,7 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 		for i := range effects {
 			effects[i] = must(NewDispatcherEffect(nullPayload, replaySameIdentity))
 		}
-		transition := must(Yield(0, effects))
+		transition := must(Yield(effects))
 		definition := &boundaryDefinition{descriptor: kernelDescriptor(b, "test.suspended"), step: func(context.Context, Turn) (Transition, error) { return transition, nil }}
 		var calls atomic.Int64
 		outcome := must(NewSettlement(SettlementStatusUnknown, nullPayload))
