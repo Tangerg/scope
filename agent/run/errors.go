@@ -26,6 +26,9 @@ var (
 // recovery that may not repeat it, or a replay that ended Unknown again.
 var ErrEffectOutcomeUnknown = NewClassifiedError(FailureKindExternal, "runtime.effect.outcome_unknown", "run: effect outcome remains unknown")
 
+// WriterError reports that a local writer stopped before its tree exited. It
+// carries what recovery needs: the root, the writer's Epoch, the last
+// acknowledged position and the Effects still pending there.
 type WriterError struct {
 	root    ProcessID
 	epoch   Epoch

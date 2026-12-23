@@ -112,12 +112,14 @@ func (p PreparedContext) admit(d *definition, offered modelRequest) (modelReques
 
 // ContextPreparer rewrites the retained context through external work, such as
 // a model summary, as its own recorded Effect before a model call. Steering
-// received during preparation revises the input. The same model-call sequence
-// can then have a new preparation Effect with a different identity.
+// received during preparation revises the input: the superseded preparation is
+// discarded, and the same model-call sequence gets a new preparation Effect
+// with a different identity.
 type ContextPreparer interface {
 	// PrepareContext runs inside the recorded Effect. An error leaves the Effect
 	// Unknown unless an invocation.Failure establishes a definite outcome for
 	// the complete preparation, including any work it handed to another preparer.
+	// Joining that failure with an independent transport error keeps it Unknown.
 	PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error)
 }
 

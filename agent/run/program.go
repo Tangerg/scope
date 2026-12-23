@@ -18,11 +18,13 @@ var ErrInvalidProgram = errors.New("run: invalid program")
 // BindingConfig declares one Program. [Build.Bind] freezes its canonical JSON,
 // including Configuration. Revision must identify the opaque callbacks the Definition's
 // Steps run, because replay depends on them. A Dispatcher allows external
-// Effects. Replacing its implementation preserves the binding contract.
+// Effects, so adding or removing one changes the [ProgramRef], including for
+// recovery; replacing its implementation does not.
 type BindingConfig struct {
 	Definition Definition
 	// Children lists this parent's static programs. Binding freezes the set
-	// and rejects independent bindings for one ProgramRef with ErrInvalidProgram.
+	// and rejects independent bindings for one ProgramRef with ErrInvalidProgram,
+	// so bind a shared child once and reuse its Program in each role.
 	// Copies and calls to Erase share a binding. Order and repeated uses of
 	// the same binding do not affect the set's digest.
 	Children      []Program[Payload, Payload]

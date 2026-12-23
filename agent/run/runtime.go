@@ -20,10 +20,12 @@ type Config struct {
 	Build           Build
 	ProgramResolver ProgramResolver
 	ProcessAdmitter ProcessAdmitter
-	Deltas          chan<- Delta
-	Budget          Budget
-	TreeLimits      TreeLimits
-	Capabilities    CapabilitySet
+	// Deltas receives best-effort increments: a full channel drops them, and
+	// they never change committed results. Keep it open until Close returns.
+	Deltas       chan<- Delta
+	Budget       Budget
+	TreeLimits   TreeLimits
+	Capabilities CapabilitySet
 	// Tree-wide snapshots cannot read an Execution during its Step. At this
 	// interval, new Steps wait for existing Steps to drain; controls and
 	// settlements stay live.
@@ -93,6 +95,10 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 // Build returns the Build this Runtime runs, which binds the Programs it accepts.
 func (r *Runtime) Build() Build { return r.config.Build }
 
+// Start admits a root process and returns once its log owns it, detaching the
+// work from ctx. Retrying with the same StartID and intent reconnects to the
+// accepted process, and another intent is a [StartConflictError]. A duplicate
+// Start never takes over another writer; [Runtime.Recover] does.
 func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], request StartRequest[I]) (*Handle[O], error) {
 	if !request.ID.Valid() {
 		return nil, ErrInvalidStartID
@@ -114,7 +120,8 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 // Without cancellation it can wait indefinitely for an answer or resolution
 // of an unknown effect. When intervention is expected, use [Runtime.Start],
 // follow committed changes with [Runtime.Watch] and call [Handle.Await] for
-// the final result.
+// the final result. An interrupted Run releases its local writer and returns a
+// [WriterError] that carries the identity to recover.
 func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], input I) (O, error) {
 	var zero O
 	payload, err := program.Descriptor().EncodeInput(input)
@@ -228,6 +235,12 @@ func (r *Runtime) reconnect(log Log, intent Digest) (*Handle[Payload], error) {
 	return &Handle[Payload]{runtime: r, id: log.Root, program: started.Program, epoch: state.epoch}, nil
 }
 
+// Recover takes over the tree at root under a new writer Epoch, which fences
+// the previous writer. It returns [ErrTreeActive] while this Runtime still
+// writes the tree and [ErrTreeNotFound] when the Store holds no log for it.
+// Every retained input, output and unaddressed Signal must satisfy its
+// Program's Descriptor before the writer changes; [Runtime.VerifyRecovery]
+// checks that without taking over.
 func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], root ProcessID) (*Handle[O], error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

@@ -147,6 +147,9 @@ func (s *SignalID) UnmarshalText(data []byte) error {
 	return err
 }
 
+// WaitKey binds one question, its answer schema and its byte limit for the life
+// of the log. Withdrawing the wait stops admission but keeps that contract for
+// reintroduction. An answered key never reopens: a new question needs a new key.
 type WaitKey struct{ identity }
 
 func ParseWaitKey(value string) (WaitKey, error) {
@@ -162,6 +165,11 @@ func (w *WaitKey) UnmarshalText(data []byte) error {
 	return err
 }
 
+// ChildKey names one child within its parent and is never reused during the
+// parent's lifetime, because that would reuse Effect identities. The set of
+// started keys therefore grows unless TreeLimits.MaxChildren bounds it. A Step
+// that names a started or undecided child again violates its contract; only a
+// key whose [StartRejection] was consumed can be declared once more.
 type ChildKey struct{ identity }
 
 func ParseChildKey(value string) (ChildKey, error) {

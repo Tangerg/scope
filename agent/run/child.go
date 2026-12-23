@@ -105,6 +105,8 @@ func NewChildStartEffect(spec ChildSpec) (Effect, error) {
 	return Effect{operation: &spec}, nil
 }
 
+// NewChildSignalEffect delivers signal to a direct child, under the same rule
+// for an undecided start as [NewChildCancelEffect].
 func NewChildSignalEffect(child ProcessID, signal Signal) (Effect, error) {
 	return (&childSignal{Child: child, Signal: signal}).effect()
 }
@@ -116,6 +118,9 @@ func (c *childSignal) effect() (Effect, error) {
 	return Effect{operation: c}, nil
 }
 
+// NewChildCancelEffect cancels a direct child. The child's start may still be
+// undecided, even declared by the same Step; the cancellation applies once the
+// start is decided.
 func NewChildCancelEffect(child ProcessID, reason string) (Effect, error) {
 	return (&childCancellation{Child: child, Reason: reason}).effect()
 }

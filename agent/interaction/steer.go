@@ -72,11 +72,12 @@ func validateSteerSignalIDs(ids []run.SignalID) error {
 	return nil
 }
 
-// NewSteerSignal wraps user messages as an unaddressed Signal. The mailbox
-// makes steering deduplicated, ordered, and log-visible, so a resumed
-// Process sees the same guidance. Steering admitted before a Tool input wait
-// remains pending until the Tool batch settles, including admission during the
-// Step that enters Waiting.
+// NewSteerSignal wraps user messages as an unaddressed Signal. It applies at
+// the next safe boundary, before the next model request, and never cancels
+// work in flight. The mailbox makes steering deduplicated, ordered, and
+// log-visible, so a resumed Process sees the same guidance. Steering admitted
+// before a Tool input wait remains pending until the Tool batch settles,
+// including admission during the Step that enters Waiting.
 func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, error) {
 	if !id.Valid() {
 		return run.Signal{}, fmt.Errorf("%w: SignalID is required", ErrInvalidSteer)

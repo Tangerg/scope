@@ -202,6 +202,9 @@ func (h *Handle[O]) ReplayUnknownEffect(ctx context.Context, id EffectID) error 
 	return err
 }
 
+// Await waits for the process to exit and its descendants to drain. It checks
+// ctx again before returning, so a concurrent completion cannot hide the
+// caller's cancellation.
 func (h *Handle[O]) Await(ctx context.Context) (Result[O], error) {
 	if err := ctx.Err(); err != nil {
 		return Result[O]{}, err

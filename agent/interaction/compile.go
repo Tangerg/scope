@@ -38,7 +38,8 @@ type Config struct {
 	Output OutputContract
 	// CompletionValidator optionally verifies a proposed final semantic output
 	// against the current WorkingContext and accumulated typed Delegate
-	// Artifacts. It runs only after Output accepts the completion.
+	// Artifacts. It runs only after Output accepts the completion. Without one,
+	// no Delegate Artifact is retained beyond the round that produced it.
 	CompletionValidator CompletionValidator
 	// Revision identifies the Step-side callbacks the Interaction runs and
 	// replays: the Output decoder, ContextPolicy, PreparationTrigger and

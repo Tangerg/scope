@@ -25,7 +25,9 @@ type FirstSuccessConfig struct {
 }
 
 // CompileFirstSuccess returns the Program that races candidate children and
-// keeps the first completed one Accept admits, canceling the rest.
+// keeps the first completed one Accept admits. Candidates that finish within
+// one input window are considered in declaration order. The rest are canceled,
+// and every Exit is consumed before the winner is returned.
 func CompileFirstSuccess(build run.Build, config FirstSuccessConfig) (run.Program[[]run.ChildSpec, FirstSuccessResult], error) {
 	var zero run.Program[[]run.ChildSpec, FirstSuccessResult]
 	if config.MaxCandidates == 0 || config.Accept == nil || config.Revision == "" {
