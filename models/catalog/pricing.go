@@ -92,8 +92,9 @@ func (p Pricing) Validate() error {
 	return nil
 }
 
-// Cost applies cache rates only to reported cache counts. Unreported portions
-// use the input rate without changing the Usage's unknown-versus-zero facts.
+// Cost applies cache rates only to reported cache counts. An unreported count
+// is charged at the input rate, so the result is an estimate whenever a cache
+// rate differs from the input rate and the usage leaves its count nil.
 func (p Pricing) Cost(usage chat.Usage) (float64, error) {
 	if err := p.Validate(); err != nil {
 		return 0, err
