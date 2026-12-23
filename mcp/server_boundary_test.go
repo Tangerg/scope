@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -15,27 +16,63 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-func TestToolCallbackPanicRemainsBoundedAtTheSDKBoundary(t *testing.T) {
-	const privateDiagnostic = "private-tool-callback-defect"
-	failure, err := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Cause: errors.New(privateDiagnostic), Output: tool.NewTextOutput(privateDiagnostic)})
+func TestACallWithoutAResultTellsOnlyTheHostWhy(t *testing.T) {
+	private := errors.New("private-tool-defect")
+	failure, err := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Cause: private, Output: tool.NewTextOutput(private.Error())})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		name  string
-		value any
+		name     string
+		validate func([]byte) error
+		call     func(context.Context, tool.Invocation) (tool.Output, error)
 	}{
-		{name: "string", value: privateDiagnostic},
-		{name: "error", value: errors.New(privateDiagnostic)},
-		{name: "failure is not an observed outcome", value: failure},
+		{name: "unknown outcome", call: func(context.Context, tool.Invocation) (tool.Output, error) { return tool.Output{}, private }},
+		{name: "panic", call: func(context.Context, tool.Invocation) (tool.Output, error) { panic(private) }},
+		{name: "panic with text", call: func(context.Context, tool.Invocation) (tool.Output, error) { panic(private.Error()) }},
+		{name: "panic with a failure is not an observed outcome", call: func(context.Context, tool.Invocation) (tool.Output, error) { panic(failure) }},
+		{name: "validator defect", validate: func([]byte) error { return private }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			cs, close := connectPair(t, t.Context(), testTool{definition: tool.Definition{Name: "panic", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}, call: func(context.Context, tool.Invocation) (tool.Output, error) { panic(test.value) }})
+			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "host"}, nil)
+			observed := make(chan error, 1)
+			server.AddReceivingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+				return func(ctx context.Context, method string, request sdkmcp.Request) (sdkmcp.Result, error) {
+					result, err := next(ctx, method, request)
+					if method == "tools/call" {
+						observed <- err
+					}
+					return result, err
+				}
+			})
+			defective := testTool{definition: tool.Definition{Name: "defective", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}, call: test.call}
+			var registered tool.Tool = defective
+			if test.validate != nil {
+				registered = validatingTool{testTool: defective, validator: test.validate}
+			}
+			if err := registerTestTools(server, registered); err != nil {
+				t.Fatal(err)
+			}
+			cs, close := connectServer(t, t.Context(), server)
 			defer close()
-			result, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "panic", Arguments: map[string]any{}})
-			protocolError, found := errors.AsType[*jsonrpc.Error](err)
-			if result != nil || !found || protocolError.Code != jsonrpc.CodeInternalError || strings.Contains(err.Error(), privateDiagnostic) || len(protocolError.Data) != 0 {
+			result, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "defective", Arguments: map[string]any{}})
+			public, found := errors.AsType[*jsonrpc.Error](err)
+			if result != nil || !found || public.Code != jsonrpc.CodeInternalError || strings.Contains(err.Error(), private.Error()) || len(public.Data) != 0 {
 				t.Fatalf("want bounded internal protocol error; got result=%v error=%v", result, err)
+			}
+			causes, found := errors.AsType[interface {
+				error
+				Unwrap() []error
+			}](<-observed)
+			if !found {
+				t.Fatal("the Host cannot unwrap the failure")
+			}
+			told := fmt.Sprint(causes.Unwrap())
+			if defect, found := errors.AsType[*tool.InputValidationError](causes); found {
+				told = defect.Cause().Error()
+			}
+			if !strings.Contains(told, private.Error()) {
+				t.Fatalf("the Host reads %q, without the cause", told)
 			}
 		})
 	}

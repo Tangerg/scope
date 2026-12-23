@@ -1,6 +1,7 @@
 package registration
 
 import (
+	"context"
 	"fmt"
 
 	sdk "github.com/Tangerg/go-sdk/mcp"
@@ -21,7 +22,24 @@ func NewTool(definition tool.Definition, handler sdk.ToolHandler) Tool {
 	if definition.Effect == tool.EffectSafe {
 		descriptor.Annotations = &sdk.ToolAnnotations{ReadOnlyHint: true}
 	}
-	return Tool{descriptor: descriptor, handler: handler}
+	return Tool{descriptor: descriptor, handler: containPanics(handler)}
+}
+
+// The SDK invokes a handler on its own goroutine, where an HTTP recovery
+// middleware cannot contain a panic.
+func containPanics(handler sdk.ToolHandler) sdk.ToolHandler {
+	return func(ctx context.Context, request *sdk.CallToolRequest) (result *sdk.CallToolResult, err error) {
+		defer func() {
+			switch defect := recover().(type) {
+			case nil:
+			case error:
+				result, err = nil, NoResult(fmt.Errorf("mcp: tool handler panicked: %w", defect))
+			default:
+				result, err = nil, NoResult(fmt.Errorf("mcp: tool handler panicked: %v", defect))
+			}
+		}()
+		return handler(ctx, request)
+	}
 }
 
 // The SDK validates a descriptor only inside AddTool, which panics when it refuses

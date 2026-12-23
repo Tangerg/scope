@@ -23,5 +23,6 @@
 // answer, but a new answer must reach the owning writer; the adapter never starts
 // another run or takes over a writer for a continuation. Logical termination is
 // an MCP tool error, and transport, authorization, admission, and runtime
-// failures are protocol errors without private diagnostics.
+// failures are protocol errors. The client never sees why one happened; a
+// receiving middleware of the server can unwrap its cause.
 package managed

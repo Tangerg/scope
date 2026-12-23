@@ -52,7 +52,7 @@ func (c continuation) resolve(ctx context.Context, runtime *run.Runtime, head ru
 func (c continuation) resolveReaped(ctx context.Context, runtime *run.Runtime, root run.ProcessID) (target, error) {
 	history, err := runtime.History(ctx, root)
 	if err != nil {
-		return target{}, errUnavailable
+		return target{}, unavailable(err)
 	}
 	for _, entry := range history.Entries {
 		if started, ok := entry.Start(); ok && c.targets(started.Process) {

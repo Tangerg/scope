@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -249,6 +250,59 @@ func TestManagedChildFormOverSDK(t *testing.T) {
 	result, err := call(ctx, first, "", nil, "order")
 	if err != nil || result.Content[0].(*sdk.TextContent).Text != "Paris" || s.starts.Load() != 1 {
 		t.Fatalf("resubmit: %#v %v starts=%d", result, err, s.starts.Load())
+	}
+}
+
+func TestAManagedCallWithoutAResultTellsOnlyTheHostWhy(t *testing.T) {
+	private := errors.New("private-managed-defect")
+	for _, tc := range []struct {
+		name   string
+		defect func(*managed.Config[request, decision])
+		code   int64
+	}{
+		{"refused start", func(c *managed.Config[request, decision]) {
+			c.Authorize = func(context.Context, *sdk.CallToolRequest) (managed.Grant, error) { return managed.Grant{}, private }
+		}, managed.CodeUnauthorized},
+		{"authorization panic", func(c *managed.Config[request, decision]) {
+			c.Authorize = func(context.Context, *sdk.CallToolRequest) (managed.Grant, error) { panic(private) }
+		}, jsonrpc.CodeInternalError},
+		{"unprojectable output", func(c *managed.Config[request, decision]) {
+			c.Project = func(decision) (tool.Output, error) { return tool.Output{}, private }
+		}, jsonrpc.CodeInternalError},
+		{"projection panic", func(c *managed.Config[request, decision]) {
+			c.Project = func(decision) (tool.Output, error) { panic(private) }
+		}, jsonrpc.CodeInternalError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newService(t)
+			tc.defect(&s.cfg)
+			s.server = sdk.NewServer(&sdk.Implementation{Name: "defective", Version: "v1"}, nil)
+			observed := make(chan error, 2)
+			s.server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+				return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+					result, err := next(ctx, method, request)
+					if method == "tools/call" && err != nil {
+						observed <- err
+					}
+					return result, err
+				}
+			})
+			if err := managed.Register(s.server, s.cfg); err != nil {
+				t.Fatal(err)
+			}
+			client := s.connect(t, "session", true)
+			pending, err := call(t.Context(), client, "", nil, "order")
+			if err == nil {
+				_, err = call(t.Context(), client, pending.RequestState, answer("accept", map[string]any{"city": "Paris"}), "order")
+			}
+			wantCode(t, err, tc.code)
+			if strings.Contains(err.Error(), private.Error()) {
+				t.Fatalf("the client reads the Host's defect: %v", err)
+			}
+			if cause := <-observed; !errors.Is(cause, private) {
+				t.Fatalf("the Host cannot read the cause: %v", cause)
+			}
+		})
 	}
 }
 

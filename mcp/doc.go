@@ -23,8 +23,9 @@
 //
 // [Register] serves Scope tools and projects a Failure back into an IsError
 // result. Invalid arguments stay model-visible results, while validation
-// defects, unknown outcomes, and authorization errors become generic protocol
-// errors. Register does not drive tool.InputRequest checkpoints: a native handler
+// defects, unknown outcomes, authorization errors, and panics become generic
+// protocol errors whose cause only a receiving middleware of the server can
+// unwrap. Register does not drive tool.InputRequest checkpoints: a native handler
 // that needs input uses the SDK's multi-round-trip protocol and protects any
 // RequestState it sends. A call the client asked to observe carries a progress
 // reporter for tool.ReportProgress.

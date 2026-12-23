@@ -39,19 +39,12 @@ type serverTool struct {
 	executable toolcontract.Binding
 }
 
-func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (out *sdkmcp.CallToolResult, err error) {
+func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 	toolName := s.executable.Contract().Name()
 	ctx, span := mcpTracer.Start(ctx, "mcp.tool.serve "+toolName,
 		trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(semconv.GenAIToolName(toolName)),
 	)
-	defer func() {
-		// The SDK invokes this callback on its own goroutine, where an HTTP recovery
-		// middleware cannot contain a panic.
-		if recover() != nil {
-			out, err = s.callError(errToolCallbackPanic)
-		}
-	}()
 	var callErr error
 	defer errortelemetry.Finish(&callErr, func(observed error) {
 		if observed != nil {
@@ -92,7 +85,10 @@ func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (ou
 func (s serverTool) prepareError(err error) (*sdkmcp.CallToolResult, error) {
 	rejection, public := toolcontract.ClassifyInputRejection(err)
 	if !public {
-		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "tool input validation failed"}
+		return nil, &registration.CallFailure{
+			Public: &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "tool input validation failed"},
+			Cause:  err,
+		}
 	}
 	return &sdkmcp.CallToolResult{
 		Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: rejection.Message()}},
@@ -101,16 +97,13 @@ func (s serverTool) prepareError(err error) (*sdkmcp.CallToolResult, error) {
 }
 
 func (s serverTool) callError(err error) (*sdkmcp.CallToolResult, error) {
-	protocolError := &jsonrpc.Error{
-		Code: jsonrpc.CodeInternalError, Message: "tool call did not produce a valid result",
-	}
 	failure, found := toolcontract.ClassifyFailure(err)
 	if !found {
-		return nil, protocolError
+		return nil, registration.NoResult(err)
 	}
 	result, err := EncodeToolResult(failure.Output())
 	if err != nil {
-		return nil, protocolError
+		return nil, registration.NoResult(err)
 	}
 	result.IsError = true
 	return result, nil

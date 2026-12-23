@@ -72,7 +72,7 @@ var (
 	errUnavailable  = rpc(CodeUnavailable, "managed run is unavailable on this writer; reconcile the authorized start")
 	errForm         = rpc(CodeUnsupportedForm, "this call requires MCP 2026-07-28 flat form elicitation")
 	errArguments    = rpc(jsonrpc.CodeInvalidParams, "invalid managed tool arguments or answer")
-	errInternal     = rpc(jsonrpc.CodeInternalError, "managed tool could not produce a result")
+	errStartUnknown = rpc(CodeStartUnknown, "initial acceptance is unconfirmed; retry only with the same authorized start identity")
 )
 
 type binding[I, O any] struct {
@@ -108,12 +108,7 @@ type admittedCall[I any] struct {
 	authority []byte
 }
 
-func (b *binding[I, O]) call(ctx context.Context, req *sdk.CallToolRequest) (out *sdk.CallToolResult, err error) {
-	defer func() {
-		if recover() != nil {
-			out, err = nil, errInternal
-		}
-	}()
+func (b *binding[I, O]) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 	call, err := b.admit(ctx, req)
 	if err != nil {
 		return nil, err
@@ -132,7 +127,10 @@ func (b *binding[I, O]) admit(ctx context.Context, req *sdk.CallToolRequest) (ad
 		return admittedCall[I]{}, errArguments
 	}
 	grant, err := b.cfg.Authorize(ctx, req)
-	if err != nil || !grant.StartID.Valid() || (grant.Session == "" && req.Session.ID() == "") {
+	if err != nil {
+		return admittedCall[I]{}, &registration.CallFailure{Public: errPermission, Cause: err}
+	}
+	if !grant.StartID.Valid() || grant.Session == "" && req.Session.ID() == "" {
 		return admittedCall[I]{}, errPermission
 	}
 	caps := req.ClientCapabilities()
@@ -159,7 +157,7 @@ func (b *binding[I, O]) admit(ctx context.Context, req *sdk.CallToolRequest) (ad
 		Arguments: sha256.Sum256(payload.JSON()),
 	})
 	if err != nil {
-		return admittedCall[I]{}, errInternal
+		return admittedCall[I]{}, registration.NoResult(err)
 	}
 	return admittedCall[I]{start: grant.StartID, input: input, authority: authority}, nil
 }
@@ -172,7 +170,7 @@ func (b *binding[I, O]) start(ctx context.Context, call admittedCall[I]) (*sdk.C
 	if _, ok := errors.AsType[*run.StartConflictError](err); ok {
 		return nil, errArguments
 	}
-	return nil, rpc(CodeStartUnknown, "initial acceptance is unconfirmed; retry only with the same authorized start identity")
+	return nil, &registration.CallFailure{Public: errStartUnknown, Cause: err}
 }
 
 func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params *sdk.CallToolParamsRaw) (*sdk.CallToolResult, error) {
@@ -182,7 +180,7 @@ func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params
 	}
 	head, err := b.cfg.Runtime.Inspect(ctx, call.start.Root())
 	if err != nil {
-		return nil, errUnavailable
+		return nil, unavailable(err)
 	}
 	destination, err := continuation.resolve(ctx, b.cfg.Runtime, head)
 	if err != nil {
@@ -210,14 +208,14 @@ func answerFailure(err error) error {
 	case errors.Is(err, run.ErrWaitNotPending), errors.Is(err, run.ErrProcessFinished):
 		return errContinuation
 	default:
-		return errUnavailable
+		return unavailable(err)
 	}
 }
 
 func (b *binding[I, O]) observe(ctx context.Context, id run.StartID, auth []byte) (*sdk.CallToolResult, error) {
 	for head, err := range b.cfg.Runtime.Watch(ctx, id.Root()) {
 		if err != nil {
-			return nil, errUnavailable
+			return nil, unavailable(err)
 		}
 		if out, err := b.outcome(head, auth); out != nil || err != nil {
 			return out, err
@@ -238,15 +236,15 @@ func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.Call
 		}
 		value, err := b.cfg.Program.Descriptor().DecodeOutput[O](v)
 		if err != nil {
-			return nil, errInternal
+			return nil, registration.NoResult(err)
 		}
 		rendered, err := b.cfg.Project(value)
 		if err != nil {
-			return nil, errInternal
+			return nil, registration.NoResult(err)
 		}
 		out, err := mcp.EncodeToolResult(rendered)
 		if err != nil {
-			return nil, errInternal
+			return nil, registration.NoResult(err)
 		}
 		return out, nil
 	}
@@ -261,9 +259,13 @@ func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.Call
 		}
 		token, err := b.issuer.seal(target{Owner: process.ID, Wait: wait.Key}, auth)
 		if err != nil {
-			return nil, errInternal
+			return nil, registration.NoResult(err)
 		}
 		return &sdk.CallToolResult{RequestState: token, InputRequests: sdk.InputRequestMap{formInputKey: f}}, nil
 	}
 	return nil, nil
+}
+
+func unavailable(cause error) error {
+	return &registration.CallFailure{Public: errUnavailable, Cause: cause}
 }
