@@ -11,18 +11,15 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Signature owns the typed codec and both of its schema projections.
-// Input numbers decoded into any retain their spelling as json.Number. Custom
-// decoders must be deterministic, bounded and free of external effects because
-// admission uses the same decoder before execution. Admission of a typed input
-// is that strict decode followed by the input's own Validate method when it
-// declares one, so a request type states its domain rules once. Validate must
-// explicitly return an InputRejection for model-correctable input; other errors
-// are internal defects. Output bypasses the JSON
-// codec to preserve media. Strings are text-only outputs and declare no Details
-// schema; other values encode into Details under the reflected output schema.
-// The declared output type selects the codec once, so interface values cannot
-// change the advertised output contract at runtime.
+// Signature decodes the input of a tool and encodes its output, with schemas
+// derived from both types.
+//
+// Decoding is strict and keeps numbers in any as json.Number. It then calls the
+// input's Validate method, if there is one, under the rules of
+// [InputValidatingTool]. The same rules hold for a custom decoder.
+//
+// An [Output] passes through unchanged, a string becomes text, and any other
+// type becomes Details.
 type Signature[In, Out any] struct {
 	input       jsonschema.Schema
 	output      jsonschema.Schema

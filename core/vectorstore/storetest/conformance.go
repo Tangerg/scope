@@ -9,23 +9,20 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Capabilities is the exact set of operations a backend implements.
-// Native mode, filter and media constraints are checked on a configured store;
-// these depend on its bound schema, not on method presence.
+// Capabilities states exactly which operations a store implements.
 type Capabilities struct {
 	Upserter      bool
 	Querier       bool
 	IDDeleter     bool
 	FilterDeleter bool
 
-	// Closer is true only when the store owns a resource it must release.
-	// A store using caller-owned resources must not expose a no-op Close.
+	// Closer is true only for a store that owns a resource it must release.
 	Closer bool
 }
 
-// Run verifies the backend's exact capability set and the common operations
-// that must complete before external I/O. Pass a non-nil zero-value *Store;
-// the calls below must not reach provider dependencies.
+// Run checks that store implements exactly the expected operations and that
+// each validates its input before any I/O. Pass a pointer to a zero store: no
+// check may reach the backend.
 func Run(t *testing.T, store any, expected Capabilities) {
 	t.Helper()
 	if store == nil {
@@ -81,7 +78,7 @@ func Run(t *testing.T, store any, expected Capabilities) {
 	}
 }
 
-// CapabilitiesOf detects the operations implemented by store.
+// CapabilitiesOf returns the operations that store implements.
 func CapabilitiesOf(store any) Capabilities {
 	_, upserter := store.(vectorstore.Upserter)
 	_, querier := store.(vectorstore.Querier)

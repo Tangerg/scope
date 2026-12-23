@@ -12,9 +12,9 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Score preserves a model's finite relevance value, with higher values ranking
-// first. Its scale is model- and query-dependent, so it is not a probability and
-// must not be compared across models or queries. JSON requires a number.
+// Score is a relevance on the model's own scale; higher is more relevant. It is
+// not a probability, and scores of different models or queries are not
+// comparable.
 type Score float64
 
 func (s Score) Float64() float64 { return float64(s) }
@@ -40,8 +40,7 @@ func (s *Score) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// Result relates one input document index to its model-native relevance.
-// JSON requires both fields; neither may be absent or null.
+// Result scores the document at Index in the request.
 type Result struct {
 	Index int   `json:"index"`
 	Score Score `json:"score"`
@@ -95,8 +94,6 @@ func (r *Result) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// Usage records a reported input token count. JSON requires input_tokens even
-// when zero; unreported usage belongs to a nil ResponseMetadata.Usage.
 type Usage struct {
 	InputTokens int64 `json:"input_tokens"`
 }
@@ -153,7 +150,7 @@ func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// Response is a relevance-descending subset of the input document indices.
+// Response holds the ranked documents, most relevant first.
 type Response struct {
 	Results  []*Result         `json:"results"`
 	Metadata *ResponseMetadata `json:"metadata,omitzero"`

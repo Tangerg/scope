@@ -11,21 +11,21 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-// Recorder observes calls without owning their execution. Its zero value
-// preserves execution evidence but constructs no receipts.
+// Recorder hands the usage of model calls to the function given to
+// [NewRecorder]. The zero value discards it.
 type Recorder struct {
 	accept func(Receipt) error
 }
 
-// NewRecorder delivers validated values to accept. Concurrent callers require
-// a concurrency-safe callback.
+// NewRecorder calls accept for every valid receipt, concurrently when the
+// recorded calls are concurrent.
 func NewRecorder(accept func(Receipt) error) Recorder {
 	return Recorder{accept: accept}
 }
 
 type recordKey struct{}
 
-// WithContext passes the recorder to nested calls.
+// WithContext makes r available to nested calls through [FromContext].
 func (r Recorder) WithContext(ctx context.Context) context.Context {
 	return context.WithValue(ctx, recordKey{}, r)
 }
@@ -35,12 +35,12 @@ func FromContext(ctx context.Context) Recorder {
 	return r
 }
 
-// Record publishes an existing observation without assigning another identity.
+// Record records a receipt that already has an ID.
 func (r Recorder) Record(receipt Receipt) error {
 	return r.record(func() Receipt { return receipt })
 }
 
-// RecordLocal records work known to consume no model tokens.
+// RecordLocal records work that used no model tokens.
 func (r Recorder) RecordLocal(source Source) error {
 	return r.record(func() Receipt {
 		return Receipt{ID: rand.Text(), Source: source, Counts: Counts{Input: Reported(0), Output: Reported(0)}}
@@ -58,7 +58,8 @@ func (r Recorder) record(build func() Receipt) error {
 	return r.accept(receipt)
 }
 
-// RecordChat preserves the observed generation even if the call also failed.
+// RecordChat records a finished chat call and returns callErr, joined with any
+// error of the recorder. A call that was not executed leaves no receipt.
 func (r Recorder) RecordChat(source Source, binding string, response *chat.Response, callErr error) error {
 	return r.call(response != nil, callErr, func() Receipt { return Chat(source, binding, response) })
 }

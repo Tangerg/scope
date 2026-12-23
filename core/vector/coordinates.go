@@ -14,8 +14,8 @@ import (
 
 var ErrInvalidCoordinates = errors.New("vector: invalid coordinates")
 
-// Coordinates contains measured, finite components. JSON null is unknown,
-// so decoding it must not invent a measured zero component.
+// Coordinates holds finite components. JSON null in place of a component is an
+// error, never a zero.
 type Coordinates[T float32 | float64] []T
 
 func (c Coordinates[T]) requireComponents() error {
@@ -37,8 +37,8 @@ func (c Coordinates[T]) Validate() error {
 	return nil
 }
 
-// ValidateDirection rejects a vector whose components are all zero. Cosine
-// compares directions, and a zero vector has none.
+// ValidateDirection rejects a vector of zeros, which has no direction for a
+// cosine to compare.
 func (c Coordinates[T]) ValidateDirection() error {
 	for _, value := range c {
 		if value != 0 {

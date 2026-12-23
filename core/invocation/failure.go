@@ -13,9 +13,9 @@ var ErrInvalidFailure = errors.New("invocation: invalid call failure")
 
 type FailureKind string
 
-// None classifies a nil error and is never the Kind of a Failure. Failed
-// establishes an unsuccessful invocation, not absence of side effects or token
-// use. Only NotExecuted proves no provider work ran in this invocation.
+// FailureNone classifies a nil error and is never the Kind of a [Failure].
+// FailureFailed proves that the call did not succeed, not that it had no effect
+// or used no tokens. FailureNotExecuted proves that the provider did no work.
 const (
 	FailureNone        FailureKind = ""
 	FailureUnknown     FailureKind = "unknown"
@@ -27,11 +27,9 @@ func (f FailureKind) Valid() bool {
 	return f == FailureUnknown || f == FailureFailed || f == FailureNotExecuted
 }
 
-// Failure owns evidence for the complete current Call or Stream invocation.
-// Cause remains inspectable through errors.Is and errors.As, but failures inside
-// it belong to nested invocations and cannot override Kind. A composition that
-// already executed work must establish its own boundary, including Unknown when
-// it cannot establish the complete outcome. No kind authorizes a retry.
+// Failure states the outcome of one complete call or stream. A Failure inside
+// Cause belongs to a nested call and does not change Kind, so a composition
+// that already did work returns its own Failure.
 type Failure struct {
 	Kind  FailureKind
 	Cause error
@@ -58,11 +56,9 @@ func (f *Failure) Validate() error {
 	return nil
 }
 
-// ClassifyFailure is the execution-evidence boundary; errors.Is and errors.As
-// inspect diagnostics, not the outcome of a composite invocation. Transparent
-// wrapping preserves one boundary. Joined independent boundaries require an
-// enclosing owner to classify the whole call, otherwise its outcome is unknown.
-// Nil has no failure; an ordinary or invalid error establishes only Unknown.
+// ClassifyFailure returns the Kind of the one [Failure] that err wraps. An
+// error without a valid Failure, or one that joins several errors, is
+// FailureUnknown.
 func ClassifyFailure(err error) FailureKind {
 	if err == nil {
 		return FailureNone
@@ -74,8 +70,7 @@ func ClassifyFailure(err error) FailureKind {
 	return failure.Kind
 }
 
-// Evidence describes the work a composition has observed before a failure.
-// The zero value leaves the nested call's classification intact.
+// Evidence is the work a composition observed before an error.
 type Evidence uint8
 
 const (
@@ -84,10 +79,9 @@ const (
 	OutputObserved
 )
 
-// Reconcile scopes a claim of non-execution to the complete invocation.
-// A prerequisite ran before a declined call, so the composition failed.
-// An output from the very call that claims not to have run leaves its
-// outcome unknown. In both cases the original failure remains inspectable.
+// Reconcile replaces a claim that nothing was executed when the evidence
+// contradicts it: with FailureFailed after a completed prerequisite, and with
+// FailureUnknown after an output of the same call. The result wraps err.
 func (e Evidence) Reconcile(err error) error {
 	if err == nil || e == NoEvidence || ClassifyFailure(err) != FailureNotExecuted {
 		return err

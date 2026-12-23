@@ -20,16 +20,13 @@ const (
 	promptMissingKeyBehavior = "missingkey=error"
 )
 
-// Template is an immutable, parsed prompt template safe for concurrent use.
-// Rendering fails on missing map keys instead of emitting placeholder text.
+// Template is a parsed [text/template] prompt, safe for concurrent use.
+// Rendering fails on a missing map key.
 type Template struct {
 	source   string
 	compiled *template.Template
 }
 
-// ParseTemplate compiles an immutable prompt template from a non-empty source.
-// It rejects a blank source and any parse error, and configures rendering to
-// fail on a missing map key rather than emit placeholder text.
 func ParseTemplate(source string) (*Template, error) {
 	if strings.TrimSpace(source) == "" {
 		return nil, fmt.Errorf("%w: source is empty", ErrInvalidTemplate)
@@ -59,9 +56,8 @@ func (t *Template) Render(data any) (string, error) {
 	return rendered.String(), nil
 }
 
-// Require checks that each named input is printed by a top-level {{.Field}}
-// action. This makes the field part of every successful render. Other actions
-// can use the full text/template language for optional material.
+// Require checks that a top-level {{.Name}} action prints each name, so that
+// every render contains it.
 func (t *Template) Require(names ...string) error {
 	if t == nil || t.compiled == nil {
 		return fmt.Errorf("%w: nil template", ErrInvalidTemplate)

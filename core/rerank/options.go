@@ -11,11 +11,9 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Options holds per-request reranking configuration. A positive TopK caps the
-// number of results, so a request with fewer documents returns every one. A
-// nil TopK inherits the configured default; without a default, every document
-// is returned. A pointer to zero explicitly requests every document.
-// Provider-specific controls remain in Extensions.
+// Options holds the overrides of one request. A zero field selects the
+// provider's default. A TopK of zero asks for every document, as does a nil
+// TopK without a default.
 type Options struct {
 	Model      string              `json:"model,omitzero"`
 	TopK       *int                `json:"top_k,omitzero"`
@@ -52,8 +50,8 @@ func (o Options) Validate() error {
 	return nil
 }
 
-// ResultLimit is the exact number of results a response ranking documentCount
-// documents holds under these options.
+// ResultLimit returns the exact number of results in a response that ranks
+// documentCount documents.
 func (o Options) ResultLimit(documentCount int) int {
 	if o.TopK == nil || *o.TopK == 0 {
 		return documentCount

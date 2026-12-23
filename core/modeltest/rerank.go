@@ -20,22 +20,18 @@ const integrationRerankTimeout = 30 * time.Second
 
 type RerankContract struct {
 	ModelID string
-	// Response must be valid for a three-document query capped at two results.
+	// Response is a provider response with two results for three documents.
 	Response string
 
 	ExpectedPath string
-	// LimitField is the wire member carrying the effective result limit, and
-	// ResultsField the response member listing {index, relevance_score} items.
+	// LimitField is the request member that holds the result limit.
+	// ResultsField is the response member that lists {index, relevance_score}
+	// objects.
 	LimitField, ResultsField string
 
-	// Build constructs the model against baseURL with defaults as its
-	// DefaultOptions.
 	Build func(t *testing.T, baseURL string, defaults rerank.Options) rerank.Model
 }
 
-// RunRerankContract checks the wire request and the effective result limit:
-// Core owns how a request limit, the default and the document count combine,
-// and how many results the response must then hold.
 func RunRerankContract(t *testing.T, contract RerankContract) {
 	t.Helper()
 	t.Run("Call_Mock", contract.runCall)
@@ -164,7 +160,6 @@ type IntegrationRerankProbe struct {
 	Build    func(t *testing.T, key string) rerank.Model
 }
 
-// Live results may change ordering; validation checks request-relative bounds.
 func RunIntegrationRerank(t *testing.T, probe IntegrationRerankProbe) {
 	t.Helper()
 	key := RequireKey(t, probe.Provider)

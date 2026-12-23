@@ -21,9 +21,9 @@ var (
 	ErrInvalidValue = errors.New("metadata: invalid JSON value")
 )
 
-// Map holds validated JSON entries. The zero value encodes as null and
-// accepts writes. Use [NewMap] for a present empty object. Assignment shares
-// the underlying map. Use [Map.Clone] before making independent changes.
+// Map holds JSON values by name. The zero value accepts writes and encodes as
+// null; [NewMap] returns a present empty object. Assignment shares the entries;
+// [Map.Clone] does not.
 type Map struct {
 	fields map[string]json.RawMessage
 }
@@ -48,13 +48,11 @@ func (m Map) Len() int               { return len(m.fields) }
 func (m Map) Keys() iter.Seq[string] { return maps.Keys(m.fields) }
 func (m Map) Has(key string) bool    { _, ok := m.fields[key]; return ok }
 
-// Raw returns independently owned JSON. A missing key returns nil, distinct
-// from a present JSON null.
+// Raw returns a copy of the encoded value, or nil when key is missing.
 func (m Map) Raw(key string) json.RawMessage { return bytes.Clone(m.fields[key]) }
 
-// RawValues returns independently owned json.RawMessage values in a JSON
-// object. This keeps exact numbers intact across SDKs that treat json.Number
-// as strings in open fields.
+// RawValues returns copies of the values as json.RawMessage, which keeps
+// numbers exact in an SDK that encodes json.Number as a string.
 func (m Map) RawValues() map[string]any {
 	if m.IsZero() {
 		return nil
@@ -76,8 +74,8 @@ func validateKey(key string) error {
 	return nil
 }
 
-// Set encodes value before publishing it. Raw JSON keeps its string escapes
-// and number spellings for consumers that render the original values.
+// Set stores the encoding of value. Raw JSON keeps its escapes and the spelling
+// of its numbers.
 func (m *Map) Set(key string, value any) error {
 	if m == nil {
 		return ErrNilMap
@@ -96,9 +94,9 @@ func (m *Map) Set(key string, value any) error {
 	return nil
 }
 
-// SetCoreFields adds the fields Core owns to an open native object. A field the
-// object already carries fails with [ErrCoreOwnedField] even when Core leaves
-// it unset: whoever set it bypassed the Core option that means the same thing.
+// SetCoreFields adds the fields Core owns to a native object. It returns
+// [ErrCoreOwnedField] when m already has one of them, even one Core leaves
+// unset.
 func (m *Map) SetCoreFields(fields ...CoreField) error {
 	if m == nil {
 		return ErrNilMap
@@ -121,8 +119,8 @@ func (m *Map) SetCoreFields(fields ...CoreField) error {
 
 func (m Map) Delete(key string) { delete(m.fields, key) }
 
-// Merge overwrites matching keys without sharing writable state. An empty
-// source leaves the receiver unchanged, including its presence.
+// Merge copies the entries of source over m. An empty source changes nothing,
+// not even whether m is null.
 func (m *Map) Merge(source Map) {
 	if source.Len() == 0 {
 		return
@@ -136,10 +134,9 @@ func (m *Map) Merge(source Map) {
 
 var projectionNumbers = jsonv2.WithUnmarshalers(jsoncodec.NumbersAs[json.Number]())
 
-// Decode gives user-defined unmarshalers a detached input buffer. They may
-// keep or modify those bytes without changing any published metadata.
-// Numbers decoded into any retain their spelling as [json.Number]. T may
-// declare only the members it needs; [Extensions.Decode] requires all of them.
+// Decode returns the value under key and whether it is present. Numbers decoded
+// into any become [json.Number]. Unlike [Extensions.Decode] it ignores members
+// that T does not declare.
 func (m Map) Decode[T any](key string) (T, bool, error) {
 	var zero T
 	if err := validateKey(key); err != nil {
@@ -156,8 +153,8 @@ func (m Map) Decode[T any](key string) (T, bool, error) {
 	return value, true, nil
 }
 
-// Value decodes one JSON tree with json.Number at every depth. Both a
-// missing field and JSON null return nil. Use Has to distinguish them.
+// Value decodes the value under key with json.Number at every depth. A missing
+// key and JSON null both return nil; Has tells them apart.
 func (m Map) Value(key string) (any, error) {
 	raw, ok := m.fields[key]
 	if !ok {
@@ -170,7 +167,7 @@ func (m Map) Value(key string) (any, error) {
 	return v, nil
 }
 
-// Values returns independent JSON trees, preserving exact number spellings.
+// Values decodes every entry like [Map.Value].
 func (m Map) Values() (map[string]any, error) {
 	if m.IsZero() {
 		return nil, nil
@@ -188,7 +185,7 @@ func (m Map) Values() (map[string]any, error) {
 
 func (m Map) Clone() Map { return Map{fields: maps.Clone(m.fields)} }
 
-// Equal compares presence and encoded entries. JSON null and {} are distinct.
+// Equal compares the encoded entries. Null differs from an empty object.
 func (m Map) Equal(other Map) bool {
 	return m.IsZero() == other.IsZero() && maps.EqualFunc(m.fields, other.fields, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
 }

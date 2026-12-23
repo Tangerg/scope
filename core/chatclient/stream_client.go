@@ -13,10 +13,9 @@ import (
 
 var ErrNilStreamer = errors.New("chatclient: nil streamer")
 
-// StreamClient owns a required streaming capability; compose middleware with
-// chat.WrapStream before NewStreamClient.
-// It is immutable; concurrent use requires a concurrency-safe Streamer. It does
-// not implement chat.Model or require an unused synchronous capability.
+// StreamClient streams from a chat model with a validated copy of every
+// request. It is as safe for concurrent use as the streamer. Compose middleware
+// with [chat.WrapStream] before NewStreamClient.
 type StreamClient struct {
 	streamer chat.Streamer
 }
@@ -28,8 +27,7 @@ func NewStreamClient(streamer chat.Streamer) (StreamClient, error) {
 	return StreamClient{streamer: streamer}, nil
 }
 
-// Stream snapshots the request at invocation. Provider work remains lazy until
-// iteration; stopping iteration synchronously releases the provider resources.
+// Stream copies request when it is called, not when the sequence is iterated.
 func (s StreamClient) Stream(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 	if lo.IsNil(s.streamer) {
 		return errorSequence(&invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: ErrInvalidClient})

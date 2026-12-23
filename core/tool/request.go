@@ -9,8 +9,7 @@ import (
 
 var ErrInvalidRequest = errors.New("tool: invalid request")
 
-// Request is an untrusted proposal. A provider correlation ID belongs to its
-// transport; execution requires admission by the exact frozen Contract.
+// Request is an untrusted proposal to call a tool.
 type Request struct {
 	Name      string
 	Arguments string
@@ -23,8 +22,8 @@ func (r Request) Validate() error {
 	return nil
 }
 
-// Input is the JSON document the arguments denote. Providers send blank
-// arguments for a call without parameters; blank denotes the empty object.
+// Input returns the arguments as a JSON document. Providers send blank
+// arguments for a call without parameters; they become the empty object.
 func (r Request) Input() string {
 	if strings.TrimSpace(r.Arguments) == "" {
 		return "{}"

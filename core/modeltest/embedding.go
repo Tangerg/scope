@@ -16,13 +16,13 @@ const integrationEmbeddingTimeout = 30 * time.Second
 
 type EmbeddingContract struct {
 	ModelID string
-	// Response must encode two embeddings matching ExpectedEmbeddings in order.
+	// Response is a provider response with the two ExpectedEmbeddings in order.
 	Response string
-	// InputField names the provider JSON field containing the ordered input texts.
+	// InputField is the JSON member of the request that holds the texts.
 	InputField string
 
 	ExpectedEmbeddings [][]float64
-	// An empty path skips the URL-path assertion.
+	// ExpectedPath is not checked when empty.
 	ExpectedPath string
 
 	Build func(t *testing.T, baseURL string) embedding.Model

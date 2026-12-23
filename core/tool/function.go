@@ -5,10 +5,9 @@ import (
 	"fmt"
 )
 
-// Func composes a Signature with a function of the call's arguments. A Tool
-// whose effect depends on the call itself, such as one deduplicating on its
-// IdempotencyKey or resuming a Continuation, implements Tool around a
-// Signature instead, because those facts belong to the Invocation.
+// Func is a [Tool] made of a [Signature] and a function of the arguments. A
+// tool that needs the IdempotencyKey or the Continuation of its call implements
+// Tool around a Signature instead.
 type Func[In, Out any] struct {
 	config    FuncConfig
 	signature Signature[In, Out]

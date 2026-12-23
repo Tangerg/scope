@@ -12,15 +12,13 @@ import (
 
 var ErrInvalidFailure = errors.New("tool: invalid failure")
 
-// FailureKind describes the current invocation, independently of its diagnostic
-// cause. Neither kind assigns retry or runtime control policy.
 type FailureKind string
 
 const (
-	// FailureKindFailed is a definite unsuccessful outcome. It does not assert
-	// that execution began and may describe acknowledged partial effects.
+	// FailureKindFailed means the call did not succeed. It may still have had
+	// effects.
 	FailureKindFailed FailureKind = "failed"
-	// FailureKindRejected means the invocation was refused permission to execute.
+	// FailureKindRejected means the call was not permitted to run.
 	FailureKindRejected FailureKind = "rejected"
 )
 
@@ -28,28 +26,22 @@ func (FailureKind) JSONSchemaEnum() []string {
 	return []string{string(FailureKindRejected), string(FailureKindFailed)}
 }
 
-// FailureConfig describes one unsuccessful invocation. NewFailure snapshots
-// Output and retains Cause only for explicit diagnostic inspection.
 type FailureConfig struct {
 	Kind   FailureKind
 	Output Output
 	Cause  error
 }
 
-// Failure owns one complete unsuccessful outcome of the current Tool invocation.
-// Output is explicitly public to the model. Cause is diagnostic only: it cannot
-// change Kind, substitute another invocation's output, or issue a control signal.
-// Ordinary errors, including CallError with execution evidence, do not establish
-// a definite outcome.
+// Failure is the definite unsuccessful outcome of a call. The model sees its
+// output. Its cause is for diagnostics, and neither errors.Is nor errors.As
+// finds it.
 type Failure struct {
 	kind   FailureKind
 	cause  error
 	output Output
 }
 
-// NewFailure snapshots public output. A reported outcome need not disclose
-// its private cause. Wrapping the returned Failure with %w preserves its
-// outcome. Use Cause for diagnostics when available.
+// NewFailure copies the output. A Failure wrapped with %w keeps its meaning.
 func NewFailure(config FailureConfig) (*Failure, error) {
 	if !slices.Contains(config.Kind.JSONSchemaEnum(), string(config.Kind)) {
 		return nil, fmt.Errorf("%w: kind %q", ErrInvalidFailure, config.Kind)
@@ -64,10 +56,8 @@ func NewFailure(config FailureConfig) (*Failure, error) {
 	return &Failure{kind: config.Kind, cause: config.Cause, output: output}, nil
 }
 
-// FailureFromCause reports cause as a definite outcome of kind whose
-// model-visible output is the cause's text. If the Failure cannot be built,
-// the result is cause joined with that error, which stays an ordinary,
-// uncertain error.
+// FailureFromCause returns a Failure whose output is the text of cause. When
+// that text is not a valid output, it returns an ordinary error instead.
 func FailureFromCause(kind FailureKind, cause error) error {
 	if lo.IsNil(cause) {
 		return fmt.Errorf("%w: cause must be non-nil", ErrInvalidFailure)
@@ -89,8 +79,7 @@ func (f *Failure) Error() string {
 	return f.cause.Error()
 }
 
-// Cause returns nil when no diagnostic was supplied. It does not participate
-// in errors.Is or errors.As. Transparent wrapping surrounds Failure.
+// Cause returns nil when the Failure has none.
 func (f *Failure) Cause() error {
 	if f == nil {
 		return nil
@@ -105,8 +94,6 @@ func (f *Failure) Kind() FailureKind {
 	return f.kind
 }
 
-// Validate rejects nil and zero values crossing a Tool boundary. NewFailure is
-// the only way to build any other value, and it admits the whole outcome.
 func (f *Failure) Validate() error {
 	if f == nil || f.kind == "" {
 		return ErrInvalidFailure
@@ -114,7 +101,7 @@ func (f *Failure) Validate() error {
 	return nil
 }
 
-// Output returns an independent copy of the complete failure output.
+// Output returns a copy.
 func (f *Failure) Output() Output {
 	if f == nil {
 		return Output{}
@@ -122,11 +109,9 @@ func (f *Failure) Output() Output {
 	return f.output.Clone()
 }
 
-// ClassifyFailure finds the complete outcome of the current invocation.
-// Transparent wrapping preserves one Failure, but joined independent errors
-// require their enclosing owner to establish an outcome. Diagnostic traversal
-// with errors.As cannot distinguish those invocation boundaries.
-// Nil, invalid, and ambiguous failures establish no definite outcome.
+// ClassifyFailure returns the Failure that err wraps. Unlike errors.As it does
+// not look inside an error that joins several others; only the code that joined
+// them knows their common outcome.
 func ClassifyFailure(err error) (*Failure, bool) {
 	failure, found := errscope.Find[*Failure](err)
 	if !found || failure.Validate() != nil {

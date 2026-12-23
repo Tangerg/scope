@@ -2,17 +2,9 @@ package transcription
 
 import "context"
 
-// Model is the complete provider-neutral transcription SPI. Implementations
-// validate requests before I/O, reject explicit options they cannot represent,
-// and return responses that pass Validate; provider defaults and identity
-// belong to provider construction.
-// Failures use [github.com/Tangerg/scope/core/invocation.ClassifyFailure] for
-// evidence about the complete call. A nested failure cannot prove that earlier
-// provider work did not run, and no failure kind authorizes retry.
+// Model transcribes audio. Implementations keep the model rules of
+// [github.com/Tangerg/scope/core].
 type Model interface {
-	// Call transcribes one validated media request without retaining or mutating
-	// it. The returned provider-neutral response belongs to the caller, and
-	// context cancellation remains identifiable through errors.Is.
 	Call(ctx context.Context, request *Request) (*Response, error)
 }
 

@@ -13,14 +13,14 @@ import (
 )
 
 type Output struct {
-	// Text may be empty for partial or silent segments. JSON must still include
-	// the string so missing output cannot be interpreted as silence.
+	// Text is empty for silence. JSON requires the member, so a missing one
+	// never reads as silence.
 	Text string `json:"text"`
 
 	Metadata metadata.Map `json:"metadata,omitzero"`
 }
 
-// NewOutput validates and snapshots one provider result before it enters a Response.
+// NewOutput copies its arguments.
 func NewOutput(text string, outputMetadata metadata.Map) (*Output, error) {
 	output := &Output{Text: text, Metadata: outputMetadata.Clone()}
 	if err := output.Validate(); err != nil {
@@ -100,9 +100,8 @@ func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// Response is one transcription call's output plus shared metadata. Output.Text
-// holds the merged transcript; detail Core does not model, such as word timing,
-// stays in Metadata.Extra.
+// Response is one transcript. Detail that Core does not model, such as word
+// timing, is in Metadata.Extra.
 type Response struct {
 	Output *Output `json:"output,omitzero"`
 

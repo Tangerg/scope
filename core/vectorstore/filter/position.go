@@ -2,8 +2,8 @@ package filter
 
 import "strconv"
 
-// Position identifies a source line and column. Parsed expressions carry
-// positions; programmatically constructed expressions use the zero value.
+// Position is a line and column of a parsed expression. It is zero in an
+// expression built with functions.
 type Position struct {
 	Line   int
 	Column int

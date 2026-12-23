@@ -11,13 +11,11 @@ var (
 	ErrInvalidResponse = errors.New("decision: invalid response")
 )
 
-// Model is the provider-neutral decision SPI. Implementations validate requests
-// before I/O, preserve context error identity, and return responses that pass
-// [Response.ValidateFor]. Invocation errors describe evidence for the whole call.
+// Model answers every question of a request. Implementations keep the model
+// rules of [github.com/Tangerg/scope/core].
 type Model interface {
-	// Call receives its own settings and a read-only input and rubric.
-	// The returned response belongs to the caller. A valid judgment may
-	// accompany a postprocessing error and retains its reported usage.
+	// Call may return a response together with an error, when a step after the
+	// completed judgment failed. The response still holds its usage.
 	Call(ctx context.Context, request Request) (*Response, error)
 }
 

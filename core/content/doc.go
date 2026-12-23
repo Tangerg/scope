@@ -1,2 +1,3 @@
-// Package content owns the ordered text, media, and citation values shared by chat and tool output.
+// Package content defines the text, media, and citation values that chat
+// messages and tool outputs share.
 package content

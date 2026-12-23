@@ -20,7 +20,7 @@ type Output struct {
 	Metadata metadata.Map `json:"metadata,omitzero"`
 }
 
-// NewOutput validates and snapshots one provider result before it enters a Response.
+// NewOutput copies its arguments.
 func NewOutput(embedding []float64, outputMetadata metadata.Map) (*Output, error) {
 	output := &Output{Embedding: slices.Clone(embedding), Metadata: outputMetadata.Clone()}
 	if err := output.Validate(); err != nil {
@@ -52,9 +52,6 @@ func (o *Output) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// Usage contains input tokens only; provider totals map to InputTokens.
-// JSON requires input_tokens even when zero; unreported usage belongs to a nil
-// ResponseMetadata.Usage.
 type Usage struct {
 	InputTokens int64 `json:"input_tokens" jsonschema:"minimum=0"`
 }
@@ -80,7 +77,7 @@ func (u *Usage) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 type ResponseMetadata struct {
 	Model string `json:"model"`
 
-	// Usage is nil when the provider did not report usage.
+	// Usage is nil when the provider reported none.
 	Usage *Usage `json:"usage,omitzero"`
 
 	CreatedAt time.Time `json:"created_at,omitzero"`
@@ -158,7 +155,8 @@ func (r *Response) Validate() error {
 	return nil
 }
 
-// ValidateFor checks input/output correspondence and any explicitly requested dimensions.
+// ValidateFor also checks that r has one output per text and the dimensions
+// that request asks for.
 func (r *Response) ValidateFor(request *Request) error {
 	if err := request.Validate(); err != nil {
 		return err
@@ -180,9 +178,9 @@ func (r *Response) ValidateFor(request *Request) error {
 	return nil
 }
 
-// PlaceOutput restores input order for indexed provider results. outputs must be sized
-// to the input count. Out-of-range and duplicate indices are rejected; unfilled
-// positions fail when the Response is built.
+// PlaceOutput stores an embedding that the provider tagged with the index of
+// its input. outputs has one element per input. An index out of range or used
+// twice is an error; [NewResponse] rejects an element that stays nil.
 func PlaceOutput(outputs []*Output, index int, embedding []float64, outputMetadata metadata.Map) error {
 	if index < 0 || index >= len(outputs) {
 		return fmt.Errorf("%w: output index %d is out of range for %d inputs",

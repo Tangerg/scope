@@ -11,19 +11,16 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// ToolCall is one complete, untrusted model proposal to invoke a named tool.
-// Arguments retains the provider's JSON text so malformed final model output
-// remains serializable. A runtime must promote the proposal through the bound
-// Tool schema before exposing it to capabilities or execution.
+// ToolCall is a model's proposal to invoke a tool. Arguments is the text the
+// model produced, which may not be valid JSON; [tool.Contract.Prepare] checks
+// it.
 type ToolCall struct {
 	ID        string `json:"id" jsonschema:"minLength=1"`
 	Name      string `json:"name" jsonschema:"minLength=1"`
 	Arguments string `json:"arguments,omitempty"`
 }
 
-// ToolCallDelta is one streaming fragment of a ToolCall. It cannot appear in a
-// Request; ResponseAccumulator is the only boundary that promotes fragments to
-// a complete ToolCall.
+// ToolCallDelta is one streamed fragment of a [ToolCall].
 type ToolCallDelta ToolCall
 
 func (t ToolCallDelta) Validate() error {
@@ -47,10 +44,9 @@ func (t ToolCall) Validate() error {
 	return nil
 }
 
-// ToolResult answers one ToolCall. IsError is the only representation of an
-// unsuccessful result: producers write the explanation into Output, and a
-// protocol without an error flag renders the flag through MarkedOutput.
-// JSON requires an explicit output, including {} for a result with no content.
+// ToolResult answers one [ToolCall]. IsError marks an unsuccessful result,
+// which Output explains. JSON requires an output, {} for a result without
+// content.
 type ToolResult struct {
 	ID        string               `json:"id" jsonschema:"minLength=1"`
 	Name      string               `json:"name" jsonschema:"minLength=1"`
@@ -70,10 +66,8 @@ func (t ToolResult) Clone() ToolResult {
 
 const toolErrorMarker = "error: "
 
-// MarkedOutput is the Output a protocol without a tool-error flag sends: an
-// error result leads with a text marker so the model can still tell it from a
-// successful one. Structured details become text because they would otherwise
-// follow the marker as an ignored fallback.
+// MarkedOutput is the Output to send over a protocol that cannot flag an error.
+// An error result starts with a text marker and renders its Details as text.
 func (t ToolResult) MarkedOutput() toolcontract.Output {
 	output := t.Output.Clone()
 	if !t.IsError {

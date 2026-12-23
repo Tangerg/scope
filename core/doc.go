@@ -1,42 +1,38 @@
-// Package core is the module overview for the Scope narrow waist. It declares
-// no API of its own.
+// Package core documents the rules that the protocol packages below it share.
 //
-// Core owns the serializable, provider-neutral protocols that every provider
-// implements and every capability module consumes. It owns no provider SDK,
-// network backend, tokenizer vocabulary, agent control flow, or telemetry.
-// Schema derivation belongs to the jsonschema module and HTTP policy to
-// httpguard below Core; retries, approvals, planning, and durable execution
-// belong to Agent or the Host.
+// # Models
 //
-// # Modality protocols
+// A modality package, such as [github.com/Tangerg/scope/core/chat], defines a
+// request, a response, and the Model that exchanges them. Every Model keeps
+// these rules:
 //
-// Each modality package owns one request and response protocol and a minimal
-// [github.com/Tangerg/scope/core/chat.Model]-shaped interface that carries it.
-// A Model has only Call; a provider that can stream implements the separate
-// Streamer, whose iter.Seq2 ends on early stop, cancellation, or the first
-// error. Every modality exports ErrInvalidOptions, ErrInvalidRequest, and
-// ErrInvalidResponse; classify them with errors.Is, never by message text.
+//   - It rejects an invalid request, or an option it cannot express, before any
+//     provider I/O.
+//   - It neither retains nor changes the request, and the response belongs to
+//     the caller.
+//   - errors.Is still finds a canceled or expired context in its error, and
+//     [github.com/Tangerg/scope/core/invocation.ClassifyFailure] states what
+//     the error proves about the call.
+//   - Its defaults are fixed at construction, which rejects a default that no
+//     request could send. A default model is required only where the model
+//     selects the wire format.
 //
-// Requests carry per-call overrides only: provider defaults and identity are
-// fixed when an implementation is constructed, and provider-only options go in
-// JSON-safe Options.Extensions rather than an arbitrary parameter bag.
-// Construction admits defaults by the rules of a call, so a default no request
-// could send fails there. It requires a default model only when the model
-// selects the wire contract; otherwise a request may supply it.
+// A provider that streams also implements the package's Streamer. The sequence
+// starts provider work when it is iterated, yields at most one error, as its
+// last item, and has released the provider's resources when a loop breaks off.
+//
+// Every modality package classifies its errors as ErrInvalidOptions,
+// ErrInvalidRequest, or ErrInvalidResponse.
 //
 // # Serialization
 //
-// Protocol values use [encoding/json/v2] for validation and serialization. The
-// caller controls layout and escaping. Protocols own nested values, preserving
-// exact numbers and required zeroes even under caller options and callbacks.
-// They reject unknown JSON members and anything that cannot cross JSON
-// losslessly, and never hold a closure, reader, logger, or client.
+// Protocol values encode and decode through [encoding/json/v2]. Whatever
+// options the caller passes, decoding rejects unknown members and keeps numbers
+// exact, and encoding keeps a zero that carries meaning, such as a rerank TopK
+// of zero. An omitted options member and an empty options object both select
+// the defaults; null is invalid.
 //
-// An omitted options member and an empty options object both select defaults.
-// A null options object is invalid. An explicit zero override such as a rerank
-// TopK of zero retains its presence.
-//
-// [encoding/json/v2.UnmarshalDecode] consumes one value at a time. To replace
-// state from a whole document, unmarshal into a fresh value and publish it only
-// after [encoding/json/v2.Unmarshal] has also checked for trailing input.
+// [encoding/json/v2.Unmarshal] reports trailing input only after it has changed
+// its target, so decode a whole document into a fresh value before replacing
+// existing state.
 package core

@@ -11,7 +11,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Question has a unique name and exactly one question variant.
+// Question sets exactly one of Predicate, Choice, and Score. Its name is unique
+// in the request.
 type Question struct {
 	Name         string             `json:"name"`
 	Instructions string             `json:"instructions,omitzero"`
@@ -20,19 +21,19 @@ type Question struct {
 	Score        *ScoreQuestion     `json:"score,omitzero"`
 }
 
-// PredicateQuestion can describe either outcome alongside the instructions.
+// PredicateQuestion optionally describes what each outcome means.
 type PredicateQuestion struct {
 	Yes string `json:"yes,omitzero"`
 	No  string `json:"no,omitzero"`
 }
 
 type ChoiceQuestion struct {
-	// Options maps each distinct label to its optional description.
+	// Options maps each label to its description, which may be empty.
 	Options map[string]string `json:"options"`
 }
 
 type ScoreQuestion struct {
-	// Levels holds rubric descriptions from the lowest level (index zero) up.
+	// Levels describes the rubric from the lowest level, index zero, upward.
 	Levels []string `json:"levels"`
 }
 

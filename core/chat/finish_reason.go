@@ -2,26 +2,25 @@ package chat
 
 import "slices"
 
-// FinishReason explains why generation stopped. Complete outputs require a
-// non-empty value; ResponseDelta uses the empty value before termination.
+// FinishReason explains why generation stopped. Every [Response] has one. A
+// [ResponseDelta] has one only when it ends the generation.
 type FinishReason string
 
-// Adapters classify the outcome using these reasons and preserve the
-// provider's own reason in ResponseMetadata.NativeFinishReason.
 const (
-	// FinishReasonStop means the model reached a natural stop condition,
-	// including one of the caller's stop sequences. The output is complete.
+	// FinishReasonStop means the model stopped by itself or at one of the
+	// caller's stop sequences. The output is complete.
 	FinishReasonStop FinishReason = "stop"
-	// FinishReasonLength means incomplete output that the caller may continue,
-	// including token limits and provider pauses requiring another request.
+	// FinishReasonLength means the output is incomplete and the caller may
+	// continue it: a token limit was reached, or the provider paused the
+	// generation.
 	FinishReasonLength    FinishReason = "length"
 	FinishReasonToolCalls FinishReason = "tool_calls"
-	// FinishReasonContentFilter means provider policy withheld or cut short
-	// generated content; FinishReasonRefusal means the model declined the request.
+	// FinishReasonContentFilter means provider policy withheld or cut short the
+	// output. A model that declines by itself reports FinishReasonRefusal.
 	FinishReasonContentFilter FinishReason = "content_filter"
 	FinishReasonRefusal       FinishReason = "refusal"
-	// FinishReasonOther is a terminal outcome without a portable match, such as
-	// a malformed tool call. It must not hide truncation or policy stops.
+	// FinishReasonOther is an outcome without a portable match, such as a
+	// malformed tool call. It never stands for truncation or a policy stop.
 	FinishReasonOther FinishReason = "other"
 )
 

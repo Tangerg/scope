@@ -27,8 +27,8 @@ const (
 	maximumTopP        = 1.0
 )
 
-// Options contains per-request overrides; zero values use provider defaults.
-// Adapters must report unsupported populated fields, never drop them.
+// Options holds the overrides of one request. A zero field selects the
+// provider's default.
 type Options struct {
 	Model            string              `json:"model,omitempty"`
 	OutputFormat     *OutputFormat       `json:"output_format,omitzero"`

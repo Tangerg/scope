@@ -2,10 +2,8 @@ package tool
 
 import "fmt"
 
-// AuthorizationError means the policy could not establish a decision for the
-// current invocation. The Tool was not executed. Its internal cause is not the
-// Tool's outcome, public output, input request, or execution cancellation.
-// Guard separately preserves cancellation of the execution context.
+// AuthorizationError reports that a policy reached no decision, so the tool did
+// not run.
 type AuthorizationError struct {
 	name  string
 	cause error
@@ -18,8 +16,8 @@ func (a *AuthorizationError) Error() string {
 	return fmt.Sprintf("tool: authorization for %q failed", a.name)
 }
 
-// Cause retains the policy diagnostic without exposing it through Error,
-// errors.Is, or errors.As. Callers must explicitly choose to inspect it.
+// Cause returns the policy's error, which neither Error nor errors.Is nor
+// errors.As reveals.
 func (a *AuthorizationError) Cause() error {
 	if a == nil {
 		return nil

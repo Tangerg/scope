@@ -11,21 +11,19 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// ErrCoreOwnedField marks an open native object that sets a field Core already
-// owns, such as the model or the input. An open object forwards members its
-// provider binding does not declare, so the binding refuses these explicitly;
-// a closed extension type simply has no such member.
+// ErrCoreOwnedField reports an open native object that sets a field Core owns,
+// such as the model or the input.
 var ErrCoreOwnedField = errors.New("metadata: extension field is owned by Core")
 
-// CoreField is a member of an open native object that Core supplies. A zero
-// Value is an option the caller left unset; a pointer to zero is a set one.
+// CoreField is a member of a native object that Core supplies. A zero Value is
+// an unset option; a pointer to zero is a set one.
 type CoreField struct {
 	Name  string
 	Value any
 }
 
-// Extensions holds namespaced settings. With no keys there is no override,
-// so null and an empty object both decode to the zero value.
+// Extensions holds settings under namespace/name keys, where the namespace is a
+// provider's identity. Null and an empty object both decode to the zero value.
 type Extensions struct {
 	values Map
 }
@@ -40,9 +38,9 @@ func (e *Extensions) Set(key string, value any) error {
 	return e.values.Set(key, value)
 }
 
-// Decode admits the extension under key. T declares what a provider accepts:
-// a member T does not declare is an error rather than a setting that silently
-// does nothing, and so is null. An open T such as a map accepts any member.
+// Decode returns the extension under key and whether it is present. Null, and a
+// member that T does not declare, are errors. An open T such as a map accepts
+// any member.
 func (e Extensions) Decode[T any](key string) (T, bool, error) {
 	var zero T
 	if err := validateExtensionKey(key); err != nil {
@@ -62,8 +60,7 @@ func (e Extensions) Decode[T any](key string) (T, bool, error) {
 	return value, true, nil
 }
 
-// Merge copies source over e. Set and UnmarshalJSONFrom are the only writers of an
-// Extensions value and each admits what it writes, so neither side is checked again.
+// Merge copies the entries of source over e.
 func (e *Extensions) Merge(source Extensions) {
 	e.values.Merge(source.values)
 }
@@ -99,9 +96,8 @@ func (e *Extensions) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// ValidateExtensionNamespace admits the namespace half of an extension key.
-// A binding applies it to its provider identity at construction, so a provider
-// it accepts can always name its extension keys.
+// ValidateExtensionNamespace checks a provider's identity, so that the provider
+// can always name its extension keys.
 func ValidateExtensionNamespace(namespace string) error {
 	if !validExtensionSegment(namespace) {
 		return fmt.Errorf("metadata: extension namespace %q must be non-empty letters, digits, '.', '_' or '-'", namespace)

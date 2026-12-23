@@ -19,8 +19,7 @@ const (
 	LiteralNull   LiteralKind = "null"
 )
 
-// Literal is an immutable scalar constant. Text is the canonical semantic
-// representation; typed methods reject mismatched kinds.
+// Literal is an immutable scalar constant. Text returns its canonical form.
 type Literal struct {
 	kind    LiteralKind
 	text    string
@@ -79,10 +78,9 @@ func (l Literal) AsBool() (bool, error) {
 	return l.text == "true", nil
 }
 
-// NumberText renders a plain decimal numeral for provider grammars that do not
-// accept exponent notation. Integral literals keep their exact digits; decimal
-// and exponent literals preserve the float64 selected during construction.
-// Text returns the canonical form, which may use an exponent.
+// NumberText returns a number without an exponent, for grammars that accept
+// none. An integer keeps its exact digits; any other number keeps the float64
+// it was built from.
 func (l Literal) NumberText() (string, error) {
 	if !l.IsNumber() {
 		return "", fmt.Errorf("filter: expected number, got %s", l.kind)
@@ -105,7 +103,7 @@ func (l Literal) IsInteger() (bool, error) {
 	return number.IsInt(), nil
 }
 
-// AsInt64 converts an integral number literal without rounding.
+// AsInt64 fails for a number that is not an integer.
 func (l Literal) AsInt64() (int64, error) {
 	if l.IsNumber() && l.numberForm() != decimalNumber {
 		return strconv.ParseInt(l.text, 10, 64)
@@ -124,8 +122,7 @@ func (l Literal) AsInt64() (int64, error) {
 	return integer.Int64(), nil
 }
 
-// AsInt converts an integral number literal without rounding and rejects values
-// outside the platform int range.
+// AsInt fails for a number that is not an integer or does not fit in an int.
 func (l Literal) AsInt() (int, error) {
 	value, err := l.AsInt64()
 	if err != nil {
@@ -138,8 +135,7 @@ func (l Literal) AsInt() (int, error) {
 	return converted, nil
 }
 
-// AsFloat64 preserves the float64 already selected for decimal and exponent
-// literals. Integer literals must be exactly representable in a double.
+// AsFloat64 fails for an integer that a float64 cannot represent exactly.
 func (l Literal) AsFloat64() (float64, error) {
 	if !l.IsNumber() {
 		return 0, fmt.Errorf("filter: expected number, got %s", l.kind)
@@ -158,8 +154,8 @@ func (l Literal) AsFloat64() (float64, error) {
 	return value, nil
 }
 
-// AsFloat32 converts a number for provider APIs that accept a float. It rejects
-// overflow and integral values that would be rounded.
+// AsFloat32 fails for a number that overflows a float32 and for an integer that
+// one cannot represent exactly.
 func (l Literal) AsFloat32() (float32, error) {
 	value, err := l.AsFloat64()
 	if err != nil {
@@ -194,8 +190,8 @@ func (l Literal) pathSegment() (PathSegment, error) {
 	}
 }
 
-// Value decodes the literal into a Go scalar. Decimal and exponent literals
-// use the float64 representation selected during literal construction.
+// Value returns a string, a bool, an int64, a uint64, or a float64. It fails
+// for NULL.
 func (l Literal) Value() (any, error) {
 	if err := l.validate(); err != nil {
 		return nil, err

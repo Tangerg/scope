@@ -8,12 +8,10 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// Match reports whether a document's metadata facts satisfy a predicate.
-// An absent predicate admits every document; whether a filter is required is
-// the caller's own rule.
-// Numbers are compared exactly without conversion through float64. Invalid
-// predicates, undecodable facts and type mismatches return errors rather than
-// silently omitting matching documents.
+// Match reports whether a document's metadata satisfies expr. A zero predicate
+// matches every document. A path that selects nothing selects null, which
+// satisfies only != and IS NULL. Numbers are compared exactly. LIKE on a value
+// that is not a string and an ordering on one that is not a number are errors.
 func Match(expr Predicate, facts metadata.Map) (bool, error) {
 	if expr.IsZero() {
 		return true, nil

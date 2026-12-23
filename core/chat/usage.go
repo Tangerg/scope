@@ -12,11 +12,11 @@ import (
 
 var ErrInvalidUsage = errors.New("chat: invalid usage")
 
-// Usage records provider-neutral token counts. Breakdown pointers distinguish
-// an explicitly reported zero from an unsupported dimension.
+// Usage holds the token counts of one response. A nil breakdown was not
+// reported; a zero one was.
 type Usage struct {
-	// InputTokens is the total processed input count. Provider cache-read and
-	// cache-write counts, when reported, are disjoint partitions within this total.
+	// InputTokens includes the tokens read from and written to a provider's
+	// cache, which the breakdowns count separately.
 	InputTokens           int64  `json:"input_tokens,omitzero" jsonschema:"minimum=0"`
 	OutputTokens          int64  `json:"output_tokens,omitzero" jsonschema:"minimum=0"`
 	ReasoningTokens       *int64 `json:"reasoning_tokens,omitzero" jsonschema:"minimum=0"`
@@ -24,8 +24,7 @@ type Usage struct {
 	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitzero" jsonschema:"minimum=0"`
 }
 
-// TotalTokens returns the provider-reported input and output totals without
-// double-counting their optional breakdowns.
+// TotalTokens adds InputTokens and OutputTokens, which include the breakdowns.
 func (u Usage) TotalTokens() int64 {
 	return u.InputTokens + u.OutputTokens
 }
@@ -49,8 +48,6 @@ func (u Usage) Validate() error {
 	return nil
 }
 
-// Clone detaches the optional breakdown pointers so mutating the source cannot
-// change a captured copy.
 func (u Usage) Clone() Usage {
 	clone := u
 	clone.ReasoningTokens = ptr.Clone(u.ReasoningTokens)

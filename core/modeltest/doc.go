@@ -1,5 +1,4 @@
-// Package modeltest provides fixtures and contract tests for Core protocol types and models.
-// Provider tests run real SDK transports against local servers to check request
-// immutability, ordered results, stream errors, cancellation, and teardown.
-// Production code must not import this package.
+// Package modeltest provides fixtures and contract tests for implementations of
+// the core protocols. The contracts run a provider's real client against a
+// local server. Production code must not import this package.
 package modeltest

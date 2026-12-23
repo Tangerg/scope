@@ -9,19 +9,15 @@ import (
 	"github.com/samber/lo"
 )
 
-// CallMiddleware may reject or synchronously forward an invocation once.
-// A substitution attempt consumes the forward. Middleware must preserve
-// invocation identity and cannot manufacture a continuation. A
-// middleware that adds business effects needs a new Tool contract; transparent
-// composition cannot inherit replay guarantees for additional external work.
-// Wrap invokes the factory for each call, so it must be concurrency-safe and
-// leave the lifetime of shared resources with its constructor or host.
+// CallMiddleware may refuse a call, or forward it unchanged once, before it
+// returns. It runs for every call and must be safe for concurrent use. The
+// decorated tool keeps its Effect, so a middleware must not add external
+// effects.
 type CallMiddleware func(next Caller) Caller
 
-// Wrap decorates the calls of t. The first middleware is outermost and nil
-// entries are skipped, as in chat.Wrap. The result unwraps to t, so every
-// declaration t makes stays discoverable through As; with no middleware, or a
-// nil t, Wrap returns t itself.
+// Wrap decorates the calls of t. The first middleware is the outermost, and nil
+// entries are skipped. The result unwraps to t, so [As] still finds what t
+// declares. Without middlewares Wrap returns t itself.
 func Wrap(t Tool, middlewares ...CallMiddleware) Tool {
 	middlewares = slices.DeleteFunc(slices.Clone(middlewares), func(middleware CallMiddleware) bool { return middleware == nil })
 	if len(middlewares) == 0 || lo.IsNil(t) {

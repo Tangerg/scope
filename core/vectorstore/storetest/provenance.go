@@ -12,10 +12,9 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// ProvenanceConformance checks that typed source identity and locations survive
-// a storage round trip without becoming searchable business fields. roundTrip
-// writes the supplied document to an isolated store and queries it with the given
-// predicate, using either native selection or an explicit budgeted scan.
+// ProvenanceConformance checks that provenance survives storage and does not
+// become filterable metadata. roundTrip writes the document to an isolated
+// store and returns what the predicate selects.
 func ProvenanceConformance(t *testing.T, roundTrip func(*testing.T, *document.Document, filter.Predicate) (*vectorstore.SearchResponse, error)) {
 	t.Helper()
 	origin := document.NewProvenance("private://guide?lang=中文", []byte("original source bytes"))

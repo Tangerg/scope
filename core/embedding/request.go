@@ -13,10 +13,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Options holds per-request configuration for an embedding call. Pointer
-// fields use nil to preserve the distinction between an override and a provider
-// default. [Request.Resolve] snapshots mutable values and overlays only fields explicitly
-// supplied by the request.
+// Options holds the overrides of one request. A zero field selects the
+// provider's default.
 type Options struct {
 	Model string `json:"model,omitzero"`
 
@@ -74,7 +72,7 @@ type Request struct {
 	Options Options `json:"options,omitzero"`
 }
 
-// NewRequest snapshots the caller's input texts.
+// NewRequest copies texts.
 func NewRequest(texts []string) (*Request, error) {
 	r := &Request{Texts: slices.Clone(texts)}
 	if err := r.Validate(); err != nil {
@@ -83,7 +81,6 @@ func NewRequest(texts []string) (*Request, error) {
 	return r, nil
 }
 
-// Clone keeps the submitted request independent of the model's working copy.
 func (r *Request) Clone() *Request {
 	if r == nil {
 		return nil
@@ -112,9 +109,8 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-// Resolve admits r and returns the request a model serves: r with its options
-// laid over defaults. A provider maps the result without validating it again.
-// The result shares r's input and owns its options; r is unchanged.
+// Resolve validates r and lays its options over defaults. The result shares r's
+// input and owns its options.
 func (r *Request) Resolve(defaults Options) (*Request, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err

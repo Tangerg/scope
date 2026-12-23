@@ -20,9 +20,8 @@ type Config struct {
 	Options embedding.Options
 }
 
-// Client validates both model boundaries, preserves input order, and returns
-// independently owned vectors. It is immutable; concurrent use requires a
-// concurrency-safe Model. Provider metadata remains available through the model.
+// Client embeds texts and returns bare vectors in input order. It is as safe
+// for concurrent use as the model.
 type Client struct {
 	model   embedding.Model
 	options embedding.Options

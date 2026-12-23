@@ -14,17 +14,14 @@ import (
 
 var ErrInvalidOutput = errors.New("tool: invalid output")
 
-// Output is the provider-neutral value produced by a Tool. Content is the
-// model-visible ordered text/media representation. Details is optional JSON
-// for structured consumers; providers use its encoded JSON as the model-visible
-// fallback only when Content is empty.
+// Output is what a tool returns. A model reads Content, or the JSON of Details
+// when Content is empty.
 type Output struct {
 	Content []corecontent.Block `json:"content,omitempty"`
 	Details json.RawMessage     `json:"details,omitzero"`
 }
 
-// NewTextOutput returns a text output. Empty text is represented by the
-// valid zero Output rather than an invalid empty text Part.
+// NewTextOutput returns the zero Output for an empty text.
 func NewTextOutput(text string) Output {
 	if text == "" {
 		return Output{}
@@ -32,8 +29,7 @@ func NewTextOutput(text string) Output {
 	return Output{Content: []corecontent.Block{{Kind: corecontent.Text, Text: text}}}
 }
 
-// NewJSONOutput returns a structured output whose exact JSON encoding is
-// preserved. The value must be one complete RFC 7493 JSON document.
+// NewJSONOutput keeps the encoding of value, one RFC 7493 document, unchanged.
 func NewJSONOutput(value json.RawMessage) (Output, error) {
 	if len(value) == 0 {
 		return Output{}, fmt.Errorf("%w: details must not be empty", ErrInvalidOutput)
@@ -80,10 +76,8 @@ func (o Output) Validate() error {
 	return nil
 }
 
-// Text returns the lossless text projection used by providers whose tool
-// result protocol accepts only strings. It reports false when Content contains
-// media so adapters cannot silently discard it. Details is encoded only when
-// Content is empty.
+// Text returns the output for a protocol that accepts only strings. It reports
+// false when Content holds media.
 func (o Output) Text() (string, bool) {
 	if len(o.Content) == 0 {
 		return string(o.Details), true

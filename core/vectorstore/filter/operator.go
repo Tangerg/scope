@@ -7,7 +7,6 @@ import (
 
 type Operator string
 
-// Operators form a closed vocabulary. Provider translations must agree with Match.
 const (
 	OpEqual        Operator = "=="
 	OpNotEqual     Operator = "!="
@@ -21,8 +20,8 @@ const (
 	OpIn           Operator = "in"
 	OpHas          Operator = "has"
 
-	// OpLike matches the whole string, case-sensitively: % matches any run and
-	// _ matches exactly one character.
+	// OpLike matches the whole string and is case-sensitive. The pattern %
+	// stands for any run of characters, and _ for exactly one.
 	OpLike Operator = "like"
 
 	OpIs Operator = "is"
@@ -74,7 +73,7 @@ func (o Operator) IsBinaryOperator() bool {
 
 func (o Operator) IsUnaryOperator() bool { return o == OpNot }
 
-// LogicalString returns the canonical uppercase form of a logical operator.
+// LogicalString returns a logical operator in upper case.
 func (o Operator) LogicalString() (string, error) {
 	if !o.IsLogicalOperator() {
 		return "", fmt.Errorf("filter: format logical operator: expected logical operator, got %s", o.Name())

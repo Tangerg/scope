@@ -13,14 +13,13 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Options holds provider-neutral transcription configuration. Provider-specific
-// controls belong in Extensions. [Request.Resolve] overlays only explicitly supplied
-// values and snapshots extension data, leaving both inputs unchanged.
+// Options holds the overrides of one request. A zero field selects the
+// provider's default.
 type Options struct {
 	Model string `json:"model,omitzero"`
 
-	// Language is an ISO-639-1 language code (e.g. "en", "zh") hinting
-	// the spoken language. Empty leaves detection to the provider.
+	// Language is the ISO 639-1 code of the spoken language, such as "en".
+	// Empty lets the provider detect it.
 	Language string `json:"language,omitzero"`
 
 	Extensions metadata.Extensions `json:"extensions,omitzero"`
@@ -101,9 +100,8 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-// Resolve admits r and returns the request a model serves: r with its options
-// laid over defaults. A provider maps the result without validating it again.
-// The result shares r's input and owns its options; r is unchanged.
+// Resolve validates r and lays its options over defaults. The result shares r's
+// input and owns its options.
 func (r *Request) Resolve(defaults Options) (*Request, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err

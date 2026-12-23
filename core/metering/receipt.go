@@ -1,5 +1,5 @@
-// Package metering carries evidence for auxiliary calls across one execution
-// boundary. A missing token count is distinct from a reported zero.
+// Package metering collects the token usage of model calls that run inside
+// another operation, such as a tool that asks a model.
 package metering
 
 import (
@@ -39,9 +39,8 @@ const (
 	generationNamespace = ""
 )
 
-// Receipt identifies one underlying call. Reusing the same provider-assigned
-// identity lets multiple projections refer to a single chargeable invocation.
-// All fields are values, so repeated observations can be compared directly.
+// Receipt is the usage of one model call. Receipts with the same ID describe
+// the same call, which is charged once.
 type Receipt struct {
 	ID     string `json:"id"`
 	Source Source `json:"source"`
@@ -98,16 +97,16 @@ func chatReceipt(source Source, response *chat.Response) (Receipt, string) {
 	return r, meta.ID
 }
 
-// Chat derives a receipt from a completed or partially observed model call.
-// Use a namespace identifying the provider binding when it supplies IDs.
+// Chat derives the receipt of a chat call. binding identifies the configured
+// provider, within which response IDs are unique.
 func Chat(source Source, binding string, response *chat.Response) Receipt {
 	r, id := chatReceipt(source, response)
 	r.ID = providerIdentity(binding, id)
 	return r
 }
 
-// GenerationReceipt uses the logical call identity across investigation and
-// recovery, even when no provider response or usage was returned.
+// GenerationReceipt identifies the receipt by the caller's own name for the
+// call, which exists even when the provider returned no response.
 func GenerationReceipt(call string, response *chat.Response) Receipt {
 	r, _ := chatReceipt(Generation, response)
 	if call != "" {
@@ -116,7 +115,6 @@ func GenerationReceipt(call string, response *chat.Response) Receipt {
 	return r
 }
 
-// DecisionCall preserves either reported dimension even if the other is missing.
 func DecisionCall(binding string, response *coredecision.Response) Receipt {
 	r := Receipt{Source: Decision}
 	var id string

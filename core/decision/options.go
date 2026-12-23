@@ -10,7 +10,6 @@ import (
 )
 
 type Options struct {
-	// Model overrides the provider's configured default when supplied.
 	Model string `json:"model,omitzero"`
 }
 

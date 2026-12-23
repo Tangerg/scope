@@ -16,21 +16,20 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// SpaceID identifies the Host's immutable pairing of document and query
-// encoders (including preprocessing and model revisions). Coordinates do not
-// reveal this identity, and equal dimensions do not establish compatibility.
+// SpaceID names the pair of encoders, with their preprocessing and model
+// revisions, that produced the vectors of documents and queries. Equal widths
+// do not make two spaces compatible.
 type SpaceID string
 
-// SpaceStorageKeyPrefix reserves a namespace so adapters can detect every
-// declared binding, including a second constraint for a conflicting space.
+// SpaceStorageKeyPrefix starts every StorageKey, so that a store recognizes the
+// marker of any space in a native schema.
 const SpaceStorageKeyPrefix = "sv_"
 
 var ErrIncompatibleSpace = errors.New("vectorstore: incompatible vector space")
 var ErrUnsupportedFilter = errors.New("vectorstore: metadata predicate cannot be executed natively")
 
-// StorageKey is a compact SQL-identifier-safe projection for physical schemas
-// with length or character restrictions. Its input is the declared Host binding,
-// not the model name, embedding coordinates, or executable code.
+// StorageKey returns a digest of s that is a valid SQL identifier, for a native
+// schema that restricts names.
 func (s SpaceID) StorageKey() string {
 	digest := sha256.Sum256([]byte(s))
 	return SpaceStorageKeyPrefix + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(digest[:]))
@@ -43,7 +42,6 @@ func (s SpaceID) Validate() error {
 	return nil
 }
 
-// Require rejects requests for a different physical index binding.
 func (s SpaceID) Require(expected SpaceID) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -54,9 +52,7 @@ func (s SpaceID) Require(expected SpaceID) error {
 	return nil
 }
 
-// RequireWidth rejects request coordinates whose width differs from the width
-// of the vectors a store holds: they cannot come from the space the store is
-// bound to, although equal widths alone never establish that they do.
+// RequireWidth rejects coordinates whose width differs from that of the store.
 func RequireWidth[T float32 | float64](values vector.Coordinates[T], width int) error {
 	if len(values) != width {
 		return fmt.Errorf("%w: %d coordinates for native width %d", ErrIncompatibleSpace, len(values), width)
@@ -64,8 +60,8 @@ func RequireWidth[T float32 | float64](values vector.Coordinates[T], width int) 
 	return nil
 }
 
-// RequireDirection rejects a request vector whose components are all zero. A
-// cosine index compares directions, and a zero vector has none.
+// RequireDirection rejects a vector of zeros, which a cosine index cannot
+// compare.
 func RequireDirection[T float32 | float64](values vector.Coordinates[T]) error {
 	if err := values.ValidateDirection(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
@@ -73,9 +69,9 @@ func RequireDirection[T float32 | float64](values vector.Coordinates[T]) error {
 	return nil
 }
 
-// Narrow admits request coordinates to a store that holds width components in
-// single precision. A component beyond that range has no native form; one too
-// small for it rounds to zero like every other loss of precision.
+// Narrow converts coordinates for a store that holds width components in single
+// precision. It rejects a component that overflows; one that is too small
+// becomes zero.
 func Narrow(values vector.Coordinates[float64], width int) (vector.Coordinates[float32], error) {
 	if err := RequireWidth(values, width); err != nil {
 		return nil, err
@@ -90,7 +86,7 @@ func Narrow(values vector.Coordinates[float64], width int) (vector.Coordinates[f
 	return narrowed, nil
 }
 
-// Record associates an indexed document with already-computed coordinates.
+// Record is a document with its embedding.
 type Record struct {
 	Document *document.Document          `json:"document"`
 	Values   vector.Coordinates[float64] `json:"values"`
@@ -134,8 +130,7 @@ func requireCoordinates(values vector.Coordinates[float64]) error {
 	return nil
 }
 
-// Batch contains records from exactly one encoder space. Upsert borrows these
-// records for the duration of the call; it must not retain mutable input.
+// Batch holds records of one encoder space.
 type Batch struct {
 	Space   SpaceID  `json:"space"`
 	Records []Record `json:"records"`
@@ -190,8 +185,8 @@ func (b *Batch) validateLayout() error {
 	return nil
 }
 
-// Query carries precomputed coordinates. LexicalText is only meaningful in
-// native hybrid mode: stores must not silently run a different search.
+// Query asks for the records nearest to Values. LexicalText is only allowed in
+// hybrid mode.
 type Query struct {
 	Space       SpaceID                     `json:"space"`
 	Values      vector.Coordinates[float64] `json:"values"`
@@ -212,14 +207,13 @@ func (q *Query) ValidateFor(space SpaceID) error {
 	return q.Options.ValidateQuery(q.LexicalText)
 }
 
-// Upserter writes precomputed vectors without invoking an embedding model.
 type Upserter interface {
-	// Upsert validates and encodes the complete batch before the first native
-	// write. A write that fails after that returns a [WriteError].
+	// Upsert validates and encodes the whole batch before the first native
+	// write, and does not keep it. A write that fails after that returns a
+	// [WriteError].
 	Upsert(context.Context, *Batch) error
 }
 
-// Querier ranks precomputed vectors without invoking an embedding model.
 type Querier interface {
 	Query(context.Context, *Query) (*SearchResponse, error)
 }

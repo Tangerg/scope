@@ -8,19 +8,14 @@ import (
 	"github.com/samber/lo"
 )
 
-// Authorization carries only the frozen model-visible contract and validated
-// arguments, so policy code cannot bypass Contract validation or execute the invocation.
+// Authorization describes the call that waits for a decision: the tool's
+// definition and its validated arguments.
 type Authorization struct {
 	*admittedInput
 }
 
-// Authorizer is deliberately smaller than an application permission system:
-// identity, consent, tenancy, and policy storage remain caller-owned context.
-// A nil error establishes a decision: true permits execution, false refuses it.
-// Any error means the decision could not be completed; its boolean is ignored.
-// The Tool never executes after refusal or an authorization error.
-// Guard seals policy errors in AuthorizationError; only cancellation of the
-// execution context itself remains an errors.Is-visible control signal.
+// Authorizer decides whether a call may run: true permits it and false refuses
+// it. An error means that no decision was possible, and the call does not run.
 type Authorizer interface {
 	Authorize(ctx context.Context, authorization Authorization) (bool, error)
 }
@@ -35,10 +30,8 @@ type GuardConfig struct {
 	Authorizer Authorizer
 }
 
-// Guard keeps authorization at the universal Tool.Call boundary, which makes
-// the same policy work for direct calls, registries, and managed runtimes.
-// Refusal produces a generic FailureKindRejected result. A Tool that owns more
-// specific public feedback uses NewFailure at its own invocation boundary.
+// Guard asks an [Authorizer] before every call; Call is a [CallMiddleware]. A
+// refused call returns a [Failure] of FailureKindRejected.
 type Guard struct{ authorizer Authorizer }
 
 func NewGuard(config GuardConfig) (Guard, error) {

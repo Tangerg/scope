@@ -13,8 +13,8 @@ import (
 
 var ErrInvalidProgress = errors.New("tool: invalid progress")
 
-// Progress reports how far one call has advanced. Total is zero when the Tool
-// cannot bound its work.
+// Progress reports how far a call has advanced. Total is zero when the amount
+// of work is unknown.
 type Progress struct {
 	Completed float64 `json:"completed"`
 	Total     float64 `json:"total,omitzero"`
@@ -38,8 +38,8 @@ func finiteNonNegative(value float64) bool {
 	return value >= 0 && !math.IsInf(value, 1)
 }
 
-// ProgressReporter delivers a call's Progress to the driver that asked for it.
-// Progress is observation only: it never changes the call's outcome.
+// ProgressReporter receives the progress of a call. It never changes the
+// outcome.
 type ProgressReporter interface {
 	ReportProgress(ctx context.Context, progress Progress) error
 }
@@ -52,10 +52,7 @@ func (p ProgressReporterFunc) ReportProgress(ctx context.Context, progress Progr
 
 type progressReporterKey struct{}
 
-// WithProgressReporter installs the driver's observer for calls made with the
-// returned context. Progress is observation, like a trace span, so it travels
-// with the context; the Invocation stays a value that retains no driver
-// capability and can be handed to scheduling policies.
+// WithProgressReporter returns a context whose calls report to reporter.
 func WithProgressReporter(ctx context.Context, reporter ProgressReporter) context.Context {
 	if lo.IsNil(reporter) {
 		return ctx
@@ -63,8 +60,7 @@ func WithProgressReporter(ctx context.Context, reporter ProgressReporter) contex
 	return context.WithValue(ctx, progressReporterKey{}, reporter)
 }
 
-// ReportProgress forwards progress to the observer the driver installed. It is
-// a no-op when the driver observes none, so a Tool reports unconditionally.
+// ReportProgress does nothing when ctx has no reporter.
 func ReportProgress(ctx context.Context, progress Progress) error {
 	if err := progress.Validate(); err != nil {
 		return err

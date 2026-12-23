@@ -1,8 +1,7 @@
 package tool
 
-// InputValidationError contains a defect in an input validator. It carries no
-// public input correction or execution outcome. Inspect Cause explicitly for
-// diagnostics, including a contained InputValidationPanicError.
+// InputValidationError reports a defect of an input validator, not of the
+// input. Neither errors.Is nor errors.As finds its cause.
 type InputValidationError struct{ cause error }
 
 func (*InputValidationError) Error() string { return "tool: input validation failed" }

@@ -10,9 +10,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// OutputCompletionError preserves a provider outcome that cannot become the
-// requested typed value. It unwraps to ErrInvalidOutput; callers may inspect
-// FinishReason and Refusal without parsing an error message.
+// OutputCompletionError reports a response that did not stop naturally and so
+// has no typed value. It unwraps to ErrInvalidOutput.
 type OutputCompletionError struct {
 	FinishReason chat.FinishReason
 	Refusal      string
@@ -33,15 +32,15 @@ var (
 	ErrInvalidOutput = errors.New("chatclient: invalid output")
 )
 
-// Format couples a provider-neutral request contract with the decoder
-// for its complete response. Pass one to [Client.Output], or call its Decode on
-// a response obtained elsewhere so every caller shares one decode rule.
+// Format pairs the output format requested of the provider with the decoder of
+// the response. Pass it to [Client.Output], or call Decode on a response
+// obtained elsewhere.
 type Format[T any] struct {
 	contract chat.OutputFormat
 	decoder  func([]byte) (T, error)
 }
 
-// Text selects provider-native text output without post-processing.
+// Text requests plain text and returns it unchanged.
 func Text() Format[string] {
 	return Format[string]{
 		contract: chat.OutputFormat{Type: chat.OutputFormatText},
@@ -49,8 +48,8 @@ func Text() Format[string] {
 	}
 }
 
-// JSON selects provider-native JSON output and rejects unknown object members
-// when decoding T. JSON and JSONSchema preserve numbers in any as json.Number.
+// JSON requests JSON output and rejects members that T does not declare. JSON
+// and JSONSchema decode numbers into any as json.Number.
 func JSON[T any]() Format[T] {
 	return Format[T]{
 		contract: chat.OutputFormat{Type: chat.OutputFormatJSON},
@@ -80,7 +79,8 @@ func JSONSchema[T any](config JSONSchemaConfig) (Format[T], error) {
 	return Format[T]{contract: contract, decoder: jsoncodec.Unmarshal[T]}, nil
 }
 
-// Contract returns a copy of the request contract used by Decode.
+// Contract returns the output format to request when the response goes to
+// Decode.
 func (f Format[T]) Contract() chat.OutputFormat { return f.contract }
 
 func (f Format[T]) validate() error {
@@ -90,10 +90,7 @@ func (f Format[T]) validate() error {
 	return nil
 }
 
-// Decode decodes an already-obtained response into T under the same rule as
-// [Client.Output], without a model call, so a caller that already holds a
-// response, such as a managed Agent, reuses one structured-output rule instead
-// of a weaker copy.
+// Decode applies the rules of [Client.Output] to a response obtained elsewhere.
 func (f Format[T]) Decode(response *chat.Response) (T, error) {
 	var zero T
 	if err := f.validate(); err != nil {

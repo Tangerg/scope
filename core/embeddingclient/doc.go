@@ -1,3 +1,3 @@
-// Package embeddingclient projects validated Core embedding responses into
-// independently owned single or batch vectors.
+// Package embeddingclient reduces an embedding model to functions from text to
+// vectors.
 package embeddingclient

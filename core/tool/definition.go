@@ -16,9 +16,8 @@ const inputSchemaType = "object"
 
 var ErrInvalidDefinition = errors.New("tool: invalid definition")
 
-// Definition is an immutable wire snapshot. Its schemas are compiled when they
-// are derived or decoded, so advertising, validating and binding a tool share
-// one contract and none of them recompiles it.
+// Definition describes a tool to a model. It is immutable, and its schemas are
+// compiled.
 type Definition struct {
 	Name         string            `json:"name"`
 	Title        string            `json:"title,omitempty"`

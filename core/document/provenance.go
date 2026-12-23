@@ -12,12 +12,13 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// ErrUnversionedSource distinguishes local material from a reproducible source.
+// ErrUnversionedSource reports a document that does not name a source and its
+// revision.
 var ErrUnversionedSource = errors.New("document: source revision is unknown")
 
-// Provenance describes where a document came from, independently of its store
-// ID and searchable business metadata. Source and Revision identify one original;
-// a relative chunk path can still be known for an anonymous in-memory input.
+// Provenance states where a document came from. Source and Revision identify
+// the original and are either both set or both empty. Chunks, Bytes, and Page
+// locate the document within it.
 type Provenance struct {
 	Source   string     `json:"source,omitempty"`
 	Revision string     `json:"revision,omitempty"`
@@ -26,8 +27,8 @@ type Provenance struct {
 	Page     int        `json:"page,omitzero"` // one-based; zero means unknown
 }
 
-// Chunk identifies an emitted part within its parent, after empty parts have
-// been removed. Nested splitting appends a step instead of overwriting history.
+// Chunk locates a part within its parent, counting only the parts that were
+// kept. Splitting a part again appends another Chunk.
 type Chunk struct {
 	Parent string `json:"parent,omitempty"`
 	Index  int    `json:"index"`
@@ -73,8 +74,8 @@ type wireChunk Chunk
 
 func (Chunk) JSONSchemaModel() any { return wireChunk{} }
 
-// ByteRange is a half-open interval in the original source bytes. A nil range
-// means that a transform could not prove an interval in the original.
+// ByteRange is a half-open interval of the original bytes. A nil range is
+// unknown.
 type ByteRange struct {
 	Start int64 `json:"start"`
 	End   int64 `json:"end"`
@@ -118,8 +119,8 @@ type wireByteRange ByteRange
 
 func (ByteRange) JSONSchemaModel() any { return wireByteRange{} }
 
-// NewProvenance binds a named source to the digest of its original bytes.
-// Reading the same name after an edit therefore creates a different revision.
+// NewProvenance uses the digest of data as the revision. An empty source has no
+// provenance.
 func NewProvenance(source string, data []byte) *Provenance {
 	if source == "" {
 		return nil
@@ -141,8 +142,8 @@ func (p *Provenance) Clone() *Provenance {
 	return &clone
 }
 
-// Excerpt preserves only locations that apply to the entire submitted input.
-// A remote segmenter or text transform cannot establish its original byte range.
+// Excerpt returns the provenance of a part of the document whose byte range in
+// the original is unknown.
 func (p *Provenance) Excerpt() *Provenance {
 	if p == nil || (p.Source == "" && len(p.Chunks) == 0 && p.Page == 0) {
 		return nil
@@ -153,7 +154,8 @@ func (p *Provenance) Excerpt() *Provenance {
 	return &clone
 }
 
-// Split adds a proven, relative position to the surviving source evidence.
+// Split returns the provenance of part index out of total, whose byte range in
+// the original is unknown.
 func (p *Provenance) Split(parent string, index, total int) *Provenance {
 	chunk := p.Excerpt()
 	if chunk == nil {
@@ -192,8 +194,8 @@ func (p *Provenance) Validate() error {
 	return nil
 }
 
-// RequireRevision is the admission boundary for reproducible ingestion and
-// source citations. Relative positions alone cannot identify an original.
+// RequireRevision returns [ErrUnversionedSource] unless p names a source and
+// its revision.
 func (p *Provenance) RequireRevision() error {
 	if err := p.Validate(); err != nil {
 		return err

@@ -7,10 +7,8 @@ import (
 
 var ErrInvalidResult = errors.New("tool: invalid result")
 
-// Result is either a completed output or a request for external input. An input
-// request carries no completed output. Errors describe execution failure, never
-// suspension; the runtime alone owns committing and resuming a logical call.
-// The zero result completes with an empty output.
+// Result is a completed output or a request for external input, never both. The
+// zero value is a completed call with an empty output.
 type Result struct {
 	Output       Output
 	InputRequest *InputRequest

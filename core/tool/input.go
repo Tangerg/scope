@@ -4,17 +4,15 @@ import (
 	"fmt"
 )
 
-// InputValidatingTool supplies the input admission rules that JSON Schema
-// cannot express, such as Go numeric syntax or a custom JSON decoder's domain
-// constraints. Bind reads the declaration once, through As.
+// InputValidatingTool is a [Tool] with input rules that JSON Schema cannot
+// express.
 type InputValidatingTool interface {
-	// InputValidator returns an independent, immutable validator. Neither the
-	// returned function nor anything it captures may retain an executable Tool
-	// or execution backend. It must be deterministic, bounded, side-effect-free,
-	// safe for concurrent use, and must not mutate or retain its argument.
-	// Return an InputRejection only for model-correctable input. Its Message is
-	// public; ordinary errors and panics are internal validator defects.
-	// Nil means the schema is the complete input admission contract.
+	// InputValidator returns nil when the schema is the whole contract. The
+	// function must be deterministic, bounded, free of side effects, and safe
+	// for concurrent use. It neither changes nor keeps its argument, and it
+	// does not capture the tool. It returns an [InputRejection] for input that
+	// the model can correct; any other error, and a panic, is a defect of the
+	// validator.
 	InputValidator() func([]byte) error
 }
 
@@ -32,10 +30,8 @@ func validatorOf(executable Tool) (validator func([]byte) error, err error) {
 	return declaration.InputValidator(), nil
 }
 
-// InputValidationPanicError identifies a contained panic while declaring or running
-// input validation. It is retained only behind InputValidationError.Cause;
-// this diagnostic cannot turn a panic into public input rejection or execution evidence.
-// Value retains the recovered value; an error value remains available through Unwrap.
+// InputValidationPanicError is a recovered panic of an input validator. It is
+// the cause of an [InputValidationError].
 type InputValidationPanicError struct{ Value any }
 
 func (i *InputValidationPanicError) Error() string {

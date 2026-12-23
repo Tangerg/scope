@@ -16,9 +16,8 @@ import (
 
 const DefaultTopK = 5
 
-// SearchMode selects how a store ranks a query. Semantic is the zero value,
-// so it has exactly one spelling. Stores must reject an unsupported mode
-// rather than silently substitute another.
+// SearchMode selects how a store ranks a query. A store rejects a mode it does
+// not support.
 type SearchMode string
 
 const (
@@ -41,14 +40,14 @@ func (s SearchMode) String() string {
 	return string(s)
 }
 
-// SearchOptions owns the policies applied to a relevance search. Semantic is
-// the zero-value mode; hybrid combines semantic and lexical evidence.
+// SearchOptions sets how a query is ranked and which results it returns.
 type SearchOptions struct {
-	// TopK limits the result count. Zero uses DefaultTopK.
-	TopK     int   `json:"top_k,omitzero"`
+	// TopK limits the number of results. Zero selects DefaultTopK.
+	TopK int `json:"top_k,omitzero"`
+	// MinScore drops results with a lower score. It must be zero for a hybrid
+	// search, whose scores depend on how the store fuses its rankings.
 	MinScore Score `json:"min_score,omitzero"`
-	// Filter is encoded as its canonical filter DSL string. An omitted or null
-	// JSON filter means no predicate; a present string must parse successfully.
+	// Filter is encoded in its textual form.
 	Filter filter.Predicate `json:"filter,omitzero"`
 	Mode   SearchMode       `json:"mode,omitempty"`
 }
@@ -76,8 +75,8 @@ func (s SearchOptions) Validate() error {
 	return nil
 }
 
-// ValidateQuery checks the search policy and its lexical input before
-// spending an embedding call or sending coordinates to a store.
+// ValidateQuery checks the options together with the lexical text of a query,
+// so that a caller can reject a query before paying for its embedding.
 func (s SearchOptions) ValidateQuery(lexicalText string) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -96,8 +95,7 @@ func (s SearchOptions) validateLexicalText(lexicalText string) error {
 	return nil
 }
 
-// RequireMode rejects the mode of already validated options before provider
-// I/O when the store cannot implement it without changing its semantics.
+// RequireMode rejects a mode that is not among those a store supports.
 func (s SearchOptions) RequireMode(supported ...SearchMode) error {
 	if slices.Contains(supported, s.Mode) {
 		return nil
@@ -112,8 +110,8 @@ func (s SearchOptions) ResultLimit() int {
 	return s.TopK
 }
 
-// RequireResultLimit rejects an effective result limit above what the store
-// can return from one native search; truncating it would change the results.
+// RequireResultLimit rejects a result limit above the number of hits a store
+// can return from one native search.
 func (s SearchOptions) RequireResultLimit(maximum int) error {
 	if limit := s.ResultLimit(); limit > maximum {
 		return fmt.Errorf("%w: top K %d exceeds the native maximum %d", ErrInvalidOptions, limit, maximum)
@@ -194,8 +192,8 @@ func (s *SearchResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// SearchResponse reports each document identity at most once, in descending
-// score order. JSON requires a results array; an empty array reports no matches.
+// SearchResponse lists each document at most once, in descending order of
+// score.
 type SearchResponse struct {
 	Results []SearchResult `json:"results"`
 }
@@ -244,8 +242,8 @@ func (s *SearchResponse) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// ValidateFor checks a reply against the search options admitted before
-// execution. It never filters a truncated top-K result to mask a violation.
+// ValidateFor checks r against the options of its query. It never drops a
+// result that violates them.
 func (s *SearchResponse) ValidateFor(options SearchOptions) error {
 	if err := s.Validate(); err != nil {
 		return err

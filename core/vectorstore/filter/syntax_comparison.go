@@ -32,8 +32,8 @@ func In[L SelectorValue, R LiteralValue](left L, right []R) Predicate {
 	return membership(leftOperand(left), NewListLiteral(right), Position{}, Position{})
 }
 
-// Has tests whether a selected collection contains one complete scalar element.
-// In tests a selected scalar against a supplied list.
+// Has tests whether the collection at left contains the scalar right. [In]
+// tests whether the scalar at left is in a list.
 func Has[L SelectorValue, R LiteralValue](left L, right R) Predicate {
 	return comparison(leftOperand(left), OpHas, NewLiteral(right), Position{}, Position{})
 }

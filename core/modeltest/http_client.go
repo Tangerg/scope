@@ -17,12 +17,12 @@ const (
 )
 
 type HTTPClientContract struct {
-	// Return each client initialized by the binding so independent protocol
-	// clients cannot accidentally share a mutable configuration slot.
+	// Build returns every HTTP client the provider derives from borrowed.
 	Build func(t *testing.T, baseURL string, borrowed *http.Client) []*http.Client
 }
 
-// The default-transport probe changes process state and must run sequentially.
+// RunHTTPClientContract replaces [http.DefaultTransport] and therefore cannot
+// run in parallel with other tests.
 func RunHTTPClientContract(t *testing.T, contract HTTPClientContract) {
 	t.Helper()
 	if contract.Build == nil {

@@ -35,10 +35,9 @@ func (p PartKind) isToolPart() bool {
 	return p == PartToolCall || p == PartToolResult
 }
 
-// Part is a tagged protocol value. Kind selects exactly one payload shape:
-// Text, Media, reasoning Text/ReasoningState, ToolCall, or ToolResult. Citations
-// annotate only text parts. Metadata retains JSON-safe, part-scoped provider
-// state without weakening the common semantic payload.
+// Part is a tagged union: Kind selects the field that holds the payload. Only
+// text parts have Citations. Metadata holds the provider's own state for this
+// part.
 type Part struct {
 	Kind           PartKind               `json:"kind"`
 	Text           string                 `json:"text,omitempty" jsonschema:"minLength=1"`
@@ -84,18 +83,16 @@ func (p *Part) detach() {
 	}
 }
 
-// NewTextPart establishes the text payload shape; aggregate validation rejects
-// empty text.
 func NewTextPart(text string) Part {
 	return Part{Kind: PartText, Text: text}
 }
 
-// NewMediaPart borrows value. Use Clone when independent ownership is needed.
 func NewMediaPart(value *media.Media) Part {
 	return Part{Kind: PartMedia, Media: value}
 }
 
-// NewReasoningPart copies opaque replay state alongside visible reasoning.
+// NewReasoningPart copies state, the opaque bytes a provider needs to replay
+// the reasoning.
 func NewReasoningPart(text string, state []byte) Part {
 	return Part{Kind: PartReasoning, Text: text, ReasoningState: slices.Clone(state)}
 }
@@ -104,7 +101,6 @@ func NewToolCallPart(call ToolCall) Part {
 	return Part{Kind: PartToolCall, ToolCall: new(call)}
 }
 
-// NewToolResultPart copies result and borrows its nested content.
 func NewToolResultPart(result ToolResult) Part {
 	return Part{Kind: PartToolResult, ToolResult: new(result)}
 }
@@ -117,14 +113,12 @@ func NewRefusalPart(text string) Part {
 	return Part{Kind: PartRefusal, Text: text}
 }
 
-// NewContentPart carries a content block, the shared text-or-media value chat
-// parts and tool output both use; it borrows the block's nested values.
 func NewContentPart(block corecontent.Block) Part {
 	return Part{Kind: PartKind(block.Kind), Text: block.Text, Media: block.Media, Citations: block.Citations, Metadata: block.Metadata}
 }
 
-// Content projects a text or media part as the content block that owns its
-// rules; chat control parts are not content.
+// Content returns a text or media part as a content block, and false for any
+// other part.
 func (p Part) Content() (corecontent.Block, bool) {
 	if p.Kind != PartText && p.Kind != PartMedia {
 		return corecontent.Block{}, false

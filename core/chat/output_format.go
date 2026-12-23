@@ -16,8 +16,8 @@ import (
 
 var (
 	ErrInvalidOutputFormat = errors.New("chat: invalid output format")
-	// ErrUnsupportedOutputFormat lets a provider reject a valid portable format
-	// that its native endpoint cannot enforce.
+	// ErrUnsupportedOutputFormat reports a valid format that the provider's
+	// endpoint cannot enforce.
 	ErrUnsupportedOutputFormat = errors.New("chat: unsupported output format")
 )
 
@@ -33,9 +33,9 @@ var formatTypes = OutputFormat{}.JSONSchemaConstraints().Union
 
 func (OutputFormatType) JSONSchemaEnum() []string { return formatTypes.Values() }
 
-// OutputFormat is the requested representation. Only OutputFormatJSONSchema
-// carries a name, optional description and immutable compiled schema. Its schema
-// document must be an object, even if the requested output is a scalar.
+// OutputFormat is the representation requested of the model. Only
+// OutputFormatJSONSchema has a name, a description, and a schema. The schema
+// document is a JSON object even when the output is a scalar.
 type OutputFormat struct {
 	Type        OutputFormatType      `json:"type"`
 	Name        string                `json:"name,omitempty" jsonschema:"minLength=1"`
@@ -57,7 +57,6 @@ type JSONSchemaConfig struct {
 	Schema      json.RawMessage
 }
 
-// NewJSONSchemaOutputFormat compiles a caller-supplied schema document once.
 func NewJSONSchemaOutputFormat(config JSONSchemaConfig) (OutputFormat, error) {
 	schema, err := corejsonschema.Parse(config.Schema)
 	if err != nil {
@@ -79,7 +78,7 @@ func (o *OutputFormat) Clone() *OutputFormat {
 	return ptr.Clone(o)
 }
 
-// SchemaAs projects the schema document into an independently owned provider value.
+// SchemaAs decodes the schema document into T.
 func (o *OutputFormat) SchemaAs[T any]() (T, error) {
 	var zero T
 	if o == nil {

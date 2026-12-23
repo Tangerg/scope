@@ -16,10 +16,9 @@ var (
 	ErrInvalidClient = errors.New("chatclient: uninitialized client")
 )
 
-// Client validates and snapshots every request before model is called and
-// decodes typed output. Compose middleware with chat.Wrap before New. It is
-// as safe for concurrent use as the underlying model. Streaming has its own
-// construction boundary in [StreamClient].
+// Client calls a chat model with a validated copy of every request. It is as
+// safe for concurrent use as the model. Compose middleware with [chat.Wrap]
+// before New.
 type Client struct {
 	model chat.Model
 }
@@ -31,10 +30,9 @@ func New(model chat.Model) (Client, error) {
 	return Client{model: model}, nil
 }
 
-// Output asks the provider to enforce format, then strictly decodes naturally
-// completed text. Refusal and other non-successful completion reasons return
-// OutputCompletionError. Media and tool requests cannot become typed values.
-// Output never repairs JSON or injects format instructions into the prompt.
+// Output asks the provider to enforce format and decodes the text of a response
+// that stopped naturally; any other response is an [OutputCompletionError]. It
+// neither repairs JSON nor adds format instructions to the prompt.
 func (c Client) Output[T any](ctx context.Context, req *chat.Request, format Format[T]) (T, error) {
 	var zero T
 	if !c.valid() {
@@ -51,7 +49,6 @@ func (c Client) Output[T any](ctx context.Context, req *chat.Request, format For
 	return format.decodeResponse(response)
 }
 
-// Call snapshots and validates req before the middleware and model boundary.
 func (c Client) Call(ctx context.Context, req *chat.Request) (*chat.Response, error) {
 	if !c.valid() {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: ErrInvalidClient}

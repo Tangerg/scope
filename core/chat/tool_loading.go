@@ -1,7 +1,7 @@
 package chat
 
-// ToolLoading controls how a tool definition is offered for one interaction.
-// The zero value offers the definition eagerly.
+// ToolLoading states whether a model receives a tool definition at once or must
+// search for it.
 type ToolLoading uint8
 
 const (

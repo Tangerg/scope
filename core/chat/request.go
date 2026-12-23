@@ -13,9 +13,9 @@ import (
 
 var ErrInvalidRequest = errors.New("chat: invalid request")
 
-// Request is the complete provider-neutral input to a chat model. NewRequest
-// and Clone snapshot every mutable nested value before middleware or providers
-// receive it.
+// Request is the input of one exchange. System messages come before all others.
+// Validate does not require tool calls to be answered, because providers differ
+// in the histories they accept; [ValidateTranscript] does.
 type Request struct {
 	Messages   []Message                 `json:"messages" jsonschema:"minItems=1"`
 	Tools      []toolcontract.Definition `json:"tools,omitempty"`
@@ -42,9 +42,7 @@ func (r *Request) Clone() *Request {
 	return clone
 }
 
-// NewRequest snapshots all nested values, then validates message structure and
-// the leading system prefix. Cross-message call/result pairing is outside
-// this structural contract; providers own their conversation sequencing rules.
+// NewRequest returns a validated request that shares nothing with messages.
 func NewRequest(messages ...Message) (*Request, error) {
 	r := (&Request{Messages: messages}).Clone()
 	if err := r.Validate(); err != nil {
@@ -71,9 +69,8 @@ func (r *Request) Validate() error {
 	return r.validateEnvelope()
 }
 
-// Resolve admits r and returns the request a model serves: r with its options
-// laid over defaults. A provider maps the result without validating it again.
-// The result shares r's input and owns its options; r is unchanged.
+// Resolve validates r and lays its options over defaults. The result shares r's
+// input and owns its options.
 func (r *Request) Resolve(defaults Options) (*Request, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err
@@ -99,10 +96,9 @@ func (r *Request) validateEnvelope() error {
 	return validateToolCatalog(r.Tools, r.Discovery, r.ToolChoice)
 }
 
-// ReducibleToolResults visits the ordinary tool results whose output may
-// change during context reduction. It borrows the request. Callers can edit
-// each Output in place on their own snapshot, keeping the outcome intact.
-// An incomplete or ambiguous exchange stops iteration with ErrContextReplay.
+// ReducibleToolResults yields the results in r whose Output a context reduction
+// may change in place. It skips those a provider must receive unchanged and
+// fails with ErrContextReplay at an incomplete exchange.
 func (r *Request) ReducibleToolResults() iter.Seq2[*ToolResult, error] {
 	return func(yield func(*ToolResult, error) bool) {
 		cursor := replayCursor{messages: r.Messages, nativeDiscovery: r.Discovery != nil}

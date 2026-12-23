@@ -11,7 +11,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Response contains answers in the order of the corresponding questions.
+// Response holds one answer per question, in the order of the request. A
+// refusal takes the place of its answer.
 type Response struct {
 	Answers  []Answer          `json:"answers"`
 	Metadata *ResponseMetadata `json:"metadata,omitzero"`
@@ -126,7 +127,7 @@ type wireResponseMetadata ResponseMetadata
 
 func (ResponseMetadata) JSONSchemaModel() any { return wireResponseMetadata{} }
 
-// Usage contains only token counts the provider reported. Nil counts are unknown.
+// Usage holds the token counts the provider reported; a nil count is unknown.
 type Usage struct {
 	InputTokens  *int64 `json:"input_tokens,omitzero"`
 	OutputTokens *int64 `json:"output_tokens,omitzero"`

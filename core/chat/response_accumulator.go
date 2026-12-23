@@ -11,9 +11,9 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// ResponseAccumulator is the only promotion path from transport deltas to a
-// complete Response. Its zero value is ready to use. It must not be copied after
-// first use and is not safe for concurrent use.
+// ResponseAccumulator assembles the deltas of one stream into a [Response]. The
+// zero value is ready to use. It must not be copied after first use and is not
+// safe for concurrent use.
 type ResponseAccumulator struct {
 	metadata        *ResponseMetadata
 	parts           []*accumulatedPart
@@ -37,7 +37,7 @@ func (a *accumulatedPart) snapshot() Part {
 	return part
 }
 
-// Add applies one delta atomically. A failed merge leaves the stream unchanged.
+// Add merges one delta. A delta it rejects changes nothing.
 func (r *ResponseAccumulator) Add(delta *ResponseDelta) error {
 	if r == nil {
 		return errors.New("chat: nil response accumulator")
@@ -69,8 +69,8 @@ func (r *ResponseAccumulator) Add(delta *ResponseDelta) error {
 	return nil
 }
 
-// Collect drains one stream to its terminal response. A downstream failure after
-// completion retains that generation and its usage without reporting success.
+// Collect reads the stream to its end. An error after the finish reason is
+// returned together with the response.
 func Collect(sequence iter.Seq2[*ResponseDelta, error]) (*Response, error) {
 	if sequence == nil {
 		return nil, ErrNilStream
@@ -98,14 +98,12 @@ func Collect(sequence iter.Seq2[*ResponseDelta, error]) (*Response, error) {
 	return accumulator.Response()
 }
 
-// HasDeltas reports admitted stream evidence without promoting an incomplete
-// generation to a Response. Failed Add calls never establish this evidence.
+// HasDeltas reports whether r accepted any content, metadata, or finish reason.
 func (r *ResponseAccumulator) HasDeltas() bool {
 	return r != nil && (r.metadata != nil || len(r.parts) != 0 || r.messageMetadata.Len() != 0 || r.finishReason != "")
 }
 
-// Text returns the currently accumulated visible text without manufacturing a
-// partial Response.
+// Text returns the text received so far.
 func (r *ResponseAccumulator) Text() string {
 	if r == nil {
 		return ""
@@ -119,8 +117,8 @@ func (r *ResponseAccumulator) Text() string {
 	return strings.Join(text, "")
 }
 
-// Parts yields independently owned snapshots of admitted parts in message order.
-// They can be inspected before a finish reason, including incomplete tool arguments.
+// Parts yields copies of the parts received so far, in message order. A tool
+// call among them may have incomplete arguments.
 func (r *ResponseAccumulator) Parts() iter.Seq[Part] {
 	return func(yield func(Part) bool) {
 		if r == nil {
@@ -134,8 +132,8 @@ func (r *ResponseAccumulator) Parts() iter.Seq[Part] {
 	}
 }
 
-// Response promotes the accumulated stream only after a terminal finish reason
-// has been observed and returns an independently owned snapshot.
+// Response returns a copy of the complete response. It fails while no finish
+// reason has arrived.
 func (r *ResponseAccumulator) Response() (*Response, error) {
 	if !r.HasDeltas() {
 		return nil, fmt.Errorf("%w: stream produced no deltas", ErrInvalidResponse)

@@ -2,11 +2,11 @@ package tool
 
 import "slices"
 
-// Effect is a replay promise, independent of concurrency and the outcome of a
-// particular call. Idempotent requires durable backend deduplication under the
-// same nonzero IdempotencyKey, including intervening calls; assigning a value
-// twice is not sufficient. Safe calls request no mutation of application state;
-// incidental accounting and telemetry do not authorize repeated business effects.
+// Effect states what replaying a call does; it says nothing about concurrent
+// calls. A safe tool changes no application state. An idempotent tool
+// deduplicates calls with the same IdempotencyKey in a durable backend, even
+// when other calls ran between them; assigning the same value twice is not
+// enough.
 type Effect string
 
 const (

@@ -10,7 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// New and Request must return fresh state for each Call and Stream subtest.
 type ChatContract struct {
 	New              func(t *testing.T) (chat.Model, chat.Streamer)
 	Request          func(t *testing.T) *chat.Request

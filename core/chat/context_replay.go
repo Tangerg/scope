@@ -10,12 +10,12 @@ import (
 
 var ErrContextReplay = errors.New("chat: invalid context replay")
 
-// ValidateContextReplacement protects replay records from text reduction.
-// A replacement may drop ordinary call/result pairs and shorten their output.
-// Retained pairs must keep their issuing proposal, order, and outcome, which
-// includes the tools a search disclosed. Messages with opaque provider state
-// must stay intact with their tool results. The enclosing request's encoder
-// enforces its own size and nesting limits.
+// ValidateContextReplacement checks that a provider can replay replacement in
+// place of original. A replacement may drop ordinary call and result pairs and
+// shorten their output. A retained pair keeps its proposal, order, and outcome,
+// including the tools a search disclosed. A message that carries opaque
+// provider state stays intact together with its tool results. nativeDiscovery
+// reports whether the request sets Discovery.
 func ValidateContextReplacement(original, replacement []Message, nativeDiscovery bool) error {
 	source := replayCursor{messages: original, nativeDiscovery: nativeDiscovery}
 	target := replayCursor{messages: replacement, nativeDiscovery: nativeDiscovery}

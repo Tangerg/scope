@@ -5,14 +5,12 @@ import (
 	"fmt"
 )
 
-// ErrMissingPredicate reports a zero predicate in a required position.
 var ErrMissingPredicate = errors.New("filter: predicate is required")
 
-// Predicate is an immutable boolean expression. The zero value means no
-// filter in an optional position. An invalid construction is distinct from
-// absence. Validate reports malformed operands even on short-circuited paths.
-// A predicate can have up to 1,024 levels and 65,535 operations after
-// expanding shared subexpressions. AND and OR fold identical handles.
+// Predicate is an immutable boolean expression. The zero value is the absence
+// of a filter; Validate rejects it, as it does an invalid operand, even one
+// that Match would not reach. A predicate has at most 1,024 levels and 65,535
+// operations, where a shared operand counts at each use.
 type Predicate struct{ *predicateNode }
 
 type predicateNode struct {
@@ -65,7 +63,8 @@ func (p Predicate) Operator() Operator {
 	return p.operator
 }
 
-// Left returns the first child of AND or OR, or zero for other operators.
+// Left returns the first operand of AND or OR, and the zero Predicate
+// otherwise.
 func (p Predicate) Left() Predicate {
 	if p.IsZero() {
 		return Predicate{}
@@ -73,7 +72,8 @@ func (p Predicate) Left() Predicate {
 	return p.left
 }
 
-// Right returns the last child of AND, OR or NOT, or zero for field tests.
+// Right returns the last operand of AND, OR, or NOT, and the zero Predicate
+// otherwise.
 func (p Predicate) Right() Predicate {
 	if p.IsZero() {
 		return Predicate{}
@@ -159,7 +159,7 @@ func (p Predicate) String() string {
 	return formatValidated(p)
 }
 
-// A JSON null clears an optional filter just like an omitted member.
+// JSONSchemaModel describes the textual form. JSON null is an absent filter.
 func (Predicate) JSONSchemaModel() any { return new(string) }
 
 func (p Predicate) MarshalText() ([]byte, error) {
@@ -208,11 +208,10 @@ func (p Predicate) Selector() (Selector, error) {
 	return p.field.selector, nil
 }
 
-// Path returns the selected metadata path. Key segments may contain arbitrary
-// valid UTF-8, so compilers may bind them as values but must use IdentifierPath
-// before interpolating them as query syntax. A compiler whose backend cannot
-// select array elements with Match semantics must reject index segments rather
-// than render them as keys.
+// Path returns the path that the field test selects. A key may be any UTF-8
+// text: bind it as a value, or use [Predicate.IdentifierPath] before writing it
+// into a query. A backend that cannot select an array element must reject an
+// index.
 func (p Predicate) Path() ([]PathSegment, error) {
 	selector, err := p.Selector()
 	if err != nil {
@@ -221,10 +220,9 @@ func (p Predicate) Path() ([]PathSegment, error) {
 	return selector.Path()
 }
 
-// IdentifierPath rejects index segments and keys outside
-// [A-Za-z_][A-Za-z0-9_]*. Use it when a filter language cannot quote field
-// names: interpolating an arbitrary indexed key would let metadata bytes become
-// query syntax. Path remains available for compilers that bind keys as values.
+// IdentifierPath returns the path for a filter language that cannot quote
+// names. It rejects an index and any key outside [A-Za-z_][A-Za-z0-9_]*, which
+// could otherwise inject query syntax.
 func (p Predicate) IdentifierPath() ([]string, error) {
 	selector, err := p.Selector()
 	if err != nil {
@@ -299,7 +297,8 @@ func (p Predicate) Pattern() (string, error) {
 	return literal.AsString()
 }
 
-// Inverse negates a comparison, including missing and null metadata values.
+// Inverse returns the comparison that holds exactly where p does not, also for
+// a missing or null value.
 func (p Predicate) Inverse() (Predicate, error) {
 	if err := p.Validate(); err != nil {
 		return Predicate{}, err

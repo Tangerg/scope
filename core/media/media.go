@@ -32,9 +32,8 @@ var sourceKinds = Source{}.JSONSchemaConstraints().Union
 
 func (SourceKind) JSONSchemaEnum() []string { return sourceKinds.Values() }
 
-// Source is a tagged union. Kind selects exactly one of Bytes, URI, or
-// Ref; all other fields must be empty. URI values must satisfy the
-// [jsonschema.ResourceURIFormat] profile.
+// Source is a tagged union: Kind selects the one field that is set. A URI
+// satisfies [jsonschema.ResourceURIFormat].
 type Source struct {
 	Kind  SourceKind `json:"kind"`
 	Bytes []byte     `json:"bytes,omitempty" jsonschema:"minLength=1"`
@@ -89,13 +88,10 @@ func (s Source) validateURI() error {
 	return nil
 }
 
-// Type is a media type without parameters, lowercased as mime.ParseMediaType
-// returns it, such as image/png. Adapters classify and compare media by it
-// instead of parsing a MIME declaration again.
+// Type is a media type without parameters, in lower case, such as image/png.
 type Type string
 
-// TopLevelType is the registered class before the slash in a Type, such as
-// image; one wire form often accepts a whole class.
+// TopLevelType is the part of a [Type] before the slash, such as image.
 type TopLevelType string
 
 const (
@@ -112,13 +108,11 @@ const (
 	dataURIBase64 = ";base64,"
 )
 
-// Type names subtype within this class, the inverse of Type.Subtype for an
-// adapter whose wire spells only the subtype.
 func (t TopLevelType) Type(subtype string) Type {
 	return Type(string(t) + typeSeparator + subtype)
 }
 
-// ParseType reads the Type of a MIME declaration and discards its parameters.
+// ParseType returns the Type of a MIME declaration without its parameters.
 func ParseType(declaration string) (Type, error) {
 	mediaType, err := jsonschema.ParseMediaType(declaration)
 	if err != nil {
@@ -137,10 +131,9 @@ func (t Type) Subtype() string {
 	return subtype
 }
 
-// Inline-byte construction snapshots the caller's buffer.
 type Media struct {
-	// Empty means the source did not declare a media type. Adapters that require
-	// one must use RequireMIME instead of inventing a declaration from a filename.
+	// MIME is empty when the source did not declare a media type. Use
+	// RequireMIME where a protocol needs one.
 	MIME     string       `json:"mime,omitzero" jsonschema:"format=media-type"`
 	Source   Source       `json:"source"`
 	ID       string       `json:"id,omitempty"`
@@ -158,7 +151,7 @@ func (m *Media) Clone() *Media {
 	return &clone
 }
 
-// NewBytes copies the payload so later caller mutation cannot change the media.
+// NewBytes copies data.
 func NewBytes(mimeType string, data []byte) (*Media, error) {
 	m := &Media{
 		MIME: mimeType,
@@ -173,7 +166,7 @@ func NewBytes(mimeType string, data []byte) (*Media, error) {
 	return m, nil
 }
 
-// NewURI leaves content resolution to the provider or client; the URI must be reachable by it.
+// NewURI does not fetch uri. Whoever uses the media must be able to reach it.
 func NewURI(mimeType, uri string) (*Media, error) {
 	m := &Media{
 		MIME: mimeType,
@@ -188,7 +181,8 @@ func NewURI(mimeType, uri string) (*Media, error) {
 	return m, nil
 }
 
-// NewReference retains an opaque handle valid only with the provider that issued it.
+// NewReference holds an identifier that only the provider that issued it can
+// resolve.
 func NewReference(mimeType, reference string) (*Media, error) {
 	m := &Media{
 		MIME: mimeType,
@@ -224,8 +218,8 @@ func (m *Media) Validate() error {
 	return nil
 }
 
-// Type is the declared Type, empty when MIME declares none. An invalid
-// declaration is empty as well; Validate reports it.
+// Type returns the declared type. It is empty when MIME declares none or is
+// invalid.
 func (m *Media) Type() Type {
 	if m == nil || m.MIME == "" {
 		return ""
@@ -247,8 +241,7 @@ func (m *Media) RequireMIME() error {
 	return nil
 }
 
-// Bytes returns the inline payload itself, not a copy. Encoding a request reads
-// it once per media, so a caller that needs to change it must clone it first.
+// Bytes returns the inline payload itself, not a copy.
 func (m *Media) Bytes() ([]byte, error) {
 	if m == nil {
 		return nil, ErrNilMedia
@@ -275,10 +268,8 @@ func (m *Media) URI() (string, error) {
 	return m.Source.URI, nil
 }
 
-// DataURI encodes inline bytes as an RFC 2397 base64 data URI, the form
-// providers accept for inline media where their wire expects a URL. It carries
-// the Type alone: RFC 2397 parameters admit no whitespace, which a MIME
-// declaration may contain.
+// DataURI returns inline bytes as an RFC 2397 base64 data URI. It leaves out
+// the parameters of MIME, because RFC 2397 admits no whitespace in them.
 func (m *Media) DataURI() (string, error) {
 	if err := m.RequireMIME(); err != nil {
 		return "", err
@@ -298,9 +289,8 @@ func (m *Media) DataURI() (string, error) {
 	return uri.String(), nil
 }
 
-// URL returns a URL that carries the media: the source URI itself, or a data
-// URI of inline bytes. A reference source has none, because only its issuing
-// provider can resolve it.
+// URL returns the source URI, or a data URI of inline bytes. A reference has
+// none.
 func (m *Media) URL() (string, error) {
 	if m == nil {
 		return "", ErrNilMedia

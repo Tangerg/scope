@@ -13,9 +13,9 @@ import (
 
 const behaviorTimeout = 5 * time.Second
 
-// Lifecycle observes one in-flight provider request. Started closes after the
-// mock has sent any initial stream event; Stopped closes when the request
-// context is released and the handler exits.
+// Lifecycle observes one provider request. Started closes once the mock server
+// has sent its first stream event, if any. Stopped closes when the request's
+// context has ended and the handler has returned.
 type Lifecycle struct {
 	Started <-chan struct{}
 	Stopped <-chan struct{}
@@ -31,7 +31,8 @@ type StreamBehaviorCase struct {
 	Lifecycle Lifecycle
 }
 
-// Each factory must return fresh state backed by the provider transport.
+// ChatBehaviorContract holds factories that each build a new value over the
+// provider's real transport.
 type ChatBehaviorContract struct {
 	Request            func(t *testing.T) *chat.Request
 	CallCancellation   func(t *testing.T) CallBehaviorCase

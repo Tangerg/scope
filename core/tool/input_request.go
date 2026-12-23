@@ -15,21 +15,20 @@ var ErrInvalidInputRequest = errors.New("tool: invalid input request")
 
 const MaxInputBytes = 1 << 20
 
-// InputRequest freezes the prompt, answer contract, and Tool-owned checkpoint.
-// The driving runtime binds it to one logical call and owns its wait identity.
+// InputRequest asks for input from outside a call: a prompt, the schema of the
+// answer, and the state with which the tool continues.
 type InputRequest struct {
 	config InputRequestConfig
 }
 
-// InputRequestConfig is the complete wire contract of a checkpoint.
 type InputRequestConfig struct {
 	Prompt            json.RawMessage   `json:"prompt"`
 	ResponseSchema    jsonschema.Schema `json:"response_schema"`
 	ContinuationState json.RawMessage   `json:"continuation_state"`
 }
 
-// NewInputRequest validates and freezes a re-entry checkpoint. A Tool must
-// request input before external effects, or retain enough state for safe re-entry.
+// NewInputRequest validates config. A tool asks before it has external effects,
+// or keeps enough state to continue without repeating them.
 func NewInputRequest(config InputRequestConfig) (InputRequest, error) {
 	var err error
 	config.Prompt, err = parseInputJSON(config.Prompt)
@@ -70,8 +69,8 @@ func (i *InputRequest) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// Continuation validates an answer against this exact request and freezes the
-// state and answer to pass explicitly to Contract.Prepare for the same call.
+// Continuation validates response against the response schema. Pass the result
+// to [Contract.Prepare] for the same call.
 func (i InputRequest) Continuation(response json.RawMessage) (Continuation, error) {
 	if !i.Valid() {
 		return Continuation{}, ErrInvalidInputRequest
@@ -86,8 +85,7 @@ func (i InputRequest) Continuation(response json.RawMessage) (Continuation, erro
 	return Continuation{state: i.config.ContinuationState, response: input}, nil
 }
 
-// Equal reports whether both requests ask the same question of the same call.
-// Construction normalizes every member, so equal requests have equal bytes.
+// Equal compares the prompt, the response schema, and the state.
 func (i InputRequest) Equal(other InputRequest) bool {
 	return i.config.ResponseSchema.Equal(other.config.ResponseSchema) &&
 		bytes.Equal(i.config.Prompt, other.config.Prompt) &&
@@ -100,8 +98,7 @@ func (i InputRequest) State() json.RawMessage            { return bytes.Clone(i.
 
 func (InputRequest) JSONSchemaModel() any { return InputRequestConfig{} }
 
-// Continuation is the immutable checkpoint and validated answer for one logical
-// call. Passing a context does not pass this business input.
+// Continuation holds the state of an [InputRequest] and the validated answer.
 type Continuation struct {
 	state    json.RawMessage
 	response json.RawMessage

@@ -14,28 +14,22 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// FilterConfig connects the semantic corpus to a backend's query boundary.
 type FilterConfig struct {
-	// Query installs exactly documents in an isolated fixture, executes predicate
-	// through the backend, and returns all selected document IDs. It must not
-	// evaluate predicate with filter.Match or substitute expected responses.
-	// The caller owns fixture cleanup and provider visibility synchronization.
-	// Documents have UUID IDs and identical text; search adapters must request
-	// at least len(documents) results without a relevance threshold.
+	// Query stores exactly the given documents in an isolated fixture and
+	// returns the IDs that the backend selects for the predicate. It must not
+	// evaluate the predicate itself. It cleans up and waits until writes are
+	// visible. The documents have UUIDs and the same text, so a search asks for
+	// all of them without a minimum score.
 	Query func(context.Context, []*document.Document, filter.Predicate) ([]string, error)
 
-	// Unsupported maps corpus case names to the error identifying the backend's
-	// explicit refusal. Each case must return that error via errors.Is and no
-	// IDs. Unknown names and nil errors fail; transport errors cannot stand in
-	// for unsupported semantics.
+	// Unsupported maps the name of a case to the error with which the backend
+	// refuses it. A transport error does not count as a refusal.
 	Unsupported map[string]error
 }
 
-// FilterConformance compares backend selection with filter.Match and exact
-// expected IDs. It covers every operator, null/missing fields, array-index
-// versus object-key selection, and LIKE's case, whole-value and Unicode
-// wildcard semantics. Unlike Run, it executes queries and requires isolated
-// fixtures; it never opens a provider connection itself.
+// FilterConformance compares what the backend selects with [filter.Match], over
+// every operator, missing and null fields, indexes against keys, and the
+// wildcards of LIKE.
 func FilterConformance(t *testing.T, config FilterConfig) {
 	t.Helper()
 	if config.Query == nil {

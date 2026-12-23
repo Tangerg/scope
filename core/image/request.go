@@ -13,10 +13,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Options holds per-request configuration for an image-generation call.
-// Pointer fields preserve the distinction between an override and a provider
-// default. [Request.Resolve] snapshots mutable values and overlays only fields explicitly
-// supplied by the request.
+// Options holds the overrides of one request. A zero field selects the
+// provider's default.
 type Options struct {
 	Model string `json:"model,omitzero"`
 
@@ -28,7 +26,7 @@ type Options struct {
 
 	Seed *int64 `json:"seed,omitzero"`
 
-	// OutputFormat is a canonical image MIME type; empty leaves it to the provider.
+	// OutputFormat is an image MIME type.
 	OutputFormat media.Type `json:"output_format,omitempty"`
 
 	Extensions metadata.Extensions `json:"extensions,omitzero"`
@@ -142,9 +140,8 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-// Resolve admits r and returns the request a model serves: r with its options
-// laid over defaults. A provider maps the result without validating it again.
-// The result shares r's input and owns its options; r is unchanged.
+// Resolve validates r and lays its options over defaults. The result shares r's
+// input and owns its options.
 func (r *Request) Resolve(defaults Options) (*Request, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err

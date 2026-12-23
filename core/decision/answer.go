@@ -15,7 +15,7 @@ const (
 	maximumProbability = 1.0
 )
 
-// Probability is a model estimate in the closed interval [0, 1].
+// Probability is a number in [0, 1].
 type Probability float64
 
 func (Probability) JSONSchemaModel() any { return float64(0) }
@@ -47,7 +47,7 @@ func (p *Probability) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 // Answer holds one question's outcome. Exactly one variant is present.
 type Answer struct {
 	Name string `json:"name"`
-	// Predicate is the probability of yes. It may be explicitly zero.
+	// Predicate is the probability of yes.
 	Predicate *Probability  `json:"predicate,omitzero"`
 	Choice    *ChoiceAnswer `json:"choice,omitzero"`
 	Score     *ScoreAnswer  `json:"score,omitzero"`
@@ -56,8 +56,8 @@ type Answer struct {
 
 type ChoiceAnswer struct {
 	Option string `json:"option"`
-	// Confidence is separately reported by the model. An absent confidence
-	// or option probability leaves that estimate unknown.
+	// Confidence is nil, and an option missing from Probabilities, when the
+	// model reported no estimate.
 	Confidence    *Probability           `json:"confidence,omitzero"`
 	Probabilities map[string]Probability `json:"probabilities,omitzero"`
 }
@@ -81,7 +81,6 @@ func (s ScoreAnswer) Validate() error {
 	return validateEstimates(s.Confidence, s.Probabilities)
 }
 
-// Refusal is the model's explicit refusal to answer one question.
 type Refusal struct {
 	Reason string `json:"reason,omitzero"`
 }

@@ -22,7 +22,7 @@ type Output struct {
 	Metadata metadata.Map `json:"metadata,omitzero"`
 }
 
-// NewOutput validates and snapshots one provider result before it enters a Response.
+// NewOutput copies its arguments.
 func NewOutput(value *media.Media, outputMetadata metadata.Map) (*Output, error) {
 	output := &Output{Media: value.Clone(), Metadata: outputMetadata.Clone()}
 	if err := output.Validate(); err != nil {
@@ -87,7 +87,6 @@ func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 }
 
 type Response struct {
-	// Outputs contains every image returned by the provider, in provider order.
 	Outputs []*Output `json:"outputs,omitzero"`
 
 	Metadata *ResponseMetadata `json:"metadata,omitzero"`

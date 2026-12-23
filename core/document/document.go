@@ -14,8 +14,8 @@ import (
 
 var ErrInvalidDocument = errors.New("document: invalid document")
 
-// Document is the canonical content carrier. Clone detaches all mutable
-// fields so indexing and retrieval can retain the snapshot.
+// Document is one piece of content: text, media, or both. Metadata describes
+// the document itself, never its relevance to a query.
 type Document struct {
 	ID string `json:"id,omitempty"`
 
@@ -52,8 +52,8 @@ func (d *Document) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// NewDocument requires text or media; their agreement remains the caller's
-// responsibility.
+// NewDocument requires text or media. When both are given, the caller ensures
+// that they describe the same content.
 func NewDocument(text string, payload *media.Media) (*Document, error) {
 	doc := &Document{
 		Text:  text,
@@ -93,9 +93,9 @@ type wireDocument Document
 
 func (Document) JSONSchemaModel() any { return wireDocument{} }
 
-// MarshalStoredMetadata encodes the document's business facts and optional
-// provenance in one native JSON cell. Native filter projections must still
-// be built from d.Metadata, never by indexing this physical representation.
+// MarshalStoredMetadata encodes Metadata and Provenance into the one JSON cell
+// of a store. A store builds its filterable fields from d.Metadata, never from
+// this encoding.
 func (d *Document) MarshalStoredMetadata() ([]byte, error) {
 	if d == nil {
 		return nil, ErrInvalidDocument
@@ -116,9 +116,8 @@ func (d *Document) MarshalStoredMetadata() ([]byte, error) {
 	return jsonv2.Marshal(&cell)
 }
 
-// UnmarshalStoredMetadata restores both fields without changing the document's
-// identity or content. Invalid native data leaves the document untouched. The
-// raw cell may separately be retained as the backend's conditional-write token.
+// UnmarshalStoredMetadata restores Metadata and Provenance from the output of
+// MarshalStoredMetadata. Invalid data leaves d unchanged.
 func (d *Document) UnmarshalStoredMetadata(data []byte) error {
 	if d == nil {
 		return ErrInvalidDocument

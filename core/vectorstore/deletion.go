@@ -7,15 +7,14 @@ import (
 )
 
 type FilterDeleter interface {
-	// DeleteWhere removes every document matching predicate. Implementations return
-	// [filter.ErrMissingPredicate] for a zero predicate and reject invalid expressions.
+	// DeleteWhere removes every document that matches predicate. A zero
+	// predicate fails with [filter.ErrMissingPredicate].
 	DeleteWhere(ctx context.Context, predicate filter.Predicate) error
 }
 
 type IDDeleter interface {
-	// DeleteIDs removes the documents with the given ids. It rejects an id
-	// that [ValidateDocumentID] rejects before any native call. Unknown ids
-	// are ignored (idempotent), a repeated id acts once and an empty slice
-	// is a no-op.
+	// DeleteIDs removes the documents with these IDs. Before any native call it
+	// rejects an ID that [ValidateDocumentID] rejects. An unknown ID is
+	// ignored, a repeated one acts once, and an empty slice does nothing.
 	DeleteIDs(ctx context.Context, ids []string) error
 }

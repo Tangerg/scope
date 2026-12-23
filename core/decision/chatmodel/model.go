@@ -1,7 +1,6 @@
-// Package chatmodel adapts structured Chat generation to the Decision SPI.
-// Predicate probabilities are generated estimates. Choice and score answers
-// carry only the selected value. Every response identifies its source under
-// [SourceMetadataKey].
+// Package chatmodel answers decisions with the structured output of a chat
+// model. Predicate probabilities are numbers the model writes down. Choice and
+// score answers carry only the selected value.
 package chatmodel
 
 import (
@@ -18,7 +17,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-// SourceMetadataKey identifies the response metadata entry whose value is "chat".
+// SourceMetadataKey names a response metadata entry whose value is "chat".
 const SourceMetadataKey = "scope/decision/source"
 
 type Model struct {

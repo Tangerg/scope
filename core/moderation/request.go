@@ -12,9 +12,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Options holds per-request moderation configuration. [Request.Resolve] overlays
-// only explicitly supplied values, merges namespaced extensions, and never aliases
-// mutable data from either input.
+// Options holds the overrides of one request. A zero field selects the
+// provider's default.
 type Options struct {
 	Model string `json:"model,omitzero"`
 
@@ -65,7 +64,7 @@ type Request struct {
 	Options Options `json:"options,omitzero"`
 }
 
-// NewRequest snapshots the caller's input texts.
+// NewRequest copies texts.
 func NewRequest(texts []string) (*Request, error) {
 	r := &Request{Texts: slices.Clone(texts)}
 	if err := r.Validate(); err != nil {
@@ -95,9 +94,8 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-// Resolve admits r and returns the request a model serves: r with its options
-// laid over defaults. A provider maps the result without validating it again.
-// The result shares r's input and owns its options; r is unchanged.
+// Resolve validates r and lays its options over defaults. The result shares r's
+// input and owns its options.
 func (r *Request) Resolve(defaults Options) (*Request, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err

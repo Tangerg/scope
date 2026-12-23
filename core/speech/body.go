@@ -16,13 +16,12 @@ import (
 
 const bodyChunkSize = 16 * 1024
 
-// StreamBody publishes an audio body that a provider has started to send. Each
-// read becomes one response of mimeType carrying its own copy of the metadata,
-// delivered before any error from the same read. The stream owns body and
-// closes it when iteration ends.
+// StreamBody streams an audio body that a provider has started to send. Every
+// response carries its own copy of responseMetadata. The sequence closes body
+// when iteration ends.
 //
-// A failed read, close or context leaves the call's outcome unknown, because
-// the provider had already accepted it. A body that ends without audio is
+// A failed read, close, or context is a failure of unknown outcome, because the
+// provider had already accepted the call. A body without audio is
 // [ErrInvalidResponse].
 func StreamBody(ctx context.Context, body io.ReadCloser, mimeType string, responseMetadata ResponseMetadata) iter.Seq2[*Response, error] {
 	return func(yield func(*Response, error) bool) {

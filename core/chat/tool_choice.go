@@ -25,8 +25,8 @@ func (ToolChoiceMode) JSONSchemaEnum() []string { return choiceModes.Values() }
 
 func (t ToolChoiceMode) Valid() bool { return slices.Contains(t.JSONSchemaEnum(), string(t)) }
 
-// ToolParallelism states whether one response may request multiple calls; the
-// zero value delegates the decision to the provider.
+// ToolParallelism states whether one response may contain several tool calls.
+// The zero value leaves it to the provider.
 type ToolParallelism string
 
 const (

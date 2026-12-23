@@ -14,8 +14,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// PartDeltaKind identifies transport increments whose lifecycle differs from a
-// complete Part, including incomplete tool arguments and citation attachment.
 type PartDeltaKind string
 
 const (
@@ -41,15 +39,12 @@ func (p PartDeltaKind) partKind() PartKind {
 	return PartKind(p)
 }
 
-// PartDelta is one transport increment of the part named by Index. It is
-// intentionally distinct from Part because incomplete tool arguments and
-// citation attachment are not valid stable message content.
+// PartDelta is one increment of a part. Unlike a [Part] it may hold a fragment
+// of tool arguments, or a citation for text that came earlier.
 type PartDelta struct {
-	// Index names one part of a response; it is an identity, not a position.
-	// Every delta with the same Index builds that part, and parts take their
-	// message order from their first delta. Providers forward a native block
-	// index or assign one per part, so neither adjacency nor metadata decides
-	// where one part ends and the next begins.
+	// Index identifies a part of the response; it is not a position. Deltas
+	// with the same Index build the same part, and parts take their order from
+	// their first delta.
 	Index          int                   `json:"index,omitzero" jsonschema:"minimum=0"`
 	Kind           PartDeltaKind         `json:"kind"`
 	Text           string                `json:"text,omitempty" jsonschema:"minLength=1"`
@@ -69,7 +64,7 @@ func NewMediaDelta(value *media.Media) PartDelta {
 	return PartDelta{Kind: PartDeltaMedia, Media: value}
 }
 
-// NewReasoningDelta snapshots visible reasoning or opaque replay state.
+// NewReasoningDelta copies state.
 func NewReasoningDelta(text string, state []byte) PartDelta {
 	return PartDelta{Kind: PartDeltaReasoning, Text: text, ReasoningState: slices.Clone(state)}
 }
@@ -186,8 +181,7 @@ func (p *PartDelta) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// ResponseDelta is one independently owned stream increment. Usage is a
-// cumulative snapshot; an optional finish reason marks the terminal increment.
+// ResponseDelta is one increment of a streamed response. Usage is cumulative.
 type ResponseDelta struct {
 	Parts           []PartDelta       `json:"parts,omitempty"`
 	MessageMetadata metadata.Map      `json:"message_metadata,omitzero"`

@@ -10,8 +10,8 @@ import (
 
 var ErrContextLimit = errors.New("chat: request exceeds context limit")
 
-// InputTokenCounter measures a complete request using the same projection as
-// the model's call. Counting may perform provider I/O.
+// InputTokenCounter counts the input of a request as the model receives it.
+// Counting may call the provider.
 type InputTokenCounter interface {
 	CountInputTokens(ctx context.Context, request *Request) (int64, error)
 }
@@ -22,7 +22,8 @@ type RequestBudgetConfig struct {
 	OutputReserve int64
 }
 
-// RequestBudget checks input against a context limit with room for output.
+// RequestBudget limits the input of a request to the context that the reserve
+// for the output leaves.
 type RequestBudget struct{ config RequestBudgetConfig }
 
 func NewRequestBudget(config RequestBudgetConfig) (RequestBudget, error) {
@@ -34,19 +35,16 @@ func NewRequestBudget(config RequestBudgetConfig) (RequestBudget, error) {
 
 func (r RequestBudget) Valid() bool { return r.config.Counter != nil }
 
-// ContextLimitError describes a request that a configured budget rejected.
-// It is a result of checking the request, never a counter failure.
+// ContextLimitError describes a request that exceeds a [RequestBudget].
 type ContextLimitError struct{ detail string }
 
 func (c *ContextLimitError) Error() string { return ErrContextLimit.Error() + ": " + c.detail }
 
 func (c *ContextLimitError) Unwrap() error { return ErrContextLimit }
 
-// Check measures the final request, including its messages, media, tools and
-// output format. An explicit per-request output limit can increase the reserve.
-// A nil limit and nil error admit the request. Only a non-nil limit permits
-// reduction. An error means no decision was possible, even if a provider
-// reports its own context limit. The counter receives an independent request.
+// Check returns a non-nil limit when request does not fit. An error means that
+// no decision was possible, even when the counter's provider reports a context
+// limit of its own. A MaxOutputTokens above the reserve replaces it.
 func (r RequestBudget) Check(ctx context.Context, request *Request) (limit *ContextLimitError, err error) {
 	if !r.Valid() {
 		return nil, fmt.Errorf("%w: request budget is not configured", ErrInvalidOptions)

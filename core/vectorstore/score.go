@@ -15,15 +15,13 @@ const (
 
 	minimumCosineSimilarity = -1
 	maximumCosineSimilarity = 1
-	// Engines compute cosine in float32 over thousands of dimensions, so an exact
-	// duplicate can measure slightly above one.
+	// Engines compute cosine in float32 over thousands of dimensions, so an
+	// exact duplicate can measure slightly above one.
 	cosineRoundingTolerance = 1e-3
 )
 
-// Score is a provider-neutral, query-relative relevance value in [0, 1]. Scores
-// preserve the order of the native values they map, which no store carries
-// beside them, but are not comparable across providers or search modes.
-// Its JSON value must be a number.
+// Score is a relevance in [0, 1]. It keeps the order of the native values it is
+// mapped from, and it is not comparable across providers or search modes.
 type Score float64
 
 func (s Score) Float64() float64 { return float64(s) }
@@ -50,8 +48,8 @@ func (s *Score) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// ScoreFromValue clamps a finite provider score to the common range.
-// Non-finite input becomes NaN so result validation reports the contract breach.
+// ScoreFromValue clamps a finite score to [0, 1]. Any other value becomes NaN,
+// which [Score.Validate] rejects.
 func ScoreFromValue(value float64) Score {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return Score(math.NaN())
@@ -59,9 +57,8 @@ func ScoreFromValue(value float64) Score {
 	return Score(min(MaxRelevanceScore, max(MinRelevanceScore, value)))
 }
 
-// ScoreFromCosineSimilarity maps cosine similarity from [-1, 1] to [0, 1]. A value
-// at most 0.001 outside that range maps to the nearest endpoint; anything farther
-// out becomes NaN.
+// ScoreFromCosineSimilarity maps [-1, 1] to [0, 1]. A value at most 0.001
+// outside that range maps to the nearest end, and any other to NaN.
 func ScoreFromCosineSimilarity(similarity float64) Score {
 	if math.IsNaN(similarity) ||
 		similarity < minimumCosineSimilarity-cosineRoundingTolerance ||
@@ -75,14 +72,14 @@ func ScoreFromCosineSimilarity(similarity float64) Score {
 	)
 }
 
-// ScoreFromCosineDistance maps 1-cosine-similarity from [0, 2] to [0, 1],
-// with the same endpoint rounding as ScoreFromCosineSimilarity.
+// ScoreFromCosineDistance maps one minus the cosine similarity, in [0, 2], to
+// [0, 1] with the tolerance of [ScoreFromCosineSimilarity].
 func ScoreFromCosineDistance(distance float64) Score {
 	return ScoreFromCosineSimilarity(maximumCosineSimilarity - distance)
 }
 
-// ScoreFromDistance maps a non-negative, unbounded distance to (0, 1], where
-// zero is an exact match. An invalid native distance cannot establish a match.
+// ScoreFromDistance maps a finite distance d of at least zero to 1/(1+d), and
+// any other value to NaN.
 func ScoreFromDistance(distance float64) Score {
 	if distance < 0 || math.IsNaN(distance) || math.IsInf(distance, 0) {
 		return Score(math.NaN())
@@ -90,11 +87,9 @@ func ScoreFromDistance(distance float64) Score {
 	return Score(1 / (1 + distance))
 }
 
-// ScoreFromInnerProduct maps an unbounded dot product x to (1 + x/(1+|x|)) / 2,
-// so orthogonal vectors score 0.5. An exponential mapping would reach its
-// endpoint within the products of ordinary unnormalized embeddings and leave
-// their order to be carried some other way; this one still separates adjacent
-// float32 products in the hundreds of millions.
+// ScoreFromInnerProduct maps the inner product x to (1 + x/(1+|x|)) / 2, so
+// orthogonal vectors score 0.5. The mapping still separates adjacent float32
+// products in the hundreds of millions.
 func ScoreFromInnerProduct(product float64) Score {
 	if math.IsNaN(product) || math.IsInf(product, 0) {
 		return Score(math.NaN())
@@ -106,14 +101,14 @@ func ScoreFromInnerProduct(product float64) Score {
 	return Score(1 - tail)
 }
 
-// ScoreFromNegativeInnerProductDistance maps a provider distance defined as
-// the negative dot product into the similarity range.
+// ScoreFromNegativeInnerProductDistance maps the distance -x of an inner
+// product x with [ScoreFromInnerProduct].
 func ScoreFromNegativeInnerProductDistance(distance float64) Score {
 	return ScoreFromInnerProduct(-distance)
 }
 
-// ScoreFromOneMinusInnerProductDistance maps a provider distance defined as
-// 1-dot-product into the similarity range.
+// ScoreFromOneMinusInnerProductDistance maps the distance 1-x of an inner
+// product x with [ScoreFromInnerProduct].
 func ScoreFromOneMinusInnerProductDistance(distance float64) Score {
 	return ScoreFromInnerProduct(1 - distance)
 }

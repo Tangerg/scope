@@ -18,9 +18,9 @@ type InputRejectionConfig struct {
 	Cause   error
 }
 
-// InputRejection declares model-correctable input with an explicitly public
-// message. Cause is diagnostic only and cannot supply a different rejection,
-// execution outcome, or control signal through errors.Is or errors.As.
+// InputRejection reports input that the model can correct. The model sees its
+// message. Its cause is for diagnostics, and neither errors.Is nor errors.As
+// finds it.
 type InputRejection struct {
 	message string
 	cause   error
@@ -36,7 +36,6 @@ func NewInputRejection(config InputRejectionConfig) (*InputRejection, error) {
 	return &InputRejection{message: config.Message, cause: config.Cause}, nil
 }
 
-// Validate rejects nil and zero values; NewInputRejection admits every other one.
 func (i *InputRejection) Validate() error {
 	if i == nil || i.message == "" {
 		return ErrInvalidInputRejection
@@ -69,9 +68,8 @@ func (i *InputRejection) Is(target error) bool {
 	return i.Validate() == nil && target == ErrInvalidInvocation
 }
 
-// ClassifyInputRejection finds one explicit rejection through transparent
-// wrapping. Joined independent errors require their owner to decide which
-// message is public; private diagnostic causes are never inspected.
+// ClassifyInputRejection returns the InputRejection that err wraps. It does not
+// look inside an error that joins several others.
 func ClassifyInputRejection(err error) (*InputRejection, bool) {
 	rejection, found := errscope.Find[*InputRejection](err)
 	if !found || rejection.Validate() != nil {

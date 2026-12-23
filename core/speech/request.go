@@ -12,22 +12,19 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Options holds provider-neutral text-to-speech configuration.
-// [Request.Resolve] overlays only explicitly supplied values, merges namespaced extensions, and never
-// aliases mutable data from either input.
+// Options holds the overrides of one request. A zero field selects the
+// provider's default.
 type Options struct {
 	Model string `json:"model,omitzero"`
 
-	// Voice is a provider-specific speaker profile.
+	// Voice is a provider's own name for a speaker.
 	Voice string `json:"voice,omitzero"`
 
-	// OutputFormat selects the audio encoding in the provider's vocabulary
-	// ("mp3", "wav", ...); empty selects the provider default. Output.MIME
-	// states the encoding the provider produced.
+	// OutputFormat is a provider's own name for an audio encoding.
+	// [Output.MIME] states the encoding the provider produced.
 	OutputFormat string `json:"output_format,omitzero"`
 
-	// Speed scales the playback rate: 1.0 is normal and zero leaves the
-	// provider default.
+	// Speed scales the normal playback rate, which is 1.
 	Speed float64 `json:"speed,omitzero"`
 
 	Extensions metadata.Extensions `json:"extensions,omitzero"`
@@ -112,9 +109,8 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-// Resolve admits r and returns the request a model serves: r with its options
-// laid over defaults. A provider maps the result without validating it again.
-// The result shares r's input and owns its options; r is unchanged.
+// Resolve validates r and lays its options over defaults. The result shares r's
+// input and owns its options.
 func (r *Request) Resolve(defaults Options) (*Request, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err

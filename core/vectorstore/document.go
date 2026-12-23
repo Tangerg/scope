@@ -9,8 +9,9 @@ import (
 	"github.com/Tangerg/scope/core/document"
 )
 
-// ValidateDocument checks stored identity and content. No store keeps media:
-// index its text and carry a reference to the original in metadata.
+// ValidateDocument checks the identity and the content of a document to store.
+// Media is rejected: store its text, with a reference to the original in
+// Metadata.
 func ValidateDocument(doc *document.Document) error {
 	err := validateStorage(doc)
 	if err == nil {
@@ -39,8 +40,8 @@ func storedError(err error) error {
 	return err
 }
 
-// ValidateDocumentID checks the identity every stored document carries:
-// nonblank, valid UTF-8 text. Stores apply their native key rules after it.
+// ValidateDocumentID requires nonblank UTF-8 text. A store checks its native
+// key rules after it.
 func ValidateDocumentID(id string) error {
 	if err := requireID(id); err != nil {
 		return err
@@ -58,8 +59,8 @@ func requireID(id string) error {
 	return nil
 }
 
-// DistinctIDs validates every identity before any native call and returns
-// the IDs without repeats, in first-occurrence order.
+// DistinctIDs validates every ID and returns them without repeats, in the order
+// of their first occurrence.
 func DistinctIDs(ids []string) ([]string, error) {
 	distinct := make([]string, 0, len(ids))
 	seen := make(map[string]struct{}, len(ids))
@@ -75,7 +76,8 @@ func DistinctIDs(ids []string) ([]string, error) {
 	return distinct, nil
 }
 
-// ValidateDocuments additionally rejects empty input and duplicate identities.
+// ValidateDocuments validates every document and rejects an empty slice and a
+// repeated ID.
 func ValidateDocuments(docs []*document.Document) error {
 	if len(docs) == 0 {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, ErrEmptyDocuments)

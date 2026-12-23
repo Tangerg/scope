@@ -2,10 +2,9 @@ package vectorstore
 
 import "fmt"
 
-// CreateDimensions is a store constructor's provisioning request for a table
-// whose native vector column owns its width. Zero opens an existing table. A
-// positive width creates a missing table with that width and requires an
-// existing table to declare the same width.
+// CreateDimensions asks a store constructor to create a missing table for
+// vectors of this width; an existing table must declare the same width. Zero
+// only opens an existing table.
 type CreateDimensions int
 
 func (c CreateDimensions) Validate() error {
@@ -15,10 +14,11 @@ func (c CreateDimensions) Validate() error {
 	return nil
 }
 
-// Width reports the width a missing table is created with.
+// Width returns the width of a table to create, and false when c is zero.
 func (c CreateDimensions) Width() (int, bool) { return int(c), c > 0 }
 
-// Admit checks the width an opened table declares against the request.
+// Admit rejects an opened table that declares a width other than the requested
+// one.
 func (c CreateDimensions) Admit(declared int) error {
 	if c > 0 && declared != int(c) {
 		return fmt.Errorf("%w: table declares %d dimensions, not %d", ErrIncompatibleSpace, declared, c)

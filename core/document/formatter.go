@@ -5,17 +5,14 @@ import (
 	"fmt"
 )
 
-// ErrUnsupportedMedia reports a document whose media a text formatter cannot
-// represent. Formatters return it instead of dropping the media silently.
+// ErrUnsupportedMedia reports media that a [Formatter] cannot render as text.
 var ErrUnsupportedMedia = errors.New("document: formatter does not support media")
 
-// Formatter renders a document as text under one frozen policy; consumers
-// needing different representations configure separate formatters.
+// Formatter renders documents as text under one fixed policy.
 type Formatter interface {
-	// Format renders one valid document without mutating or retaining it. It
-	// must be deterministic, because the text feeds chunk identities,
-	// embeddings, and model context. Media the policy cannot represent returns
-	// an error rather than being dropped.
+	// Format neither changes nor keeps doc. It is deterministic, because chunk
+	// identities and embeddings derive from its text, and it fails for media it
+	// cannot render.
 	Format(doc *Document) (string, error)
 }
 
@@ -23,8 +20,8 @@ type FormatterFunc func(*Document) (string, error)
 
 func (f FormatterFunc) Format(doc *Document) (string, error) { return f(doc) }
 
-// TextFormatter renders the document text alone and rejects media with
-// ErrUnsupportedMedia. Its zero value is ready to use.
+// TextFormatter renders the text alone and rejects media with
+// ErrUnsupportedMedia.
 type TextFormatter struct{}
 
 var _ Formatter = TextFormatter{}

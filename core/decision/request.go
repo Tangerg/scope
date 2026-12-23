@@ -9,16 +9,15 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Request shares an immutable input and ordered rubric across calls.
-// Options belong to the individual call and can be set on a value copy.
-// The zero value is invalid.
+// Request is one input and the questions about it. Copies share both, and each
+// has its own Options. The zero value is invalid.
 type Request struct {
 	input     jsontext.Value
 	questions []wireQuestion
 	Options   Options
 }
 
-// NewRequest snapshots a JSON string, object, or array and its named questions.
+// NewRequest copies a JSON string, object, or array and its questions.
 func NewRequest(input jsontext.Value, questions []Question) (Request, error) {
 	r := Request{input: input.Clone(), questions: make([]wireQuestion, len(questions))}
 	for i, question := range questions {
@@ -30,12 +29,12 @@ func NewRequest(input jsontext.Value, questions []Question) (Request, error) {
 	return r, nil
 }
 
-// Input returns a detached copy of the JSON supplied to the model.
+// Input returns a copy.
 func (r Request) Input() jsontext.Value { return r.input.Clone() }
 
 func (r Request) QuestionCount() int { return len(r.questions) }
 
-// Question returns a detached question at index i in [0, QuestionCount).
+// Question returns a copy of question i.
 func (r Request) Question(i int) Question { return Question(r.questions[i]).Clone() }
 
 func (r Request) requireQuestions() error {
@@ -45,7 +44,6 @@ func (r Request) requireQuestions() error {
 	return nil
 }
 
-// Validate checks the per-call settings and rejects an uninitialized request.
 func (r Request) Validate() error {
 	if err := r.requireQuestions(); err != nil {
 		return err
@@ -56,8 +54,8 @@ func (r Request) Validate() error {
 	return nil
 }
 
-// Resolve admits r and returns the request a model serves: r with its options
-// laid over defaults. A provider maps the result without validating it again.
+// Resolve validates r and lays its options over defaults. The result shares r's
+// input and owns its options.
 func (r Request) Resolve(defaults Options) (Request, error) {
 	if err := r.Validate(); err != nil {
 		return Request{}, err

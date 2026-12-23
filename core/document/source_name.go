@@ -6,8 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// SourceName can be admitted before reading the bytes that establish a
-// revision. Its empty value denotes an anonymous source.
+// SourceName names an original. The empty name stands for an anonymous one.
 type SourceName string
 
 func (s SourceName) Validate() error {

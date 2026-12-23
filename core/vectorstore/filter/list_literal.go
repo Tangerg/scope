@@ -7,7 +7,7 @@ import (
 	"strconv"
 )
 
-// ListLiteral is an immutable homogeneous list used by IN expressions.
+// ListLiteral is the immutable list operand of IN. Its elements have one kind.
 type ListLiteral struct {
 	values  []Literal
 	start   Position

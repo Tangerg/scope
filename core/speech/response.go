@@ -13,13 +13,9 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Output is one chunk of generated audio. For synchronous calls the
-// chunk is the entire audio; for streaming calls Audio is whatever
-// segment the provider just produced.
+// Output is the whole audio of a call, or one chunk of a stream.
 type Output struct {
-	// MIME is the media type the provider declared for Audio. It is the only
-	// provider-neutral statement of the encoding: Options.OutputFormat is
-	// provider vocabulary and may be empty to select the provider default.
+	// MIME is the media type the provider declared for Audio.
 	MIME string `json:"mime"`
 
 	Audio []byte `json:"audio,omitzero"`
@@ -27,7 +23,7 @@ type Output struct {
 	Metadata metadata.Map `json:"metadata,omitzero"`
 }
 
-// NewOutput validates and snapshots one provider result before it enters a Response.
+// NewOutput copies its arguments.
 func NewOutput(mimeType string, audio []byte, outputMetadata metadata.Map) (*Output, error) {
 	output := &Output{MIME: mimeType, Audio: slices.Clone(audio), Metadata: outputMetadata.Clone()}
 	if err := output.Validate(); err != nil {
@@ -96,9 +92,6 @@ func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// Response is one TTS call's audio output plus shared metadata. For
-// synchronous calls Output holds the entire audio; for streaming calls
-// each chunk yields a Response with the just-produced segment in Output.
 type Response struct {
 	Output *Output `json:"output,omitzero"`
 

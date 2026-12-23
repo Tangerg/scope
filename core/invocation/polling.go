@@ -10,8 +10,8 @@ import (
 
 var ErrInvalidPolling = errors.New("invocation: invalid polling policy")
 
-// Polling bounds how a synchronous call waits for an asynchronous provider
-// job. A zero field selects the provider's default through [Polling.Or].
+// Polling sets how a synchronous call waits for a provider's asynchronous job.
+// A zero field selects the provider's default.
 type Polling struct {
 	Interval time.Duration
 	Timeout  time.Duration
@@ -29,10 +29,9 @@ func (p Polling) Or(defaults Polling) Polling {
 	return Polling{Interval: cmp.Or(p.Interval, defaults.Interval), Timeout: cmp.Or(p.Timeout, defaults.Timeout)}
 }
 
-// Poll fetches at once, because short jobs often finish before the first
-// interval, and then once per Interval until fetch reports a terminal value.
-// The Timeout bounds the whole wait, including every fetch. fetch owns the
-// provider's status vocabulary and rejects a status it does not recognize.
+// Poll calls fetch at once and then every Interval until it reports a terminal
+// value. Timeout bounds the whole wait, including the fetches. fetch returns an
+// error for a status it does not recognize.
 func (p Polling) Poll[T any](ctx context.Context, fetch func(context.Context) (T, bool, error)) (T, error) {
 	var zero T
 	if p.Interval <= 0 || p.Timeout <= 0 {

@@ -2,8 +2,8 @@ package tool
 
 import "context"
 
-// Caller executes one admitted invocation. A completed result is not replaced
-// by cancellation observed after execution; ordinary errors prove no outcome.
+// Caller executes an admitted call. It returns a completed result even when ctx
+// was canceled meanwhile.
 type Caller interface {
 	Call(context.Context, Invocation) (Result, error)
 }

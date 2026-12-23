@@ -1,4 +1,3 @@
-// Package transcription defines the audio-to-text protocol and its single-method
-// [Model] capability. NewRequest accepts validated audio media, and Options
-// carries a language hint.
+// Package transcription defines the protocol of models that turn speech into
+// text.
 package transcription

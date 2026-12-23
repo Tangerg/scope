@@ -12,8 +12,6 @@ import (
 
 var ErrInvalidCitation = errors.New("content: invalid citation")
 
-// CitationSourceKind distinguishes an absolute URI from an opaque source
-// reference whose interpretation remains with the provider or host.
 type CitationSourceKind string
 
 const (
@@ -27,12 +25,9 @@ func (CitationSourceKind) JSONSchemaEnum() []string { return citationSourceKinds
 
 func (c CitationSourceKind) Valid() bool { return slices.Contains(c.JSONSchemaEnum(), string(c)) }
 
-// CitationSource identifies cited material without adopting a provider's
-// location taxonomy. Provider-native page, block, and character coordinates
-// remain in the preserved native response. URI sources may use any scheme,
-// including file and urn, and may include a fragment. They must satisfy
-// [jsonschema.ResourceURIFormat]. Validation identifies material; it never
-// resolves the URI or grants permission to access it.
+// CitationSource identifies the cited material. A URI may use any scheme,
+// including file and urn, may have a fragment, and satisfies
+// [jsonschema.ResourceURIFormat]. Validate does not resolve it.
 type CitationSource struct {
 	Kind  CitationSourceKind `json:"kind"`
 	Value string             `json:"value" jsonschema:"minLength=1"`
@@ -64,8 +59,9 @@ func (c CitationSource) Validate() error {
 	return nil
 }
 
-// Citation is the portable identity and quoted evidence attached to a text
-// part. Exact provider coordinates remain available through response metadata.
+// Citation names the source behind a text part and the passage quoted from it.
+// The provider's own page or character coordinates stay in the response
+// metadata.
 type Citation struct {
 	Source CitationSource `json:"source"`
 	Title  string         `json:"title,omitempty"`

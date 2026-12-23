@@ -7,12 +7,9 @@ import (
 	"github.com/Tangerg/scope/core/document"
 )
 
-// Ranking builds the answer to one query from the hits a store reads, in any
-// order and across any number of native searches. It owns which hits are
-// returned and in what order; a store owns reading a hit and scoring it.
-//
-// It retains at most two result limits of hits: the nearest so far, followed
-// by the challengers seen since they were last sorted.
+// Ranking selects and orders the answer to a query from the hits a store reads,
+// in any order and across any number of native searches. It retains at most
+// twice the result limit.
 type Ranking struct {
 	options   SearchOptions
 	hits      []SearchResult
@@ -21,8 +18,8 @@ type Ranking struct {
 
 func NewRanking(options SearchOptions) *Ranking { return &Ranking{options: options} }
 
-// Add considers one hit. A score outside its range fails even for a hit that
-// would be dropped, because the metric that produced it ranked the others too.
+// Add considers one hit. An invalid score is an error even for a hit that would
+// be dropped, because the same metric ranked all the others.
 func (r *Ranking) Add(doc *document.Document, score Score) error {
 	if err := score.Validate(); err != nil {
 		return fmt.Errorf("%w: document %q: %w", ErrInvalidResponse, doc.ID, err)
@@ -40,8 +37,8 @@ func (r *Ranking) Add(doc *document.Document, score Score) error {
 	return nil
 }
 
-// Response returns the nearest hits at or above the minimum score, best first
-// and then by document ID, and admits them as the answer to the query.
+// Response returns the best hits at or above the minimum score, ordered by
+// score and then by document ID.
 func (r *Ranking) Response() (*SearchResponse, error) {
 	r.reduce(r.options.ResultLimit())
 	response := &SearchResponse{Results: r.hits}

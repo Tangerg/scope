@@ -10,15 +10,13 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Request is one reranking call. Result indices address Documents in this
-// immutable order.
 type Request struct {
 	Query     string   `json:"query"`
 	Documents []string `json:"documents"`
 	Options   Options  `json:"options,omitzero"`
 }
 
-// NewRequest snapshots documents so result indices keep addressing the original inputs.
+// NewRequest copies documents.
 func NewRequest(query string, documents []string) (*Request, error) {
 	request := &Request{Query: query, Documents: slices.Clone(documents)}
 	if err := request.Validate(); err != nil {
@@ -27,7 +25,6 @@ func NewRequest(query string, documents []string) (*Request, error) {
 	return request, nil
 }
 
-// Clone keeps the submitted request independent of the model's working copy.
 func (r *Request) Clone() *Request {
 	if r == nil {
 		return nil
@@ -62,9 +59,8 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-// Resolve admits r and returns the request a model serves: r with its options
-// laid over defaults. A provider maps the result without validating it again.
-// The result shares r's input and owns its options; r is unchanged.
+// Resolve validates r and lays its options over defaults. The result shares r's
+// input and owns its options.
 func (r *Request) Resolve(defaults Options) (*Request, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err

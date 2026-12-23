@@ -10,10 +10,9 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Similarity scores a pair in [0, 1]. Implementations must be symmetric,
-// deterministic and safe for concurrent queries. A callback may retain
-// the immutable pair. Use a method expression such as [Pair.DotProduct]
-// for a built-in metric.
+// Similarity scores a pair of vectors in [0, 1]. It must be symmetric,
+// deterministic, and safe for concurrent use. [Pair.DotProduct] as a method
+// expression is a Similarity.
 type Similarity func(Pair) vectorstore.Score
 
 type embedding struct {
@@ -29,13 +28,11 @@ func measure(values []float64) embedding {
 	return v
 }
 
-// Pair owns two finite vectors of the same length. Its zero value is the empty pair.
+// Pair holds two finite vectors of the same length.
 type Pair struct {
 	left, right embedding
 }
 
-// NewPair snapshots the coordinates for standalone scoring. A store admits
-// each record and query once and shares them across all comparisons.
 func NewPair(left, right vector.Coordinates[float64]) (Pair, error) {
 	if err := vectorstore.RequireWidth(right, len(left)); err != nil {
 		return Pair{}, err
@@ -54,11 +51,11 @@ func NewPair(left, right vector.Coordinates[float64]) (Pair, error) {
 
 func (p Pair) Len() int { return len(p.left.values) }
 
-// At returns both coordinates at i, with the query first for store comparisons.
+// At returns both coordinates at i. In a store the query comes first.
 func (p Pair) At(i int) (float64, float64) { return p.left.values[i], p.right.values[i] }
 
-// Cosine maps cos(θ) to (1+cos(θ))/2. A zero vector has no direction
-// and scores 0.5. The empty pair scores zero.
+// Cosine maps the cosine c to (1+c)/2. A zero vector scores 0.5, because it has
+// no direction. The empty pair scores zero.
 func (p Pair) Cosine() vectorstore.Score {
 	if p.Len() == 0 {
 		return 0
@@ -78,9 +75,8 @@ func (p Pair) Cosine() vectorstore.Score {
 	return vectorstore.ScoreFromCosineSimilarity(dot / math.Sqrt(magA*magB))
 }
 
-// DotProduct maps the unbounded inner product monotonically into
-// the common score range when vector magnitude is meaningful. Products and
-// their sum retain their exact values until the final score conversion.
+// DotProduct maps the inner product with [vectorstore.ScoreFromInnerProduct].
+// The product is exact until that conversion.
 func (p Pair) DotProduct() vectorstore.Score {
 	left, right := p.left.values, p.right.values
 	_, largestExponent := math.Frexp(math.MaxFloat64)
@@ -104,7 +100,7 @@ func (p Pair) DotProduct() vectorstore.Score {
 	return vectorstore.ScoreFromInnerProduct(dot)
 }
 
-// Euclidean maps distance d to 1/(1+d), preserving magnitude differences.
+// Euclidean maps the distance d to 1/(1+d).
 func (p Pair) Euclidean() vectorstore.Score {
 	left, right := p.left.values, p.right.values
 	scale := max(p.left.scale, p.right.scale)

@@ -17,8 +17,9 @@ type ToolDiscoveryMode string
 const (
 	ToolDiscoveryHosted ToolDiscoveryMode = "hosted"
 	ToolDiscoveryClient ToolDiscoveryMode = "client"
-	// ToolSearchName names the client search Effect in normalized messages.
-	// Native discovery reserves it for the eager client search tool.
+	// ToolSearchName is the name of the tool with which a model searches the
+	// deferred tools. ToolDiscoveryClient requires an eager tool of this name,
+	// and ToolDiscoveryHosted forbids one.
 	ToolSearchName = "tool_search"
 )
 
@@ -26,14 +27,14 @@ func (ToolDiscoveryMode) JSONSchemaEnum() []string {
 	return []string{string(ToolDiscoveryHosted), string(ToolDiscoveryClient)}
 }
 
-// ToolDiscoverySupport is an optional declaration of a binding's native tool
-// discovery protocol. Each binding still validates an individual request.
+// ToolDiscoverySupport is implemented by a model whose provider offers native
+// tool discovery.
 type ToolDiscoverySupport interface {
 	SupportsToolDiscovery(mode ToolDiscoveryMode) bool
 }
 
-// ToolDiscovery contributes deferred definitions to the model request. Eager
-// definitions remain in Request.Tools. Groups refer to either loading policy.
+// ToolDiscovery adds the tools a model must search for before it can call them,
+// in addition to those in Request.Tools. Groups may name tools of both kinds.
 type ToolDiscovery struct {
 	Mode     ToolDiscoveryMode `json:"mode"`
 	Deferred []tool.Definition `json:"deferred" jsonschema:"minItems=1"`
@@ -44,7 +45,7 @@ type ToolGroup struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Tools       []string `json:"tools" jsonschema:"minItems=1"`
-	// Aliases maps bound names to names within this provider namespace.
+	// Aliases maps the name of a member to its name inside the group.
 	Aliases map[string]string `json:"aliases,omitzero"`
 }
 
@@ -60,8 +61,8 @@ func (t *ToolDiscovery) Clone() *ToolDiscovery {
 	return clone
 }
 
-// ValidateFor checks both the eager and deferred definitions and their shared
-// namespace. A nil discovery still requires a valid, unambiguous eager catalog.
+// ValidateFor checks the deferred definitions together with eager. A nil
+// receiver checks eager alone.
 func (t *ToolDiscovery) ValidateFor(eager []tool.Definition) error {
 	if err := t.validateDefinitions(eager); err != nil {
 		return err
@@ -175,9 +176,8 @@ func (t *ToolDiscovery) validateGroups(eager, deferred toolNames) error {
 	return nil
 }
 
-// ToolDiscoveryItem preserves one native discovery item at its original
-// position. A binding admitting the item supplies exact model tool names and
-// the native JSON needed to replay it through the same protocol.
+// ToolDiscoveryItem is a discovery call or its output, at the position the
+// provider gave it. Wire is the native JSON to replay.
 type ToolDiscoveryItem struct {
 	Provider string                `json:"provider"`
 	Kind     ToolDiscoveryItemKind `json:"kind"`
@@ -222,8 +222,8 @@ func (t ToolDiscoveryItem) Validate() error {
 	return t.ToolDiscoveryResult.Validate()
 }
 
-// ToolDiscoveryResult discloses exact names in the bound deferred directory.
-// An empty result is a completed search with no matches.
+// ToolDiscoveryResult names the deferred tools a search disclosed. An empty
+// result is a search without matches.
 type ToolDiscoveryResult struct {
 	Loaded []string `json:"loaded,omitzero"`
 }
@@ -246,8 +246,8 @@ func (t ToolDiscoveryResult) Validate() error {
 	return nil
 }
 
-// SameDisclosure compares the ordered names disclosed by a completed search.
-// A search with no matches is distinct from the absence of a search result.
+// SameDisclosure reports whether both results disclose the same names in the
+// same order. A nil result differs from an empty one.
 func (t *ToolDiscoveryResult) SameDisclosure(other *ToolDiscoveryResult) bool {
 	if t == nil || other == nil {
 		return t == other

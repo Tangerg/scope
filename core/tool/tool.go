@@ -16,25 +16,19 @@ var (
 	ErrInvalidInvocation = errors.New("tool: invalid invocation")
 )
 
-// Tool executes invocations admitted by its exact frozen Contract. Errors carry
-// no retry, pause, or abort policy; the driving runtime owns those decisions.
+// Tool is a function that a model can call.
 //
-// A Tool makes optional declarations, such as InputValidatingTool, by
-// implementing further methods. A Tool that decorates another reports it
-// through an Unwrap() Tool method, so declarations the decorator does not make
-// itself remain discoverable through As. Unwrap chains must be finite.
+// A Tool makes optional declarations, such as [InputValidatingTool], by
+// implementing further methods. A Tool that decorates another returns it from
+// an Unwrap() Tool method, which lets [As] find the declarations of both. The
+// chain of Unwrap calls must end.
 type Tool interface {
 	Caller
-	// Definition returns a detached, valid schema snapshot. Callers may expose or
-	// mutate the returned value without changing subsequent calls or execution.
 	Definition() Definition
 }
 
 // As returns the first Tool in the Unwrap chain of t, starting with t itself,
-// that implements T. Searching from the outside lets a decorator override a
-// declaration by implementing it, as an embedding type overrides a promoted
-// method. Unwrap and the declarations are Tool code: callers that read them
-// own containing their panics.
+// that implements T. It does not recover a panic of Unwrap.
 func As[T any](t Tool) (T, bool) {
 	for t != nil {
 		if declared, ok := t.(T); ok {
@@ -72,24 +66,21 @@ func (c *contractState) settle(ctx context.Context, err error) error {
 	return failure
 }
 
-// Contract is the immutable trust boundary from an untrusted Request to
-// an Invocation. It retains the frozen definition, compiled schema, and input
-// validator without retaining an executable Tool. It is safe for concurrent use
-// independently of the Tool.
+// Contract validates the calls of a tool without holding the tool. It is
+// immutable and safe for concurrent use.
 type Contract struct {
 	state *contractState
 }
 
-// Binding associates one immutable Contract with the Tool that executes it.
-// Calls may run concurrently when the underlying Tool supports concurrent use.
+// Binding pairs a [Contract] with the tool that executes its calls. It is as
+// safe for concurrent use as the tool.
 type Binding struct {
 	contract   Contract
 	executable Caller
 }
 
-// Bind freezes and validates executable. Definition is read exactly once, and
-// InputValidatingTool is read through As. Decorate a Tool with Wrap before
-// binding it.
+// Bind reads the definition and the input validator of the tool once. Decorate
+// a tool with [Wrap] before binding it.
 func Bind(executable Tool) (Binding, error) {
 	if lo.IsNil(executable) {
 		return Binding{}, fmt.Errorf("%w: tool is nil", ErrInvalidTool)
@@ -106,8 +97,6 @@ func Bind(executable Tool) (Binding, error) {
 	return Binding{contract: Contract{state: state}, executable: executable}, nil
 }
 
-// Contract returns the exact frozen contract used to prepare this Binding's
-// invocations. Retaining it does not retain the executable Tool.
 func (b Binding) Contract() Contract { return b.contract }
 
 func (b Binding) bound() bool { return b.contract.state != nil }
@@ -119,7 +108,6 @@ func (c Contract) Effect() Effect {
 	return c.state.definition.Effect
 }
 
-// Name identifies the frozen execution target without copying its schema.
 func (c Contract) Name() string {
 	if c.state == nil {
 		return ""
@@ -127,8 +115,6 @@ func (c Contract) Name() string {
 	return c.state.definition.Name
 }
 
-// Definition returns the frozen definition whose compiled schemas the Contract
-// enforces, so the exposed definition and the enforced contract never disagree.
 func (c Contract) Definition() Definition {
 	if c.state == nil {
 		return Definition{}
@@ -136,8 +122,8 @@ func (c Contract) Definition() Definition {
 	return c.state.definition
 }
 
-// InputValidator returns the frozen rule beyond the input schema for tools
-// that delegate to this Contract. Prepare owns complete input admission.
+// InputValidator returns the validator the tool declared, for a tool that
+// delegates to this one. It does not include the schema.
 func (c Contract) InputValidator() func([]byte) error {
 	if c.state == nil {
 		return nil
@@ -145,9 +131,8 @@ func (c Contract) InputValidator() func([]byte) error {
 	return c.state.validate
 }
 
-// ValidateResult applies the same frozen output contract during live execution
-// and recovery without retaining an executable Tool. A request for input has no
-// completed output yet; failed-call diagnostics are not successful Results.
+// ValidateResult checks a completed output against the output schema. A request
+// for input passes.
 func (c Contract) ValidateResult(result Result) error {
 	if c.state == nil {
 		return fmt.Errorf("%w: contract is zero", ErrInvalidTool)
@@ -182,20 +167,17 @@ func (a *admittedInput) Definition() Definition {
 	return a.contract.definition
 }
 
-// Invocation is a complete JSON object admitted by one exact frozen Tool
-// contract. Its fields are intentionally private: only Contract.Prepare can
-// promote an untrusted model proposal into an executable invocation.
+// Invocation is a call that [Contract.Prepare] admitted.
 type Invocation struct {
 	*admittedInput
 	idempotencyKey IdempotencyKey
 	continuation   *Continuation
 }
 
-// Prepare validates identity, RFC 7493 JSON syntax, the frozen input schema,
-// and its independent input validator. It does not invoke the executable Tool
-// or authorization policy. The invocation's arguments are the Request's Input.
-// A driving runtime may supply a Continuation only for the same call that
-// produced its committed InputRequest.
+// Prepare admits a request that names the tool and whose arguments, an RFC 7493
+// document, satisfy the schema and the input validator. It neither authorizes
+// nor runs the call. A Continuation must answer the [InputRequest] of the same
+// call.
 func (c Contract) Prepare(call Request, admission Admission) (Invocation, error) {
 	if c.state == nil {
 		return Invocation{}, fmt.Errorf("%w: contract is zero", ErrInvalidInvocation)
@@ -253,8 +235,8 @@ func (c Contract) validateInput(arguments []byte) (err error) {
 	return &InputValidationError{cause: err}
 }
 
-// Call executes an Invocation prepared by this Binding's exact Contract. It
-// rejects another binding's contract even when the public Tool name matches.
+// Call runs an invocation prepared by b's own Contract and rejects any other,
+// even one for a tool of the same name.
 func (b Binding) Call(ctx context.Context, invocation Invocation) (Result, error) {
 	if invocation.admittedInput == nil || invocation.contract != b.contract.state {
 		return Result{}, fmt.Errorf("%w: invocation does not belong to binding", ErrInvalidInvocation)

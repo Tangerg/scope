@@ -7,7 +7,7 @@ import (
 	"unicode"
 )
 
-// Selector is an immutable metadata path. Its first segment names a field.
+// Selector is an immutable path into metadata. Its first segment names a field.
 type Selector struct {
 	path       []PathSegment
 	start, end Position
@@ -51,8 +51,7 @@ func (s Selector) validate() error {
 	return nil
 }
 
-// Path returns an independent copy, preserving the distinction between
-// numeric array offsets and object keys, including keys made of digits.
+// Path returns a copy.
 func (s Selector) Path() ([]PathSegment, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
@@ -76,8 +75,7 @@ func leftOperand[L SelectorValue](left L) Selector {
 	return NewIdent(any(left).(string))
 }
 
-// Index extends a path without changing its prefix. The parser owns its path
-// until publication, while two programmatic extensions may share a prefix.
+// Index returns left extended by one segment. left itself does not change.
 func Index[L SelectorValue, I Number | string | Literal](left L, index I) Selector {
 	s := leftOperand(left)
 	if err := s.validate(); err != nil {

@@ -26,7 +26,7 @@ var blockKinds = Block{}.JSONSchemaConstraints().Union
 
 func (Kind) JSONSchemaEnum() []string { return blockKinds.Values() }
 
-// Block carries content, never a control instruction, tool call, or nested result.
+// Block is one piece of content: text with its citations, or media.
 type Block struct {
 	Kind      Kind         `json:"kind"`
 	Text      string       `json:"text,omitempty" jsonschema:"minLength=1"`

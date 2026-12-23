@@ -8,8 +8,8 @@ import (
 
 const DefaultMaxAudioBytes int64 = 32 << 20
 
-// AudioByteLimit bounds the audio a Call collects in memory; a Stream delivers
-// audio incrementally instead. The zero value selects DefaultMaxAudioBytes.
+// AudioByteLimit bounds the audio that a Call collects in memory. The zero
+// value selects DefaultMaxAudioBytes.
 type AudioByteLimit int64
 
 func (a AudioByteLimit) Validate() error {
@@ -21,8 +21,8 @@ func (a AudioByteLimit) Validate() error {
 
 func (a AudioByteLimit) Bytes() int64 { return cmp.Or(int64(a), DefaultMaxAudioBytes) }
 
-// Collect publishes a complete result only after the stream succeeds. It
-// retains the terminal chunk's metadata without mutating borrowed responses.
+// Collect joins the audio of a stream. The result has the metadata of the last
+// response. An error of the stream discards the audio received before it.
 func Collect(stream iter.Seq2[*Response, error], maxAudioBytes int64) (*Response, error) {
 	if stream == nil || maxAudioBytes <= 0 {
 		return nil, fmt.Errorf("%w: collection requires a stream and positive audio byte limit", ErrInvalidOptions)

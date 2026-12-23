@@ -2,9 +2,7 @@ package chat
 
 import "fmt"
 
-// ValidateTranscript checks the shape of every message and requires complete
-// tool exchanges. The pending calls already enforce unique IDs, including
-// results split across messages. Standalone Message.Validate has no such index.
+// ValidateTranscript checks every message and the exchanges between them.
 func ValidateTranscript(messages []Message) error {
 	hasTools := false
 	for i := range messages {
@@ -23,9 +21,9 @@ func ValidateTranscript(messages []Message) error {
 	return ValidateToolExchanges(messages)
 }
 
-// ValidateToolExchanges checks the relationships between individually valid
-// messages. An assistant proposal must be answered before the next non-tool
-// message. Results may arrive in separate messages and in any order.
+// ValidateToolExchanges checks how valid messages relate: every tool call is
+// answered before the next message of another role. Results may arrive in any
+// order and in several messages.
 func ValidateToolExchanges(messages []Message) error {
 	pending := make(pendingCalls)
 	for i := range messages {

@@ -10,8 +10,9 @@ const maxToolNameLength = 64
 
 var toolNamePattern = regexp.MustCompile(fmt.Sprintf(`^[A-Za-z0-9_-]{1,%d}$`, maxToolNameLength))
 
-// SanitizeToolName projects a tool identity into the portable model namespace.
-// The caller must reject an empty result or collisions within its exact binding.
+// SanitizeToolName turns label into a name that [ValidateToolName] accepts. The
+// result is empty when no character survives, and two labels may give the same
+// name.
 func SanitizeToolName(label string) string {
 	if toolNamePattern.MatchString(label) {
 		return label

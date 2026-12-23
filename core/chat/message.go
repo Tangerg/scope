@@ -53,12 +53,9 @@ func (r Role) allowsPart(kind PartKind) bool {
 	}
 }
 
-// Message is one provider-neutral conversation entry. Parts retain their order
-// so interleaved assistant text, reasoning, and tool calls round-trip. Clone
-// recursively owns every mutable protocol value. Text projection concatenates
-// only text parts and deliberately ignores reasoning, media, and tool payloads.
-// An assistant entry may contain only native replay metadata when a provider
-// completed a server-side action without producing a portable content part.
+// Message is one entry of a conversation. Parts keep the order in which the
+// model produced them. An assistant message may have metadata and no parts,
+// when a provider completed a server-side action without portable content.
 type Message struct {
 	Role     Role         `json:"role"`
 	Parts    []Part       `json:"parts"`
@@ -84,18 +81,14 @@ func NewSystemMessage(text string) Message {
 	return Message{Role: RoleSystem, Parts: []Part{NewTextPart(text)}}
 }
 
-// NewUserMessage copies the parts container and borrows nested values.
 func NewUserMessage(parts ...Part) Message {
 	return Message{Role: RoleUser, Parts: slices.Clone(parts)}
 }
 
-// NewAssistantMessage copies the parts container and borrows nested values.
 func NewAssistantMessage(parts ...Part) Message {
 	return Message{Role: RoleAssistant, Parts: slices.Clone(parts)}
 }
 
-// NewToolMessage preserves one result part per call so a provider can correlate
-// a returned batch without inspecting untyped content. Nested output is borrowed.
 func NewToolMessage(results ...ToolResult) Message {
 	parts := make([]Part, len(results))
 	for i := range results {
@@ -104,6 +97,7 @@ func NewToolMessage(results ...ToolResult) Message {
 	return Message{Role: RoleTool, Parts: parts}
 }
 
+// Text joins the text parts, without reasoning.
 func (m *Message) Text() string {
 	if m == nil {
 		return ""
@@ -117,7 +111,6 @@ func (m *Message) Text() string {
 	return strings.Join(text, "")
 }
 
-// HasToolCalls reports whether an assistant proposal needs a tool response.
 func (m Message) HasToolCalls() bool {
 	for i := range m.Parts {
 		if m.Parts[i].Kind == PartToolCall {
@@ -127,7 +120,6 @@ func (m Message) HasToolCalls() bool {
 	return false
 }
 
-// ToolCalls returns the calls an assistant message proposes, in order.
 func (m Message) ToolCalls() []ToolCall {
 	var calls []ToolCall
 	for i := range m.Parts {
@@ -164,8 +156,8 @@ func (m *Message) replayKind(nativeDiscovery bool) replayKind {
 	return kind
 }
 
-// Validate requires each tool call and result ID to be unique within its
-// message. The ID is how a result answers its call.
+// Validate checks m alone. Tool call and result IDs must be unique within it;
+// [ValidateToolExchanges] checks them across messages.
 func (m Message) Validate() error {
 	if err := m.validateParts(); err != nil {
 		return err

@@ -11,7 +11,8 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// StoreConfig binds one immutable coordinate space and dimension. A nil Similarity selects [Pair.Cosine].
+// StoreConfig fixes the coordinate space and width of a store. A nil Similarity
+// selects [Pair.Cosine].
 type StoreConfig struct {
 	Space      vectorstore.SpaceID
 	Dimensions int
@@ -41,10 +42,8 @@ var (
 	_ vectorstore.IDDeleter     = (*Store)(nil)
 )
 
-// Store is a concurrency-safe, in-process vector store. Upsert snapshots documents and coordinates
-// and Query scores one snapshot and returns detached results in deterministic
-// score order. Concurrent updates can proceed during scoring. Query scans
-// the full index; all records are lost when the process exits.
+// Store is a vector store that is safe for concurrent use. A query scores every
+// record of one snapshot, so concurrent writes do not wait for it.
 type Store struct {
 	space      vectorstore.SpaceID
 	similarity Similarity
@@ -75,7 +74,6 @@ func (s *Store) Len() int {
 
 func (s *Store) Space() vectorstore.SpaceID { return s.space }
 
-// CheckDocument has no native limit to add to the Core document rules.
 func (s *Store) CheckDocument(*document.Document) error { return nil }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -224,7 +222,6 @@ func (s *Store) deleteLocked(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// Clear removes all records while retaining the bound coordinate space.
 func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

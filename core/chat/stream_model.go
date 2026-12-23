@@ -12,9 +12,8 @@ import (
 
 var errMissingStreamer = errors.New("chat: stream model requires a streamer")
 
-// StreamModel derives complete exchanges from a true Streamer. It intentionally
-// does not advertise discovery or token counting just because the underlying
-// wire implementation can attempt those requests against some other endpoint.
+// StreamModel is a [Model] that collects the stream of a [Streamer]. It hides
+// any other capability of that streamer.
 type StreamModel struct{ source Streamer }
 
 func NewStreamModel(source Streamer) (*StreamModel, error) {

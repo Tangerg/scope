@@ -9,14 +9,12 @@ import (
 
 var ErrDuplicateTool = errors.New("tool: duplicate tool")
 
-// Registry is an immutable catalog of uniquely named bound Tools; its zero
-// value is empty. Model-visible views are detached and ordered by name.
+// Registry is an immutable set of bound tools with unique names, ordered by
+// name. The zero value is empty.
 type Registry struct {
 	entries map[string]Binding
 }
 
-// NewRegistry admits the whole catalog at once, so a rejected Binding leaves no
-// partially built Registry behind.
 func NewRegistry(bindings ...Binding) (Registry, error) {
 	entries := make(map[string]Binding, len(bindings))
 	for index, binding := range bindings {

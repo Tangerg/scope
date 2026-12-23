@@ -8,27 +8,22 @@ import (
 
 var ErrInvalidWriteOutcome = errors.New("vectorstore: invalid write outcome")
 
-// WriteOutcome partitions the IDs of one failed indexing operation by what the
-// backend acknowledged. It is plain data an adapter assembles while writing; a
-// WriteError validates disjoint, duplicate-free partitions and owns its copy.
+// WriteOutcome sorts the IDs of a failed write by what the backend
+// acknowledged. Each ID appears in one field.
 type WriteOutcome struct {
-	// Acknowledged contains IDs for which the backend acknowledged every item
-	// in its write group.
+	// Acknowledged holds the IDs whose whole write group the backend confirmed.
 	Acknowledged []string
-	// Rejected contains IDs for which the backend explicitly rejected the write.
+	// Rejected holds the IDs that the backend refused.
 	Rejected []string
-	// Unconfirmed is the attempted group whose individual outcomes are unknown.
+	// Unconfirmed holds the IDs that were sent and whose outcome is unknown.
 	Unconfirmed []string
-	// AcknowledgedCount is a usable aggregate acknowledgment for Unconfirmed,
-	// when available. It does not identify particular records in that group.
-	// It must be between zero and len(Unconfirmed), inclusive.
+	// AcknowledgedCount is how many of Unconfirmed the backend confirmed, when
+	// it reported a number without IDs.
 	AcknowledgedCount *int
-	// Unattempted contains IDs in groups the adapter never submitted.
+	// Unattempted holds the IDs that were never sent.
 	Unattempted []string
 }
 
-// Clone separates each partition from the source and from the other
-// partitions, so appending to one outcome cannot rewrite another outcome.
 func (w WriteOutcome) Clone() WriteOutcome {
 	w.Acknowledged = slices.Clone(w.Acknowledged)
 	w.Rejected = slices.Clone(w.Rejected)
@@ -40,17 +35,16 @@ func (w WriteOutcome) Clone() WriteOutcome {
 	return w
 }
 
-// WriteError reports native acknowledgments received before an indexing operation
-// failed. An acknowledgment is not a guarantee of search visibility. Unconfirmed
-// IDs must not be replayed merely because the caller received an error. The
-// error owns its outcome: adapter slices and reader copies never alias it.
+// WriteError reports how far a write got before it failed. A confirmed record
+// may not be visible to a search yet. An unconfirmed one may have been written,
+// so the error alone is no reason to send it again.
 type WriteError struct {
 	outcome WriteOutcome
 	err     error
 }
 
-// NewWriteError freezes a valid partition. Invalid evidence returns
-// ErrInvalidWriteOutcome joined with cause, preserving any earlier write error.
+// NewWriteError joins cause with ErrInvalidWriteOutcome when outcome
+// contradicts itself.
 func NewWriteError(cause error, outcome WriteOutcome) error {
 	failure := &WriteError{outcome: outcome.Clone(), err: cause}
 	if err := failure.validate(); err != nil {
@@ -75,7 +69,7 @@ func (w *WriteError) validate() error {
 	return nil
 }
 
-// Outcome returns a copy the caller owns.
+// Outcome returns a copy.
 func (w *WriteError) Outcome() WriteOutcome { return w.outcome.Clone() }
 
 func (w *WriteError) Error() string {

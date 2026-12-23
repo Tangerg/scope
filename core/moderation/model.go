@@ -2,16 +2,9 @@ package moderation
 
 import "context"
 
-// Model is the complete provider-neutral moderation SPI. Implementations
-// reject explicit options they cannot represent and return responses that pass
-// Validate; provider defaults and identity belong to provider construction.
-// Failures use [github.com/Tangerg/scope/core/invocation.ClassifyFailure] for
-// evidence about the complete call. A nested failure cannot prove that earlier
-// provider work did not run, and no failure kind authorizes retry.
+// Model classifies texts. Implementations keep the model rules of
+// [github.com/Tangerg/scope/core].
 type Model interface {
-	// Call classifies one validated input batch without retaining or mutating the
-	// request. Outputs preserve input order, the returned response belongs to the
-	// caller, and context cancellation remains identifiable through errors.Is.
 	Call(ctx context.Context, request *Request) (*Response, error)
 }
 

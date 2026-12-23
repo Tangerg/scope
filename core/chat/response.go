@@ -19,12 +19,10 @@ var ErrInvalidResponse = errors.New("chat: invalid response")
 type ResponseMetadata struct {
 	ID    string `json:"id,omitempty"`
 	Model string `json:"model,omitempty"`
-	// NativeFinishReason is the provider's own terminal reason that the
-	// portable FinishReason classifies, so the distinctions a classification
-	// erases stay readable without knowing each provider's vocabulary.
+	// NativeFinishReason is the provider's own reason, which FinishReason
+	// classifies.
 	NativeFinishReason string `json:"native_finish_reason,omitempty"`
-	// Usage is nil when token accounting was not reported. A non-nil zero
-	// value records an explicitly reported zero total.
+	// Usage is nil when the provider reported none.
 	Usage     *Usage       `json:"usage,omitzero"`
 	CreatedAt time.Time    `json:"created_at,omitzero"`
 	Extra     metadata.Map `json:"extra,omitzero"`
@@ -105,16 +103,15 @@ func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// Response is one complete generation. A finish reason is required even when
-// the provider completed without a portable assistant message.
+// Response is one complete generation. Message is nil when the provider
+// finished without portable content.
 type Response struct {
 	Message      *Message          `json:"message,omitzero"`
 	FinishReason FinishReason      `json:"finish_reason"`
 	Metadata     *ResponseMetadata `json:"metadata,omitzero"`
 }
 
-// NewResponse validates the generation and borrows its message and metadata.
-// Use Clone for an independent snapshot.
+// NewResponse validates the response and shares its arguments.
 func NewResponse(message *Message, finishReason FinishReason, responseMetadata *ResponseMetadata) (*Response, error) {
 	response := &Response{Message: message, FinishReason: finishReason, Metadata: responseMetadata}
 	if err := response.Validate(); err != nil {

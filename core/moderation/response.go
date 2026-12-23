@@ -16,9 +16,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Verdict is one moderation dimension's outcome — a flagged bit plus a
-// confidence score in [0, 1]. JSON requires both fields, including explicit
-// false and zero values, so an absent result cannot become an unflagged verdict.
+// Verdict is the outcome for one category, with a confidence score in [0, 1].
+// JSON requires both members, so a missing one never reads as not flagged.
 type Verdict struct {
 	Flagged bool `json:"flagged"`
 
@@ -59,9 +58,7 @@ func (v *Verdict) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// Categories is the provider-reported category set. Keys retain provider
-// semantics instead of forcing every provider through one closed taxonomy;
-// Flagged collapses the open set only when a caller needs a yes/no policy gate.
+// Categories maps the provider's own category names to their verdicts.
 type Categories map[string]Verdict
 
 func (c Categories) Flagged() bool {
@@ -110,7 +107,7 @@ type Output struct {
 	Metadata metadata.Map `json:"metadata,omitzero"`
 }
 
-// NewOutput validates and snapshots one provider result before it enters a Response.
+// NewOutput copies its arguments.
 func NewOutput(categories Categories, outputMetadata metadata.Map) (*Output, error) {
 	output := &Output{Categories: maps.Clone(categories), Metadata: outputMetadata.Clone()}
 	if err := output.Validate(); err != nil {
@@ -185,7 +182,7 @@ func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 }
 
 type Response struct {
-	// Outputs holds one entry per input, in the same order.
+	// Outputs holds one entry per input text, in the same order.
 	Outputs []*Output `json:"outputs,omitzero"`
 
 	Metadata *ResponseMetadata `json:"metadata,omitzero"`
@@ -217,7 +214,7 @@ func (r *Response) Validate() error {
 	return nil
 }
 
-// ValidateFor requires one output per input, in input order.
+// ValidateFor also checks that r has one output per text.
 func (r *Response) ValidateFor(request *Request) error {
 	if err := request.Validate(); err != nil {
 		return err

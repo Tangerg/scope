@@ -7,14 +7,13 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// Count distinguishes a measured zero from an unreported dimension.
-// The zero value is unreported.
+// Count is a token count. The zero value is unreported, which differs from a
+// reported zero.
 type Count struct {
 	n     int64
 	known bool
 }
 
-// Reported marks n as observed, including an explicit zero.
 func Reported(n int64) Count { return Count{n: n, known: true} }
 
 func (c Count) Value() (int64, bool) { return c.n, c.known }
@@ -63,8 +62,7 @@ func (c Count) pointer() *int64 {
 	return &c.n
 }
 
-// Counts holds the dimensions reported by a single invocation.
-// The zero value is missing usage.
+// Counts holds the token counts of one call.
 type Counts struct {
 	Input      Count `json:"input_tokens,omitzero" jsonschema:"minimum=0"`
 	Output     Count `json:"output_tokens,omitzero" jsonschema:"minimum=0"`
@@ -73,8 +71,8 @@ type Counts struct {
 	CacheWrite Count `json:"cache_write_input_tokens,omitzero" jsonschema:"minimum=0"`
 }
 
-// Total returns the known subtotal and whether both totals were measured.
-// Breakdowns are already included in those dimensions.
+// Total returns the sum of the reported input and output counts, which include
+// the breakdowns, and whether both were reported.
 func (c Counts) Total() (int64, bool) {
 	return c.Input.n + c.Output.n, c.Input.known && c.Output.known
 }
