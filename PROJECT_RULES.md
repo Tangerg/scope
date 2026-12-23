@@ -23,4 +23,6 @@ Code is the only source of truth. Package contracts live in GoDoc and checked ex
 - Every module keeps `doc.go` as its sole module entry. Never copy code, an API or package list, a default, or a command's options into prose; link to the owner. Update code, tests, documentation, and architecture guards together, and keep audits, plans, and review notes out of the repository.
 - Discuss a breaking exported API, wire, or schema change before applying it, then replace the old design without a compatibility layer. Ask before adding a document.
 - Reply to the user in Chinese. Keep code, identifiers, comments, errors, and repository documentation in English.
+- Finish the coding of a task first, then test it in one pass, instead of running checks after each edit. Test earlier only to reproduce a defect or to answer a question the design depends on.
 - Before committing, run the build, vet, test, race, tidy, isolate, and lint checks of `scripts/check.sh` for the affected modules, and for `dev/repoarch`, which holds the architecture checks, when module structure or repository rules change. Keep commits independently revertible and push unless the user asks to stay local.
+- Do not chase CI. Green local checks are the proof of a change: after pushing, do not wait for, poll, or rerun CI. Only a release needs its result, because `scripts/release.sh` requires it.
