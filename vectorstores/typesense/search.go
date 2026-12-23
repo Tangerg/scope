@@ -14,16 +14,15 @@ import (
 type searchSession struct {
 	options vectorstore.SearchOptions
 	query   searchQuery
-	seen    map[string]struct{}
 	page    int
+	hits    int
 	total   *int
 	ranking *vectorstore.Ranking
 }
 
 func newSearchSession(options vectorstore.SearchOptions, query searchQuery, keys []string) *searchSession {
 	session := &searchSession{
-		options: options, query: query, page: 1,
-		seen: make(map[string]struct{}), ranking: vectorstore.NewRanking(options),
+		options: options, query: query, page: 1, ranking: vectorstore.NewRanking(options),
 	}
 	if !options.Filter.IsZero() {
 		session.query.FilterBy = new(keyFilter(keys))
@@ -63,10 +62,10 @@ func (s *searchSession) admitPage(raw []byte) (bool, error) {
 			return false, err
 		}
 	}
-	if len(s.seen) > *s.total {
+	if s.hits > *s.total {
 		return false, errors.New("typesense: native search returned more hits than its reported result count")
 	}
-	if len(s.seen) >= min(*s.total, s.options.ResultLimit()) {
+	if s.hits >= min(*s.total, s.options.ResultLimit()) {
 		return true, nil
 	}
 	if len(*page.Hits) < *s.query.PerPage {
@@ -81,15 +80,11 @@ func (s *searchSession) admitHit(hit searchHit) error {
 	if err != nil {
 		return err
 	}
-	// If the collection changes between two pages, the second can repeat a hit.
-	if _, duplicate := s.seen[hit.Document.ID]; duplicate {
-		return errors.New("typesense: search repeated a native key")
-	}
-	score, err := hit.score(s.options.Mode, len(s.seen)+1)
+	s.hits++
+	score, err := hit.score(s.options.Mode, s.hits)
 	if err != nil {
 		return err
 	}
-	s.seen[hit.Document.ID] = struct{}{}
 	return s.ranking.Add(doc, score)
 }
 

@@ -161,14 +161,14 @@ func TestHybridUsesNativeFusionAndRejectsPaginationBeforeIO(t *testing.T) {
 		t.Fatal(err)
 	}
 	alpha = 0.1
-	doc := &document.Document{ID: "one", Text: "lexical"}
-	if err = store.Upsert(t.Context(), fixtureBatch([]*document.Document{doc})); err != nil {
+	first, second := &document.Document{ID: "one", Text: "lexical"}, &document.Document{ID: "two", Text: "lexical"}
+	if err = store.Upsert(t.Context(), fixtureBatch([]*document.Document{first, second})); err != nil {
 		t.Fatal(err)
 	}
-	fixture.searchScript = []json.RawMessage{searchReply(t, 1, []any{map[string]any{"document": nativeRecord(t, doc)}})}
+	fixture.searchScript = []json.RawMessage{searchReply(t, 2, []any{map[string]any{"document": nativeRecord(t, second)}, map[string]any{"document": nativeRecord(t, first)}})}
 	response, err := store.Query(t.Context(), fixtureQuery("lexical", vectorstore.SearchOptions{Mode: vectorstore.SearchModeHybrid}))
-	if err != nil || len(response.Results) != 1 || response.Results[0].Score != 1 {
-		t.Fatalf("lexical-only native fusion: %#v, %v", response, err)
+	if err != nil || len(response.Results) != 2 || response.Results[0].Document.ID != "two" || response.Results[0].Score != 1 || response.Results[1].Score != 0.5 {
+		t.Fatalf("reciprocal ranks of the fused hits: %#v, %v", response, err)
 	}
 	if !strings.Contains(*fixture.queries[0].VectorQuery, "alpha: 0.8") || *fixture.queries[0].Q != "lexical" || *fixture.queries[0].QueryBy != "content" {
 		t.Fatal("hybrid native query changed configured weight or lexical evidence")
