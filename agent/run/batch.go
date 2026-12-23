@@ -145,7 +145,7 @@ type recordWire struct {
 	Body json.RawMessage `json:"body"`
 }
 
-func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (b Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !b.Valid() {
 		return ErrInvalidLog
 	}

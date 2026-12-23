@@ -53,7 +53,7 @@ func (p ProgramRef) String() string {
 	return p.Name() + "+" + p.digest.String()
 }
 
-func (p *ProgramRef) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (p ProgramRef) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !p.Valid() {
 		return ErrInvalidProgramRef
 	}

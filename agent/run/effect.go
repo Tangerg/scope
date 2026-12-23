@@ -113,7 +113,7 @@ func (e Effect) ChildStart() (ChildSpec, bool) {
 
 func (e Effect) Valid() bool { return e.operation != nil }
 
-func (e *Effect) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (e Effect) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !e.Valid() {
 		return ErrInvalidEffect
 	}

@@ -28,7 +28,7 @@ func (t Truth) Valid() bool { return t == TruthUnknown || t.known() }
 
 func (t Truth) String() string { return enum.String(t) }
 
-func (t *Truth) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (t Truth) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.known() {
 		return fmt.Errorf("%w: truth value %q", ErrInvalidCondition, t)
 	}

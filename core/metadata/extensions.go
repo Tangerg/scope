@@ -75,7 +75,7 @@ func (e Extensions) Equal(other Extensions) bool {
 
 func (e Extensions) IsZero() bool { return e.values.IsZero() }
 
-func (e *Extensions) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (e Extensions) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &e.values)
 }
 

@@ -92,7 +92,7 @@ func (c CapabilitySet) admit(requested CapabilitySet) error {
 	return nil
 }
 
-func (c *CapabilitySet) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (c CapabilitySet) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &c.values)
 }
 

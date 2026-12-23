@@ -126,7 +126,7 @@ type metricWire struct {
 	Parameters metadata.Map `json:"parameters,omitzero"`
 }
 
-func (m *Metric) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (m Metric) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := m.Validate(); err != nil {
 		return err
 	}

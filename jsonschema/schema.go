@@ -340,7 +340,7 @@ func (*documentSyntax) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return decoder.SkipValue()
 }
 
-func (s *Schema) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (s Schema) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !s.Valid() {
 		return ErrInvalid
 	}

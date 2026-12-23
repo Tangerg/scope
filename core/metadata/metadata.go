@@ -190,7 +190,7 @@ func (m Map) Equal(other Map) bool {
 	return m.IsZero() == other.IsZero() && maps.EqualFunc(m.fields, other.fields, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
 }
 
-func (m *Map) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (m Map) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if m.IsZero() {
 		return encoder.WriteToken(jsontext.Null)
 	}

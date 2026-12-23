@@ -34,7 +34,7 @@ func (c ChildBinding) Valid() bool { return c.Program.Valid() && c.Timeout >= 0 
 
 // MarshalJSONTo encodes the ProgramRef and the granted resources, so a
 // ChildBinding can be part of a BindingConfig.Configuration.
-func (c *ChildBinding) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (c ChildBinding) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &struct {
 		Program      ProgramRef    `json:"program"`
 		TimeoutNS    int64         `json:"timeout_ns,omitzero"`
@@ -93,7 +93,7 @@ func (c *ChildSpec) equalOperation(other effectOperation) bool {
 	return ok && c.Equal(*start)
 }
 
-func (c *ChildSpec) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (c ChildSpec) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &childSpecWire{
 		Key: c.Key, Program: c.Program, Input: c.Input,
 		TimeoutNS: c.Timeout.Nanoseconds(), Budget: c.Budget, Capabilities: c.Capabilities,

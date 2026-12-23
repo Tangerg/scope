@@ -122,7 +122,7 @@ func cloneEntries(entries []Entry) []Entry {
 	return cloned
 }
 
-func (e *Entry) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (e Entry) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if e.LSN == 0 {
 		return ErrInvalidLog
 	}

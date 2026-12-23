@@ -85,7 +85,7 @@ func interruptedSettlement(failure Failure) Settlement {
 	return Settlement{status: SettlementStatusUnknown, failure: failure}
 }
 
-func (s *Settlement) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (s Settlement) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !s.Valid() {
 		return ErrInvalidSettlement
 	}

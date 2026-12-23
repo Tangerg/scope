@@ -129,7 +129,7 @@ func (w WorldState) Key() string {
 	return key.String()
 }
 
-func (w *WorldState) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (w WorldState) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &worldStateWire{Conditions: w.conditions})
 }
 

@@ -30,7 +30,7 @@ func planFromOwned(actions []string) (Plan, error) {
 
 func (p Plan) Actions() []string { return slices.Clone(p.actions) }
 
-func (p *Plan) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (p Plan) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &planWire{Actions: p.actions})
 }
 

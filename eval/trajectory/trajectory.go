@@ -82,7 +82,7 @@ func (t Trajectory) Validate() error {
 	return nil
 }
 
-func (t *Trajectory) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (t Trajectory) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := t.Validate(); err != nil {
 		return err
 	}

@@ -159,7 +159,7 @@ func (t Transition) declaresNothing() bool {
 	return len(t.effects) == 0 && len(t.waits) == 0 && t.wakeAt.IsZero()
 }
 
-func (t *Transition) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (t Transition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
 		return ErrInvalidTransition
 	}

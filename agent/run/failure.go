@@ -121,7 +121,7 @@ func (f Failure) Err() error {
 	return &ClassifiedError{failure: f}
 }
 
-func (f *Failure) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (f Failure) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !f.Valid() {
 		return ErrInvalidFailure
 	}

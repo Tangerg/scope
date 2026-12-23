@@ -36,7 +36,7 @@ func (c Content) Text() (string, bool) {
 	return c.data, true
 }
 
-func (c *Content) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (c Content) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if text, valid := c.Text(); valid {
 		return jsoncodec.Encode(encoder, &contentWire[string]{Encoding: encodingUTF8, Data: text})
 	}

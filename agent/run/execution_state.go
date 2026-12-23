@@ -49,7 +49,7 @@ func (e ExecutionState) Decode[T any](kind string) (T, error) {
 
 func (e ExecutionState) Valid() bool { return e.kind != "" }
 
-func (e *ExecutionState) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (e ExecutionState) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !e.Valid() {
 		return ErrInvalidExecutionState
 	}

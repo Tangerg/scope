@@ -120,6 +120,44 @@ func TestJSONTagsUseSupportedOptions(t *testing.T) {
 	})
 }
 
+// encoding/json calls an encoder with a pointer receiver only for an
+// addressable value, and encodes the exported fields of any other value.
+func TestPointerEncodersWriteTheFieldsOfTheirType(t *testing.T) {
+	t.Parallel()
+	encoders := []string{"MarshalJSONTo", "MarshalJSON", "AppendText", "MarshalText"}
+	walkProductionGoFiles(t, repositoryRoot(t), func(path string, fset *token.FileSet, file *ast.File) {
+		for _, declaration := range file.Decls {
+			method, ok := declaration.(*ast.FuncDecl)
+			if !ok || method.Recv == nil || !slices.Contains(encoders, method.Name.Name) {
+				continue
+			}
+			receiver := method.Recv.List[0]
+			if _, pointer := receiver.Type.(*ast.StarExpr); pointer && !convertsReceiver(method.Body, receiver.Names) {
+				position := fset.Position(method.Pos())
+				t.Errorf(
+					"%s:%d %s.%s writes something else than the fields of its type and needs a value receiver",
+					filepath.ToSlash(path), position.Line, receiverTypeName(receiver.Type), method.Name.Name,
+				)
+			}
+		}
+	})
+}
+
+func convertsReceiver(body *ast.BlockStmt, receiver []*ast.Ident) bool {
+	converts := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			return true
+		}
+		argument, isIdentifier := call.Args[0].(*ast.Ident)
+		_, isPointerType := ast.Unparen(call.Fun).(*ast.StarExpr)
+		converts = converts || isPointerType && isIdentifier && len(receiver) == 1 && argument.Name == receiver[0].Name
+		return true
+	})
+	return converts
+}
+
 func jsonTagOptions(quotedTag string) []string {
 	tag, err := strconv.Unquote(quotedTag)
 	if err != nil {

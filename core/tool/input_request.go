@@ -49,7 +49,7 @@ func (i InputRequest) Valid() bool {
 	return i.config.ResponseSchema.Valid()
 }
 
-func (i *InputRequest) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (i InputRequest) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !i.Valid() {
 		return ErrInvalidInputRequest
 	}

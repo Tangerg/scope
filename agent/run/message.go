@@ -66,7 +66,7 @@ func (s Signal) Wait() WaitKey           { return s.receipt.Wait }
 func (s Signal) Payload() Payload        { return s.payload }
 func (s Signal) equal(other Signal) bool { return s.receipt == other.receipt }
 
-func (s *Signal) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (s Signal) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !s.Valid() {
 		return ErrInvalidMessage
 	}
@@ -331,7 +331,7 @@ func (i Inbox) receiptCount() int {
 	return count
 }
 
-func (i *Inbox) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (i Inbox) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	wire := make([]messageWire, 0, len(i.messages)+len(i.signals))
 	for _, message := range i.messages {
 		switch value := message.(type) {

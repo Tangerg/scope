@@ -71,7 +71,7 @@ func (c Citations) Resolve(marker string) (*document.Document, error) {
 
 // MarshalJSONTo encodes the cited candidates as an array in the order of their
 // markers.
-func (c *Citations) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (c Citations) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &c.selected)
 }
 

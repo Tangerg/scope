@@ -137,7 +137,7 @@ func (d Descriptor) DecodeOutput[T any](output Payload) (T, error) {
 	return checked.Decode[T]()
 }
 
-func (d *Descriptor) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (d Descriptor) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !d.Valid() {
 		return ErrInvalidDescriptor
 	}

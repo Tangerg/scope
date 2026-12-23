@@ -36,10 +36,10 @@ func (q Quota) allocate(granted uint64, child Quota) (uint64, bool) {
 	return granted + child.maximum, true
 }
 
-func (q *Quota) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (q Quota) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	wire := quotaWire[*uint64]{}
 	if q.limited {
-		wire.Maximum = &q.maximum
+		wire.Maximum = new(q.maximum)
 	}
 	return jsoncodec.Encode(encoder, &wire)
 }

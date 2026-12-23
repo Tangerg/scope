@@ -30,7 +30,7 @@ func (c Condition) Truth() Truth { return c.truth }
 
 func (c Condition) Valid() bool { return c.key != "" }
 
-func (c *Condition) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (c Condition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !c.Valid() {
 		return ErrInvalidCondition
 	}

@@ -21,10 +21,6 @@
 // fails if a [Transition] differs from the log. A difference before that
 // Checkpoint is not detected.
 //
-// Encode durable values with [encoding/json/v2]. The first version of that
-// package ignores the encoding of a value that is not addressable and writes {}
-// instead.
-//
 // # Processes
 //
 // When a process ends, its unfinished descendants end too; those that had ended

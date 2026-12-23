@@ -120,7 +120,7 @@ func (t Termination) requestable() bool {
 	return t.wellFormed() && (status == StatusCanceled || status == StatusTimedOut)
 }
 
-func (t *Termination) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (t Termination) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
 		return ErrInvalidTermination
 	}

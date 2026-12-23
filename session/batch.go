@@ -79,7 +79,7 @@ func (b Batch) Validate() error {
 	return nil
 }
 
-func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (b Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := b.Validate(); err != nil {
 		return err
 	}

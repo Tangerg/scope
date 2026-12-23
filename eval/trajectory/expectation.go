@@ -134,7 +134,7 @@ type limitsWire struct {
 	Elapsed          *int64  `json:"elapsed_ns,omitzero"`
 }
 
-func (l *Limits) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (l Limits) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := l.Validate(); err != nil {
 		return err
 	}

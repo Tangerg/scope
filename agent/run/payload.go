@@ -98,7 +98,7 @@ func (p Payload) Size() int { return len(p.data) }
 
 func (Payload) JSONSchemaModel() any { return json.RawMessage{} }
 
-func (p *Payload) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (p Payload) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !p.Valid() {
 		return ErrInvalidPayload
 	}

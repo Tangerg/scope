@@ -145,6 +145,10 @@ func TestCanonicalPayloadBytes(t *testing.T) {
 		if got := must(jsonv2.Marshal(input)); string(got) != string(want) {
 			t.Fatalf("encoded payload %s, want %s", got, want)
 		}
+		want = must(jsonv2.Marshal(json.RawMessage(test.canonical), json.DefaultOptionsV1()))
+		if got := must(jsonv2.Marshal(input, json.DefaultOptionsV1())); string(got) != string(want) {
+			t.Fatalf("encoding/json wrote %s, want %s", got, want)
+		}
 	}
 	for _, source := range [][]byte{nil, []byte(`{"message":`), []byte(`{} {}`), []byte(`{"a":1,"a":2}`), []byte(`{"a":1,"\u0061":2}`), []byte(`"\ud800"`), {'"', 0xff, '"'}, []byte(`{} []`)} {
 		if _, err := ParsePayload(source); !errors.Is(err, ErrInvalidPayload) {
