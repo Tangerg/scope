@@ -214,6 +214,8 @@ func (q *Query) ValidateFor(space SpaceID) error {
 
 // Upserter writes precomputed vectors without invoking an embedding model.
 type Upserter interface {
+	// Upsert validates and encodes the complete batch before the first native
+	// write. A write that fails after that returns a [WriteError].
 	Upsert(context.Context, *Batch) error
 }
 

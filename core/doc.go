@@ -25,7 +25,10 @@
 // ErrInvalidResponse; classify them with errors.Is, never by message text.
 // Requests carry per-call overrides only: provider defaults and identity are
 // fixed when an implementation is constructed, and provider-only options go in
-// JSON-safe Options.Extensions rather than an arbitrary parameter bag. Protocol
+// JSON-safe Options.Extensions rather than an arbitrary parameter bag.
+// Construction admits defaults by the rules of a call, so a default no request
+// could send fails there. It requires a default model only when the model
+// selects the wire contract; otherwise a request may supply it. Protocol
 // values use [encoding/json/v2] for validation and serialization. The caller
 // controls layout and escaping. Protocols own nested values, preserving exact
 // numbers and required zeroes even under caller options and callbacks.

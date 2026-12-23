@@ -10,4 +10,23 @@
 // under an explicit [ScanBudget]. A store that also implements [Querier] refuses
 // a QueryByScan without a predicate, because Query already answers it. Consumers
 // declare the narrow capability they use.
+//
+// # Adapters
+//
+// Every adapter keeps these rules, so its package states only what differs.
+//
+// The Host provisions the native resource and owns its client, credentials,
+// topology, retries, and timeouts. An adapter never alters an existing
+// resource; [CreateDimensions], where offered, only provisions a missing one.
+//
+// A store binds its encoder space, width, and metric once, at construction,
+// from a marker of the [SpaceID] in the native schema. A resource without the
+// marker is rebuilt, never relabeled, and reprovisioning requires a new store.
+//
+// A successful native call does not prove a completed operation. A batch
+// endpoint can answer success with rejected items, so a per-item reply must
+// confirm every record sent. A timeout, a lost shard, or degraded coverage can
+// return a partial result as success, so a read fails unless the service says
+// it is complete. An approximate query returns candidates, never every match,
+// so it cannot enumerate a filter.
 package vectorstore

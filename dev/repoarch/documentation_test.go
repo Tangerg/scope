@@ -51,7 +51,7 @@ func TestWorkspaceModulesKeepDocumentationEntryPoints(t *testing.T) {
 	}
 }
 
-func TestNamespaceDirectoriesKeepOneDocumentationEntry(t *testing.T) {
+func TestNamespaceDirectoriesHoldOnlyModules(t *testing.T) {
 	t.Parallel()
 	root := repositoryRoot(t)
 	namespaces := discoverNamespaceDirectories(t, root)
@@ -59,28 +59,15 @@ func TestNamespaceDirectoriesKeepOneDocumentationEntry(t *testing.T) {
 		t.Fatal("discovered no namespace directories; the gate would pass vacuously")
 	}
 	for _, namespace := range namespaces {
-		t.Run(namespace, func(t *testing.T) {
-			t.Parallel()
-			dir := filepath.Join(root, filepath.FromSlash(namespace))
-			info, err := os.Stat(filepath.Join(dir, "README.md"))
+		for _, pattern := range []string{"*.md", "*.go"} {
+			entries, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(namespace), pattern))
 			if err != nil {
-				t.Fatalf("namespace %s is missing README.md: %v", namespace, err)
+				t.Fatal(err)
 			}
-			if !info.Mode().IsRegular() || info.Size() == 0 {
-				t.Fatalf("namespace %s has no readable content in README.md", namespace)
+			for _, entry := range entries {
+				t.Errorf("namespace %s keeps %s; a shared rule belongs to the contract its modules implement", namespace, filepath.Base(entry))
 			}
-			for _, pattern := range []string{"*.md", "*.go"} {
-				entries, err := filepath.Glob(filepath.Join(dir, pattern))
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, entry := range entries {
-					if filepath.Base(entry) != "README.md" {
-						t.Errorf("namespace %s keeps a second documentation entry %s", namespace, filepath.Base(entry))
-					}
-				}
-			}
-		})
+		}
 	}
 }
 
