@@ -39,6 +39,8 @@ func TestStandardLibraryCurrentVersions(t *testing.T) {
 				}
 				switch selector.Sel.Name {
 				case "RawMessage", "Number", "Marshaler", "Unmarshaler":
+				case "DefaultOptionsV1", "CallMethodsWithLegacySemantics", "FormatByteArrayAsArray", "FormatBytesWithLegacySemantics",
+					"FormatDurationAsNano", "OmitEmptyWithLegacySemantics", "StringifyWithLegacySemantics":
 				default:
 					t.Errorf("%s:%d use encoding/json/v2 or encoding/json/jsontext instead of %s.%s",
 						path, fset.Position(node.Pos()).Line, name, selector.Sel.Name)
