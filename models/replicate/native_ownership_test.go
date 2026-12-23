@@ -37,7 +37,6 @@ func TestImagePreservesNativeInputIntegerPrecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The Call fails on the stubbed prediction; only the serialized request matters.
 	_, _ = model.Call(t.Context(), &image.Request{Prompt: "hello"})
 	if !strings.Contains(captured, "9007199254740993") || strings.Contains(captured, "9007199254740992") {
 		t.Fatalf("serialized request lost integer precision: %s", captured)

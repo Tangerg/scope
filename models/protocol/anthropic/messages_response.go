@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// StreamEventExtensionKey preserves each official Anthropic stream event.
+	// StreamEventExtensionKey holds the events of a stream as received.
 	StreamEventExtensionKey = Provider + "/stream_event"
 
 	protocolBlockText    = "text"
@@ -89,8 +89,6 @@ func normalizeProtocolStopReason(reason anthropicsdk.StopReason) (corechat.Finis
 	case anthropicsdk.StopReasonRefusal:
 		return corechat.FinishReasonRefusal, nil
 	case anthropicsdk.StopReasonPauseTurn:
-		// A paused server-tool loop requires native content and tools that this
-		// binding cannot faithfully replay through Core messages.
 		return "", fmt.Errorf("anthropic: %w: stop reason %q requires native server-tool continuation", errors.ErrUnsupported, reason)
 	default:
 		return corechat.FinishReasonOther, nil
@@ -257,8 +255,6 @@ func (p *protocolStreamState) mapEvent(event anthropicsdk.MessageStreamEventUnio
 	return response, nil
 }
 
-// admit checks an event's wire shape and its place in the native lifecycle
-// before any of it is mapped.
 func (p *protocolStreamState) admit(event anthropicsdk.MessageStreamEventUnion, value any) error {
 	var wireErr error
 	if value == nil {
@@ -276,8 +272,7 @@ func (p *protocolStreamState) admit(event anthropicsdk.MessageStreamEventUnion, 
 	}
 	switch value.(type) {
 	case anthropicsdk.ContentBlockStartEvent, anthropicsdk.ContentBlockDeltaEvent, anthropicsdk.ContentBlockStopEvent:
-		// The SDK coerces missing, fractional and boolean positions to zero.
-		// Never bind content or tool arguments to another block on that basis.
+		// The SDK also decodes a missing, fractional, or boolean index.
 		index, err := strconv.ParseInt(event.JSON.Index.Raw(), 10, 64)
 		if err != nil || index < 0 {
 			return fmt.Errorf("%w: anthropic: %s requires a nonnegative integer index", corechat.ErrInvalidResponse, event.Type)

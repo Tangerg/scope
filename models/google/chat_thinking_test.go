@@ -25,15 +25,13 @@ func TestChatAdmitsOneThinkingControlAfterDefaults(t *testing.T) {
 		{provider: vertexai.Provider, requestKey: vertexai.RequestExtensionKey},
 	} {
 		for _, test := range []struct {
-			name          string
-			defaultEffort chat.ReasoningEffort
-			requestEffort chat.ReasoningEffort
-			defaultNative string
-			requestNative string
-			want          *genai.ThinkingConfig
-			conflict      bool
-			// defaultsConflict marks defaults that conflict on their own, which
-			// construction refuses because no request overriding nothing could send them.
+			name             string
+			defaultEffort    chat.ReasoningEffort
+			requestEffort    chat.ReasoningEffort
+			defaultNative    string
+			requestNative    string
+			want             *genai.ThinkingConfig
+			conflict         bool
 			defaultsConflict bool
 		}{
 			{name: "absent"},

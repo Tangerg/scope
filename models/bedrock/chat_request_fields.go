@@ -57,8 +57,6 @@ const (
 	nativeFieldMaxReasoningEffort   = "maxReasoningEffort"
 )
 
-// Native model fields must not create a second input for a Core fact, even
-// when Converse cannot currently project that option for the selected model.
 func validateAdditionalModelRequestFields(fields metadata.Map) error {
 	for name := range fields.Keys() {
 		var coreMembers []string

@@ -49,9 +49,6 @@ const (
 	outputTypeNumber  = "number"
 )
 
-// Raw tokens preserve machine-integer bounds while this boundary lowers only
-// intersections whose accepted values are unchanged. Unsupported contracts stay
-// with the caller instead of becoming a weaker strict:true promise on the wire.
 type outputSchema map[outputSchemaKeyword]json.RawMessage
 
 func nativeOutputSchema(format *corechat.OutputFormat) (map[string]any, error) {
@@ -183,9 +180,6 @@ func (o outputSchema) intersect(other outputSchema) error {
 	return nil
 }
 
-// intersectKeyword merges two different values of one keyword: annotations
-// keep the first, bounds keep the tighter, required lists unite and property
-// maps intersect recursively.
 func (o outputSchema) intersectKeyword(key outputSchemaKeyword, left, right json.RawMessage) error {
 	switch key {
 	case outputSchemaTitle, outputSchemaDescription:
@@ -215,8 +209,6 @@ func (o outputSchema) intersectKeyword(key outputSchemaKeyword, left, right json
 	}
 }
 
-// tighten keeps right when it is the tighter bound: larger for a lower bound
-// (tighter = 1) and smaller for an upper bound (tighter = -1).
 func (o outputSchema) tighten(key outputSchemaKeyword, left, right json.RawMessage, tighter int) error {
 	leftNumber, leftOK := new(big.Rat).SetString(string(left))
 	rightNumber, rightOK := new(big.Rat).SetString(string(right))

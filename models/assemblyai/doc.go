@@ -1,8 +1,6 @@
-// Package assemblyai binds AssemblyAI's asynchronous transcription through
-// [NewTranscriptionModel], which uploads, submits, polls, and fetches.
-// [transcription.Options].Model selects the primary model, such as
-// "universal-3-5-pro"; fallbacks go in the native speech_models option. Other
-// features use official JSON names under [RequestExtensionKey]. A Core language,
-// native language_codes, and language_detection are mutually exclusive and fail
-// before upload.
+// Package assemblyai transcribes audio with AssemblyAI.
+//
+// Fields of AssemblyAI go under [RequestExtensionKey]. Its speech_models are
+// the fallbacks for [transcription.Options].Model. Options.Language,
+// language_codes, and language_detection exclude each other.
 package assemblyai

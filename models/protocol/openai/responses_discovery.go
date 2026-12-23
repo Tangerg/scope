@@ -34,9 +34,6 @@ type discoveryOffer struct {
 
 type discoveryWireName struct{ namespace, name string }
 
-// responsesDiscovery binds both directions of the hosted wire projection to
-// the same catalog. Visibility here is scoped to one invocation's replay and
-// completed stream items.
 type responsesDiscovery struct {
 	mode    corechat.ToolDiscoveryMode
 	offers  map[string]discoveryOffer

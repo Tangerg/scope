@@ -20,7 +20,7 @@ type EmbeddingModelConfig struct {
 	DefaultOptions embedding.Options
 	BaseURL        string
 	HTTPClient     *http.Client
-	// MaxRetries overrides SDK retries. Nil uses the SDK default; zero sends once.
+	// MaxRetries is that of [ChatModelConfig].
 	MaxRetries *int
 }
 
@@ -64,7 +64,6 @@ func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*Embed
 	}, nil
 }
 
-// Embedding request fields Core owns or constrains.
 const (
 	embeddingFieldModel          = "model"
 	embeddingFieldInput          = "input"
@@ -108,11 +107,6 @@ type embeddingResponse struct {
 	} `json:"usage"`
 }
 
-// buildEmbeddingResponse assembles one output per input text. Sizing the slice
-// from the request rather than the reply is what makes every mismatch a local
-// error: an index the request cannot hold and a repeated index are refused as
-// they arrive, and an input the provider never answered stays nil and fails
-// when the Response is built, naming the text that went unanswered.
 func (e *EmbeddingModel) buildEmbeddingResponse(apiResp *embeddingResponse, req *embedding.Request) (*embedding.Response, error) {
 	meta := &embedding.ResponseMetadata{
 		Model: apiResp.Model,

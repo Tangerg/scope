@@ -9,9 +9,8 @@ import (
 	"github.com/Tangerg/scope/core/rerank"
 )
 
-// RerankRequestOptions contains Cohere controls that do not alter Core's
-// reranking result semantics. Each field is keyed by the name Cohere's own
-// reference uses, so a caller reading those docs sets the key they read.
+// RerankRequestOptions holds the request fields of a rerank that Core does not
+// have. It goes under [RerankRequestExtensionKey].
 type RerankRequestOptions struct {
 	MaxTokensPerDoc *int `json:"max_tokens_per_doc,omitzero"`
 	Priority        *int `json:"priority,omitzero"`

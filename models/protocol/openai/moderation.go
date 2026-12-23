@@ -61,7 +61,6 @@ func NewModerationModel(ctx context.Context, config ModerationModelConfig) (*Mod
 	}, nil
 }
 
-// Moderation request fields Core owns.
 const (
 	moderationFieldModel = "model"
 	moderationFieldInput = "input"

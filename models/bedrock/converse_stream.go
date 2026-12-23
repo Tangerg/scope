@@ -47,8 +47,6 @@ func newConverseStream(model string) *converseStream {
 	return &converseStream{model: model, blocks: make(map[int32]protocolStreamBlock)}
 }
 
-// Transport EOF cannot advance the native lifecycle: messageStop must arrive
-// before trailing metadata or final completion.
 func (c *converseStream) terminated() bool {
 	return c.phase == converseStopped || c.phase == converseMetadataReceived
 }
@@ -108,8 +106,6 @@ func (c *converseStream) add(event types.ConverseStreamOutput) (*corechat.Respon
 	return response, true, nil
 }
 
-// admit enforces the native event order: messageStart first, content until
-// messageStop, then only trailing metadata. It reports a consumed messageStart.
 func (c *converseStream) admit(event types.ConverseStreamOutput) (bool, error) {
 	if lo.IsNil(event) {
 		return false, fmt.Errorf("bedrock: stream: %w: missing event", corechat.ErrInvalidResponse)
@@ -137,8 +133,7 @@ func (c *converseStream) admit(event types.ConverseStreamOutput) (bool, error) {
 	}
 }
 
-// startBlock opens a toolUse block, the only kind Converse announces before
-// its first delta.
+// Converse announces only a tool block before its first delta.
 func (c *converseStream) startBlock(start types.ContentBlockStartEvent) (corechat.PartDelta, error) {
 	index, err := protocolBlockIndex(start.ContentBlockIndex)
 	if err != nil {
@@ -200,8 +195,6 @@ func (c *converseStream) checkMessageStop(stop types.MessageStopEvent) error {
 	return nil
 }
 
-// complete derives termination on the final delta after the transport succeeds,
-// so native usage and tail failures cannot arrive after a successful finish.
 func (c *converseStream) complete(delta *corechat.ResponseDelta) (*corechat.ResponseDelta, error) {
 	if delta == nil || !c.terminated() {
 		return nil, fmt.Errorf("bedrock: stream: %w: missing terminal response", corechat.ErrInvalidResponse)
@@ -263,9 +256,6 @@ func (c *converseStream) mapDelta(delta types.ContentBlockDeltaEvent) (corechat.
 	return part, include, nil
 }
 
-// admitDelta requires the delta's block to be open with the same kind. Text
-// and reasoning blocks have no native start event, so their first delta opens
-// them even when its payload is empty; a tool block must have been started.
 func (c *converseStream) admitDelta(index int32, kind protocolBlockKind) error {
 	block, exists := c.blocks[index]
 	if exists && (!block.open || block.kind != kind) || !exists && kind == protocolToolBlock {

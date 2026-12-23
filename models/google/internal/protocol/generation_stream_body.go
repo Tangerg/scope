@@ -9,8 +9,7 @@ import (
 	"net/http"
 )
 
-// Google can send a bare JSON error after HTTP 200, including after SSE data.
-// Detect that native envelope without interpreting or buffering SSE events.
+// Google can send a bare JSON error after HTTP 200, even after events.
 type generationStreamBody struct {
 	reader    io.Reader
 	client    *GenerationClient
@@ -43,10 +42,8 @@ func (g *generationStreamBody) Read(target []byte) (int, error) {
 			}
 		}
 		if g.pending == nil {
-			// Fixed-size probes can consume data and discard its terminal error.
 			g.err = err
 		}
-		// A partial error must not delay already complete SSE data in this read.
 		if g.pending == nil || count > 0 {
 			return count, err
 		}

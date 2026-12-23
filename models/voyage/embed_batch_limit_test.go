@@ -8,12 +8,6 @@ import (
 	"github.com/Tangerg/scope/models/voyage"
 )
 
-// Voyage documents the ceiling exactly: "the maximum length of the list is
-// 1,000".
-//
-// Refusing locally beats a provider round trip certain to fail, and this limit
-// cannot be split away: one Call would become several, each with its own
-// partial failure and usage accounting.
 func TestEmbedRefusesMoreTextsThanTheDocumentedCeiling(t *testing.T) {
 	t.Parallel()
 
@@ -35,8 +29,6 @@ func TestEmbedRefusesMoreTextsThanTheDocumentedCeiling(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The base URL points nowhere, so an error mentioning the transport would
-	// mean the ceiling was not enforced before the request left.
 	_, err = model.Call(t.Context(), request)
 	if err == nil {
 		t.Fatal("Call() = nil error, want the oversized batch refused")

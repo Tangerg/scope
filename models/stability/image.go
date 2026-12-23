@@ -43,16 +43,6 @@ func (i ImageModelConfig) Validate() error {
 
 var _ image.Model = (*ImageModel)(nil)
 
-// ImageModel wraps Stability AI's Stable Image / SD3 endpoints.
-//
-// Stability uses an aspect-ratio code ("1:1" / "16:9" / ...) rather
-// than per-pixel W×H sizes — Core/Ultra render at a fixed total pixel
-// budget. Scope's Width/Height options are intentionally NOT translated
-// to an aspect ratio; set aspect_ratio under RequestExtensionKey when
-// control is needed.
-//
-// [image.Options].Model selects Core, Ultra, or one exact SD 3.5 model;
-// the adapter derives the official endpoint and request model field from it.
 type ImageModel struct {
 	api            *api
 	defaultOptions image.Options
@@ -118,7 +108,6 @@ func mapImageOptions(options image.Options) (string, *generateRequest, error) {
 	return endpoint, apiReq, nil
 }
 
-// Filtered bytes are a stand-in, not evidence of a successful generation.
 func checkFinishReason(reason string) error {
 	switch reason {
 	case finishReasonSuccess:
@@ -133,8 +122,6 @@ func checkFinishReason(reason string) error {
 	}
 }
 
-// responseMetadata holds the reported facts Core does not model. The finish
-// reason is not one of them: only a successful generation has a response.
 type responseMetadata struct {
 	Seed      *int64 `json:"seed,omitzero"`
 	RequestID string `json:"request_id,omitempty"`

@@ -7,8 +7,6 @@ import (
 	"google.golang.org/genai"
 )
 
-// A native invocation has one candidate and one terminal event. Advancing a
-// copy lets modality decoders reject content before publishing envelope state.
 type generationStream struct {
 	responseID    string
 	modelVersion  string
@@ -45,8 +43,6 @@ func (g generationStream) advance(response *genai.GenerateContentResponse) (gene
 
 func (g generationStream) finished() bool { return g.finishReason != "" }
 
-// admitAfterFinish lets a finished stream carry only trailing metadata: no
-// further content and no second finish reason.
 func (g generationStream) admitAfterFinish(candidate *genai.Candidate) error {
 	if candidate == nil || !g.finished() {
 		return nil
@@ -60,9 +56,6 @@ func (g generationStream) admitAfterFinish(candidate *genai.Candidate) error {
 	return nil
 }
 
-// adoptStreamConstant records a value every event of one stream must repeat
-// when it carries it: an empty value says nothing, and a different one is a
-// protocol violation.
 func adoptStreamConstant(recorded *string, observed, name string) error {
 	if observed == "" {
 		return nil
@@ -100,13 +93,13 @@ func singleGenerationCandidate(response *genai.GenerateContentResponse) (*genai.
 	return candidate, nil
 }
 
-// Prompt refusal is a valid provider outcome, distinct from a malformed envelope.
 type promptBlockError struct {
 	reason  genai.BlockedReason
 	message string
 }
 
-// Gemini and Vertex use different default enum spellings on the wire.
+// geminiBlockReasonUnspecified is how the Gemini API spells
+// [genai.BlockedReasonUnspecified].
 const geminiBlockReasonUnspecified genai.BlockedReason = "BLOCK_REASON_UNSPECIFIED"
 
 func (p *promptBlockError) Error() string {

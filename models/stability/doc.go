@@ -1,9 +1,7 @@
-// Package stability binds Stability AI's v2beta /stable-image/generate endpoints
-// through [NewImageModel]. Aspect ratio, negative prompt, seed, style preset, and
-// output format use [image.Options] and its extensions; cfg_scale applies only to
-// SD 3.5, and unknown style presets are rejected before transport.
+// Package stability generates images with the v2beta API of Stability AI.
 //
-// A generation the safety classifier stops still answers 200 with substitute
-// image bytes, so the adapter reads finish_reason from the JSON envelope and
-// returns CONTENT_FILTERED, or any unclassifiable reason, as an error.
+// Stability takes an aspect ratio instead of a size, so Options.Width and
+// Options.Height are errors, and aspect_ratio goes under [RequestExtensionKey].
+// cfg_scale works only with an SD 3.5 model. A generation that Stability
+// filters is an error.
 package stability

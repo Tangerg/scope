@@ -24,8 +24,8 @@ const (
 	reasoningEffortMax    corechat.ReasoningEffort = "max"
 )
 
-// ThinkingType controls MiniMax-M3 thinking. M2.x models ignore disabled and
-// always think according to the official protocol.
+// ThinkingType turns the thinking of [ModelM3] on or off. M2 models ignore
+// [ThinkingDisabled].
 type ThinkingType string
 
 const (
@@ -44,8 +44,8 @@ const (
 	ServiceTierPriority ServiceTier = "priority"
 )
 
-// ChatRequestOptions contains MiniMax request fields without a provider-neutral
-// Core equivalent.
+// ChatRequestOptions holds the request fields of MiniMax that Core does not
+// have. It goes under [RequestExtensionKey].
 type ChatRequestOptions struct {
 	Thinking       ThinkingType `json:"thinking,omitempty"`
 	ReasoningSplit *bool        `json:"reasoning_split,omitzero"`
@@ -77,7 +77,8 @@ func decodeRequestOptions(options corechat.Options) (ChatRequestOptions, error) 
 	return native, nil
 }
 
-// MiniMax otherwise embeds thinking in answer content inside <think> tags.
+// Without reasoning_split MiniMax puts its thinking into the answer, in <think>
+// tags.
 func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleRequest) error {
 	if err := validateReasoningEffort(source.Options.Model, source.Options.ReasoningEffort); err != nil {
 		return err

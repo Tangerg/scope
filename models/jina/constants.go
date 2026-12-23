@@ -8,7 +8,7 @@ const (
 	DefaultBaseURL = "https://api.jina.ai/v1"
 )
 
-// See https://jina.ai/embeddings/ for the current catalog.
+// See https://jina.ai/embeddings/ for all models.
 const (
 	ModelEmbeddingsV5TextNano  = "jina-embeddings-v5-text-nano"
 	ModelEmbeddingsV5TextSmall = "jina-embeddings-v5-text-small"

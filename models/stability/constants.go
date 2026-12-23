@@ -1,6 +1,5 @@
 package stability
 
-// Provider is the stable backend name for host-side attribution.
 const (
 	Provider = "stability"
 )
@@ -9,13 +8,11 @@ const (
 	RequestExtensionKey  = Provider + "/request"
 	ResponseExtensionKey = Provider + "/response"
 
-	// DefaultBaseURL is Stability AI's current Stable Image REST endpoint.
 	DefaultBaseURL = "https://api.stability.ai/v2beta"
 )
 
-// Stability reports the outcome of a generation in finish_reason. The request
-// still answers 200 with image bytes when the safety classifier fires, and
-// those bytes are the filtered stand-in rather than the requested image.
+// Stability answers a filtered generation with the status 200 and a substitute
+// image.
 const (
 	finishReasonSuccess         = "SUCCESS"
 	finishReasonContentFiltered = "CONTENT_FILTERED"

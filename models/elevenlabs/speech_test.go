@@ -9,7 +9,6 @@ import (
 )
 
 func TestSpeechModel_Call_Mock(t *testing.T) {
-	// ElevenLabs returns raw audio bytes from /text-to-speech.
 	srv := modeltest.BinaryServer(200, "audio/mpeg", []byte("FAKE-MP3"))
 	t.Cleanup(srv.Close)
 

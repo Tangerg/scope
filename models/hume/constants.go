@@ -1,14 +1,13 @@
 package hume
 
-// Provider is the stable backend name for host-side attribution.
 const (
 	Provider = "hume"
 )
 
 const (
 	SpeechRequestExtensionKey = Provider + "/speech_request"
-	// SpeechResponseExtensionKey preserves the native response, or the current
-	// stream event, without the audio its output carries.
+	// SpeechResponseExtensionKey holds the response, or the event of a stream,
+	// without the audio.
 	SpeechResponseExtensionKey = Provider + "/speech_response"
 	DefaultBaseURL             = "https://api.hume.ai/v0"
 )

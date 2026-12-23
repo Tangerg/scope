@@ -12,7 +12,6 @@ import (
 	"github.com/Tangerg/scope/core/modeltest"
 )
 
-// scriptedConverse supplies the canonical ConverseStream transport.
 type scriptedConverse struct {
 	events []types.ConverseStreamOutput
 }
@@ -30,8 +29,6 @@ func (s *scriptedConverse) converseStream(context.Context, bedrockruntime.Conver
 	), nil
 }
 
-// scriptedEventReader is the reader the SDK documents as the seam for testing
-// code that consumes an event stream.
 type scriptedEventReader struct {
 	events chan types.ConverseStreamOutput
 }
@@ -40,10 +37,6 @@ func (s *scriptedEventReader) Events() <-chan types.ConverseStreamOutput { retur
 func (s *scriptedEventReader) Close() error                              { return nil }
 func (s *scriptedEventReader) Err() error                                { return nil }
 
-// This adapter owns its protocol rather than reaching a shared one, so nothing
-// else pinned the Model and Streamer contract for it: that a call leaves the
-// request untouched, that every delta is valid on its own, and that the deltas
-// aggregate through [corechat.ResponseAccumulator] into a valid response.
 func TestChat_CoreConformance(t *testing.T) {
 	modeltest.RunChatContract(t, modeltest.ChatContract{
 		New: func(t *testing.T) (corechat.Model, corechat.Streamer) {

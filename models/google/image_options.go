@@ -7,9 +7,8 @@ import (
 	"github.com/Tangerg/scope/core/media"
 )
 
-// ImageGenerationOptions carries the current Interactions API controls that
-// do not have provider-neutral equivalents in [image.Options]. Store it under
-// [ImageRequestExtensionKey].
+// ImageGenerationOptions holds the request fields of the Interactions API that
+// Core does not have. It goes under [ImageRequestExtensionKey].
 type ImageGenerationOptions struct {
 	AspectRatio           ImageAspectRatio          `json:"aspect_ratio,omitempty"`
 	ImageSize             ImageSize                 `json:"image_size,omitempty"`

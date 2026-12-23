@@ -9,8 +9,6 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// openAIReasoningEfforts is OpenAI's reasoning_effort vocabulary. Core's
-// effort is the wire word itself, so admitting it is the whole mapping.
 var openAIReasoningEfforts = []corechat.ReasoningEffort{
 	corechat.ReasoningEffort(openaisdk.ReasoningEffortNone),
 	corechat.ReasoningEffort(openaisdk.ReasoningEffortMinimal),

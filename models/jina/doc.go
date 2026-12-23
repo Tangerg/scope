@@ -1,10 +1,5 @@
-// Package jina implements Core embedding and reranking against Jina AI's native
-// APIs, covering the dense float output of the v5, v4, v3, CLIP, and code
-// embedding models.
+// Package jina implements embedding and reranking with the APIs of Jina AI.
 //
-// Task type, late chunking, truncation, and normalization use
-// [EmbeddingRequestExtensionKey]. An explicit task must belong to the effective
-// model's schema; unknown controls are rejected before provider I/O. Rerank returns indices into the caller's document batch
-// and passes relevance scores, including negative ones, to [rerank.Score]
-// unchanged: Jina declares no range, only that higher is more relevant.
+// A task under [EmbeddingRequestExtensionKey] must be one that the model has.
+// The scores of a rerank have no declared range and can be negative.
 package jina

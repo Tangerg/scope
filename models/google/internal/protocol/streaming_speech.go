@@ -33,8 +33,6 @@ func validateStreamingSpeechModel(model string) error {
 	return nil
 }
 
-// Call consumes the same stream to completion. Failed or interrupted synthesis
-// never returns partial audio as a complete response.
 func (s *StreamingSpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Response, error) {
 	return speech.Collect(s.Stream(ctx, req), s.binding.maxResponseBytes)
 }
@@ -80,9 +78,6 @@ func (s *StreamingSpeechModel) prepare(req *speech.Request) (string, []*genai.Co
 	return modelName, contents, config, nil
 }
 
-// speechStream folds one synthesis stream. It holds the latest audio chunk
-// back, so terminal metadata travels with valid audio instead of an empty Core
-// speech response.
 type speechStream struct {
 	binding    *speechBinding
 	pending    *speech.Response
@@ -90,9 +85,6 @@ type speechStream struct {
 	generation generationStream
 }
 
-// accept folds chunk and returns the audio it releases. A chunk that fails
-// after replacing the held audio still releases the previous one first, so the
-// caller observes it before the error.
 func (s *speechStream) accept(chunk *genai.GenerateContentResponse) (*speech.Response, error) {
 	next, err := s.generation.advance(chunk)
 	if err != nil {

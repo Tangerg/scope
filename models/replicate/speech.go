@@ -19,10 +19,6 @@ type SpeechModelConfig struct {
 	BaseURL        string
 	HTTPClient     *http.Client
 
-	// Polling bounds the wait for Replicate's async generation; zero
-	// fields select DefaultPollInterval and DefaultSpeechPollTimeout.
-	// Community TTS jobs can include cold-start latency, so the speech
-	// timeout defaults higher than image.
 	Polling invocation.Polling
 }
 
@@ -57,8 +53,8 @@ func (s SpeechModelConfig) Validate() error {
 	return err
 }
 
-// SpeechInputSchema explicitly binds Core speech fields to one Replicate
-// model version's OpenAPI schema.
+// SpeechInputSchema names the input fields of a model by the rules of
+// [ImageInputSchema].
 type SpeechInputSchema struct {
 	TextKey       string
 	VoiceKey      string
@@ -111,8 +107,7 @@ func (s SpeechInputSchema) validateOptions(options speech.Options) error {
 	return fmt.Errorf("replicate: speech: unsupported options: %s", strings.Join(unsupported, ", "))
 }
 
-// XTTSV2SpeechInputSchema returns the official schema binding for the pinned
-// [ModelXTTSV2] version.
+// XTTSV2SpeechInputSchema is the schema of [ModelXTTSV2].
 func XTTSV2SpeechInputSchema() SpeechInputSchema {
 	return SpeechInputSchema{
 		TextKey:       fieldText,
@@ -124,9 +119,8 @@ func XTTSV2SpeechInputSchema() SpeechInputSchema {
 
 var _ speech.Model = (*SpeechModel)(nil)
 
-// SpeechModel wraps one explicitly bound Replicate TTS model version. It
-// never infers fields from a model name: community models have independent,
-// versioned schemas and must be constructed with the matching binding.
+// SpeechModel calls the one model that its schema describes. A request for
+// another model is an error.
 type SpeechModel struct {
 	predictions    predictionRunner
 	inputSchema    SpeechInputSchema

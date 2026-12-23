@@ -48,8 +48,6 @@ func (e EmbeddingModelConfig) Validate() error {
 
 var _ embedding.Model = (*EmbeddingModel)(nil)
 
-// Mistral owns its embedding wire vocabulary: Core dimensions project to
-// output_dimension, while the float representation stays fixed for Core vectors.
 type EmbeddingModel struct {
 	api      *api
 	defaults embedding.Options

@@ -8,7 +8,6 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// responsesToolPhase is a function-call item's stream lifecycle.
 type responsesToolPhase uint8
 
 const (

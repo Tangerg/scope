@@ -15,14 +15,13 @@ const tokensPerMillion = 1_000_000
 
 var ErrUnknownPricing = errors.New("catalog: pricing is unknown")
 
-// Pricing is one rate-card band in USD per one million tokens. Threshold is
-// the input-token count that must be exceeded before the band reprices the
-// whole call. The first band is the base rate, including zero-token calls.
+// Pricing is a price band in USD per million tokens. It prices the whole of a
+// call whose input has more than Threshold tokens.
 type Pricing struct {
 	Threshold   int64   `json:"threshold,omitzero" jsonschema:"minimum=0"`
 	InputPer1M  float64 `json:"input_per_1m" jsonschema:"minimum=0"`
 	OutputPer1M float64 `json:"output_per_1m" jsonschema:"minimum=0"`
-	// Missing cache rates use the input rate; a present zero rate is free.
+	// Nil selects the input rate, and zero is free.
 	CacheReadPer1M  *float64 `json:"cache_read_per_1m,omitzero" jsonschema:"minimum=0"`
 	CacheWritePer1M *float64 `json:"cache_write_per_1m,omitzero" jsonschema:"minimum=0"`
 }
@@ -92,9 +91,8 @@ func (p Pricing) Validate() error {
 	return nil
 }
 
-// Cost applies cache rates only to reported cache counts. An unreported count
-// is charged at the input rate, so the result is an estimate whenever a cache
-// rate differs from the input rate and the usage leaves its count nil.
+// Cost charges the input rate for cached tokens that usage does not report, so
+// the result is then an estimate.
 func (p Pricing) Cost(usage chat.Usage) (float64, error) {
 	if err := p.Validate(); err != nil {
 		return 0, err
@@ -131,8 +129,8 @@ func (p Pricing) calculate(usage chat.Usage) (float64, error) {
 	return total, nil
 }
 
-// PricingSchedule is a threshold-ordered rate card. Each applicable threshold
-// reprices the complete call rather than only the tokens above that threshold.
+// PricingSchedule lists price bands by ascending Threshold. The last one that
+// applies prices the whole call.
 type PricingSchedule []Pricing
 
 func (p PricingSchedule) Clone() PricingSchedule {
@@ -158,8 +156,7 @@ func (p PricingSchedule) Validate() error {
 	return nil
 }
 
-// An empty schedule means unknown pricing; one zero-rate band means free.
-// Usage admission and unreported cache counts follow Pricing.Cost.
+// Cost returns [ErrUnknownPricing] for an empty schedule.
 func (p PricingSchedule) Cost(usage chat.Usage) (float64, error) {
 	if err := p.Validate(); err != nil {
 		return 0, err

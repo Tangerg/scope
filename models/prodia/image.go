@@ -41,11 +41,6 @@ func (i ImageModelConfig) Validate() error {
 
 var _ image.Model = (*ImageModel)(nil)
 
-// ImageModel wraps Prodia's /v2/job inference endpoint. Model id
-// ([image.Options].Model) carries the full Prodia type, e.g.
-// "inference.flux.dev.txt2img.v1". Core owns the prompt, model, dimensions,
-// negative prompt, and seed. The native config extension accepts provider-only
-// options such as sampler and steps; duplicate Core fields are rejected.
 type ImageModel struct {
 	api            *api
 	defaultOptions image.Options

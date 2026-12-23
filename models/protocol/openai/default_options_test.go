@@ -13,8 +13,6 @@ import (
 	"github.com/Tangerg/scope/core/transcription"
 )
 
-// Defaults are the options of every request that overrides nothing, so a
-// default the endpoint refuses must fail the binding, not every later call.
 func TestConstructionRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 	limit := 1.0
 	dialect := DialectConfig{
@@ -56,8 +54,6 @@ func TestConstructionRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 	}
 }
 
-// A binding may leave the model to each request; Core requires it of the
-// resolved options, so a request that names none fails before any I/O.
 func TestModelMayComeFromEachRequest(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {

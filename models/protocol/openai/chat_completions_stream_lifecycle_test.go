@@ -60,8 +60,6 @@ func TestStreamAcceptsAudioExpiryAndUsageAfterFinish(t *testing.T) {
 	}
 }
 
-// A classification erases which terminal state the provider reported, so the
-// provider's own word must survive on the response.
 func TestStreamPreservesNativeFinishReason(t *testing.T) {
 	for native, want := range map[string]corechat.FinishReason{
 		"insufficient_system_resource": corechat.FinishReasonOther,

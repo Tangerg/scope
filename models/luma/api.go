@@ -78,8 +78,7 @@ func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagen
 	return generation, nil
 }
 
-// exchange takes the body from the SDK, whose own decoding reports a success
-// that is not a generation like a failed transport.
+// The SDK reports a success that it cannot decode like a failed transport.
 func (a *api) exchange(send func(into lumaoption.RequestOption) error) (*lumaagents.Generation, error) {
 	var body []byte
 	if err := send(lumaoption.WithResponseBodyInto(&body)); err != nil {

@@ -8,8 +8,6 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// Converse reports two truncations. Classifying the context-window case as
-// other would hide it from every caller that checks for a truncated answer.
 func TestStopReasonClassifiesEveryTruncationAsLength(t *testing.T) {
 	t.Parallel()
 
@@ -36,8 +34,6 @@ func TestStopReasonClassifiesEveryTruncationAsLength(t *testing.T) {
 	}
 }
 
-// Every documented stopReason must land on a reason Core recognizes, so a
-// value added to the enum cannot slip through as an empty finish reason.
 func TestStopReasonCoversTheDocumentedEnum(t *testing.T) {
 	t.Parallel()
 

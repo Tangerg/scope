@@ -182,7 +182,6 @@ func mapAssistantMessage(message corechat.Message) (openaisdk.ChatCompletionMess
 		part := message.Parts[i]
 		switch part.Kind {
 		case corechat.PartText:
-			// Text was flattened in order by Message.Text above.
 		case corechat.PartToolCall:
 			assistant.ToolCalls = append(assistant.ToolCalls, openaisdk.ChatCompletionMessageToolCallUnionParam{
 				OfFunction: &openaisdk.ChatCompletionMessageFunctionToolCallParam{
@@ -194,8 +193,6 @@ func mapAssistantMessage(message corechat.Message) (openaisdk.ChatCompletionMess
 				},
 			})
 		case corechat.PartReasoning:
-			// Reasoning is provider-owned replay state. The selected dialect
-			// decides whether and how it is represented on the wire.
 		case corechat.PartMedia:
 			if audioID != "" {
 				return openaisdk.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: Chat Completions supports at most one assistant audio part", i)

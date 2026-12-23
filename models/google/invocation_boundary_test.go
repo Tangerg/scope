@@ -55,7 +55,6 @@ func TestNativeInvocationOwnsExternalFailureEvidence(t *testing.T) {
 				err := call()
 				evidence := errors.Is(err, cause)
 				if binding == "image" && phase == "error-body" {
-					// A refused status is reported without reading its body.
 					refused, ok := errors.AsType[*httpguard.ResponseError](err)
 					evidence = ok && refused.HTTPStatus() == http.StatusBadRequest
 				}
@@ -126,7 +125,7 @@ func TestVertexEmbeddingLocalSDKRejectionIsNotExecuted(t *testing.T) {
 	})}
 	model, err := vertexai.NewEmbeddingModel(t.Context(), vertexai.EmbeddingModelConfig{
 		Client: vertexai.ClientConfig{Project: "test", Location: "global", BaseURL: "https://vertex.example.test", HTTPClient: client},
-		// The SDK embeds one content at a time for a Model-as-a-Service model.
+		// The SDK takes one text at a time for a model whose ID contains maas.
 		DefaultOptions: embedding.Options{Model: "multilingual-e5-large-maas"},
 	})
 	if err != nil {
@@ -142,7 +141,6 @@ func TestEmbeddingPreservesHTTPFailureEvidence(t *testing.T) {
 	const failure = `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"busy"}}`
 	for _, binding := range []string{"embedding", "vertex-embedding"} {
 		t.Run(binding, func(t *testing.T) {
-			// Keep one error body open across a second request on the same model.
 			first, writer := io.Pipe()
 			defer writer.Close()
 			started := make(chan struct{})

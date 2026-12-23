@@ -26,8 +26,6 @@ func (e EmbeddingModelConfig) protocol() protocol.EmbeddingModelConfig {
 
 var _ embedding.Model = (*EmbeddingModel)(nil)
 
-// EmbeddingModel exposes the VertexAI embedding capability. Its zero value
-// rejects calls.
 type EmbeddingModel = callModel[embedding.Request, embedding.Response]
 
 func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*EmbeddingModel, error) {

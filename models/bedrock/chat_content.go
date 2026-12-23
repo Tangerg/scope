@@ -92,7 +92,6 @@ func mediaToBlock(value *media.Media) (types.ContentBlock, error) {
 	}
 }
 
-// bedrockSource returns either the inline bytes or the S3 object Converse reads.
 func bedrockSource(value *media.Media) ([]byte, *types.S3Location, error) {
 	if value.Source.Kind == media.SourceBytes {
 		data, err := value.Bytes()

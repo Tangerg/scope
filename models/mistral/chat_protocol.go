@@ -19,12 +19,8 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// reasoningEfforts is Mistral's reasoning_effort vocabulary. Core's effort is
-// the wire word itself, so admitting it is the whole mapping.
 var reasoningEfforts = []corechat.ReasoningEffort{"none", "minimal", "low", "medium", "high", "xhigh"}
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider.
 const (
 	RequestExtensionKey     = Provider + "/request"
 	streamChunkExtensionKey = Provider + "/chunk"
@@ -33,16 +29,14 @@ const (
 	maximumTemperature      = 1.5
 )
 
-// ChatRequestOptions exposes Mistral-specific Chat Completions parameters that
-// have no provider-neutral Core equivalent. Store it under RequestExtensionKey.
+// ChatRequestOptions holds the request fields of Mistral that Core does not
+// have. It goes under [RequestExtensionKey].
 type ChatRequestOptions struct {
-	RandomSeed     *int64 `json:"random_seed,omitzero"`
-	SafePrompt     *bool  `json:"safe_prompt,omitzero"`
-	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
-	// Metadata is an open JSON subtree; metadata.Map keeps each value as raw JSON so
-	// an identifier beyond float64 precision survives the round trip to the wire.
-	Metadata   metadata.Map      `json:"metadata,omitempty"`
-	Guardrails []json.RawMessage `json:"guardrails,omitempty"`
+	RandomSeed     *int64            `json:"random_seed,omitzero"`
+	SafePrompt     *bool             `json:"safe_prompt,omitzero"`
+	PromptCacheKey string            `json:"prompt_cache_key,omitempty"`
+	Metadata       metadata.Map      `json:"metadata,omitempty"`
+	Guardrails     []json.RawMessage `json:"guardrails,omitempty"`
 }
 
 type ChatConfig struct {
@@ -106,8 +100,7 @@ var (
 	_ corechat.Streamer = (*Chat)(nil)
 )
 
-// Chat implements Mistral's native Chat Completions protocol, including
-// structured thinking chunks and their multi-turn replay semantics.
+// Chat calls the Chat Completions API of Mistral.
 type Chat struct {
 	api      *api
 	defaults corechat.Options

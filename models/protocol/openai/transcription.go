@@ -89,7 +89,6 @@ func mapTranscriptionOptions(provider string, options transcription.Options) (*o
 	return params, nil
 }
 
-// Transcription and translation answer with the same envelope.
 type transcriptionResponse struct {
 	Text *string `json:"text"`
 }

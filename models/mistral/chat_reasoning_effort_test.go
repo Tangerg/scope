@@ -12,8 +12,6 @@ import (
 	"github.com/Tangerg/scope/models/mistral"
 )
 
-// Every supported effort must reach the wire; accepting one without projecting
-// it silently changes the caller's requested generation policy.
 func TestChatSendsThePortableReasoningEffort(t *testing.T) {
 	t.Parallel()
 
@@ -40,9 +38,6 @@ func TestChatSendsThePortableReasoningEffort(t *testing.T) {
 	}
 }
 
-// The enum is closed on Mistral's side, so a level it does not document is
-// refused rather than sent and ignored. max is Core's one value with no
-// Mistral equivalent.
 func TestChatRefusesAnUndocumentedReasoningEffort(t *testing.T) {
 	t.Parallel()
 

@@ -7,8 +7,6 @@ import (
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
-// A provider names the namespace of every extension key a binding writes, so
-// one Core rejects as a namespace must fail at construction.
 func TestBindingsRejectAProviderThatCannotNameExtensionKeys(t *testing.T) {
 	const provider = "my provider"
 	if err := (openai.ResponsesDialect{Provider: provider}).Validate(); err == nil {

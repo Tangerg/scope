@@ -143,7 +143,7 @@ type nativeChatRequest struct {
 
 type chatOptions struct {
 	KeepAlive *nativeDuration `json:"keep_alive,omitzero"`
-	// Options stays open: the runtime parameters belong to each model runner.
+	// Every model runner has its own options.
 	Options         metadata.Map      `json:"options,omitzero"`
 	Think           *nativeThinkValue `json:"think,omitzero"`
 	Truncate        *bool             `json:"truncate,omitzero"`

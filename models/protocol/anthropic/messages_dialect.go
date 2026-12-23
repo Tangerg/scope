@@ -16,30 +16,24 @@ const (
 	CompatibleStreamExtensionSuffix  = "/anthropic_stream_event"
 )
 
-// Dialect declares the protocol differences selected by an
-// Anthropic-compatible provider adapter.
+// Dialect describes how a provider differs from Anthropic.
 type Dialect struct {
-	// Provider scopes opaque reasoning state to the API that issued it. It is
-	// required even when the provider uses Anthropic's wire shape because signed
-	// thinking is not portable across vendors.
+	// Provider is the namespace for request extensions, response metadata, and
+	// reasoning that goes back to the provider.
 	Provider         string
 	Revision         MessagesRevision
 	APIKeyScheme     APIKeyScheme
 	SupportsSampling bool
-	// NativeJSONSchema reports whether this endpoint implements Anthropic's
-	// output_config.format JSON Schema control. Compatible providers that do not
-	// declare it reject that output format with ErrUnsupportedOutputFormat.
+	// NativeJSONSchema sends a JSON Schema as output_config.format. Without it
+	// such an output format fails with [corechat.ErrUnsupportedOutputFormat].
 	NativeJSONSchema    bool
 	NativeToolDiscovery bool
-	// PrepareRequest applies provider policy before the Messages wire projection
-	// is built. It reads the request with its options resolved, which borrows the
-	// caller's messages and must not be modified, and writes only to fields, the
-	// decoded native request extension.
+	// PrepareRequest adds the provider's fields to the map. It reads the
+	// request, whose options already include the defaults, and changes only the
+	// map.
 	PrepareRequest func(*corechat.Request, map[string]any) error
 }
 
-// reasoningEfforts is the output_config.effort vocabulary. Core's effort is
-// the wire word itself, so admitting it is the whole mapping.
 var reasoningEfforts = []corechat.ReasoningEffort{
 	corechat.ReasoningEffort(anthropicsdk.OutputConfigEffortLow),
 	corechat.ReasoningEffort(anthropicsdk.OutputConfigEffortMedium),
@@ -55,8 +49,6 @@ func (d Dialect) validateOptions(options corechat.Options) error {
 	if options.PresencePenalty != nil {
 		return errors.New("anthropic: options.presence_penalty is not supported")
 	}
-	// Revision and sampling support are independent endpoint capabilities;
-	// metadata headers cannot enable request fields.
 	for _, sampling := range []struct {
 		name string
 		set  bool
@@ -83,8 +75,6 @@ func (d Dialect) validateOptions(options corechat.Options) error {
 	return err
 }
 
-// nativeFields decodes the provider's native request fields; none of them may
-// be a field the Core projection owns.
 func (d Dialect) nativeFields(extensions metadata.Extensions) (map[string]any, error) {
 	extensionKey := protocolRequestExtensionKey(d.Provider)
 	encoded, _, err := extensions.Decode[metadata.Map](extensionKey)

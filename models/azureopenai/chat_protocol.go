@@ -8,8 +8,6 @@ import (
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider.
 const (
 	OpenAIRequestExtensionKey     = Provider + openai.CompatibleRequestExtensionSuffix
 	OpenAIStreamChunkExtensionKey = Provider + openai.CompatibleStreamExtensionSuffix
@@ -47,15 +45,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*ope
 	}
 	protocol, err := openai.NewChatCompletions(ctx, binding, openai.DialectConfig{
 		Provider: Provider,
-		// Azure documents that reasoning models "will only work with the
-		// max_completion_tokens parameter when using the Chat Completions
-		// API", and lists max_tokens among the parameters those models do
-		// not support. This adapter targets the current v1 endpoint with no
-		// dated api-version, which is the surface where the replacement is
-		// the documented field — so max_tokens was the one field a caller's
-		// MaxOutputTokens could not survive on a GPT-5 or o-series
-		// deployment. models/openai speaks the same protocol and already
-		// sends the replacement.
+		// Azure's reasoning models refuse max_tokens.
 		TokenLimitField:    openai.TokenLimitMaxCompletionTokens,
 		RequestStreamUsage: true,
 	})

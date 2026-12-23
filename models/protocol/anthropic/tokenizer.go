@@ -11,20 +11,15 @@ import (
 
 var _ tokenizer.TextCounter = (*TextCounter)(nil)
 
-// TextCounter reports input-token counts via Anthropic's
-// /messages/count_tokens endpoint. Implements [tokenizer.TextCounter]
-// so it drops into code paths already gating on token budgets (RAG
-// chunking, prompt-window checks, cost preflight).
-//
-// Every count is a network round-trip; for high-QPS counting reach
-// for an offline tokenizer instead.
+// TextCounter is a [tokenizer.TextCounter] that asks the provider for every
+// count.
 type TextCounter struct {
 	api   *api
 	model string
 }
 
-// CountText returns the prompt-token count Anthropic would charge if
-// text were sent as a single user message under the configured model.
+// CountText returns the input tokens of a request whose only message is text
+// from the user.
 func (t *TextCounter) CountText(ctx context.Context, text string) (int, error) {
 	tokens, err := t.api.countTokens(ctx, anthropicsdk.MessageCountTokensParams{
 		Model: anthropicsdk.Model(t.model),

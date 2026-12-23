@@ -15,11 +15,6 @@ import (
 	"github.com/Tangerg/scope/models/gladia"
 )
 
-// Gladia documents four statuses for a pre-recorded job, and the poll loop
-// waits only on the two that are still moving. An unrecognized one is reported
-// rather than absorbed: continuing to poll is safe only for a state known to
-// advance, so a status added later would otherwise arrive as this call's own
-// timeout, whose obvious remedies -- retry, a longer deadline -- are both wrong.
 func TestPollReportsAnUnrecognizedStatus(t *testing.T) {
 	t.Parallel()
 
@@ -47,9 +42,7 @@ func TestPollReportsAnUnrecognizedStatus(t *testing.T) {
 		APIKey:         "test-key",
 		DefaultOptions: options,
 		BaseURL:        server.URL,
-		// Short enough that a regression to "keep waiting" fails as a timeout
-		// instead of hanging the suite.
-		Polling: invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 300 * time.Millisecond},
+		Polling:        invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 300 * time.Millisecond},
 	})
 	if err != nil {
 		t.Fatal(err)

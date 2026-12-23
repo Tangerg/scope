@@ -1,6 +1,5 @@
 package openrouter
 
-// Provider is the stable backend name for host-side attribution.
 const (
 	Provider = "openrouter"
 )
@@ -9,18 +8,15 @@ const (
 	BaseURL          = "https://openrouter.ai/api/v1"
 	BaseURLAnthropic = "https://openrouter.ai/api"
 
-	// ModelAuto delegates per-request model selection to OpenRouter's
-	// task-aware Auto Router.
+	// ModelAuto lets OpenRouter choose a model for each request.
 	ModelAuto = "openrouter/auto"
 )
 
 const (
-	// HeaderReferer is the standard HTTP Referer header used by
-	// OpenRouter for app attribution / analytics. Pass your app's
-	// homepage URL.
+	// HeaderReferer identifies the app to OpenRouter by the URL of its
+	// homepage.
 	HeaderReferer = "HTTP-Referer"
 
-	// HeaderAppTitle is the X-Title header OpenRouter shows on
-	// leaderboards / rankings. Pass your app's display name.
+	// HeaderAppTitle is the name of the app in OpenRouter's rankings.
 	HeaderAppTitle = "X-Title"
 )

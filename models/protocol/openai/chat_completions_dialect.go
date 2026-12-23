@@ -33,27 +33,23 @@ type requestDialect interface {
 	PrepareRequest(source *corechat.Request, target *openaisdk.ChatCompletionNewParams) error
 }
 
-// responseDialect maps the provider's reasoning fields of one stream chunk.
 type responseDialect interface {
 	ReasoningDeltas(source openaisdk.ChatCompletionChunkChoiceDelta, sequence uint64) ([]reasoningDelta, error)
 }
 
-// reasoningDelta is one reasoning increment and the native identity of the
-// block it extends. The zero block is the provider's plain reasoning field.
 type reasoningDelta struct {
 	block string
 	part  corechat.Part
 }
 
-// CompatibleRequest collects the provider-owned fields a dialect adds to a
-// compatible request. Core-owned fields cannot be replaced; OpenAI SDK wire
-// types never cross this boundary.
+// CompatibleRequest takes the fields that a [DialectConfig] adds to a request.
+// It refuses a field that Core owns.
 type CompatibleRequest struct {
 	extraFields    map[string]any
 	finalAssistant *openaisdk.ChatCompletionAssistantMessageParam
 }
 
-// SetExtraField adds or replaces one provider-owned top-level JSON field.
+// SetExtraField sets a top-level field of the request.
 func (c *CompatibleRequest) SetExtraField(name string, value any) error {
 	if err := validateChatExtraField(name); err != nil {
 		return err
@@ -65,8 +61,8 @@ func (c *CompatibleRequest) SetExtraField(name string, value any) error {
 	return nil
 }
 
-// Provider prefix-continuation flags belong to the final assistant message,
-// while its role, content and tool calls remain owned by the Core projection.
+// SetFinalAssistantExtraField sets a field of the last message, which must be
+// one of the assistant, for example to have the model continue it.
 func (c *CompatibleRequest) SetFinalAssistantExtraField(name string, value any) error {
 	if c.finalAssistant == nil {
 		return errors.New("openai: final message must be an assistant message")
@@ -91,61 +87,43 @@ func (c *CompatibleRequest) SetFinalAssistantExtraField(name string, value any) 
 	return nil
 }
 
-// DialectConfig groups the independently typed request and response protocol facets
-// selected by a provider adapter. One Chat Completions adapter has exactly one
-// dialect. Construction snapshots its mutable policy values; callback captures
-// remain owned by the caller. PrepareRequest reads the request with its options
-// resolved and writes only to target; source borrows the caller's messages and
-// must not be modified.
+// DialectConfig describes how a provider differs from OpenAI. PrepareRequest
+// reads source, whose options already include the defaults, and changes only
+// target.
 type DialectConfig struct {
-	// Provider scopes provider-owned response and replay state.
+	// Provider is the namespace for request extensions, response metadata, and
+	// reasoning that goes back to the provider.
 	Provider        string
 	PrepareRequest  func(source *corechat.Request, target *CompatibleRequest) error
 	TokenLimitField TokenLimitField
-	// RequestStreamUsage asks for token usage through
-	// stream_options.include_usage. Every call streams, and an endpoint that
-	// follows OpenAI here reports no usage unless asked, which loses the
-	// accounting of each call. Leave it false for an endpoint that always
-	// reports usage or does not document the field.
+	// RequestStreamUsage sends stream_options.include_usage. Set it for an
+	// endpoint that reports no token usage without it.
 	RequestStreamUsage bool
-	// SupportsTopK enables the Core option's wire projection for compatible
-	// endpoints that support it. Raw request extensions never own this field.
+	// SupportsTopK sends Options.TopK, which is an error otherwise.
 	SupportsTopK bool
-	// NativeOutputFormat reports whether this compatible endpoint natively
-	// supports a Core output format. A nil function means the full OpenAI response_format
-	// surface is supported. Unsupported formats return ErrUnsupportedOutputFormat.
+	// NativeOutputFormat reports whether the endpoint supports an output
+	// format; an unsupported one fails with
+	// [corechat.ErrUnsupportedOutputFormat]. Nil supports all formats of
+	// OpenAI.
 	NativeOutputFormat func(corechat.OutputFormatType) bool
-	// DisableRawRequestExtension prevents provider adapters from accepting an
-	// arbitrary OpenAI request object when their documented request surface is
-	// narrower than OpenAI's.
+	// DisableRawRequestExtension refuses raw request fields, for a provider
+	// that documents only a part of OpenAI's request.
 	DisableRawRequestExtension bool
-	// IgnoredOptions names the Core options this endpoint accepts on the wire
-	// and then discards. A compatible provider that publishes such a list --
-	// Anthropic's marks reasoning_effort, presence_penalty and
-	// frequency_penalty "Ignored" -- makes a populated option vanish between
-	// Call and the model, which reads exactly like the adapter dropping it.
-	// Naming them here refuses the option instead, so the caller learns at the
-	// call that this endpoint cannot honor it.
+	// IgnoredOptions lists the options that the endpoint accepts but ignores.
+	// Setting one is an error.
 	IgnoredOptions []ChatOption
-	// MaxTemperature bounds Options.Temperature for a provider that documents a
-	// narrower range than OpenAI's. Refusing beats sending an out-of-range
-	// value, whose fate the provider decides: Anthropic's table says it is
-	// "capped at 1", which alters the request silently, while others answer an
-	// error further from the caller. Nil accepts whatever Core accepts.
+	// MaxTemperature is the highest temperature that the provider documents, if
+	// it is lower than OpenAI's. A higher one is an error.
 	MaxTemperature *float64
-	// ReasoningEfforts is the reasoning_effort vocabulary of the provider's
-	// models when it differs from OpenAI's, such as Groq's "default". Nil
-	// accepts OpenAI's vocabulary.
+	// ReasoningEfforts lists the reasoning efforts of the provider. Nil selects
+	// those of OpenAI.
 	ReasoningEfforts []corechat.ReasoningEffort
-	// Reasoning is how the provider carries reasoning on the wire; nil means
-	// the provider sends none.
+	// Reasoning states how the provider sends reasoning. Nil means that it
+	// sends none.
 	Reasoning ReasoningWire
 }
 
-// ReasoningWire is a provider's reasoning representation on the Chat
-// Completions wire. It is closed: TextReasoningConfig and
-// ReasoningDetailsConfig are its only implementations, so a dialect selects
-// exactly one representation by construction.
+// ReasoningWire is a [TextReasoningConfig] or a [ReasoningDetailsConfig].
 type ReasoningWire interface {
 	Validate() error
 	bind(provider string) (requestDialect, func() responseDialect, error)
@@ -192,8 +170,6 @@ func (d DialectConfig) bind() (chatDialect, error) {
 	return bound, nil
 }
 
-// Only construction can bind the namespace. Codec issuer and extension keys
-// are immutable projections of this binding, never independently editable facts.
 type chatDialect struct {
 	DialectConfig
 	request  requestDialect
@@ -211,8 +187,6 @@ func (c chatDialect) validateOptions(options corechat.Options) error {
 		{ChatOptionTemperature, options.Temperature != nil},
 		{ChatOptionTopP, options.TopP != nil},
 	} {
-		// Sending a discarded option is indistinguishable, to the caller, from
-		// this adapter never having mapped it.
 		if option.set && slices.Contains(c.IgnoredOptions, option.name) {
 			return fmt.Errorf("openai: %s ignores %s, so setting it would have no effect", c.Provider, option.name)
 		}
@@ -224,7 +198,6 @@ func (c chatDialect) validateOptions(options corechat.Options) error {
 		return fmt.Errorf("openai: %s documents a temperature range up to %g, so %v is refused rather than sent out of range",
 			c.Provider, *limit, *options.Temperature)
 	}
-	// An effort is a model's word, so another provider's enum must not decide it.
 	efforts := c.ReasoningEfforts
 	if efforts == nil {
 		efforts = openAIReasoningEfforts
@@ -244,9 +217,6 @@ func (c chatDialect) validateOptions(options corechat.Options) error {
 	return err
 }
 
-// requestExtensionFields returns the raw OpenAI request fields a caller
-// supplied under the provider's extension key; none of them may be a field
-// the Core projection owns.
 func (c chatDialect) requestExtensionFields(extensions metadata.Extensions) (map[string]any, error) {
 	extensionKey := protocolRequestExtensionKey(c.Provider)
 	if c.DisableRawRequestExtension {
@@ -269,8 +239,7 @@ func (c chatDialect) requestExtensionFields(extensions metadata.Extensions) (map
 	return fields, nil
 }
 
-// ChatOption names one Core chat option by the OpenAI request field it travels
-// as. It exists so a dialect can declare which of them its provider discards.
+// ChatOption names an option of Core by its field in the request.
 type ChatOption string
 
 const (
@@ -281,16 +250,11 @@ const (
 	ChatOptionTopP             ChatOption = "top_p"
 )
 
-// TokenLimitField identifies the provider's wire field for Core's neutral
-// Options.MaxOutputTokens value. OpenAI-compatible APIs are not uniform here:
-// legacy-compatible providers accept max_tokens while newer protocols use
-// max_completion_tokens.
+// TokenLimitField is the request field that carries Options.MaxOutputTokens.
 type TokenLimitField string
 
 const (
-	// TokenLimitMaxTokens selects the legacy-compatible max_tokens field.
-	TokenLimitMaxTokens TokenLimitField = "max_tokens"
-	// TokenLimitMaxCompletionTokens selects max_completion_tokens.
+	TokenLimitMaxTokens           TokenLimitField = "max_tokens"
 	TokenLimitMaxCompletionTokens TokenLimitField = "max_completion_tokens"
 )
 

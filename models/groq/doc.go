@@ -1,10 +1,6 @@
-// Package groq binds Groq's OpenAI-compatible chat API.
+// Package groq calls the OpenAI-compatible chat API of Groq.
 //
-// service_tier and reasoning_format reach the wire through the namespaced
-// request extension. Core reasoning effort accepts Groq's vocabulary (none,
-// default, low, medium, high, xhigh), of which each model accepts its own
-// subset. MaxOutputTokens is sent as max_completion_tokens, which also bounds
-// reasoning tokens. JSON Schema output is unsupported because Groq excludes
-// streaming from that mode and Call shares the streaming exchange; JSON object
-// output remains available.
+// Each model accepts only some of the reasoning efforts.
+// Options.MaxOutputTokens limits reasoning and visible output together. A JSON
+// Schema as the output format is an error, because Groq does not stream it.
 package groq

@@ -13,8 +13,6 @@ import (
 //go:embed catalog.json
 var snapshot []byte
 
-// The generator imports Model while replacing stale output. Only a catalog
-// query needs the embedded snapshot to be valid.
 var loadEntries = sync.OnceValue(func() map[string][]Model {
 	entries, err := loadCatalog(snapshot)
 	if err != nil {
@@ -47,8 +45,8 @@ func loadCatalog(data []byte) (map[string][]Model, error) {
 	return providers, nil
 }
 
-// LookupModel returns the model named by a provider/model pair. The returned
-// value owns its slices.
+// LookupModel returns a copy of the provider's model, and false if there is
+// none.
 func LookupModel(provider, modelID string) (Model, bool) {
 	models := loadEntries()[provider]
 	index, ok := slices.BinarySearchFunc(models, modelID, func(model Model, id string) int {
@@ -60,7 +58,8 @@ func LookupModel(provider, modelID string) (Model, bool) {
 	return models[index].Clone(), true
 }
 
-// Models returns detached models in ID order, or nil for an unknown provider.
+// Models returns copies of the provider's models in the order of their IDs, or
+// nil for an unknown provider.
 func Models(provider string) []Model {
 	models := slices.Clone(loadEntries()[provider])
 	for i := range models {

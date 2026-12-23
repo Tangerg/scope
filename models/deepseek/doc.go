@@ -1,13 +1,8 @@
-// Package deepseek binds DeepSeek's OpenAI-compatible chat API through
-// [NewChatCompletions]. reasoning_content decodes into a
-// [corechat.PartReasoning] and is replayed on every prior assistant turn, as
-// DeepSeek requires when a request includes tools.
+// Package deepseek calls the chat API of DeepSeek.
 //
-// Core Options.ReasoningEffort owns both thinking mode and intensity: "none"
-// disables thinking, and "low", "high", and "max" enable it; DeepSeek defaults to
-// high. Thinking mode rejects temperature and required or named tool choices.
-// Flash honors top_p only while thinking, within [0.95, 1], V4 Pro only while not
-// thinking, and top_p for an unknown model is rejected. Other controls use the
-// typed [RequestOptions] extension. The beta prefix-completion protocol is not
-// supported.
+// The reasoning effort none turns thinking off; without an effort DeepSeek
+// thinks with the effort high. While it thinks, a temperature and a required or
+// named tool choice are errors. [ModelFlash] takes top_p only while it thinks,
+// and [ModelV4Pro] only while it does not. For any other model top_p is an
+// error.
 package deepseek

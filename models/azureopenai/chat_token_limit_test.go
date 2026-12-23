@@ -11,9 +11,6 @@ import (
 	"github.com/Tangerg/scope/models/azureopenai"
 )
 
-// Azure reasoning deployments accept only max_completion_tokens and reject
-// max_tokens. The request body is checked because the wire field is what the
-// provider acts on.
 func TestChatSendsTheDocumentedTokenLimitField(t *testing.T) {
 	t.Parallel()
 

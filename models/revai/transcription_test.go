@@ -18,7 +18,6 @@ func TestTranscriptionModel_Call_Mock(t *testing.T) {
 	var polls atomic.Int32
 
 	srv := modeltest.MuxServer(
-		// Order matters: more specific routes first.
 		modeltest.Route{Method: "GET", Contains: "/transcript", Handle: func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/plain")
 			w.Write([]byte("hello world\n"))
@@ -28,7 +27,6 @@ func TestTranscriptionModel_Call_Mock(t *testing.T) {
 			w.Write([]byte(`{"id":"job-1","status":"in_progress","duration_seconds":1.0,"language":"en"}`))
 		}},
 		modeltest.Route{Method: "GET", Contains: "/jobs/", Handle: func(w http.ResponseWriter, r *http.Request) {
-			// Skip the /transcript variant — already caught above.
 			if strings.HasSuffix(r.URL.Path, "/transcript") {
 				http.NotFound(w, r)
 				return

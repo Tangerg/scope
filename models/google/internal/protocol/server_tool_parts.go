@@ -10,16 +10,12 @@ import (
 
 const serverToolPartsMetadataSuffix = "/trailing_server_tool_parts"
 
-// Server tools execute at Google, so their payload has no Core tool-call owner.
-// Runs precede the next portable part, or follow the message when terminal.
-// This preserves their order without retaining a second copy of Core content.
 type serverToolParts []*genai.Part
 
 func (s serverToolParts) MarshalJSON() ([]byte, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	// A selected empty server-tool object still identifies the Part's payload.
 	type wirePart struct {
 		*generationPart
 		ToolCall     *genai.ToolCall     `json:"toolCall,omitzero"`

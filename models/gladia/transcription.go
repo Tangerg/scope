@@ -16,9 +16,7 @@ type TranscriptionModelConfig struct {
 	DefaultOptions transcription.Options
 	BaseURL        string
 	HTTPClient     *http.Client
-	// Polling bounds the wait for the async Gladia transcription; zero fields
-	// select DefaultPollInterval and DefaultPollTimeout.
-	Polling invocation.Polling
+	Polling        invocation.Polling
 }
 
 func (t TranscriptionModelConfig) apiConfig() apiConfig {
@@ -41,10 +39,8 @@ func (t TranscriptionModelConfig) Validate() error {
 
 var _ transcription.Model = (*TranscriptionModel)(nil)
 
-// TranscriptionModel wraps Gladia's async transcription flow.
-// One Call uploads → creates job → polls until "done". Diarization /
-// translation / summarization / NER / subtitles all reach the wire via
-// official JSON option names under RequestExtensionKey.
+// TranscriptionModel uploads audio that the request holds as bytes. Gladia
+// itself fetches audio from a URI.
 type TranscriptionModel struct {
 	api            *api
 	defaultOptions transcription.Options
@@ -94,7 +90,6 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	return newResponse(final, apiReq.Model)
 }
 
-// buildRequest leaves the audio URL to be set once the audio is reachable.
 func (t *TranscriptionModel) buildRequest(req *transcription.Request) (*transcriptionRequest, error) {
 	req, err := req.Resolve(t.defaultOptions)
 	if err != nil {
@@ -119,8 +114,6 @@ func mapTranscriptionOptions(options transcription.Options) (*transcriptionReque
 	return apiReq, nil
 }
 
-// newResponse projects a finished job: the full transcript is the output, and
-// everything else Gladia reported stays in the native response.
 func newResponse(final *transcriptionResult, model string) (*transcription.Response, error) {
 	if final.Result.Transcription.FullTranscript == nil {
 		return nil, fmt.Errorf("%w: gladia: transcription requires full_transcript", transcription.ErrInvalidResponse)

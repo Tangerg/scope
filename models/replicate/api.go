@@ -68,8 +68,6 @@ func (p predictionRunner) run(ctx context.Context, request *predictionRequest) (
 	return response, nil
 }
 
-// poll returns a prediction that was already terminal on submission
-// without fetching it again.
 func (p predictionRunner) poll(ctx context.Context, submitted *predictionResponse) (*predictionResponse, error) {
 	if terminal, err := predictionTerminal(submitted); err != nil || terminal {
 		return submitted, err
@@ -87,7 +85,6 @@ func (p predictionRunner) poll(ctx context.Context, submitted *predictionRespons
 	})
 }
 
-// outputURLs returns the files a finished prediction names.
 func (p predictionRunner) outputURLs(response *predictionResponse) ([]string, error) {
 	urls, err := p.output.urls(response.Output)
 	if err != nil {
@@ -96,8 +93,6 @@ func (p predictionRunner) outputURLs(response *predictionResponse) ([]string, er
 	return urls, nil
 }
 
-// download returns one output file and its declared content type. The delivery
-// client authorizes the URL and decides whether the token may follow it.
 func (p predictionRunner) download(ctx context.Context, outputURL string) ([]byte, string, error) {
 	body, header, err := restapi.Read(p.api.download.R().SetContext(ctx), http.MethodGet, outputURL, defaultMaxOutputBytes)
 	if err != nil {
@@ -137,7 +132,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	downloads, err := httpguard.NewDeliveryClient(httpguard.DeliveryConfig{
 		HTTPClient:  config.HTTPClient,
 		Destination: httpguard.Namespace{Origins: httpguard.Origins{origin}, Domain: deliveryDomain},
-		// The API serves its own files, so only its origin keeps the token.
+		// Replicate serves some files from its API, which needs the token.
 		CredentialOrigin: origin,
 	})
 	if err != nil {
@@ -154,16 +149,12 @@ type predictionRequest struct {
 	predictionOptions
 }
 
-// predictionOptions omits the version because the binding owns the model
-// reference; an extension cannot select another one.
 type predictionOptions struct {
 	Input               metadata.Map `json:"input"`
 	Webhook             string       `json:"webhook,omitempty"`
 	WebhookEventsFilter []string     `json:"webhook_events_filter,omitzero"`
 }
 
-// newPredictionRequest binds Core's values to the input keys one schema names.
-// A schema leaves a key empty when its model has no such input.
 func newPredictionRequest(extensions metadata.Extensions, key, model string, inputs ...metadata.CoreField) (*predictionRequest, error) {
 	native, _, err := extensions.Decode[predictionOptions](key)
 	if err != nil {
@@ -204,9 +195,6 @@ func (p predictionOptions) validate() error {
 	return nil
 }
 
-// predictionStatus enumerates the six statuses Replicate's prediction
-// lifecycle documents. Only starting and processing are still running; the
-// rest are end states.
 type predictionStatus string
 
 const (
@@ -216,14 +204,9 @@ const (
 	predictionStatusFailed     predictionStatus = "failed"
 	predictionStatusCanceled   predictionStatus = "canceled"
 
-	// predictionStatusAborted is reached when "the prediction exceeded its
-	// deadline before it could start running", so it is never charged and
-	// never advances.
 	predictionStatusAborted predictionStatus = "aborted"
 )
 
-// predictionResponse mirrors Replicate's prediction-job document. The bound
-// [FileOutputKind] reads Output, whose shape each model version declares.
 type predictionResponse struct {
 	ID          string                     `json:"id"`
 	Model       string                     `json:"model,omitempty"`
@@ -249,7 +232,6 @@ type predictionResponse struct {
 	} `json:"metrics"`
 }
 
-// createdAt returns the zero time for a prediction that reports none.
 func (p *predictionResponse) createdAt() (time.Time, error) {
 	if p.CreatedAt == "" {
 		return time.Time{}, nil

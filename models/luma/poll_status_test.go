@@ -14,11 +14,6 @@ import (
 	"github.com/Tangerg/scope/models/luma"
 )
 
-// The pinned SDK declares four generation states, and the poll loop waits only
-// on the two that are still moving. An unrecognized one is reported rather than
-// absorbed: continuing to poll is safe only for a state known to advance, so a
-// state added later would otherwise arrive as this call's own timeout, whose
-// obvious remedies -- retry, a longer deadline -- are both wrong.
 func TestPollReportsAnUnrecognizedState(t *testing.T) {
 	t.Parallel()
 
@@ -44,9 +39,7 @@ func TestPollReportsAnUnrecognizedState(t *testing.T) {
 		DefaultOptions: options,
 		BaseURL:        server.URL,
 		OutputOrigins:  []string{server.URL},
-		// Short enough that a regression to "keep waiting" fails as a timeout
-		// instead of hanging the suite.
-		Polling: invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 300 * time.Millisecond},
+		Polling:        invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 300 * time.Millisecond},
 	})
 	if err != nil {
 		t.Fatal(err)

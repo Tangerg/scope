@@ -23,21 +23,12 @@ const (
 	maxNativeErrorBytes       = 64 << 10
 )
 
-// Ollama runs locally, so the typical config is just the BaseURL of the
-// daemon (default: http://127.0.0.1:11434). There is no API key.
 type apiConfig struct {
-	// BaseURL points at the Ollama daemon. Empty falls back to
-	// [DefaultBaseURL]. Pass an env value like
-	// "https://ollama.internal:11434" for remote setups.
 	BaseURL string
 
-	// HTTPClient lets callers thread their own client through. nil
-	// falls back to [http.DefaultClient].
 	HTTPClient *http.Client
 }
 
-// api is the narrow client mechanism for the two native endpoints this adapter
-// owns. It deliberately does not import Ollama's daemon module.
 type api struct {
 	baseURL    *url.URL
 	httpClient *http.Client
@@ -57,8 +48,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return &api{baseURL: u, httpClient: httpClient}, nil
 }
 
-// chat decodes Ollama's newline-delimited response for both streaming and
-// non-streaming requests. With stream=false the daemon returns one frame.
+// Without streaming Ollama answers with one line of the same format.
 func (a *api) chat(ctx context.Context, req nativeChatRequest, fn func(nativeChatResponse) error) (err error) {
 	response, err := a.request(ctx, "/api/chat", req, "application/x-ndjson")
 	if err != nil {
@@ -139,8 +129,6 @@ func (a *api) request(
 	return nil, errors.Join(statusError(response, errorBody), readErr)
 }
 
-// statusError keeps Ollama's own failure text beside the transport evidence:
-// a local server's message, such as a missing model, is the actionable part.
 func statusError(response *http.Response, body []byte) error {
 	var providerFailure struct {
 		Error string `json:"error"`

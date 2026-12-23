@@ -51,13 +51,11 @@ type jobRequest struct {
 	jobOptions
 }
 
-// jobOptions carries the open config its job type defines.
 type jobOptions struct {
 	Config metadata.Map `json:"config"`
 }
 
-// Prodia's synchronous endpoint returns binary output when Accept selects an
-// image media type; the model's open config remains a lossless JSON subtree.
+// Prodia answers with the image itself if Accept names an image type.
 func (a *api) job(ctx context.Context, req jobRequest, accept string) ([]byte, http.Header, error) {
 	request := a.http.R().
 		SetContext(ctx).

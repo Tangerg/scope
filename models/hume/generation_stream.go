@@ -13,7 +13,6 @@ const (
 	audioFormatPCM   = "pcm"
 )
 
-// audioFormatMIME names the media type of each audio format Hume returns.
 func audioFormatMIME(format string) (string, error) {
 	switch format {
 	case audioFormatMP3:
@@ -32,7 +31,6 @@ type snippetProgress struct {
 	finished bool
 }
 
-// A single Core output cannot combine snippets from different requests or generations.
 type generationStream struct {
 	requestID    string
 	generationID string
@@ -40,7 +38,6 @@ type generationStream struct {
 	snippets     map[string]snippetProgress
 }
 
-// respond admits the next streamed event and returns the audio it carries.
 func (g *generationStream) respond(event *ttsStreamEvent, model string) (*speech.Response, error) {
 	if event.Type != streamEventAudio {
 		return nil, fmt.Errorf("%w: hume: unexpected streamed event type %q", speech.ErrInvalidResponse, event.Type)

@@ -12,9 +12,6 @@ import (
 	corecontent "github.com/Tangerg/scope/core/content"
 )
 
-// responsesStreamPart identifies one Core part of a Responses stream. The
-// output index names the native item; kind and index name the message content
-// entry or reasoning segment within it and stay zero for whole-item parts.
 type responsesStreamPart struct {
 	output int64
 	kind   string
@@ -51,8 +48,6 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 	}](event.RawJSON()); err != nil {
 		return nil, fmt.Errorf("%w: openai responses: event: %w", corechat.ErrInvalidResponse, err)
 	}
-	// AsAny decodes the raw SDK event. Use the same variant for wire
-	// admission and the stream transition.
 	variant := event.AsAny()
 	if err := admitResponsesEvent(event, variant); err != nil {
 		return nil, err
@@ -132,9 +127,7 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 	return r.deltaResponse(key, *part)
 }
 
-// admitResponsesEvent checks the wire shape of every event variant the stream
-// consumes. SDK union fields erase variant-specific types, so only a consumed
-// variant selects an admission shape; unrelated native events stay opaque.
+// The SDK's event union loses the types of its variants.
 func admitResponsesEvent(event responses.ResponseStreamEventUnion, variant any) error {
 	switch variant.(type) {
 	case responses.ResponseCreatedEvent, responses.ResponseCompletedEvent, responses.ResponseIncompleteEvent, responses.ResponseFailedEvent:

@@ -10,7 +10,6 @@ import (
 )
 
 func TestImageModel_Call_Mock(t *testing.T) {
-	// Prodia /job returns the raw image bytes directly (sync endpoint).
 	srv := modeltest.MuxServer(modeltest.Route{Method: "POST", Contains: "/job", Handle: func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer test-key" {
 			t.Errorf("Authorization = %q", got)

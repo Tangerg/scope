@@ -7,8 +7,6 @@ import (
 
 const modelVersionLength = 64
 
-// A model reference is body data, never a URL path or query. The binding
-// validates it before retaining the corresponding Core default options.
 type modelReference string
 
 func (m modelReference) validate() error {

@@ -37,8 +37,6 @@ func (c Config) Validate() error {
 	return err
 }
 
-// resolveEndpoint admits the endpoint and the defaults. Model names are
-// deployment names carried in the request body, so a request may supply one.
 func (c Config) resolveEndpoint(validateOptions func() error) (endpointConfig, error) {
 	endpoint, err := c.resolve()
 	if err != nil {

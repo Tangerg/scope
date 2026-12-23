@@ -35,8 +35,6 @@ func responsesTerminalDelta(response *responses.Response, extensionKey string, i
 	return delta, nil
 }
 
-// An incomplete response names why in its incomplete details; every other
-// terminal response is named by its status alone.
 func responsesNativeFinishReason(response *responses.Response) string {
 	if response.Status == responses.ResponseStatusIncomplete {
 		return response.IncompleteDetails.Reason
@@ -52,8 +50,6 @@ func responsesFinishReason(response *responses.Response) (corechat.FinishReason,
 		return "", &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("openai responses: response was canceled")}
 	case responses.ResponseStatusIncomplete:
 		switch response.IncompleteDetails.Reason {
-		// Both are limits that cut the output short, which Core's Other must not
-		// hide.
 		case responsesIncompleteMaxTokens, responsesIncompleteMaxMessages:
 			return corechat.FinishReasonLength, nil
 		case responsesIncompleteFiltered:

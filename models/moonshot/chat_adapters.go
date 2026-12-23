@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider.
 const (
 	OpenAIStreamChunkExtensionKey    = Provider + openai.CompatibleStreamExtensionSuffix
 	AnthropicRequestExtensionKey     = Provider + anthropic.CompatibleRequestExtensionSuffix
@@ -41,10 +39,6 @@ func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
 	return openai.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries}
 }
 
-// maximumTemperature is the top of the range Moonshot documents for its
-// OpenAI-compatible endpoint: "Kimi API 的 temperature 参数的取值范围是
-// [0, 1]，而 OpenAI 的 temperature 参数的取值范围是 [0, 2]". Refusing above it
-// beats sending a value the provider documents as out of range.
 const maximumTemperature = 1.0
 
 func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {

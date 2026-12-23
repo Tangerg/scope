@@ -34,10 +34,6 @@ func (t TranscriptionModelConfig) Validate() error {
 
 var _ transcription.Model = (*TranscriptionModel)(nil)
 
-// TranscriptionModel exposes Gemini's multimodal chat through the
-// transcription interface. Gemini has no /transcribe endpoint — any
-// audio-accepting model returns a transcript when prompted. This adapter uses
-// the stable instruction "Transcribe this audio.".
 type TranscriptionModel struct {
 	client         *GenerationClient
 	provider       string

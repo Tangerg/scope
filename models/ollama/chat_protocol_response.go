@@ -14,9 +14,8 @@ const (
 )
 
 const (
-	// ResponseExtensionKey preserves the complete official Ollama response (or
-	// the current official stream chunk), including log probabilities and image
-	// output that Core does not normalize.
+	// ResponseExtensionKey holds the response, or the chunk of a stream, as
+	// received.
 	ResponseExtensionKey = Provider + "/response"
 )
 
@@ -27,9 +26,6 @@ type protocolResponseMapper struct {
 	finished     bool
 }
 
-// protocolStreamParts gives Ollama's single thinking and content fields one
-// part each across the stream; images and tool calls arrive complete and open
-// parts of their own.
 type protocolStreamParts struct {
 	count    int
 	thinking *int
@@ -42,7 +38,6 @@ func (p *protocolStreamParts) open() int {
 	return index
 }
 
-// field returns the part of the message field that carries kind.
 func (p *protocolStreamParts) field(kind corechat.PartKind) int {
 	slot := &p.content
 	if kind == corechat.PartReasoning {

@@ -35,8 +35,6 @@ func (s *speechBinding) buildAPIRequest(req *speech.Request) (*ttsRequest, error
 	if err != nil {
 		return nil, err
 	}
-	// Octave 2 needs a voice, but a request may supply it, so only the
-	// effective request has to carry one.
 	if req.Options.Model == ModelOctave2 && req.Options.Voice == "" {
 		return nil, errors.New("hume: speech: Octave 2 requires Options.Voice")
 	}
@@ -48,9 +46,6 @@ func (s *speechBinding) buildAPIRequest(req *speech.Request) (*ttsRequest, error
 	return body, nil
 }
 
-// mapSpeechOptions joins Core's options with the native ones into the single
-// utterance Core can represent. A native option that refines a voice or format
-// the request does not choose would have nothing to act on, so it is refused.
 func mapSpeechOptions(options speech.Options) (*ttsRequest, error) {
 	if options.Model != ModelOctave1 && options.Model != ModelOctave2 {
 		return nil, fmt.Errorf("hume: speech: model must be %q or %q", ModelOctave1, ModelOctave2)

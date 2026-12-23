@@ -25,9 +25,6 @@ func messageStopEvent(reason types.StopReason) types.ConverseStreamOutput {
 	}
 }
 
-// An event stream can end cleanly in the middle of a message, which stream.Err
-// does not report. Only a messageStop event says the message is whole, so the
-// accumulator tracks whether one arrived.
 func TestChunkAccumulatorTracksTerminalEvent(t *testing.T) {
 	t.Parallel()
 
@@ -46,8 +43,6 @@ func TestChunkAccumulatorTracksTerminalEvent(t *testing.T) {
 	if err != nil || !include {
 		t.Fatalf("add(messageStop) = (%v, %t), want (nil, true)", err, include)
 	}
-	// ConverseStream sends its usage-carrying metadata event after messageStop,
-	// so the finish reason waits for whichever delta is last.
 	if response.FinishReason != "" {
 		t.Fatalf("FinishReason = %q on the messageStop delta, want it held for the terminal delta",
 			response.FinishReason)
@@ -65,9 +60,6 @@ func TestChunkAccumulatorTracksTerminalEvent(t *testing.T) {
 	}
 }
 
-// A stream that ends without a messageStop event has no terminal delta to
-// stamp, so completing it reports a partial answer rather than presenting one
-// as whole.
 func TestCompleteRefusesAStreamThatNeverFinished(t *testing.T) {
 	t.Parallel()
 

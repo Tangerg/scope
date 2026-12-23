@@ -7,8 +7,6 @@ import (
 	"google.golang.org/genai"
 )
 
-// Speech and transcription have no partial-output result. Their terminal
-// GenerateContent response must establish a successful single candidate.
 func validateProtocolCompletion(response *genai.GenerateContentResponse) error {
 	candidate, err := singleGenerationCandidate(response)
 	if err != nil {
@@ -22,9 +20,8 @@ func validateProtocolCompletion(response *genai.GenerateContentResponse) error {
 
 var errNilGenerationResponse = errors.New("nil generation response")
 
-// ValidateGenerationCompletion requires native success for every returned candidate.
-// Image generation may produce multiple candidates; unary speech narrows that
-// cardinality separately.
+// ValidateGenerationCompletion returns an error unless every candidate finished
+// with STOP.
 func ValidateGenerationCompletion(response *genai.GenerateContentResponse) error {
 	if response == nil {
 		return errNilGenerationResponse

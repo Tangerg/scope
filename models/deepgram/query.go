@@ -6,8 +6,6 @@ import (
 	"strconv"
 )
 
-// queryParameter is one parameter a request maps itself. No values means the
-// request leaves it to Deepgram's default.
 type queryParameter struct {
 	name   string
 	values []string
@@ -34,10 +32,6 @@ func intParameter(name string, value *int) queryParameter {
 	return queryParameter{name: name, values: []string{strconv.Itoa(*value)}}
 }
 
-// encodeQuery joins the mapped parameters with extra, which carries official
-// parameters that have no typed field yet. Extra may not set a mapped one, even
-// one this request leaves out, nor turn the call into a callback job: its
-// acknowledgement is neither audio nor a transcript.
 func encodeQuery(mapped []queryParameter, extra url.Values) (url.Values, error) {
 	for _, name := range []string{fieldCallback, fieldCallbackMethod} {
 		if _, exists := extra[name]; exists {

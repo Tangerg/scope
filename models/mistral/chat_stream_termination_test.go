@@ -11,9 +11,6 @@ import (
 	"github.com/Tangerg/scope/models/mistral"
 )
 
-// A finish_reason is the only thing in a Mistral stream that says the answer
-// is whole. Neither the closing [DONE] marker nor a body that simply ends
-// carries that claim, so a stream missing it delivered a fragment.
 func TestStreamRejectsStreamWithoutFinishReason(t *testing.T) {
 	t.Parallel()
 
@@ -47,7 +44,6 @@ func TestStreamRejectsStreamWithoutFinishReason(t *testing.T) {
 	}
 }
 
-// A stream that reports a finish reason is complete and must not be flagged.
 func TestStreamAcceptsStreamWithFinishReason(t *testing.T) {
 	t.Parallel()
 
@@ -67,8 +63,6 @@ func TestStreamAcceptsStreamWithFinishReason(t *testing.T) {
 	}
 }
 
-// model_length is the model's own context filling rather than the caller's
-// budget, and both truncate the answer.
 func TestStreamMapsModelLengthAsTruncation(t *testing.T) {
 	t.Parallel()
 

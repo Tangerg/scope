@@ -72,7 +72,6 @@ func TestImageRejectsUnsupportedRequestFormatBeforeIO(t *testing.T) {
 	}
 }
 
-// OpenAI names SVG output "svg", which is not its registered image subtype.
 func TestImageRequestsSVGByItsOpenAIName(t *testing.T) {
 	var body []byte
 	server := modeltest.JSONServer(http.StatusOK, `{"data":[{"b64_json":"PHN2Zy8+"}]}`, func(request *http.Request) {

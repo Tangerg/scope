@@ -91,7 +91,6 @@ func (s *StreamingSpeechModel) prepare(req *speech.Request) (*ttsRequest, error)
 	return request, nil
 }
 
-// decodeStreamEvent returns nil for a blank line between events.
 func decodeStreamEvent(raw []byte) (*ttsStreamEvent, error) {
 	if len(raw) > httpguard.DefaultMaxJSONResponseBytes {
 		return nil, errors.New("hume: stream event exceeds JSON byte limit")

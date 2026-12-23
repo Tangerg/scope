@@ -34,21 +34,17 @@ const (
 	reasoningDetailFrameHeaderSize      = reasoningDetailPayloadLengthOffset + reasoningDetailPayloadLengthSize
 	reasoningDetailText                 = "reasoning.text"
 	reasoningDetailSummary              = "reasoning.summary"
-	// emptyReasoningDetailsBlock names the replay marker of an explicit empty
-	// detail array; detail identities are JSON objects and never equal it.
-	emptyReasoningDetailsBlock = "[]"
+	emptyReasoningDetailsBlock          = "[]"
 )
 
 var reasoningDetailFrameMagic = [4]byte{'L', 'Y', 'R', 'D'}
 
-// ReasoningDetailsConfig describes the structured reasoning_details dialect
-// shared by several OpenAI-compatible providers. The final binding supplies
-// the issuer, so this wire configuration cannot select another replay owner.
+// ReasoningDetailsConfig describes a provider that sends reasoning as a list of
+// objects in DetailsField, or as plain text in TextField.
 type ReasoningDetailsConfig struct {
 	TextField    TextReasoningField
 	DetailsField string
-	// ReplayPlainText replays only text issued by this provider and wire field.
-	// Foreign native state never becomes a plain-text replay for this issuer.
+	// ReplayPlainText also sends plain text back in TextField.
 	ReplayPlainText bool
 }
 
@@ -77,14 +73,6 @@ func (r ReasoningDetailsConfig) bind(provider string) (requestDialect, func() re
 	return codec, func() responseDialect { return codec }, nil
 }
 
-// The codec keeps visible text in Part.Text and native replay
-// fields in ReasoningState. Each detail identity names its own Core part in a
-// stream. Replay uses the current text and preserves native fields;
-// callers remain responsible for preserving content covered by provider signatures.
-// Explicit empty detail arrays remain in ReasoningState and are replayed as [];
-// missing or null detail fields do not create replay state. Each frame contains
-// an array with zero or one native detail without Core-owned text; other shapes
-// are rejected.
 type reasoningDetailsCodec struct {
 	provider string
 	config   ReasoningDetailsConfig
@@ -194,7 +182,6 @@ func (r reasoningDetailsCodec) decodeDetail(raw json.RawMessage, index int, sequ
 		Chunk  uint64          `json:"chunk,omitzero"`
 	}{Type: fields[reasoningDetailFieldType], ID: fields[reasoningDetailFieldID], Format: fields[reasoningDetailFieldFormat], Index: fields[reasoningDetailFieldIndex]}
 	if !hasReasoningDetailIdentity(fields) {
-		// Anonymous blocks have no cross-chunk identity to justify merging them.
 		identity.Chunk = sequence
 		identity.Index, err = jsonv2.Marshal(index)
 		if err != nil {
@@ -244,8 +231,6 @@ func (r reasoningDetailsCodec) mapHistory(parts []corechat.Part) ([]json.RawMess
 		if !owned {
 			continue
 		}
-		// An owned framed part makes the history carry reasoning_details even
-		// when no frame survives, so the field is present rather than absent.
 		if frames == nil {
 			frames = make([]json.RawMessage, 0)
 		}
@@ -260,8 +245,6 @@ func (r reasoningDetailsCodec) mapHistory(parts []corechat.Part) ([]json.RawMess
 	return details, plain.String(), nil
 }
 
-// plainReasoning returns the text of an unsigned reasoning part this provider
-// owns, or nothing for a part another provider owns.
 func (r reasoningDetailsCodec) plainReasoning(part corechat.Part) (string, error) {
 	field, owned, err := textReasoningFieldFor(part, r.provider)
 	if err != nil || !owned {
@@ -273,9 +256,6 @@ func (r reasoningDetailsCodec) plainReasoning(part corechat.Part) (string, error
 	return part.Text, nil
 }
 
-// historyFrame rebuilds the one native detail a signed reasoning part replays,
-// carrying the part's current text in the detail's own text field. A frame
-// another provider owns is not owned; an owned part without detail yields none.
 func (r reasoningDetailsCodec) historyFrame(part corechat.Part) (json.RawMessage, bool, error) {
 	decoded, framed, ownProvider, err := r.decodeFrames(part.ReasoningState)
 	if err != nil {

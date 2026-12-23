@@ -26,9 +26,8 @@ func TestChatTopKHasOneCoreOwner(t *testing.T) {
 		extension       string
 		dialectOverride bool
 		want            *int64
-		// wantErr is the refusal reason; ErrCoreOwnedField marks an override.
-		wantErr string
-		wantIs  error
+		wantErr         string
+		wantIs          error
 	}{
 		{name: "absent stays absent"},
 		{name: "supported default", supported: true, defaultTopK: new(int64(40)), want: new(int64(40))},

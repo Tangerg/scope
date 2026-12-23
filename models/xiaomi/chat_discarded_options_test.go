@@ -12,14 +12,6 @@ import (
 	"github.com/Tangerg/scope/models/xiaomi"
 )
 
-// MiMo documents both of these as settings it throws away. "when tool_choice
-// passes non-auto values, backend defaults to removing the field, model
-// response behavior remains equal to auto mode", and in thinking mode the
-// models "do not support custom temperature and top_p parameters. Even if
-// passed, actual values forced to defaults 1.0 and 0.95."
-//
-// Thinking defaults to enabled, so the refusal also applies when a caller sets
-// no thinking extension.
 func TestChatRefusesSettingsMiMoDiscards(t *testing.T) {
 	t.Parallel()
 
@@ -56,8 +48,6 @@ func TestChatRefusesSettingsMiMoDiscards(t *testing.T) {
 	}
 }
 
-// Outside thinking mode MiMo honors both, so the refusal is scoped to the mode
-// that discards them rather than applied to every request.
 func TestChatSendsSamplingWhenThinkingIsDisabled(t *testing.T) {
 	t.Parallel()
 

@@ -33,9 +33,6 @@ func (r ResponsesConfig) protocol() openai.ChatModelConfig {
 	return openai.ChatModelConfig{APIKey: r.APIKey, DefaultOptions: r.DefaultOptions, BaseURL: cmp.Or(r.BaseURL, BaseURL), HTTPClient: r.HTTPClient, MaxRetries: r.MaxRetries}
 }
 
-// Responses implements Perplexity's Agent API through its officially supported
-// OpenAI Responses endpoint. It exposes model discovery but no unsupported
-// input-token-count capability. Core owns the explicit message history.
 type Responses struct{ protocol *openai.Responses }
 
 var (

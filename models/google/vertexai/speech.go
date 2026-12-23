@@ -31,9 +31,6 @@ var (
 	_ speech.Model = (*SpeechModel)(nil)
 )
 
-// SpeechModel wraps this provider's protocol implementation so the wire
-// type stays unexported. Callers depend on the Core modality contract, which
-// lets the protocol change without breaking this module's public surface.
 type SpeechModel protocol.SpeechModel
 
 func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel, error) {

@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider.
 const (
 	RequestExtensionKey = Provider + "/request"
 	thinkingField       = "thinking"
@@ -18,7 +16,7 @@ const (
 	minimumTopP         = 0.01
 )
 
-// ThinkingType controls MiMo deep thinking.
+// ThinkingType turns the thinking of a MiMo model on or off.
 type ThinkingType string
 
 const (
@@ -30,8 +28,9 @@ type thinkingConfig struct {
 	Type ThinkingType `json:"type"`
 }
 
-// ChatRequestOptions contains MiMo chat fields shared by its OpenAI and
-// Anthropic endpoints. Store it under RequestExtensionKey for either adapter.
+// ChatRequestOptions holds the request fields of MiMo that Core does not have.
+// It goes under [RequestExtensionKey], for [NewChatCompletions] and
+// [NewMessages] alike.
 type ChatRequestOptions struct {
 	Thinking ThinkingType `json:"thinking,omitempty"`
 }
@@ -45,7 +44,6 @@ func (c ChatRequestOptions) Validate() error {
 	}
 }
 
-// validateRequest owns MiMo's mode-dependent rules for both protocol bindings.
 func (c ChatRequestOptions) validateRequest(source *corechat.Request) error {
 	if choice := source.ToolChoice; choice != nil && choice.Mode != "" && choice.Mode != corechat.ToolChoiceAuto {
 		return fmt.Errorf("xiaomi: tool_choice %q is discarded by MiMo, which serves every request as %q", choice.Mode, corechat.ToolChoiceAuto)
@@ -79,8 +77,6 @@ func decodeRequestOptions(source *corechat.Request, nativeKey string) (ChatReque
 	return options, nil
 }
 
-// decodeExtensions admits the typed extension and the protocol's native one,
-// which may not set thinking: the typed extension owns it.
 func decodeExtensions(extensions metadata.Extensions, nativeKey string) (ChatRequestOptions, error) {
 	fields, _, err := extensions.Decode[map[string]any](nativeKey)
 	if err != nil {

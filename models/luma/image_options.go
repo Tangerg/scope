@@ -15,9 +15,9 @@ const (
 	maximumImageEditReferences = 8
 )
 
-// ImageRequestOptions carries Luma image controls under ImageRequestExtensionKey.
-// Core owns prompt, model, and output format. Type defaults to image; image_edit
-// accepts Source as the image to edit. Video and layering use other protocols.
+// ImageRequestOptions holds the request fields of Luma that Core does not have.
+// It goes under [ImageRequestExtensionKey]. The Type image_edit edits Source;
+// without a Type Luma generates an image.
 type ImageRequestOptions struct {
 	AspectRatio string           `json:"aspect_ratio,omitempty"`
 	ImageRef    []ImageReference `json:"image_ref,omitzero"`
@@ -85,8 +85,8 @@ func (i ImageRequestOptions) apply(params *lumaagents.GenerationNewParams) {
 	}
 }
 
-// ImageReference identifies one reference through URL, inline base64 Data,
-// GenerationID, or FileID. MediaType describes inline data when used.
+// ImageReference names an image by exactly one of URL, Data, GenerationID, and
+// FileID. Data is base64 and needs a MediaType.
 type ImageReference struct {
 	Data         string `json:"data,omitempty"`
 	FileID       string `json:"file_id,omitempty"`

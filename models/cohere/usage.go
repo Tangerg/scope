@@ -9,12 +9,9 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// maxDoubleCount is the largest integer a double cannot confuse with a neighbor.
 const maxDoubleCount = 1<<53 - 1
 
-// usageCount reads one usage number. Cohere declares them as doubles, so an
-// integral count may arrive as 12.0. Integer syntax keeps every int64 exact;
-// any other notation is admitted only while a double still counts exactly.
+// Cohere declares its counts as doubles, so 12 can arrive as 12.0.
 type usageCount int64
 
 func (u *usageCount) UnmarshalJSON(data []byte) error {

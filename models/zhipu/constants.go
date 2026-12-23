@@ -1,23 +1,19 @@
 package zhipu
 
-// Provider is the stable backend name for host-side attribution.
 const (
 	Provider = "zhipu"
 )
 
 const (
-	// BaseURL is the BigModel v4 OpenAI-compatible endpoint.
+	// BaseURL is the endpoint of [NewChatCompletions] and [NewEmbeddingModel].
 	BaseURL = "https://open.bigmodel.cn/api/paas/v4"
 
-	// BaseURLAnthropic is the Anthropic-compatible endpoint Zhipu
-	// exposes for GLM-4.5 / GLM-4.6. The anthropic-sdk-go client
-	// appends "v1/messages" so the full URL resolves to
-	// https://open.bigmodel.cn/api/anthropic/v1/messages.
+	// BaseURLAnthropic is the endpoint of [NewMessages], which appends
+	// v1/messages.
 	BaseURLAnthropic = "https://open.bigmodel.cn/api/anthropic"
 )
 
-// Current chat model ids. See
-// https://docs.bigmodel.cn/cn/guide/start/model-overview.
+// See https://docs.bigmodel.cn/cn/guide/start/model-overview for all models.
 const (
 	ModelGLM52       = "glm-5.2"
 	ModelGLM47       = "glm-4.7"
@@ -25,8 +21,5 @@ const (
 )
 
 const (
-	// ModelEmbedding3 produces 2048-dim vectors by default; the
-	// dimensions parameter (passed through embedding.Options.Dimensions)
-	// can truncate down to 256 / 512 / 1024.
 	ModelEmbedding3 = "embedding-3"
 )

@@ -10,8 +10,6 @@ import (
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider.
 const (
 	OpenAIRequestExtensionKey     = Provider + openai.CompatibleRequestExtensionSuffix
 	OpenAIStreamChunkExtensionKey = Provider + openai.CompatibleStreamExtensionSuffix
@@ -40,21 +38,14 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	// Groq's API reference marks max_tokens "Deprecated in favor of
-	// max_completion_tokens", and its own text-generation guide passes the
-	// replacement. The reasoning dialect defaults to the legacy field, which is the
-	// wrong half of that deprecation for a provider whose models reason: the
-	// replacement is documented as bounding reasoning tokens together with
-	// visible output, so it is the field that caps what this provider actually
-	// generates.
+	// Groq deprecates max_tokens.
 	dialect := openai.DialectConfig{
 		Provider:           Provider,
 		TokenLimitField:    openai.TokenLimitMaxCompletionTokens,
 		RequestStreamUsage: true,
 		Reasoning:          openai.TextReasoningConfig{Fields: []openai.TextReasoningField{openai.TextReasoning}, Replay: openai.TextReasoningReplayNever},
 		NativeOutputFormat: nativeOutputFormat,
-		// The union of Groq's models: Qwen adds "none" and "default", and Muse
-		// Spark adds "xhigh".
+		// Qwen adds none and default, and Muse Spark adds xhigh.
 		ReasoningEfforts: []corechat.ReasoningEffort{"none", "default", "low", "medium", "high", "xhigh"},
 	}
 	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), dialect)
@@ -64,8 +55,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 	return corechat.NewStreamModel(protocol)
 }
 
-// nativeOutputFormat excludes json_schema, which Groq does not stream; Call
-// aggregates the same stream, so this adapter cannot promise it either way.
+// Groq does not stream json_schema.
 func nativeOutputFormat(format corechat.OutputFormatType) bool {
 	return format != corechat.OutputFormatJSONSchema
 }

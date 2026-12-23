@@ -158,9 +158,6 @@ func TestProtocolChunkAccumulatorRejectsCompetingToolIdentities(t *testing.T) {
 	}
 }
 
-// A toolUse block start is the only place Converse names a tool call, so one
-// that opens without an index, id, or name is rejected rather than ignored;
-// otherwise its input deltas have no owner or the call silently disappears.
 func TestProtocolChunkAccumulatorRejectsAnUnidentifiedToolBlockStart(t *testing.T) {
 	index := int32(0)
 	tests := map[string]types.ContentBlockStartEvent{
@@ -290,10 +287,6 @@ func TestMediaToBlockSupportsOfficialConverseModalities(t *testing.T) {
 	}
 }
 
-// Converse's MaxTokens is an int32 while Core carries an int64 it only checks
-// for being positive. A bare conversion wraps a larger value to a negative
-// token limit and sends it, so the bound is checked before narrowing, and a
-// default beyond it fails the binding rather than every call.
 func TestInferenceOptionsRejectMaxTokensBeyondInt32(t *testing.T) {
 	t.Parallel()
 

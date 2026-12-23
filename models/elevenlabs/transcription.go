@@ -38,10 +38,6 @@ func (t TranscriptionModelConfig) Validate() error {
 
 var _ transcription.Model = (*TranscriptionModel)(nil)
 
-// TranscriptionModel wraps ElevenLabs' /v1/speech-to-text endpoint
-// (Scribe model family). Language uses transcription.Options.Language.
-// Diarization and per-word timestamps use Options.Extensions under
-// TranscriptionRequestExtensionKey.
 type TranscriptionModel struct {
 	api            *api
 	defaultOptions transcription.Options

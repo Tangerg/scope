@@ -12,11 +12,6 @@ import (
 	"github.com/Tangerg/scope/models/mistral"
 )
 
-// This adapter owns its protocol rather than reaching a shared one, so nothing
-// else pins the Model and Streamer contract for it: that a call leaves the
-// request untouched, that every delta is valid on its own, and that the deltas
-// aggregate through [corechat.ResponseAccumulator] into a valid response. The
-// shared suite is the only place those hold for every provider at once.
 func TestChat_CoreConformance(t *testing.T) {
 	modeltest.RunChatContract(t, modeltest.ChatContract{
 		New: func(t *testing.T) (corechat.Model, corechat.Streamer) {
@@ -51,9 +46,6 @@ func newMistralConformanceChat(t *testing.T, baseURL string) *mistral.Chat {
 	return adapter
 }
 
-// newMistralChatServer answers both paths the suite exercises, choosing by the
-// stream flag the adapter sends rather than by the URL, because that flag is
-// the only thing separating the two on this provider's single endpoint.
 func newMistralChatServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

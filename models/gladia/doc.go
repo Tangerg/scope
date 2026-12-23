@@ -1,5 +1,3 @@
-// Package gladia binds Gladia's asynchronous pre-recorded transcription through
-// [NewTranscriptionModel] with the Solaria-1 and Solaria-3 models. Diarization,
-// summarization, translation, and other add-ons use official JSON names under
-// [RequestExtensionKey].
+// Package gladia transcribes recorded audio with the Solaria models of Gladia.
+// Fields such as diarization and summarization go under [RequestExtensionKey].
 package gladia

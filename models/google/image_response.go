@@ -62,8 +62,6 @@ func (i imageInteractionOutput) media() (*media.Media, error) {
 	}
 }
 
-// response maps the interaction and preserves its native document without the
-// inline images its outputs carry.
 func (i *imageInteractionResponse) response(document []byte) (*image.Response, error) {
 	if i.Status != imageInteractionCompleted {
 		return nil, fmt.Errorf("%w: google: Interactions status %q is not completed", image.ErrInvalidResponse, i.Status)

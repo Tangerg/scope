@@ -65,8 +65,6 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 type jobRequest struct {
-	// SourceConfig replaces the embedded member of the same name, joining the
-	// Core audio URL with the native half of that object.
 	SourceConfig *sourceConfig `json:"source_config,omitzero"`
 	Language     string        `json:"language,omitempty"`
 	Transcriber  string        `json:"transcriber,omitempty"`
@@ -151,7 +149,7 @@ func (a *api) getJob(ctx context.Context, id string) (*job, error) {
 	return out, nil
 }
 
-// Rev returns 404 until the job reaches "transcribed".
+// Rev AI answers 404 until the job is transcribed.
 func (a *api) getTranscriptText(ctx context.Context, id string) (string, error) {
 	request := a.http.R().SetContext(ctx).SetHeader(headerAccept, mediaTypeText)
 	body, _, err := restapi.Read(request, http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id)+pathTranscriptSuffix, httpguard.DefaultMaxJSONResponseBytes)

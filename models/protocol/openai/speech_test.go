@@ -10,7 +10,6 @@ import (
 )
 
 func TestSpeechModel_Call_Mock(t *testing.T) {
-	// OpenAI TTS returns raw audio bytes (not JSON).
 	canned := []byte("FAKE-AUDIO-BYTES-FOR-TEST")
 	srv := modeltest.BinaryServer(200, "audio/mpeg", canned)
 	t.Cleanup(srv.Close)

@@ -37,13 +37,6 @@ func (s SpeechModelConfig) Validate() error {
 
 var _ speech.Model = (*SpeechModel)(nil)
 
-// SpeechModel wraps Hume's Octave TTS (/v0/tts). Hume's headline
-// feature is emotion-aware synthesis driven by per-utterance
-// "description" cues — those live on the extension-threaded provider request.
-//
-// [speech.Options].Voice maps onto a voice ID; voice.provider defaults to
-// HUME_AI and may be set through SpeechRequestExtensionKey.
-// [speech.Options].Model selects the official Octave version ("1" or "2").
 type SpeechModel struct{ binding *speechBinding }
 
 func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel, error) {

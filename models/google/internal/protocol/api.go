@@ -14,40 +14,26 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-// geminiAPIVersion is the Gemini API version a binding uses unless
-// ClientConfig.APIVersion names another. The SDK defaults to v1 since v1.78.0,
-// but speech synthesis, preview models and Interactions are served only on
-// v1beta.
+// Speech models and some preview models exist only in v1beta, not in v1, which
+// the SDK selects.
 const geminiAPIVersion = "v1beta"
 
 type ClientConfig struct {
 	APIKey string
 
-	// Backend selects the genai backend. Zero value falls back to
-	// [genai.BackendGeminiAPI] — the public Gemini API. Set to
-	// [genai.BackendVertexAI] for GCP-hosted enterprise deployments;
-	// Project and Location become required in that mode and APIKey
-	// is ignored in favor of the supplied [genai.ClientConfig.Credentials]
-	// (or ADC).
+	// The zero value selects the Gemini API.
 	Backend genai.Backend
 
-	// Project is the GCP project id, required when Backend ==
-	// BackendVertexAI. Ignored otherwise.
+	// Project and Location are required for Vertex AI.
 	Project string
 
-	// Location is the GCP region (e.g. "us-central1"), required when
-	// Backend == BackendVertexAI. Ignored otherwise.
 	Location string
 
-	// BaseURL overrides the genai client endpoint. Optional —
-	// production users should leave it empty (the SDK picks the right
-	// host per Backend). Useful for mock servers / corporate proxies.
 	BaseURL string
-	// APIVersion selects the REST API version. Empty selects v1beta on the
-	// Gemini API and the SDK's default on Vertex AI.
+	// An empty APIVersion selects v1beta for Gemini and the default of the SDK
+	// for Vertex AI.
 	APIVersion string
 
-	// HTTPClient remains owned by the caller; the SDK borrows a shallow copy.
 	HTTPClient *http.Client
 }
 
@@ -74,8 +60,6 @@ func (c ClientConfig) Validate() error {
 	return nil
 }
 
-// api serves the operations whose request projection stays with the SDK.
-// Generated content goes through [GenerationClient].
 type api struct {
 	config genai.ClientConfig
 }
@@ -88,11 +72,6 @@ func newAPI(ctx context.Context, config ClientConfig) (*api, error) {
 	return &api{config: resolved}, nil
 }
 
-// resolve takes a context because construction reaches the network: on the
-// Vertex AI backend with application default credentials, genai.NewClient
-// resolves them and then asks the resolved credential for its quota project,
-// which is a metadata-server call the context governs. A background context
-// there would leave a caller unable to bound or cancel its own wiring.
 func (c ClientConfig) resolve(ctx context.Context) (genai.ClientConfig, error) {
 	if err := c.Validate(); err != nil {
 		return genai.ClientConfig{}, err
@@ -127,8 +106,7 @@ func (c ClientConfig) resolve(ctx context.Context) (genai.ClientConfig, error) {
 	return resolved, nil
 }
 
-// The SDK discards response headers on failure. Each operation owns its
-// response capture while sharing the already authorized HTTP transport.
+// The SDK drops the response headers of a failed request.
 func (a *api) nativeClient(ctx context.Context, capture *nativeResponseTransport) (*genai.Client, error) {
 	clientConfig := a.config
 	clientConfig.HTTPOptions.Headers = clientConfig.HTTPOptions.Headers.Clone()

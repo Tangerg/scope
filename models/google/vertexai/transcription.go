@@ -26,8 +26,6 @@ func (t TranscriptionModelConfig) protocol() protocol.TranscriptionModelConfig {
 
 var _ transcription.Model = (*TranscriptionModel)(nil)
 
-// TranscriptionModel exposes the VertexAI transcription capability. Its zero
-// value rejects calls.
 type TranscriptionModel = callModel[transcription.Request, transcription.Response]
 
 func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig) (*TranscriptionModel, error) {

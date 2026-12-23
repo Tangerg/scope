@@ -13,9 +13,7 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// SDK response strings may contain coerced numbers, booleans, or objects.
-// These transient wire shapes admit their original types before projection;
-// unknown provider fields remain opaque, and lifecycle rules stay with streams.
+// The SDK decodes numbers, booleans, and objects into its strings.
 type responseWireString string
 
 func (r *responseWireString) UnmarshalJSON(data []byte) error {

@@ -21,14 +21,23 @@ const (
 	DefaultBaseURL = protocol.DefaultBaseURL
 	BaseURLOpenAI  = "https://generativelanguage.googleapis.com/v1beta/openai"
 
-	RequestExtensionKey  = protocol.RequestExtensionKey
+	// RequestExtensionKey holds fields of genai.GenerateContentConfig that Core
+	// does not have, under the JSON names of the SDK. Code execution is an
+	// error, and httpOptions takes only headers and a timeout in nanoseconds.
+	// The keys for speech and transcription hold the same.
+	RequestExtensionKey = protocol.RequestExtensionKey
+	// ResponseExtensionKey holds the response, or the chunk of a stream, as
+	// received but without inline media. The keys for speech and transcription
+	// hold the same.
 	ResponseExtensionKey = protocol.ResponseExtensionKey
 
 	SpeechRequestExtensionKey         = protocol.SpeechRequestExtensionKey
 	SpeechResponseExtensionKey        = protocol.SpeechResponseExtensionKey
 	TranscriptionRequestExtensionKey  = protocol.TranscriptionRequestExtensionKey
 	TranscriptionResponseExtensionKey = protocol.TranscriptionResponseExtensionKey
-	EmbeddingRequestExtensionKey      = protocol.EmbeddingRequestExtensionKey
+	// EmbeddingRequestExtensionKey holds taskType and title of
+	// genai.EmbedContentConfig. The other fields need Vertex AI.
+	EmbeddingRequestExtensionKey = protocol.EmbeddingRequestExtensionKey
 
 	OpenAIRequestExtensionKey     = Provider + openaiprotocol.CompatibleRequestExtensionSuffix
 	OpenAIStreamChunkExtensionKey = Provider + openaiprotocol.CompatibleStreamExtensionSuffix
@@ -67,9 +76,6 @@ func (c ChatConfig) protocol() protocol.ChatConfig {
 	}
 }
 
-// Chat wraps this provider's protocol implementation so the wire type stays
-// unexported. Callers depend on the Core modality contract, which lets the
-// protocol change without breaking this module's public surface.
 type Chat struct{ protocol *protocol.Chat }
 
 func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {
@@ -142,9 +148,6 @@ func (e EmbeddingModelConfig) protocol() protocol.EmbeddingModelConfig {
 	}
 }
 
-// EmbeddingModel wraps this provider's protocol implementation so the wire
-// type stays unexported. Callers depend on the Core modality contract, which
-// lets the protocol change without breaking this module's public surface.
 type EmbeddingModel struct {
 	protocol *protocol.EmbeddingModel
 }
@@ -181,9 +184,9 @@ func (s SpeechModelConfig) protocol() protocol.SpeechModelConfig {
 	}
 }
 
-// SpeechModel wraps this provider's protocol implementation so the wire
-// type stays unexported. Callers depend on the Core modality contract, which
-// lets the protocol change without breaking this module's public surface.
+// SpeechModel synthesizes speech with the models of Gemini 2.5, which do not
+// stream. The audio is 16-bit little-endian PCM at 24 kHz without a container.
+// A speed or an output format is an error.
 type SpeechModel struct{ protocol *protocol.SpeechModel }
 
 func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel, error) {
@@ -216,10 +219,8 @@ func (t TranscriptionModelConfig) protocol() protocol.TranscriptionModelConfig {
 	}
 }
 
-// TranscriptionModel wraps this provider's protocol implementation so
-// the wire type stays unexported. Callers depend on the Core modality
-// contract, which lets the protocol change without breaking this module's
-// public surface.
+// TranscriptionModel asks a Gemini model to transcribe the audio, since Gemini
+// has no API for transcription. A language is an error.
 type TranscriptionModel struct {
 	protocol *protocol.TranscriptionModel
 }
@@ -254,9 +255,7 @@ func (t TextCounterConfig) protocol() protocol.TextCounterConfig {
 	}
 }
 
-// TextCounter wraps this provider's protocol implementation so the wire
-// type stays unexported. Callers depend on the Core modality contract, which
-// lets the protocol change without breaking this module's public surface.
+// TextCounter counts a text as one user message with the countTokens API.
 type TextCounter struct{ protocol *protocol.TextCounter }
 
 func NewTextCounter(ctx context.Context, config TextCounterConfig) (*TextCounter, error) {

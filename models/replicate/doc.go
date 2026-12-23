@@ -1,18 +1,11 @@
-// Package replicate implements Replicate's prediction-job protocol and
-// schema-bound image and speech adapters.
+// Package replicate generates images and speech with models on Replicate.
 //
-// Every Replicate model version publishes its own input and output schema, so
-// ImageModel and SpeechModel require an explicit schema binding at construction
-// and reject model overrides. Core fields map only through that binding, and
-// provider fields stay in the input object under ImageRequestExtensionKey or
-// SpeechRequestExtensionKey; a field named "seed" on one model is never guessed
-// for another.
+// Every model on Replicate has its own input fields, so [ImageModelConfig] and
+// [SpeechModelConfig] take a schema that names the field for each option of
+// Core. Fields that Core does not have go in the request extension.
 //
-// A model reference is owner/name, owner/name:version, or a bare 64-character
-// version, always sent to POST /v1/predictions. The adapters submit, poll while
-// the status is "starting" or "processing", validate the output against the
-// schema, and copy output files before Replicate deletes them. Any other status,
-// including "aborted", ends the call with the provider's verdict. Downloads
-// accept only the endpoint origin and HTTPS replicate.delivery hosts, and only the
-// endpoint origin, which serves its own files, receives the API token.
+// A model is named owner/name, owner/name:version, or by its version alone.
+// Replicate returns files as URLs and deletes the files later, so the model
+// downloads them. A download reaches only the origin of the API, which also
+// receives the token, and the hosts under replicate.delivery.
 package replicate

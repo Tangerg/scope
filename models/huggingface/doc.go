@@ -1,3 +1,3 @@
-// Package huggingface binds the Hugging Face Inference Router's
-// OpenAI-compatible chat endpoint through [NewChatCompletions].
+// Package huggingface calls the OpenAI-compatible chat API of the Hugging Face
+// router, which passes each request to one of several inference providers.
 package huggingface

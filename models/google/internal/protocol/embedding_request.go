@@ -16,9 +16,8 @@ const (
 	embeddingAutoTruncateField  = "autoTruncate"
 )
 
-// The SDK omits false and its body hook cannot return an error. One call owns
-// both the optional value and any failed projection; its transport rejects that
-// failure before dispatch instead of sending a request with different semantics.
+// The SDK omits an autoTruncate of false, and its request hook cannot return an
+// error.
 type embeddingRequest struct {
 	model         string
 	contents      []*genai.Content
@@ -54,9 +53,6 @@ func (e *embeddingRequest) projectTruncation(body map[string]any) map[string]any
 	return body
 }
 
-// truncationTargets returns the configuration objects of the request's one
-// native input envelope: the predict parameters, the embedContent config, or
-// the config of every batchEmbedContents request.
 func truncationTargets(body map[string]any) ([]map[string]any, error) {
 	_, predict := body[embeddingInstancesField]
 	_, single := body[embeddingContentField]
@@ -87,8 +83,6 @@ func truncationTargets(body map[string]any) ([]map[string]any, error) {
 	}
 }
 
-// objectMember returns parent's object member field, adding an empty one when
-// the SDK omitted it.
 func objectMember(parent map[string]any, field string) (map[string]any, error) {
 	value, exists := parent[field]
 	if !exists {

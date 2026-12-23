@@ -1,5 +1,3 @@
-// Package arch_test locks the Google integration module's dependency and
-// provider-facing API boundaries.
 package arch_test
 
 import (
@@ -125,8 +123,6 @@ func rootGoFiles(t *testing.T, root string) []string {
 	return files
 }
 
-// privateProtocolImports names the provider-internal protocol packages a file
-// imports. Shared protocol models are returned under their own names.
 func privateProtocolImports(file *ast.File) map[string]struct{} {
 	aliases := make(map[string]struct{})
 	for _, imported := range file.Imports {

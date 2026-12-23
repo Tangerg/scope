@@ -1,52 +1,26 @@
-// Package openai implements the OpenAI wire protocols for OpenAI and for
-// compatible provider endpoints.
-//
-//   - [NewChatCompletions]: chat over Chat Completions, with tool calling,
-//     streaming, vision and audio input, and audio output.
-//   - [NewResponses]: chat over the Responses API, with ordered reasoning and
-//     tool replay, hosted and client tool search, streaming, multimodal input,
-//     and complete-request input-token counting.
-//   - [NewEmbeddingModel], [NewImageModel], [NewModerationModel],
-//     [NewSpeechModel], [NewTranscriptionModel], and [NewAudioTranslationModel],
-//     which translates any source language to English as a transcription.Model.
-//
-// Model IDs are openai-go constants such as [openaisdk.ChatModelGPT5_6Sol].
-// [ChatCompletions.ListModels] and [Responses.ListModels] discover the IDs
-// visible to a credential within caller-supplied budgets, completely or not at
-// all.
+// Package openai implements the wire protocols of OpenAI, for OpenAI itself and
+// for compatible providers.
 //
 // # Configuration
 //
-// A binding's Config struct is its only configuration source; the process
-// environment is never read. An empty BaseURL selects the SDK production
-// endpoint, authenticated remote endpoints require HTTPS, and construction
-// freezes the effective configuration. APIKey is the only credential; Headers
-// cannot add another.
-//
-// A compatible provider reuses [NewChatCompletions] with one typed
-// [DialectConfig]. Its provider namespace keys request extensions, raw response
-// details, and reasoning replay, so provider-only fields such as
-// reasoning_content stay out of OpenAI's native behavior and compatible
-// endpoints never carry OpenAI metadata.
+// A Config is the only source of settings; the environment is never read. An
+// empty BaseURL selects OpenAI's endpoint, so a compatible provider must set
+// its own. BaseURL must use HTTPS unless it names a loopback address. APIKey is
+// the only credential, and Headers cannot add another.
 //
 // # Requests
 //
-// Fields Core does not model reach the wire through request extensions scoped to
-// the endpoint provider. Extensions cannot set what Core or the binding owns: n,
-// top_k (projected only when the dialect enables SupportsTopK), or streaming for
-// the unary image, transcription, and translation calls. Responses rejects
-// frequency_penalty, presence_penalty, top_k, and stop. Chat Completions asks
-// for stream usage by default; missing provider usage stays unknown rather than
-// zero. Strict output schemas lower representable allOf intersections and fail
-// with chat.ErrUnsupportedOutputFormat rather than weakening the caller's schema.
+// A request extension adds fields that Core does not have. A field that Core or
+// the model owns is an error. A JSON Schema that strict mode cannot express
+// exactly fails with [corechat.ErrUnsupportedOutputFormat]. The Responses API
+// has no frequency penalty, presence penalty, top-k, or stop sequences, so
+// setting one is an error.
 //
 // # Responses
 //
-// Unary JSON bodies and error envelopes are admitted within
-// httpguard.DefaultMaxJSONResponseBytes, and successful SSE applies that budget
-// to each event. SpeechModelConfig.MaxResponseBytes bounds Call's aggregate
-// audio. An oversized result never becomes partial success. Responses keeps each
-// reasoning segment as its own Core Part and replays only complete state issued
-// under the same provider namespace; a stream that ends before its terminal
-// response returns chat.ErrInvalidResponse.
+// A JSON body and each event of a stream are limited to
+// [httpguard.DefaultMaxJSONResponseBytes]. A stream that ends before its last
+// event fails with [corechat.ErrInvalidResponse]. Usage that the provider does
+// not report stays unknown. Reasoning goes back only to the provider that
+// issued it.
 package openai

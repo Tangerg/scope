@@ -22,8 +22,6 @@ const (
 )
 
 func decodeSingleCandidateConfig(extensions metadata.Extensions, key string) (*genai.GenerateContentConfig, map[string]json.RawMessage, error) {
-	// The SDK type needs its own unmarshalers, so only the raw value comes from
-	// the extension owner and the strict decode happens here.
 	raw, found, err := extensions.Decode[json.RawMessage](key)
 	if err != nil {
 		return nil, nil, err
@@ -52,7 +50,6 @@ func decodeSingleCandidateConfig(extensions metadata.Extensions, key string) (*g
 	))); err != nil {
 		return nil, nil, fmt.Errorf("google: extension %q: %w", key, err)
 	}
-	// The SDK omits a zero count; missing and null also select its single-candidate default.
 	if count := config.CandidateCount; count < 0 || count > 1 {
 		return nil, nil, fmt.Errorf("google: extension %q requests %d candidates for a single-output generation", key, count)
 	}
@@ -70,8 +67,8 @@ func decodeSingleCandidateConfig(extensions metadata.Extensions, key string) (*g
 	return config, fields, nil
 }
 
-// The SDK's Go JSON representation uses integer nanoseconds for time.Duration;
-// v2 requires an explicit representation instead of inheriting v1's integer.
+// The SDK writes a timeout in nanoseconds, and encoding/json/v2 has no default
+// encoding of a duration.
 func marshalGenerationDuration(value time.Duration) ([]byte, error) {
 	return jsonv2.Marshal(int64(value))
 }

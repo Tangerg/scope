@@ -20,8 +20,6 @@ type ImageModelConfig struct {
 	HTTPClient     *http.Client
 	OutputOrigins  []string
 
-	// Polling bounds the wait for BFL's async generation; zero fields
-	// select DefaultPollInterval and DefaultPollTimeout.
 	Polling invocation.Polling
 }
 
@@ -50,10 +48,6 @@ func (i ImageModelConfig) Validate() error {
 
 var _ image.Model = (*ImageModel)(nil)
 
-// ImageModel wraps Black Forest Labs' Flux image-generation endpoints.
-// Model id picks the engine ("flux-pro-1.1", "flux-pro-1.1-ultra",
-// "flux-dev", "flux-kontext-pro", "flux-kontext-max"). BFL is async
-// only — Call submits + polls until ready.
 type ImageModel struct {
 	api            *api
 	defaultOptions image.Options

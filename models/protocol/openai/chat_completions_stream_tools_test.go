@@ -12,9 +12,6 @@ import (
 	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-// A Core tool-call delta cannot carry arguments without an id and a name, so
-// the adapter buffers an index until OpenAI sends both. A buffer still held
-// when the stream ends fails the stream instead of dropping the call.
 func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 	t.Parallel()
 
@@ -28,7 +25,6 @@ func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 		"id but no name": {
 			`{"index":0,"id":"call-1","function":{"arguments":"{\"q\":\"scope\"}"}}`,
 		},
-		// A second index left unidentified is just as lost as a first one.
 		"one identified and one not": {
 			`{"index":0,"id":"call-1","type":"function","function":{"name":"search","arguments":"{}"}}`,
 			`{"index":1,"function":{"arguments":"{\"q\":\"scope\"}"}}`,
@@ -65,9 +61,6 @@ func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 	}
 }
 
-// The identified case still streams, so the check refuses only what it must:
-// an id and a name arriving in a later chunk than the first arguments
-// fragment is ordinary, and OpenAI's own examples show it.
 func TestStreamAcceptsAToolCallIdentifiedAfterItsArguments(t *testing.T) {
 	t.Parallel()
 
@@ -149,8 +142,6 @@ func newToolStreamRequest(t *testing.T) *corechat.Request {
 	}
 }
 
-// newToolStreamModel streams one chunk per tool delta and closes with a
-// tool_calls finish reason, which is the shape OpenAI ends a tool stream with.
 func newToolStreamModel(t *testing.T, toolDeltas []string) corechat.Streamer {
 	t.Helper()
 

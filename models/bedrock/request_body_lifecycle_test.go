@@ -58,8 +58,8 @@ func (p *pendingRequestTransport) RoundTrip(request *http.Request) (*http.Respon
 	if _, err := io.CopyN(io.Discard, request.Body, request.ContentLength); err != nil {
 		return nil, err
 	}
-	// HTTP response headers can arrive before the transport finishes its final
-	// request-body read. Smithy closes that body before starting event decoding.
+	// The response headers can arrive before the transport has read the request
+	// body to its end, and Smithy then closes that body.
 	return &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{bedrockEventStreamContentType}},

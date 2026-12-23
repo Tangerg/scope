@@ -17,8 +17,6 @@ import (
 func TestSpeechModel_Call_Mock(t *testing.T) {
 	var polls atomic.Int32
 
-	// We register the audio download path on the same server — the
-	// poll-success response will point at /audio.bin (same origin).
 	var audioURL string
 	srv := modeltest.MuxServer(
 		modeltest.Route{Method: "POST", Contains: "/predictions", Handle: func(w http.ResponseWriter, r *http.Request) {

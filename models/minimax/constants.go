@@ -1,32 +1,24 @@
 package minimax
 
-// Provider is the stable backend name for host-side attribution.
 const (
 	Provider = "minimax"
 )
 
-// OpenAI-compatible endpoints.
+// The endpoints of [NewChatCompletions].
 const (
-	// BaseURLIntl is the international OpenAI-compat endpoint.
 	BaseURLIntl = "https://api.minimax.io/v1"
 
-	// BaseURLChina is the China OpenAI-compat endpoint.
 	BaseURLChina = "https://api.minimaxi.com/v1"
 )
 
-// Anthropic-compatible endpoints. The anthropic-sdk-go client appends
-// "v1/messages" to the supplied BaseURL so the full request URL ends
-// at, e.g., https://api.minimax.io/anthropic/v1/messages.
+// The endpoints of [NewMessages], which appends v1/messages.
 const (
-	// BaseURLIntlAnthropic is the international Anthropic-compat endpoint.
 	BaseURLIntlAnthropic = "https://api.minimax.io/anthropic"
 
-	// BaseURLChinaAnthropic is the China Anthropic-compat endpoint.
 	BaseURLChinaAnthropic = "https://api.minimaxi.com/anthropic"
 )
 
-// Current Chat model ids. See
-// https://platform.minimaxi.com/docs/guides/models-intro.
+// See https://platform.minimaxi.com/docs/guides/models-intro for all models.
 const (
 	ModelM31Flash = "MiniMax-M3.1-Flash"
 	ModelM3       = "MiniMax-M3"

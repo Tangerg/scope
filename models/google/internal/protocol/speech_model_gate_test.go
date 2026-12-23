@@ -6,8 +6,6 @@ import (
 	"github.com/Tangerg/scope/core/speech"
 )
 
-// The unary and streaming models serve disjoint model families, so a request
-// override must pass the same gate as the defaults.
 func TestSpeechModelGateAppliesToRequestOverrides(t *testing.T) {
 	config := SpeechModelConfig{Provider: GoogleProvider, Client: ClientConfig{APIKey: "key"}, DefaultOptions: speech.Options{Model: ModelGemini25FlashPreviewTTS}}
 	unary, err := NewSpeechModel(t.Context(), config)

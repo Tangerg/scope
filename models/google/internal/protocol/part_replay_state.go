@@ -11,12 +11,9 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// partReplayState carries only fields without a Core content owner.
 type partReplayState struct {
-	Before  serverToolParts `json:"before,omitempty"`
-	Thought *bool           `json:"thought,omitzero"`
-	// SignedReasoning records that a reasoning part's Core reasoning state is
-	// a thought signature; the provider-namespaced key proves its issuer.
+	Before             serverToolParts            `json:"before,omitempty"`
+	Thought            *bool                      `json:"thought,omitzero"`
 	SignedReasoning    bool                       `json:"signedReasoning,omitzero"`
 	ThoughtSignature   []byte                     `json:"thoughtSignature,omitempty"`
 	MediaResolution    *genai.PartMediaResolution `json:"mediaResolution,omitzero"`
@@ -31,8 +28,6 @@ func newPartReplayState(part *genai.Part, kind corechat.PartKind, before serverT
 	state := partReplayState{MediaResolution: part.MediaResolution, VideoMetadata: part.VideoMetadata,
 		PartMetadata: part.PartMetadata, AudioTranscription: part.AudioTranscription, MediaProcessing: part.MediaProcessing,
 		SpeechMetadata: part.SpeechMetadata, Before: before}
-	// Portable tool and media parts already reconstruct thought=false, and
-	// reasoning reconstructs thought=true. Preserve only a native override.
 	if (kind == corechat.PartToolCall || kind == corechat.PartMedia) && part.Thought ||
 		kind == corechat.PartReasoning && part.Text == "" && !part.Thought {
 		state.Thought = new(part.Thought)

@@ -7,10 +7,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 )
 
-// AWS states that with prompt caching "the inputTokens field represents only
-// the non-cached input tokens", and gives the total as
-// inputTokens + cacheReadInputTokens + cacheWriteInputTokens. Core reports that
-// total with the cache counts as breakdowns of it.
 func TestUsageTotalsTheDisjointInputCounters(t *testing.T) {
 	t.Parallel()
 
@@ -53,8 +49,6 @@ func TestUsageTotalsTheDisjointInputCounters(t *testing.T) {
 			if usage.OutputTokens != sample.wantOutput {
 				t.Fatalf("OutputTokens = %d, want %d", usage.OutputTokens, sample.wantOutput)
 			}
-			// A breakdown above its own total is what Core rejects, and it is
-			// exactly what copying inputTokens straight through produced.
 			if err := usage.Validate(); err != nil {
 				t.Fatalf("Validate() = %v, want nil", err)
 			}

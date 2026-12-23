@@ -48,9 +48,6 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return &api{http: client}, nil
 }
 
-// Each request object below embeds the native half an extension may set. A
-// member declared beside the embedding replaces the embedded one of the same
-// name, which is where a Core value joins a native object.
 type ttsRequest struct {
 	Version    string      `json:"version"`
 	Utterances []utterance `json:"utterances"`
@@ -76,7 +73,6 @@ type utterance struct {
 	utteranceOptions
 }
 
-// Description can replace Voice for generation without a predefined voice.
 type utteranceOptions struct {
 	Description     string        `json:"description,omitempty"`
 	TrailingSilence *float64      `json:"trailing_silence,omitzero"`
@@ -88,12 +84,10 @@ type voice struct {
 	voiceOptions
 }
 
-// Provider is "HUME_AI" / "CUSTOM_VOICE" depending on where the voice is stored.
 type voiceOptions struct {
 	Provider string `json:"provider,omitempty"`
 }
 
-// ttsResponse is the JSON envelope of one unary synthesis.
 type ttsResponse struct {
 	Generations []ttsGeneration `json:"generations"`
 	RequestID   string          `json:"request_id"`
@@ -111,13 +105,11 @@ type ttsGeneration struct {
 	Snippets [][]ttsSnippet `json:"snippets,omitzero"`
 }
 
-// ttsSnippet repeats its share of the audio beside the text it speaks.
+// Hume repeats the audio in each snippet.
 type ttsSnippet map[string]json.RawMessage
 
 func (t ttsSnippet) dropAudio() { delete(t, "audio") }
 
-// ttsStreamEvent is one JSON-line union member returned by
-// /tts/stream/json. Type is either "audio" or "timestamp".
 type ttsStreamEvent struct {
 	Type            string          `json:"type"`
 	Audio           []byte          `json:"audio,omitempty"`
@@ -134,8 +126,6 @@ type ttsStreamEvent struct {
 	Timestamp       json.RawMessage `json:"timestamp,omitzero"`
 }
 
-// takeAudio moves the event's audio out, so what remains is the native facts
-// Core does not model.
 func (t *ttsStreamEvent) takeAudio() ([]byte, error) {
 	if len(t.Audio) == 0 {
 		return nil, fmt.Errorf("%w: hume: audio stream event has no audio", speech.ErrInvalidResponse)
@@ -166,8 +156,6 @@ func (t *ttsStreamEvent) response(model string) (*speech.Response, error) {
 	return speech.NewResponse(output, responseMetadata)
 }
 
-// takeAudio moves the one generation's audio out, so what remains is the
-// native facts Core does not model.
 func (t *ttsResponse) takeAudio() ([]byte, error) {
 	if len(t.Generations) != 1 {
 		return nil, fmt.Errorf("%w: hume: TTS response requires exactly one generation, got %d", speech.ErrInvalidResponse, len(t.Generations))

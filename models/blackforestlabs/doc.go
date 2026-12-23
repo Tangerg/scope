@@ -1,10 +1,8 @@
-// Package blackforestlabs binds Black Forest Labs' FLUX image generation through
-// [NewImageModel], which submits to /v1/{model}, follows the returned polling_url,
-// and downloads the short-lived signed output.
+// Package blackforestlabs generates images with the FLUX models of Black Forest
+// Labs.
 //
-// Downloads accept the official BFL HTTPS namespace, its Azure delivery origin,
-// and ImageModelConfig.OutputOrigins, and never carry credentials or cookies.
-// Output encoding uses image.Options.OutputFormat; steps, guidance, raw,
-// safety_tolerance, prompt_upsampling, and image_prompt use
-// ImageRequestExtensionKey.
+// BFL returns an image as a URL that expires, so the model downloads it. A
+// download carries no credentials or cookies and reaches only the hosts of BFL
+// and OutputOrigins in [ImageModelConfig]. Fields such as steps and guidance go
+// under [ImageRequestExtensionKey].
 package blackforestlabs

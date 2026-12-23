@@ -47,8 +47,6 @@ func (r responsesReasoningSegment) validate() error {
 	return nil
 }
 
-// Segment frames identify streamed text. One completed item frame owns all
-// remaining native fields, including segment structure, without text copies.
 type responsesReasoningState struct {
 	Segment *responsesReasoningSegment `json:"segment,omitzero"`
 	Item    map[string]json.RawMessage `json:"item,omitzero"`
@@ -170,8 +168,6 @@ func (r responsesReasoningFrame) validate() error {
 	return r.State.validate()
 }
 
-// The binding supplies the issuer. A frame carries that immutable origin with
-// the native state, so shared wire syntax cannot authorize cross-provider replay.
 type responsesReasoningCodec struct {
 	provider string
 }

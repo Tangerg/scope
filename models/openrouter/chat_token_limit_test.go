@@ -11,9 +11,6 @@ import (
 	"github.com/Tangerg/scope/models/openrouter"
 )
 
-// OpenRouter documents max_completion_tokens and deprecates max_tokens, which
-// the shared reasoning-details dialect defaults to. The request body is checked
-// because the wire field is what the provider acts on.
 func TestChatSendsTheDocumentedTokenLimitField(t *testing.T) {
 	t.Parallel()
 

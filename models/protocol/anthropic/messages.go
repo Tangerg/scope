@@ -18,16 +18,14 @@ const (
 	protocolDefaultMaxTokens = 4096
 )
 
-// Defaults are copied during construction; callers may select the model per
-// request.
 type MessagesConfig struct {
 	APIKey         string
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
-	// MaxRetries overrides SDK retries. Nil uses the SDK default; zero sends once.
+	// Nil selects the default of the SDK, and zero sends every request once.
 	MaxRetries *int
-	// A header with no values removes the SDK's default for that name.
+	// A name without values removes the SDK's default header.
 	Headers http.Header
 }
 
@@ -50,8 +48,7 @@ var (
 	_ corechat.Streamer = (*Messages)(nil)
 )
 
-// Messages implements Anthropic's Messages protocol and is also the reusable
-// protocol base for provider packages exposing a compatible endpoint.
+// Messages calls the Messages API of Anthropic or of a compatible provider.
 type Messages struct {
 	api      *api
 	defaults corechat.Options
@@ -85,11 +82,10 @@ func NewMessages(ctx context.Context, config MessagesConfig, dialect Dialect) (*
 	}, nil
 }
 
-// ListModels returns the model IDs visible to this binding in provider order.
-// Both limits must be positive. maxResponseBytes bounds the total response bytes
-// across all pages; maxModels counts advertised entries, including duplicates.
-// Failure or incomplete pagination returns no IDs. The caller owns the deadline;
-// discovery performs no retries and reports an HTTP failure as httpguard.ResponseError.
+// ListModels returns the model IDs that the credential can see, in the order of
+// the provider. maxModels limits the entries, duplicates included, and
+// maxResponseBytes all pages together. Both must be positive. A failed request
+// is an [httpguard.ResponseError], is not retried, and leaves no partial list.
 func (m *Messages) ListModels(ctx context.Context, maxModels int, maxResponseBytes int64) ([]string, error) {
 	return m.api.listModels(ctx, maxModels, maxResponseBytes)
 }
@@ -102,8 +98,7 @@ func (m *Messages) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool {
 	return m != nil && m.dialect.NativeToolDiscovery && (mode == corechat.ToolDiscoveryHosted || mode == corechat.ToolDiscoveryClient)
 }
 
-// CountInputTokens calls the provider's Messages token-count endpoint with the
-// same provider request projection used by Call.
+// CountInputTokens asks the provider how many input tokens req has.
 func (m *Messages) CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error) {
 	request, err := m.buildProtocolRequest(req)
 	if err != nil {
@@ -116,8 +111,6 @@ func (m *Messages) CountInputTokens(ctx context.Context, req *corechat.Request) 
 	return m.api.countTokens(ctx, *countParams)
 }
 
-// Stream performs one streaming Messages API request and yields provider
-// deltas without accumulating text or tool arguments across events.
 func (m *Messages) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
 	return func(yield func(*corechat.ResponseDelta, error) bool) {
 		request, err := m.buildProtocolRequest(req)
@@ -166,8 +159,7 @@ func (m *Messages) buildProtocolRequest(req *corechat.Request) (*protocolRequest
 	return mapProtocolRequest(m.defaults, req, m.dialect)
 }
 
-// TextCounter binds text-only counting to this exact endpoint and vocabulary;
-// a model selected only at request time cannot identify a text vocabulary.
+// TextCounter counts with the default model, which must be set.
 func (m *Messages) TextCounter() (*TextCounter, error) {
 	if m == nil || m.api == nil || m.defaults.Model == "" {
 		return nil, errors.New("anthropic: text counting requires a bound model")

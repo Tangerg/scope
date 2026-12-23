@@ -8,21 +8,16 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// ReasoningBlockKind identifies the official Anthropic reasoning block carried
-// by a Core reasoning part.
+// ReasoningBlockKind is the type of an Anthropic reasoning block.
 type ReasoningBlockKind string
 
-// The vocabulary is closed because these kinds classify reasoning blocks the
-// service returns. A redacted block carries no readable text but must still
-// round trip intact for a later turn to remain valid, so it cannot be folded
-// into the thinking kind.
 const (
 	ReasoningBlockThinking ReasoningBlockKind = "thinking"
 	ReasoningBlockRedacted ReasoningBlockKind = "redacted_thinking"
 )
 
-// NewThinkingPart preserves the signature Anthropic requires when thinking is
-// replayed in a later request.
+// NewThinkingPart returns a thinking block. The signature that Anthropic issued
+// for text is required.
 func NewThinkingPart(text string, signature []byte) (corechat.Part, error) {
 	if len(signature) == 0 {
 		return corechat.Part{}, errors.New("anthropic: thinking signature is required")
@@ -34,8 +29,8 @@ func NewThinkingPart(text string, signature []byte) (corechat.Part, error) {
 	return part, nil
 }
 
-// NewRedactedThinkingPart preserves an opaque Anthropic thinking block without
-// pretending its content is readable text.
+// NewRedactedThinkingPart returns a thinking block whose content only Anthropic
+// can read. data is required.
 func NewRedactedThinkingPart(data []byte) (corechat.Part, error) {
 	if len(data) == 0 {
 		return corechat.Part{}, errors.New("anthropic: redacted thinking data is required")
@@ -47,14 +42,12 @@ func NewRedactedThinkingPart(data []byte) (corechat.Part, error) {
 	return part, nil
 }
 
-// ReasoningBlockKindOf reports whether part contains Anthropic-issued
-// reasoning replay state and, when it does, which official block variant it is.
+// ReasoningBlockKindOf returns the type of the Anthropic reasoning block in
+// part, and false if part has none.
 func ReasoningBlockKindOf(part corechat.Part) (ReasoningBlockKind, bool, error) {
 	return reasoningBlockKindFor(part, Provider)
 }
 
-// setProtocolReasoningState records the replay state reasoningBlockKindFor
-// reads back, on a complete Part or a streamed PartDelta alike.
 func setProtocolReasoningState(target *metadata.Map, provider string, kind ReasoningBlockKind) error {
 	if err := target.Set(protocolReasoningProviderKey, provider); err != nil {
 		return fmt.Errorf("anthropic: preserve reasoning provider: %w", err)

@@ -1,6 +1,5 @@
-// Package zhipu binds Zhipu AI GLM chat and embedding through
-// [NewChatCompletions] on its OpenAI-compatible endpoint and [NewMessages] on its
-// Anthropic-compatible endpoint. GLM documents temperature in (0, 1) and does not
-// treat 0 as greedy decoding; values outside that range are passed through for
-// the service to judge.
+// Package zhipu calls the GLM models of Zhipu AI: chat through their
+// OpenAI-compatible API with [NewChatCompletions] or their Anthropic-compatible
+// API with [NewMessages], and embedding with [NewEmbeddingModel]. GLM takes a
+// temperature above 0 and below 1, and checks it itself.
 package zhipu

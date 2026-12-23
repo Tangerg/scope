@@ -6,8 +6,6 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// Defaults are the options of every request that overrides nothing, so a
-// default the endpoint refuses must fail the binding, not every later call.
 func TestNewMessagesRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 	ownedField := corechat.Options{}
 	if err := ownedField.Extensions.Set(RequestExtensionKey, map[string]any{requestFieldStopSequences: []string{"END"}}); err != nil {

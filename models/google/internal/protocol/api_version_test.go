@@ -10,8 +10,6 @@ import (
 	"github.com/Tangerg/scope/models/google/internal/protocol"
 )
 
-// The SDK defaults the Gemini API to v1 since v1.78.0, but the bindings rely on
-// surfaces served only on v1beta.
 func TestGeminiAPIBindingSelectsItsAPIVersion(t *testing.T) {
 	for _, test := range []struct{ configured, wantPrefix string }{
 		{"", "/v1beta/"},

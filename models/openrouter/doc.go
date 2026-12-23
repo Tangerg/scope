@@ -1,11 +1,5 @@
-// Package openrouter binds OpenRouter chat through [NewChatCompletions] on its
-// OpenAI-compatible endpoint and [NewMessages] on its Anthropic-compatible
-// endpoint.
-//
-// chat.Options.ReasoningEffort and TopK own reasoning effort and top-k sampling;
-// the raw request extension cannot set reasoning.effort, reasoning.enabled, or
-// top_k. Native reasoning.max_tokens applies only when Core effort is absent.
-// Each native reasoning detail becomes its own Core Part, with text in Part.Text
-// and replay fields in ReasoningState, including an explicit empty
-// reasoning_details array.
+// Package openrouter calls the chat models behind OpenRouter, through its
+// OpenAI-compatible API with [NewChatCompletions] or its Anthropic-compatible
+// API with [NewMessages]. reasoning.max_tokens in a request extension and
+// Options.ReasoningEffort exclude each other.
 package openrouter

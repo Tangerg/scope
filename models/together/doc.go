@@ -1,5 +1,4 @@
-// Package together binds Together AI's OpenAI-compatible chat API. echo, min_p,
-// repetition_penalty, and safety_model reach the wire through the namespaced
-// request extension; top-k sampling belongs to Core Options.TopK, and the
-// extension cannot set top_k.
+// Package together calls the OpenAI-compatible chat API of Together AI. Fields
+// of Together, such as echo and repetition_penalty, go under
+// [OpenAIRequestExtensionKey].
 package together

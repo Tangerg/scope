@@ -9,8 +9,7 @@ const (
 	headerAnthropicVersion = "Anthropic-Version"
 )
 
-// Credential placement belongs to the endpoint binding. Ordinary metadata
-// cannot replace a key or select a second authentication mechanism.
+// APIKeyScheme selects the header that carries the API key.
 type APIKeyScheme uint8
 
 const (

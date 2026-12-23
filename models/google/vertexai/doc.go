@@ -1,16 +1,8 @@
-// Package vertexai binds Google Gen AI chat, embedding, image, speech, and
-// transcription through Vertex AI.
+// Package vertexai calls the Gemini models of Google through Vertex AI, by the
+// rules of [github.com/Tangerg/scope/models/google]. Its extension keys hold
+// the same values, unless they say otherwise.
 //
-// Chat, embedding, speech, and transcription share package google's native
-// protocol and its request ownership, replay, and failure contracts, with
-// genai.BackendVertexAI and an explicit project and location. Image generation
-// uses GenerateContent with Gemini image models; person controls use
-// [ImagePersonGeneration], while aspect ratio and size remain model-defined
-// strings.
-//
-// Vertex AI uses no API key. Authenticate with Application Default Credentials
-// or an authenticated HTTP client; constructors take a context because resolving
-// those credentials reaches the metadata server. Model availability varies by
-// region, so choose an explicit model ID and location from the Vertex AI model
-// documentation at https://cloud.google.com/vertex-ai/generative-ai/docs.
+// A constructor may resolve Application Default Credentials over the network.
+// See https://cloud.google.com/vertex-ai/generative-ai/docs for the models that
+// each location serves.
 package vertexai

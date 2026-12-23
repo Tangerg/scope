@@ -36,8 +36,8 @@ func (n *nativeDuration) UnmarshalJSON(data []byte) error {
 		if exponent := bytes.IndexAny(number, "eE"); exponent >= 0 {
 			mantissa = number[:exponent]
 		}
-		// A negative nonzero JSON number may underflow to -0 in float64.
-		// Only the mantissa determines whether the caller requested infinity.
+		// float64 rounds a tiny negative number to -0, but every negative
+		// number means infinity.
 		if !bytes.ContainsAny(mantissa, "123456789") {
 			n.Duration = 0
 			return nil
@@ -53,8 +53,7 @@ func (n *nativeDuration) UnmarshalJSON(data []byte) error {
 		if typed > float64(math.MaxInt64)/float64(time.Second) {
 			return errKeepAliveDurationRange
 		}
-		// JSON seconds need exact arithmetic at the int64 boundary: float64
-		// rounds MaxInt64 upward, so a float comparison cannot admit it safely.
+		// float64 rounds MaxInt64 up.
 		seconds, ok := new(big.Rat).SetString(string(number))
 		if !ok {
 			return errors.New("ollama: invalid numeric duration")

@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// A filtered generation still answers 200 with base64 bytes, and those bytes
-// are the classifier's stand-in rather than the requested image. Returning
-// them as an image would report a failure as a result.
 func TestBuildResponseRejectsFilteredGeneration(t *testing.T) {
 	t.Parallel()
 

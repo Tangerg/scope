@@ -25,8 +25,6 @@ const (
 	embeddingTaskCodeToCompletionPassage embeddingTask = "code2completion.passage"
 )
 
-// Task vocabularies belong to the model schemas; a task's presence requires a
-// known schema, while omitting it leaves model selection open to the provider.
 func (e embeddingTask) validate(model string) error {
 	switch model {
 	case ModelEmbeddingsV3:

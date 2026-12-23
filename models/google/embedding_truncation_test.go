@@ -83,8 +83,6 @@ func TestVertexEmbeddingPreservesTruncationPresence(t *testing.T) {
 	}
 }
 
-// truncationConfigs returns the native configuration objects of one request
-// body; a batch request carries one per entry.
 func truncationConfigs(t *testing.T, body map[string]json.RawMessage, container string) []map[string]json.RawMessage {
 	t.Helper()
 	value, present := body[container]

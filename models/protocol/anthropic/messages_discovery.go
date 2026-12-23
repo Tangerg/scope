@@ -157,9 +157,7 @@ func (m *messagesDiscovery) track(hosted searchWireBlock) {
 	}
 }
 
-// load makes the named tools callable and references their definitions. History
-// may name tools this request no longer defers, and the API rejects a reference
-// to a tool the request does not define.
+// The API rejects a reference to a tool that the request does not define.
 func (m *messagesDiscovery) load(names []string) []anthropicsdk.ToolReferenceBlockParam {
 	references := make([]anthropicsdk.ToolReferenceBlockParam, 0, len(names))
 	for _, name := range names {
@@ -198,8 +196,8 @@ func (m *messagesDiscovery) finishRequest() error {
 	return nil
 }
 
-// finishResponse leaves a hosted search open when the same turn also calls a
-// client tool: the API answers it at the start of the next response.
+// The API answers a hosted search at the start of the next response if the same
+// turn calls a client tool.
 func (m *messagesDiscovery) finishResponse(reason corechat.FinishReason) error {
 	if m != nil && len(m.pending) != 0 && reason != corechat.FinishReasonToolCalls {
 		return fmt.Errorf("%w: Anthropic hosted search has an unmatched call", corechat.ErrInvalidResponse)

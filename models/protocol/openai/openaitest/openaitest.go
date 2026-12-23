@@ -1,5 +1,4 @@
-// Package openaitest serves the OpenAI streaming wire for tests of adapters
-// that speak the OpenAI protocol.
+// Package openaitest serves the streaming protocol of OpenAI to tests.
 package openaitest
 
 import (
@@ -13,8 +12,8 @@ import (
 	"github.com/Tangerg/scope/core/modeltest"
 )
 
-// ChatCompletionsServer frames JSON chunks as Chat Completions data events
-// followed by the [DONE] terminator. The caller owns server cleanup.
+// ChatCompletionsServer serves chunks as one stream that ends with [DONE]. The
+// caller closes the server.
 func ChatCompletionsServer(chunks []string) *httptest.Server {
 	events := make([]modeltest.SSEEvent, 0, len(chunks)+1)
 	for _, chunk := range chunks {
@@ -23,8 +22,8 @@ func ChatCompletionsServer(chunks []string) *httptest.Server {
 	return modeltest.SSEServer(append(events, modeltest.SSEEvent{Data: "[DONE]"}))
 }
 
-// RunUsageContract verifies that one call reports its token usage when the
-// endpoint, as OpenAI's does, streams usage only to a request that asks.
+// RunUsageContract checks that a model asks for token usage, which OpenAI
+// streams only on request.
 func RunUsageContract(t *testing.T, create func(baseURL string) (chat.Model, error)) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

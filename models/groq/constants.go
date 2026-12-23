@@ -6,7 +6,7 @@ const (
 	BaseURL = "https://api.groq.com/openai/v1"
 )
 
-// Current production model ids. See https://console.groq.com/docs/models.
+// See https://console.groq.com/docs/models for all models.
 const (
 	ModelGPTOSS120B = "openai/gpt-oss-120b"
 	ModelGPTOSS20B  = "openai/gpt-oss-20b"

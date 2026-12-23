@@ -22,9 +22,6 @@ import (
 )
 
 const (
-	// RequestExtensionKey stores provider-specific [genai.GenerateContentConfig]
-	// fields using the SDK's JSON names. Fields owned by Core are rejected, as is
-	// codeExecution because its output and replay cannot be represented losslessly.
 	RequestExtensionKey = GoogleProvider + RequestExtensionSuffix
 
 	chatOutputFormatOwner = "options.output_format"
@@ -96,8 +93,6 @@ func mapProtocolOptions(provider string, options corechat.Options) (*genai.Gener
 	return config, nil
 }
 
-// mapProtocolSampling projects the portable sampling options onto the native
-// config, whose numeric fields are float32 and int32.
 func mapProtocolSampling(options corechat.Options, config *genai.GenerateContentConfig) error {
 	if options.MaxOutputTokens != nil {
 		if *options.MaxOutputTokens > math.MaxInt32 {
@@ -123,8 +118,6 @@ func float32Of[T float64 | int64](value *T) *float32 {
 	return new(float32(*value))
 }
 
-// mapProtocolThinking sets the native thinking level; a native thinking
-// budget names the same choice another way, so both cannot be set.
 func mapProtocolThinking(effort corechat.ReasoningEffort, config *genai.GenerateContentConfig) error {
 	thinkingLevel, err := mapProtocolThinkingLevel(effort)
 	if err != nil || thinkingLevel == genai.ThinkingLevelUnspecified {
@@ -306,8 +299,6 @@ func mapProtocolAssistantParts(provider string, parts []corechat.Part) ([]*genai
 			mapped = append(mapped, genai.NewPartFromText(part.Text))
 		case corechat.PartReasoning:
 			reasoning := &genai.Part{Text: part.Text, Thought: true}
-			// Opaque signatures are meaningful only to the provider that issued
-			// them. Visible reasoning text remains portable.
 			if state.SignedReasoning {
 				reasoning.ThoughtSignature = slices.Clone(part.ReasoningState)
 			}

@@ -11,16 +11,12 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// MaxTextsPerEmbedRequest is the documented ceiling for one embed call:
-// "Maximum number of texts per call is 96". A larger request is refused here
-// rather than sent to be rejected, and it cannot be split without turning one
-// caller-visible call into several with their own partial-failure and usage
-// accounting.
+// MaxTextsPerEmbedRequest is Cohere's limit for one request.
 const MaxTextsPerEmbedRequest = 96
 
-// EmbeddingRequestOptions supplies Cohere controls under
-// EmbeddingRequestExtensionKey. InputType is required. Core owns the input
-// texts, model, and output dimensions, and always asks for float vectors.
+// EmbeddingRequestOptions holds the request fields of an embedding that Core
+// does not have. It goes under [EmbeddingRequestExtensionKey]. InputType is
+// required, in the defaults or in the request.
 type EmbeddingRequestOptions struct {
 	InputType EmbeddingInputType   `json:"input_type"`
 	MaxTokens *int                 `json:"max_tokens,omitzero"`
@@ -97,8 +93,6 @@ func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*embeddingRequ
 	if err != nil {
 		return nil, err
 	}
-	// Cohere requires input_type, but a request may supply it, so only the
-	// effective request has to carry one.
 	if apiReq.InputType == "" {
 		return nil, errors.New("cohere: input_type is required in defaults or request options")
 	}
@@ -124,12 +118,7 @@ func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest,
 	}, nil
 }
 
-// buildResponse assembles one output per input text. This provider answers in
-// input order without tagging each embedding, so arrival order is the position,
-// and sizing the slice from the request is what turns every mismatch into a
-// local error: an extra embedding has nowhere to go, and an input the provider
-// never answered stays nil and fails when the Response is built, naming the
-// text that went unanswered.
+// Cohere returns the embeddings in the order of the texts, without an index.
 func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embedding.Request) (*embedding.Response, error) {
 	if apiResp.Embeddings == nil {
 		return nil, fmt.Errorf("%w: cohere: response requires embeddings", embedding.ErrInvalidResponse)

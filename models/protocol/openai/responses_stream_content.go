@@ -13,8 +13,6 @@ type responsesContentPosition struct {
 	content int64
 }
 
-// Content is retained only to verify the native terminal projection; Core's
-// accumulator remains the sole owner of the assembled response.
 type responsesContentEvidence struct {
 	kind string
 	text []byte
@@ -36,8 +34,6 @@ func (r responsesContentEvidence) matches(content responses.ResponseOutputMessag
 
 const responsesMessagePhaseKey = "openai/responses_message_phase"
 
-// ItemID correlates events within a response. Only the optional phase is
-// part of the assistant message sent in a subsequent request.
 type responsesMessageIdentity struct {
 	ItemID string
 	Phase  responses.ResponseOutputMessagePhase
@@ -206,8 +202,6 @@ func (r *responsesStreamContent) addRefusal(event responses.ResponseRefusalDelta
 	return r.addContent(responsesContentTypeRefusal, reported, event.OutputIndex, event.ContentIndex, event.ItemID, event.Delta)
 }
 
-// addContent appends one text or refusal increment to its message content
-// entry; reported is false when the event omitted a position or the delta.
 func (r *responsesStreamContent) addContent(kind string, reported bool, output, content int64, itemID, text string) (*corechat.PartDelta, error) {
 	if !reported {
 		return nil, fmt.Errorf("%w: openai responses: %s delta requires output index, content index, and delta", corechat.ErrInvalidResponse, kind)
@@ -230,7 +224,6 @@ func (r *responsesStreamContent) addContent(kind string, reported bool, output, 
 	return &part, nil
 }
 
-// annotate attaches one citation to the open text entry the event names.
 func (r *responsesStreamContent) annotate(event responses.ResponseOutputTextAnnotationAddedEvent) (*corechat.PartDelta, error) {
 	citation, include, err := responsesStreamCitation(event.Annotation)
 	if err != nil || !include {

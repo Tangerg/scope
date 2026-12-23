@@ -188,8 +188,7 @@ func (i *ImageModel) buildImageResponse(resp *imageResponse, requestedFormat ope
 	return image.NewResponse(outputs, responseMetadata)
 }
 
-// imageSVGSubtype is the registered subtype of the format OpenAI names "svg";
-// every other output format name is already its image subtype.
+// OpenAI names this format svg. Its other format names are image subtypes.
 const imageSVGSubtype = "svg+xml"
 
 func imageOutputMIMEType(format openai.ImagesResponseOutputFormat) (string, error) {
@@ -204,8 +203,6 @@ func imageOutputMIMEType(format openai.ImagesResponseOutputFormat) (string, erro
 	}
 }
 
-// imageOutputFormat inverts imageOutputMIMEType, so a request names only a
-// format whose responses decode back to the requested media type.
 func imageOutputFormat(mediaType media.Type) (openai.ImagesResponseOutputFormat, error) {
 	format := openai.ImagesResponseOutputFormat(mediaType.Subtype())
 	if mediaType.Subtype() == imageSVGSubtype {

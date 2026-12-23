@@ -216,7 +216,7 @@ func TestDecisionDistinguishesSDKEncodingFromTransportFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The SDK limits the number of levels. The portable rubric has no such limit.
+	// The SDK accepts at most ten levels.
 	request, err := decision.NewRequest(jsontext.Value(`"ticket"`), []decision.Question{{
 		Name: "severity", Score: &decision.ScoreQuestion{Levels: make([]string, 11)},
 	}})
@@ -227,7 +227,6 @@ func TestDecisionDistinguishesSDKEncodingFromTransportFailure(t *testing.T) {
 	if !errors.Is(err, decision.ErrInvalidRequest) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || transport.calls != 0 {
 		t.Fatalf("SDK admission: calls=%d, error=%v", transport.calls, err)
 	}
-	// An indistinguishable error after dispatch cannot prove non-execution.
 	transport.err = err
 	if _, err := model.Call(t.Context(), simpleRequest()); !errors.Is(err, transport.err) || invocation.ClassifyFailure(err) != invocation.FailureUnknown || transport.calls != 1 {
 		t.Fatalf("transport: calls=%d, error=%v", transport.calls, err)

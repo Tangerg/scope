@@ -20,7 +20,6 @@ func TestImageModel_Call_Mock(t *testing.T) {
 	var serverURL string
 
 	srv := modeltest.MuxServer(
-		// POST /v1/<model> returns the async id
 		modeltest.Route{Method: "POST", Contains: "flux", Handle: func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("x-key") != "test-key" {
 				t.Errorf("submit x-key = %q", r.Header.Get("x-key"))
@@ -28,7 +27,6 @@ func TestImageModel_Call_Mock(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintf(w, `{"id":"task-1","polling_url":%q}`, serverURL+"/v1/get_result?id=task-1")
 		}},
-		// GET /v1/get_result?id=... polls until Ready
 		modeltest.Route{Method: "GET", Contains: "/get_result", Handle: func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("x-key") != "test-key" {
 				t.Errorf("poll x-key = %q", r.Header.Get("x-key"))

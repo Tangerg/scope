@@ -26,8 +26,7 @@ import (
 
 const (
 	defaultAPIBaseURL = "https://api.openai.com/v1/"
-	// Direct service construction skips the SDK's defaults along with ambient
-	// settings, so the binding restores its header deadline.
+	// The SDK sets this timeout only in its own default HTTP client.
 	defaultResponseHeaderTimeout = 10 * time.Minute
 )
 
@@ -39,8 +38,6 @@ type apiConfig struct {
 	MaxRetries *int
 }
 
-// A compatible provider must never send its credential to the official
-// endpoint or an unrelated SDK environment default.
 func requireBindingEndpoint(provider, endpoint string) error {
 	if provider != Provider && endpoint == "" {
 		return errors.New("openai protocol: a compatible binding requires an explicit endpoint")
@@ -48,8 +45,6 @@ func requireBindingEndpoint(provider, endpoint string) error {
 	return nil
 }
 
-// validateBinding admits the provider, credential, and endpoint every non-chat
-// OpenAI-protocol model binds before it is constructed.
 func validateBinding(provider string, config apiConfig) error {
 	if err := requireBindingEndpoint(provider, config.BaseURL); err != nil {
 		return err
@@ -63,9 +58,6 @@ func validateBinding(provider string, config apiConfig) error {
 	return nil
 }
 
-// admit is the one validation of the binding settings. Construction applies it
-// to build the SDK options from its results, so Validate and construction can
-// never disagree.
 func (a apiConfig) admit() (httpguard.Endpoint, http.Header, error) {
 	if a.APIKey == "" {
 		return httpguard.Endpoint{}, nil, errors.New("openai: APIKey is required")
@@ -97,7 +89,8 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 	options := []option.RequestOption{option.WithAPIKey(a.APIKey)}
 	options = append(options, option.WithBaseURL(baseURL), option.WithHTTPClient(client))
 	if !endpoint.Secure() {
-		// The SDK admits only a direct loopback connection for an explicit HTTP endpoint.
+		// The SDK allows plain HTTP only over a direct connection to a loopback
+		// address.
 		options = append(options, option.WithUnsafeAllowHTTP())
 	}
 	if a.MaxRetries != nil {
@@ -127,8 +120,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Services apply explicit options without reloading SDK environment defaults.
-	// The selected binding must not inherit another provider's ambient settings.
+	// openai.NewClient would add options from the environment.
 	return &api{
 		chat: openai.NewChatCompletionService(options...), responses: responses.NewResponseService(options...),
 		embeddings: openai.NewEmbeddingService(options...), images: openai.NewImageService(options...),
@@ -231,18 +223,16 @@ func (a *api) transcription(ctx context.Context, req openai.AudioTranscriptionNe
 }
 
 func (a *api) translation(ctx context.Context, req openai.AudioTranslationNewParams) (*transcriptionResponse, error) {
-	// Compatible endpoints still expose synchronous multipart translation.
-	// Realtime translation has a different transport and request lifecycle.
+	// The SDK's method for this endpoint is deprecated, because OpenAI shuts
+	// the endpoint down. Compatible providers keep it.
 	client := openai.Client{Options: a.audio.Options}
 	return a.exchange[transcriptionResponse](transcription.ErrInvalidResponse, func(options ...option.RequestOption) error {
 		return client.Post(ctx, "audio/translations", req, nil, options...)
 	})
 }
 
-// exchange reads one complete JSON response into the wire type its adapter
-// declares. The SDK only carries the bytes: its decoder coerces scalars, drops
-// field presence, and reports a body it rejects like a failed transport. A
-// complete success that is not a T fails with invalid.
+// The SDK's decoder coerces scalars and reports a malformed body like a failed
+// transport.
 func (a *api) exchange[T any](invalid error, send func(options ...option.RequestOption) error) (*T, error) {
 	var body []byte
 	err := send(option.WithResponseBodyInto(&body), option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply))

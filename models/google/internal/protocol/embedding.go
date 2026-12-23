@@ -18,8 +18,6 @@ type EmbeddingModelConfig struct {
 	DefaultOptions embedding.Options
 }
 
-// HTTP envelopes cannot be embedded in model options: SDK ExtraBody merging
-// would let a native extension replace Core's texts, model, and dimensions.
 type embeddingRequestOptions struct {
 	TaskType             string `json:"taskType,omitempty"`
 	Title                string `json:"title,omitempty"`
@@ -42,9 +40,6 @@ func (e EmbeddingModelConfig) Validate() error {
 
 var _ embedding.Model = (*EmbeddingModel)(nil)
 
-// EmbeddingModel admits the SDK's dimensionality representation; the selected
-// model owns its supported dimensions. Core's text-only request cannot carry
-// multimodal embedding inputs through a hidden native extension.
 type EmbeddingModel struct {
 	api            *api
 	provider       string
@@ -102,12 +97,7 @@ func mapEmbeddingOptions(provider string, effectiveOptions embedding.Options) (*
 	return &embeddingRequest{model: effectiveOptions.Model, config: config, autoTruncate: nativeOptions.AutoTruncate}, nil
 }
 
-// buildResponse assembles one output per input text. embed_content answers in
-// input order without tagging each embedding, so arrival order is the position,
-// and sizing the slice from the request is what turns every mismatch into a
-// local error: an extra embedding has nowhere to go, and an input the provider
-// never answered stays nil and fails when the Response is built, naming the
-// text that went unanswered.
+// Gemini returns the embeddings in the order of the texts, without an index.
 func (e *EmbeddingModel) buildResponse(modelName string, apiResp *nativeEmbeddingResponse, req *embedding.Request) (*embedding.Response, error) {
 	if apiResp == nil {
 		return nil, fmt.Errorf("%w: google: missing embedding response", embedding.ErrInvalidResponse)

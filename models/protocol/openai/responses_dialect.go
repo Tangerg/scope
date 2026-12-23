@@ -14,11 +14,9 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// ResponsesDialect binds one provider's Responses-compatible endpoint. The
-// callback runs after Core projection and before transport. Raw request fields
-// are provider-namespaced; adapters with a typed extension can disable them.
-// PrepareRequest reads the request with its options resolved and writes only to
-// target; source borrows the caller's messages and must not be modified.
+// ResponsesDialect describes how a provider of the Responses API differs from
+// OpenAI. PrepareRequest reads the request, whose options already include the
+// defaults, and changes only its second argument.
 type ResponsesDialect struct {
 	Provider                   string
 	PrepareRequest             func(*corechat.Request, *CompatibleResponsesRequest) error
@@ -44,8 +42,6 @@ func (r ResponsesDialect) validateOptions(options corechat.Options) error {
 	return err
 }
 
-// requestExtension returns the native request a caller supplied under the
-// provider's extension key; it may not carry a field the Core projection owns.
 func (r ResponsesDialect) requestExtension(extensions metadata.Extensions) (responses.ResponseNewParams, error) {
 	extensionKey := r.Provider + ResponsesRequestExtensionSuffix
 	if err := rejectCoreOwnedResponsesExtension(extensions, extensionKey); err != nil {
@@ -61,9 +57,9 @@ func (r ResponsesDialect) requestExtension(extensions metadata.Extensions) (resp
 	return native, nil
 }
 
-// CompatibleResponsesRequest exposes only provider-owned Responses controls.
-// BuiltInTools are appended to Core's function tools; a non-nil empty slice
-// explicitly sends that remaining tool list. SDK wire types stay private.
+// CompatibleResponsesRequest takes the fields that a [ResponsesDialect] adds to
+// a request. BuiltInTools follow the function tools. An empty list that is not
+// nil is sent even if there are no tools.
 type CompatibleResponsesRequest struct {
 	Include      []string
 	Store        *bool

@@ -17,8 +17,7 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-// The count endpoint also accepts replay items. The same JSON array can
-// decode as either union arm, so keep the input form selected by project.
+// The same JSON array can decode as either arm of the SDK's input union.
 func projectResponsesInputTokenCount(params *responses.ResponseNewParams) responses.InputTokenCountParams {
 	count := responses.InputTokenCountParams{
 		Model:              openaisdk.String(string(params.Model)),
@@ -37,8 +36,7 @@ func projectResponsesInputTokenCount(params *responses.ResponseNewParams) respon
 		Truncation:        responses.InputTokenCountParamsTruncation(params.Truncation),
 		AccessPrograms:    responses.InputTokenCountParamsAccessPrograms(params.AccessPrograms),
 	}
-	// Dialects can supply additional provider-owned fields. Generation-only
-	// controls have no representation on the count endpoint.
+	// The count endpoint has no fields that only control generation.
 	var extra map[string]any
 	for name, value := range params.ExtraFields() {
 		switch name {
@@ -228,8 +226,6 @@ func mapResponsesAssistantItems(parts []corechat.Part, reasoning responsesReason
 				return nil, fmt.Errorf("parts[%d].reasoning state: %w", partIndex, err)
 			}
 			if len(states) == 0 {
-				// Visible text remains portable; native reasoning requires an
-				// identity issued by this binding's provider.
 				continue
 			}
 			id, err := states[0].itemID()

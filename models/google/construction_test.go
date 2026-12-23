@@ -46,9 +46,6 @@ func TestConstructorsRejectAnAbsentCredential(t *testing.T) {
 	}
 }
 
-// TestProviderIdentityIsStable pins the identifiers a composition root passes
-// to observability and a Host stores as provider identity. They are wire-facing
-// constants, so a rename is a breaking change rather than a refactor.
 func TestProviderIdentityIsStable(t *testing.T) {
 	if google.Provider == "" {
 		t.Fatal("Provider is empty")

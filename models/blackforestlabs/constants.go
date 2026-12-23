@@ -2,15 +2,14 @@ package blackforestlabs
 
 import "time"
 
-// Provider is the stable backend name for host-side attribution.
 const (
 	Provider = "blackforestlabs"
 )
 
 const (
 	ImageRequestExtensionKey = Provider + "/image_request"
-	// ImageResponseExtensionKey preserves the finished generation beside the
-	// billing facts its submission reported.
+	// ImageResponseExtensionKey holds the finished generation and the billing
+	// of its submission.
 	ImageResponseExtensionKey = Provider + "/image_response"
 
 	DefaultBaseURL      = "https://api.bfl.ai/v1"

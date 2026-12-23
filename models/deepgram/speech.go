@@ -50,11 +50,6 @@ func (s SpeechModelConfig) validateDefaults() error {
 var _ speech.Model = (*SpeechModel)(nil)
 var _ speech.Streamer = (*SpeechModel)(nil)
 
-// SpeechModel wraps Deepgram's /v1/speak endpoint. Supported models
-// include the Aura family ("aura-asteria-en", "aura-luna-en", ...) and
-// Aura-2 ("aura-2-thalia-en"); Deepgram uses model+voice fused as one
-// id, so [speech.Options].Voice is unused and [speech.Options].Model carries
-// the full picker.
 type SpeechModel struct {
 	api            *api
 	defaultOptions speech.Options
@@ -78,7 +73,6 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 	}, nil
 }
 
-// speechOptions are the speak parameters Core has no option for.
 type speechOptions struct {
 	SampleRate *int       `json:"sample_rate,omitzero"`
 	BitRate    *int       `json:"bit_rate,omitzero"`
@@ -121,10 +115,6 @@ func mapSpeechOptions(options speech.Options) (url.Values, error) {
 	default:
 		return nil, fmt.Errorf("deepgram: speech: unsupported output format %q", options.OutputFormat)
 	}
-	// Deepgram documents the speed range as 0.7 to 1.5 for the Aura-2 voices
-	// this endpoint serves, and narrows the recommendation to 0.9 to 1.5 for
-	// Spanish. The wider documented bound is the one enforced; a per-language
-	// recommendation is guidance for the caller, not a limit of the API.
 	var speed string
 	if options.Speed != 0 {
 		if options.Speed < minimumSpeechSpeed || options.Speed > maximumSpeechSpeed {
@@ -146,12 +136,10 @@ func mapSpeechOptions(options speech.Options) (url.Values, error) {
 		intParameter(fieldSampleRate, native.SampleRate),
 		intParameter(fieldBitRate, native.BitRate),
 		stringParameter(fieldSpeed, speed),
-		// The body carries the text; a query parameter would compete with it.
 		{name: fieldText},
 	}, native.Extra)
 }
 
-// speechResponseMetadata holds the reported facts Core does not model.
 type speechResponseMetadata struct {
 	RequestID string `json:"request_id,omitempty"`
 }

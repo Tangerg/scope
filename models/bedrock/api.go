@@ -20,9 +20,8 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-// Credentials binds SigV4 authentication to an explicit identity, such as a
-// tenant-scoped integration. Ambient credentials and Bedrock bearer tokens
-// cannot replace that identity.
+// Credentials are the only identity of a client that has them. It ignores
+// credentials and bearer tokens from the environment.
 type Credentials struct {
 	AccessKeyID     string
 	SecretAccessKey string
@@ -79,9 +78,8 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	var bindingErr error
 	client := bedrockruntime.NewFromConfig(awsCfg, func(options *bedrockruntime.Options) {
 		if config.Credentials != nil {
-			// The service client loads its ambient bearer after the AWS config.
-			// Explicit credentials own this binding's identity, so retain the
-			// default SigV4 ordering without an ambient bearer alternative.
+			// The SDK reads AWS_BEARER_TOKEN_BEDROCK before it calls this
+			// function, and prefers it to the credentials.
 			options.BearerAuthTokenProvider = nil
 			options.AuthSchemePreference = nil
 		}
@@ -103,7 +101,6 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 
 func newServiceHTTPClient(ctx context.Context, nativeClient aws.HTTPClient, endpoint *string) (*http.Client, error) {
 	if buildable, ok := nativeClient.(*awshttp.BuildableClient); ok {
-		// Freeze after SDK initialization retains its resolved transport timeouts.
 		nativeClient = buildable.Freeze()
 	}
 	httpClient, ok := nativeClient.(*http.Client)
@@ -115,8 +112,6 @@ func newServiceHTTPClient(ctx context.Context, nativeClient aws.HTTPClient, endp
 			HTTPClient: httpClient, BaseURL: *endpoint, RejectRedirects: true,
 		})
 	}
-	// The SDK owns regional endpoint resolution, including FIPS aliases.
-	// Redirects cannot replace that destination or change the signed operation.
 	owned := *httpClient
 	owned.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &owned, nil
@@ -152,8 +147,7 @@ func (r requestBodyClient) Do(request *http.Request) (*http.Response, error) {
 	return response, err
 }
 
-// The SDK's event-stream error path can return without closing an unread body.
-// A failed bounded read must release it before handing that error to the SDK.
+// The SDK can report an error of an event stream without closing the body.
 type boundedResponseBody struct {
 	source    io.ReadCloser
 	closeBody func() error
@@ -169,11 +163,6 @@ func (b *boundedResponseBody) Read(buffer []byte) (int, error) {
 
 func (b *boundedResponseBody) Close() error { return b.closeBody() }
 
-// converseStream returns the event stream rather than the output envelope,
-// because that is all a caller does with the output: the envelope carries the
-// stream and nothing else a caller reads. It also keeps the surface one the SDK
-// can be tested against — an output's stream field is unexported with no
-// setter, while an event stream exposes its Reader for exactly that purpose.
 func (a *api) converseStream(ctx context.Context, params bedrockruntime.ConverseStreamInput) (*bedrockruntime.ConverseStreamEventStream, error) {
 	output, err := a.client.ConverseStream(ctx, &params)
 	if err != nil {

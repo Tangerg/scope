@@ -12,8 +12,6 @@ import (
 	"github.com/Tangerg/scope/models/groq"
 )
 
-// Groq's Qwen models accept "default", a word OpenAI's vocabulary lacks, so
-// the shared protocol must take Groq's vocabulary rather than OpenAI's.
 func TestChatAdmitsGroqReasoningEffortVocabulary(t *testing.T) {
 	efforts := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

@@ -21,9 +21,6 @@ const (
 	speechVoiceConfigField        = "voiceConfig"
 )
 
-// speechBinding is shared by the unary and streaming models, which serve
-// disjoint model families; admitModel gates the defaults and every resolved
-// request, so a request override cannot reach the other family.
 type speechBinding struct {
 	client           *GenerationClient
 	provider         string
@@ -106,9 +103,6 @@ func mapSpeechOptions(provider string, effectiveOptions speech.Options) (*genai.
 	return config, nil
 }
 
-// errNoAudio signals "this chunk contained no audio Parts". Returned by
-// audioOutput so the streaming loop can skip such chunks without
-// terminating the whole stream.
 var errNoAudio = errors.New("google: tts chunk has no audio inline-data parts")
 
 func (s *speechBinding) audioOutput(apiResp *genai.GenerateContentResponse, format *speechAudioFormat, maxAudioBytes int64) (*speech.Output, error) {
@@ -161,8 +155,6 @@ func (s *speechBinding) responseMetadata(apiResp *genai.GenerateContentResponse,
 	return meta, nil
 }
 
-// Concatenated audio must retain one encoding and sample rate across all parts
-// and stream chunks; a new header cannot make earlier bytes use a new format.
 type speechAudioFormat string
 
 func (s *speechAudioFormat) accept(value string) error {

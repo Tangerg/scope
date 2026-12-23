@@ -11,8 +11,8 @@ import (
 	"github.com/Tangerg/scope/core/transcription"
 )
 
-// Only "whisper-1" is currently accepted by OpenAI — newer gpt-4o-transcribe
-// models are transcription-only and reject translation calls.
+// AudioTranslationModelConfig configures an [AudioTranslationModel]. OpenAI
+// accepts only the model whisper-1.
 type AudioTranslationModelConfig struct {
 	Provider       string
 	APIKey         string
@@ -34,23 +34,16 @@ func (a AudioTranslationModelConfig) Validate() error {
 
 var _ transcription.Model = (*AudioTranslationModel)(nil)
 
-// AudioTranslationModel exposes OpenAI's /audio/translations endpoint —
-// it accepts audio in any supported language and returns the **English**
-// translation. The wire shape is the same as transcription (audio in,
-// text out), so it implements the [transcription.Model] interface and
-// can drop into any code path that already uses transcription.
-//
-// If the caller needs the original-language transcript instead of a
-// translation, use [TranscriptionModel].
+// AudioTranslationModel transcribes speech in any supported language into
+// English. [TranscriptionModel] keeps the original language.
 type AudioTranslationModel struct {
 	api            *api
 	provider       string
 	defaultOptions transcription.Options
 }
 
-// NewAudioTranslationModel binds a provider's synchronous multipart
-// audio/translations endpoint. It requires this exact upload capability;
-// a realtime translation session does not implement the same operation.
+// NewAudioTranslationModel requires a provider with the endpoint
+// /audio/translations.
 func NewAudioTranslationModel(ctx context.Context, config AudioTranslationModelConfig) (*AudioTranslationModel, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err

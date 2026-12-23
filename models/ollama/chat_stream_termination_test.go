@@ -11,9 +11,6 @@ import (
 	"github.com/Tangerg/scope/models/ollama"
 )
 
-// An Ollama stream marks the end with done:true. A body that stops before it
-// arrives has delivered a partial answer, and the unary path already refuses
-// exactly that response, so the stream must not pass it off as finished.
 func TestStreamRejectsBodyThatEndsBeforeDone(t *testing.T) {
 	t.Parallel()
 
@@ -32,7 +29,6 @@ func TestStreamRejectsBodyThatEndsBeforeDone(t *testing.T) {
 	}
 }
 
-// A stream that reaches done:true is complete and must not be flagged.
 func TestStreamAcceptsTerminatedBody(t *testing.T) {
 	t.Parallel()
 
@@ -55,7 +51,6 @@ func TestStreamAcceptsTerminatedBody(t *testing.T) {
 	}
 }
 
-// Two terminal chunks would leave the finish reason ambiguous.
 func TestStreamRejectsSecondDoneChunk(t *testing.T) {
 	t.Parallel()
 

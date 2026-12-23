@@ -15,9 +15,8 @@ import (
 
 const Provider = openaiprotocol.Provider
 
-// ChatModelConfig configures both chat endpoints. Construction does no network
-// I/O, and per-call overrides remain in chat.Request. MaxRetries has the
-// meaning documented on [openaiprotocol.ChatModelConfig].
+// ChatModelConfig configures [NewChatCompletions] and [NewResponses].
+// MaxRetries is that of [openaiprotocol.ChatModelConfig].
 type ChatModelConfig struct {
 	APIKey         string
 	DefaultOptions corechat.Options
@@ -98,10 +97,11 @@ func (a AudioTranslationModelConfig) protocol() openaiprotocol.AudioTranslationM
 	return openaiprotocol.AudioTranslationModelConfig{Provider: Provider, APIKey: a.APIKey, DefaultOptions: a.DefaultOptions, BaseURL: a.BaseURL, HTTPClient: a.HTTPClient}
 }
 
-// NewAudioTranslationModel translates an uploaded audio file synchronously.
+// NewAudioTranslationModel returns a model that transcribes speech into
+// English.
 //
-// Deprecated: OpenAI has scheduled whisper-1 and this endpoint for shutdown on
-// February 26, 2027. Realtime translation requires a separate integration.
+// Deprecated: OpenAI shuts this endpoint and whisper-1, its only model, down on
+// February 26, 2027.
 func NewAudioTranslationModel(ctx context.Context, config AudioTranslationModelConfig) (*openaiprotocol.AudioTranslationModel, error) {
 	return openaiprotocol.NewAudioTranslationModel(ctx, config.protocol())
 }

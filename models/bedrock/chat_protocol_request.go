@@ -13,8 +13,8 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-// refuseToolHistory applies when a request enables no tool: Converse accepts
-// tool use and results only beside the definitions they refer to.
+// Converse accepts tool calls and tool results only together with the
+// definitions of their tools.
 func refuseToolHistory(messages []types.Message) error {
 	for messageIndex, message := range messages {
 		for partIndex, part := range message.Content {
@@ -71,8 +71,6 @@ func mapServiceTier(tier string) *types.ServiceTier {
 	return &types.ServiceTier{Type: types.ServiceTierType(tier)}
 }
 
-// mapInferenceOptions narrows options [admitOptions] accepted onto Converse's
-// fields.
 func mapInferenceOptions(options corechat.Options) *types.InferenceConfiguration {
 	configuration := &types.InferenceConfiguration{StopSequences: options.Stop}
 	if options.MaxOutputTokens != nil {
@@ -140,8 +138,6 @@ func mapProtocolPart(part corechat.Part) (types.ContentBlock, bool, error) {
 			return nil, false, err
 		}
 		if !found {
-			// Reasoning from another provider is portable display state, not
-			// valid Bedrock replay state.
 			return nil, false, nil
 		}
 		if kind == ReasoningBlockRedacted {
@@ -150,8 +146,8 @@ func mapProtocolPart(part corechat.Part) (types.ContentBlock, bool, error) {
 			}
 			return &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberRedactedContent{Value: part.ReasoningState}}, true, nil
 		}
-		// Converse also returns unsigned display reasoning, such as DeepSeek
-		// output, which is excluded from its documented multi-turn input.
+		// Converse returns reasoning without a signature, for example from
+		// DeepSeek, but does not accept it back.
 		if len(part.ReasoningState) == 0 {
 			return nil, false, nil
 		}

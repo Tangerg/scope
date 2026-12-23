@@ -12,7 +12,6 @@ import (
 
 var errInvalidJSON = errors.New("catalog: invalid JSON")
 
-// Model is one cataloged provider model and its commercial/capability data.
 type Model struct {
 	ID               string          `json:"id" jsonschema:"minLength=1"`
 	DisplayName      string          `json:"display_name,omitempty"`
@@ -76,8 +75,8 @@ func (m Model) Validate() error {
 	return m.Limits.Validate()
 }
 
-// An absent ladder cannot reject effort controls: the native adapter owns
-// request admission, while these fields only project known source metadata.
+// Reasoning lists the reasoning efforts that models.dev knows. A model can
+// support others.
 type Reasoning struct {
 	Supported    bool     `json:"supported,omitzero"`
 	Levels       []string `json:"levels,omitempty"`
@@ -103,7 +102,7 @@ func (r Reasoning) Validate() error {
 	return nil
 }
 
-// Limits contains token limits. Zero means unknown, not unlimited.
+// Limits are in tokens. Zero means that the limit is unknown.
 type Limits struct {
 	ContextWindow   int64 `json:"context_window,omitzero" jsonschema:"minimum=0"`
 	MaxInputTokens  int64 `json:"max_input_tokens,omitzero" jsonschema:"minimum=0"`
@@ -119,11 +118,8 @@ func (l Limits) Validate() error {
 	return nil
 }
 
-// Modality identifies a model input or output media type.
 type Modality string
 
-// Modalities are closed so a catalog entry cannot claim a capability the rest
-// of the repository has no contract for.
 const (
 	ModalityText  Modality = "text"
 	ModalityImage Modality = "image"
@@ -149,7 +145,6 @@ func (m Modality) Validate() error {
 	return nil
 }
 
-// Modalities lists accepted input and emitted output media types.
 type Modalities struct {
 	Input  []Modality `json:"input,omitempty"`
 	Output []Modality `json:"output,omitempty"`

@@ -1,4 +1,5 @@
-// Package generator publishes endpoint-specific model facts from models.dev.
+// Package generator writes the list of package catalog from the data of
+// models.dev.
 package generator
 
 import (
@@ -49,7 +50,6 @@ const (
 	providerVertexAI    = "vertexai"
 )
 
-// Each Scope binding reads the matching models.dev endpoint in both views.
 var providerSources = map[string]string{
 	providerAlibaba:     "alibaba",
 	"anthropic":         "anthropic",
@@ -107,9 +107,6 @@ func (a apiModel) supportsChat(provider string) bool {
 	if provider == providerGoogle && strings.HasPrefix(a.ID, googleInteractionsAgentPrefix) {
 		return false
 	}
-	// Retired chat identities remain useful for cost attribution. Active rows
-	// must use the protocol exposed by the named Scope adapter, not merely share
-	// a cloud account with it.
 	if a.Status == statusDeprecated {
 		return true
 	}
@@ -125,8 +122,8 @@ func (a apiModel) supportsChat(provider string) bool {
 		case googleVertexLibrary:
 			return a.Provider.API == ""
 		case openAICompatibleLibrary:
-			// An OpenAPI surface alone does not establish GenerateContent support.
-			// Google's use-maas guide documents this identity through the Gen AI SDK.
+			// Google documents this model for the Gen AI SDK in its guide to
+			// models as a service.
 			return a.Provider.API == vertexOpenMaaSAPI && a.ID == vertexLlama4MaverickModelID
 		default:
 			return false
@@ -210,8 +207,6 @@ type apiRates struct {
 	CacheWrite *float64 `json:"cache_write"`
 }
 
-// Unknown rates must stay absent; zero-priced tokens are a valid commercial
-// fact and cannot serve as an absence marker.
 func (a apiRates) band(threshold int64) (modelcatalog.Pricing, error) {
 	if a.Input == nil || a.Output == nil {
 		return modelcatalog.Pricing{}, errors.New("model cost requires input and output rates")
@@ -258,8 +253,7 @@ func (a *apiCost) pricing() (modelcatalog.PricingSchedule, error) {
 	return bands, nil
 }
 
-// apiTier is one models.dev tiered-pricing step: rates that take over
-// once the prompt exceeds tier.size tokens (tier.type == "context").
+// The rates of a tier apply to a prompt of more than tier.size tokens.
 type apiTier struct {
 	apiRates
 	Tier struct {
@@ -323,7 +317,6 @@ func (c Config) validate() error {
 	return nil
 }
 
-// models.dev serves two public routes from two files in its static build.
 func (c Config) views() (string, string) {
 	if remoteSource(c.Source) {
 		base := strings.TrimRight(c.Source, "/")
@@ -345,7 +338,6 @@ func Generate(ctx context.Context, config Config) error {
 	if err != nil {
 		return fmt.Errorf("load %s: %w", nativeView, err)
 	}
-	// Validate every provider before publishing the snapshot.
 	generated := make(map[string][]modelcatalog.Model, len(providerSources))
 	for provider, source := range providerSources {
 		sourceProvider, found := api[source]
@@ -466,7 +458,6 @@ func writeCatalog(path string, models map[string][]modelcatalog.Model) error {
 	if err != nil {
 		return err
 	}
-	// A failed write must not truncate the previous catalog.
 	file, err := os.CreateTemp(filepath.Dir(path), ".catalog-*.json")
 	if err != nil {
 		return err

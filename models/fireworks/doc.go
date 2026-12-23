@@ -1,9 +1,7 @@
-// Package fireworks binds Fireworks AI's OpenAI-compatible chat API.
-// context_length_exceeded_behavior, prompt_cache_max_len, and grammar
-// response_format reach the wire through the namespaced request extension.
+// Package fireworks calls the OpenAI-compatible chat API of Fireworks AI.
 //
-// By default Fireworks lowers max_tokens to fit the context window instead of
-// rejecting the request, so output may stop below the caller's MaxOutputTokens
-// with a length finish reason; set context_length_exceeded_behavior to "error"
-// for OpenAI's behavior.
+// Fireworks lowers max_tokens to what fits the context window, so the output
+// can end below Options.MaxOutputTokens with the finish reason length. Set
+// context_length_exceeded_behavior to "error" under [OpenAIRequestExtensionKey]
+// to get an error instead.
 package fireworks

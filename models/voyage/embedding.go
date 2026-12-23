@@ -10,11 +10,8 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// MaxTextsPerEmbedRequest is the documented ceiling for one embed call: "the
-// maximum length of the list is 1,000". A larger request is refused here rather
-// than sent to be rejected. Voyage also caps the total token count per request,
-// by model rather than uniformly, which a text count cannot predict; that limit
-// surfaces as a provider error.
+// MaxTextsPerEmbedRequest is Voyage's limit for one request. Voyage itself
+// checks the limit in tokens, which depends on the model.
 const MaxTextsPerEmbedRequest = 1000
 
 const embeddingDtypeFloat = "float"
@@ -23,8 +20,6 @@ type EmbeddingModelConfig struct {
 	APIKey         string
 	DefaultOptions embedding.Options
 
-	// BaseURL and HTTPClient support callers that need to
-	// proxy through a custom endpoint or share an http.Client.
 	BaseURL    string
 	HTTPClient *http.Client
 }
@@ -50,17 +45,6 @@ func (e EmbeddingModelConfig) Validate() error {
 
 var _ embedding.Model = (*EmbeddingModel)(nil)
 
-// EmbeddingModel wraps Voyage AI's /embeddings endpoint. Voyage is
-// Anthropic's officially recommended embedding provider, so this gives
-// Anthropic-centric stacks a first-class RAG embedder without routing
-// through OpenAI/Google.
-//
-// Current general-purpose models are voyage-4-large, voyage-4, and
-// voyage-4-lite. Specialized models such as voyage-code-3 remain supported.
-//
-// Provider-specific input_type (query or document) and truncation use
-// EmbeddingRequestExtensionKey. Core owns model, input, and dimensions.
-// Only float output can be represented by the Core embedding protocol.
 type EmbeddingModel struct {
 	api            *api
 	defaultOptions embedding.Options

@@ -16,11 +16,10 @@ import (
 )
 
 const (
-	// RequestExtensionKey identifies provider-owned Chat Completions fields
-	// encoded as [RequestFields].
+	// RequestExtensionKey holds the [RequestFields] of a Chat Completions
+	// request.
 	RequestExtensionKey = Provider + "/request"
-	// StreamChunkExtensionKey preserves each complete official Chat
-	// Completions stream chunk.
+	// StreamChunkExtensionKey holds the chunks of a stream as received.
 	StreamChunkExtensionKey = Provider + "/stream_chunk"
 )
 
@@ -29,8 +28,8 @@ var (
 	_ corechat.Streamer = (*ChatCompletions)(nil)
 )
 
-// ChatCompletions implements OpenAI's Chat Completions protocol and is also the
-// reusable protocol base for provider packages exposing a compatible endpoint.
+// ChatCompletions calls the Chat Completions API of OpenAI or of a compatible
+// provider.
 type ChatCompletions struct {
 	api      *api
 	defaults corechat.Options
@@ -67,11 +66,10 @@ func NewChatCompletions(ctx context.Context, config ChatModelConfig, dialect Dia
 	}, nil
 }
 
-// ListModels returns the model IDs visible to this binding in provider order.
-// Both limits must be positive. maxResponseBytes bounds the total response bytes
-// across all pages; maxModels counts advertised entries, including duplicates.
-// Failure or incomplete pagination returns no IDs. The caller owns the deadline;
-// discovery performs no retries and reports an HTTP failure as httpguard.ResponseError.
+// ListModels returns the model IDs that the credential can see, in the order of
+// the provider. maxModels limits the entries, duplicates included, and
+// maxResponseBytes all pages together. Both must be positive. A failed request
+// is an [httpguard.ResponseError], is not retried, and leaves no partial list.
 func (c *ChatCompletions) ListModels(ctx context.Context, maxModels int, maxResponseBytes int64) ([]string, error) {
 	return c.api.listModels(ctx, maxModels, maxResponseBytes)
 }
@@ -80,11 +78,6 @@ func (c *ChatCompletions) Call(ctx context.Context, req *corechat.Request) (*cor
 	return corechat.Collect(c.Stream(ctx, req))
 }
 
-// Stream performs one streaming Chat Completions request. Stable tool identity
-// is retained in adapter-local state until each incomplete wire delta can be
-// expressed as a Core response delta. Generation after a native finish reason
-// returns [corechat.ErrInvalidResponse]; audio expiry and usage metadata may
-// follow it. Successful termination is yielded only after the transport ends.
 func (c *ChatCompletions) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
 	return func(yield func(*corechat.ResponseDelta, error) bool) {
 		params, err := c.buildRequest(req)
@@ -171,8 +164,6 @@ func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCo
 	return &params, nil
 }
 
-// requestStreamUsage asks for the usage chunk unless the caller's own
-// stream_options already answers.
 func requestStreamUsage(params *openaisdk.ChatCompletionNewParams) error {
 	value, supplied := params.ExtraFields()[streamOptionsField]
 	if !supplied {

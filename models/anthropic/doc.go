@@ -1,14 +1,10 @@
-// Package anthropic binds the official Anthropic endpoints: [NewMessages] for the
-// native Messages API, [NewChatCompletions] for the OpenAI-compatible endpoint,
-// and a Messages text counter for isolated token estimation. The wire protocols
-// belong to [github.com/Tangerg/scope/models/protocol/anthropic] and
-// [github.com/Tangerg/scope/models/protocol/openai]; this package owns the
-// binding's identity, endpoints, and limits.
+// Package anthropic calls the APIs of Anthropic.
 //
-// [NewMessages] implements the 2026-10-21 Messages contract with bearer
-// authentication and rejects temperature, top_p, and top_k before sending a
-// request. Anthropic presents the OpenAI-compatible endpoint as a testing aid
-// that ignores reasoning_effort, presence_penalty, frequency_penalty, and
-// response_format and caps temperature at 1, so [NewChatCompletions] refuses
-// those options and JSON output formats rather than letting them vanish.
+// [NewMessages] uses the revision 2026-10-21 of the Messages API, which has no
+// temperature, top_p, or top_k, so setting one is an error.
+//
+// [NewChatCompletions] uses the OpenAI-compatible API, which Anthropic offers
+// for tests. That API ignores a reasoning effort, a presence penalty, and a
+// frequency penalty, and lowers a temperature above 1, so these are errors. A
+// JSON Schema is its only JSON output format.
 package anthropic

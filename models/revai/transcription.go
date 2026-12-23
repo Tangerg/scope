@@ -17,9 +17,7 @@ type TranscriptionModelConfig struct {
 	DefaultOptions transcription.Options
 	BaseURL        string
 	HTTPClient     *http.Client
-	// Polling bounds the wait for the async Rev.ai job; zero fields
-	// select DefaultPollInterval and DefaultPollTimeout.
-	Polling invocation.Polling
+	Polling        invocation.Polling
 }
 
 func (t TranscriptionModelConfig) apiConfig() apiConfig {
@@ -45,16 +43,9 @@ func (t TranscriptionModelConfig) Validate() error {
 
 var _ transcription.Model = (*TranscriptionModel)(nil)
 
-// TranscriptionModel wraps Rev AI's async transcription flow.
-// Rev is async-only: Call submits the audio, polls /jobs/{id} until
-// "transcribed", then fetches the plain-text transcript.
-//
-// Language and transcriber selection use transcription.Options.Language and
-// transcription.Options.Model (ModelMachine or ModelHuman). Diarization, custom
-// vocabularies, and profanity filtering use Options.Extensions under
-// RequestExtensionKey.
-// Audio.Source alone chooses the media location. URI sources use source_config.url;
-// the native source_config extension may supply auth_headers only, for URI audio.
+// TranscriptionModel uploads audio that the request holds as bytes. Rev AI
+// itself fetches audio from a URI, for which source_config under
+// [RequestExtensionKey] can add auth_headers.
 type TranscriptionModel struct {
 	api            *api
 	defaultOptions transcription.Options

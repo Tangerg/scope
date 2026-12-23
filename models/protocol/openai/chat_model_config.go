@@ -7,10 +7,8 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// ChatModelConfig binds either chat protocol, Chat Completions or Responses.
-// DefaultOptions are copied during construction; callers may select the model
-// per request. MaxRetries replaces the SDK retry count for every request the
-// binding sends: nil keeps the SDK default, and 0 sends each request once.
+// ChatModelConfig configures [ChatCompletions] or [Responses]. A nil MaxRetries
+// selects the default of the SDK, and zero sends every request once.
 type ChatModelConfig struct {
 	APIKey         string
 	DefaultOptions corechat.Options

@@ -16,24 +16,22 @@ import (
 const (
 	ResponsesRequestExtensionSuffix  = "/responses_request"
 	ResponsesResponseExtensionSuffix = "/responses_response"
-	// ResponsesStreamEventExtensionSuffix keys each exact native SSE event when
-	// the dialect preserves stream events.
+	// ResponsesStreamEventExtensionSuffix ends the key of the stream events as
+	// received, which [ResponsesDialect].PreserveStreamEvents keeps.
 	ResponsesStreamEventExtensionSuffix = "/responses_stream_event"
-	// Native fields without a Core equivalent retain the binding's namespace.
-	ResponsesRequestExtensionKey   = Provider + ResponsesRequestExtensionSuffix
-	ResponsesResponseExtensionKey  = Provider + ResponsesResponseExtensionSuffix
-	responsesItemTypeMessage       = "message"
-	responsesItemTypeReasoning     = "reasoning"
-	responsesItemTypeFunctionCall  = "function_call"
-	responsesContentTypeText       = "output_text"
-	responsesContentTypeRefusal    = "refusal"
-	responsesIncompleteMaxTokens   = "max_output_tokens"
-	responsesIncompleteMaxMessages = "max_messages"
-	responsesIncompleteFiltered    = "content_filter"
+	ResponsesRequestExtensionKey        = Provider + ResponsesRequestExtensionSuffix
+	ResponsesResponseExtensionKey       = Provider + ResponsesResponseExtensionSuffix
+	responsesItemTypeMessage            = "message"
+	responsesItemTypeReasoning          = "reasoning"
+	responsesItemTypeFunctionCall       = "function_call"
+	responsesContentTypeText            = "output_text"
+	responsesContentTypeRefusal         = "refusal"
+	responsesIncompleteMaxTokens        = "max_output_tokens"
+	responsesIncompleteMaxMessages      = "max_messages"
+	responsesIncompleteFiltered         = "content_filter"
 )
 
-// Responses adapts OpenAI's ordered Responses API output to the minimal
-// Core chat Model and Streamer capabilities.
+// Responses calls the Responses API of OpenAI or of a compatible provider.
 type Responses struct {
 	api      *api
 	defaults corechat.Options
@@ -45,9 +43,6 @@ var (
 	_ corechat.Streamer = (*Responses)(nil)
 )
 
-// NewResponses shares the Responses event lifecycle with a provider
-// that explicitly implements it. Provider wrappers expose only supported
-// optional capabilities such as model discovery or input-token counting.
 func NewResponses(ctx context.Context, config ChatModelConfig, dialect ResponsesDialect) (*Responses, error) {
 	if err := requireBindingEndpoint(dialect.Provider, config.BaseURL); err != nil {
 		return nil, err
@@ -68,11 +63,7 @@ func NewResponses(ctx context.Context, config ChatModelConfig, dialect Responses
 	return &Responses{api: api, defaults: config.DefaultOptions.Clone(), dialect: dialect}, nil
 }
 
-// ListModels returns the model IDs visible to this binding in provider order.
-// Both limits must be positive. maxResponseBytes bounds the total response bytes
-// across all pages; maxModels counts advertised entries, including duplicates.
-// Failure or incomplete pagination returns no IDs. The caller owns the deadline;
-// discovery performs no retries and reports an HTTP failure as httpguard.ResponseError.
+// ListModels is that of [ChatCompletions.ListModels].
 func (r *Responses) ListModels(ctx context.Context, maxModels int, maxResponseBytes int64) ([]string, error) {
 	return r.api.listModels(ctx, maxModels, maxResponseBytes)
 }
@@ -85,8 +76,7 @@ func (r *Responses) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool 
 	return r != nil && r.dialect.Provider == Provider && (mode == corechat.ToolDiscoveryHosted || mode == corechat.ToolDiscoveryClient)
 }
 
-// CountInputTokens calls the provider's Responses input-token endpoint with
-// the same provider request projection used by Call.
+// CountInputTokens asks the provider how many input tokens req has.
 func (r *Responses) CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error) {
 	params, _, err := r.buildResponsesRequest(req)
 	if err != nil {
@@ -95,13 +85,6 @@ func (r *Responses) CountInputTokens(ctx context.Context, req *corechat.Request)
 	return r.api.responseInputTokensCount(ctx, projectResponsesInputTokenCount(params))
 }
 
-// Stream performs one streaming Responses API request and yields ordered Core
-// response deltas. Each function-call item owns its fixed call identity and
-// open lifetime. Native item IDs bind when first reported; omitted IDs never
-// replace a known identity. Reused identities, changed correlations, or
-// arguments after item completion return [corechat.ErrInvalidResponse]. Incomplete responses
-// may preserve a tool whose generation did not reach item completion. Completion
-// is published after the native body ends successfully; later events are invalid.
 func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
 	return func(yield func(*corechat.ResponseDelta, error) bool) {
 		params, discovery, err := r.buildResponsesRequest(req)

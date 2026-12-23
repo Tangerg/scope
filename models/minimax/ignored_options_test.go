@@ -13,8 +13,6 @@ import (
 
 func TestIgnoredOptionsAreRejectedBeforeProviderIO(t *testing.T) {
 	value, topK := 0.5, int64(10)
-	// declared marks an option the dialect itself refuses, so a default carrying
-	// it fails construction; request-level hooks still refuse the others per call.
 	tests := []struct {
 		name     string
 		options  corechat.Options

@@ -31,13 +31,6 @@ func (s SpeechModelConfig) Validate() error {
 
 var _ speech.Model = (*SpeechModel)(nil)
 
-// SpeechModel owns Gemini 2.5's unary-only synthesis protocol.
-// Gemini 3.1 uses StreamingSpeechModel for both aggregate and streaming output.
-//
-// Speed and OutputFormat are not honored: Gemini's TTS has no
-// playback-rate knob. GenerateContent returns 24 kHz signed 16-bit
-// little-endian PCM; callers choose their own container at the application
-// boundary.
 type SpeechModel struct{ binding *speechBinding }
 
 func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel, error) {

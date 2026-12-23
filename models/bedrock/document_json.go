@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Smithy's encoder recognizes its own exact number type in dynamic values.
+// Smithy encodes exact numbers only from its own type.
 var documentNumbers = jsonv2.WithUnmarshalers(jsoncodec.NumbersAs[smithydocument.Number]())
 
 func documentFromJSON(raw []byte) (document.Interface, error) {

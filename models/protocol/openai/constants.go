@@ -1,9 +1,7 @@
 package openai
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider. Every provider bound
-// to this protocol keys a modality's native request fields by its own ID and
-// the modality's suffix.
+// The key of a request extension is the provider followed by the suffix of its
+// modality.
 const (
 	Provider = "openai"
 
@@ -13,8 +11,8 @@ const (
 	EmbeddingRequestExtensionSuffix     = "/embedding_request"
 	ImageRequestExtensionSuffix         = "/image_request"
 	ModerationRequestExtensionSuffix    = "/moderation_request"
-	// ImageRevisedPromptMetadataSuffix keys an image output's prompt as the
-	// provider revised it before generating.
+	// ImageRevisedPromptMetadataSuffix ends the metadata key of the prompt that
+	// the provider used instead of the one in the request.
 	ImageRevisedPromptMetadataSuffix = "/revised_prompt"
 
 	SpeechRequestExtensionKey        = Provider + SpeechRequestExtensionSuffix

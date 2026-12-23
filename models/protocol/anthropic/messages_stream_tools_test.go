@@ -41,7 +41,6 @@ func TestStreamRefusesArgumentsForAnUnstartedToolBlock(t *testing.T) {
 	}
 }
 
-// A started block still streams, so the check refuses only what it must.
 func TestStreamAcceptsArgumentsForAStartedToolBlock(t *testing.T) {
 	t.Parallel()
 
@@ -93,15 +92,11 @@ func newToolStreamRequest(t *testing.T) *corechat.Request {
 	}
 }
 
-// Anthropic requires max_tokens on every request, so it belongs in both the
-// defaults and the request rather than only one of them.
 func toolStreamOptions() corechat.Options {
 	maxOutputTokens := int64(64)
 	return corechat.Options{Model: "claude-opus-4-6", MaxOutputTokens: &maxOutputTokens}
 }
 
-// newToolStreamModel wraps middle events in the message_start / message_delta /
-// message_stop envelope every Anthropic stream carries.
 func newToolStreamModel(t *testing.T, events []string) corechat.Streamer {
 	t.Helper()
 
@@ -117,8 +112,7 @@ func newToolStreamModel(t *testing.T, events []string) corechat.Streamer {
 			`{"type":"message_stop"}`,
 		)
 		for _, event := range all {
-			// Anthropic's SSE stream names each event, and the SDK's decoder
-			// dispatches on that name rather than on the payload.
+			// The SDK skips an SSE event without a name.
 			var envelope struct {
 				Type string `json:"type"`
 			}

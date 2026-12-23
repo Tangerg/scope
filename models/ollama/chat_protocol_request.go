@@ -14,10 +14,8 @@ import (
 )
 
 const (
-	// RequestExtensionKey stores official Ollama /api/chat request fields that
-	// have no provider-neutral Core equivalent. Unknown and Core-owned fields are
-	// rejected; options remains an open native map. Think belongs exclusively here
-	// because it admits both booleans and levels.
+	// RequestExtensionKey holds the fields of /api/chat that Core does not
+	// have, such as think, which takes a boolean or a level.
 	RequestExtensionKey = Provider + "/request"
 
 	protocolGeneratedToolPrefix = "ollama/generated/"

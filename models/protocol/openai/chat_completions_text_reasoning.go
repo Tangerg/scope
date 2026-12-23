@@ -40,8 +40,8 @@ const (
 	TextReasoningReplayWithToolCalls
 )
 
-// Fields names the provider's documented alternatives. Field identity survives
-// accumulation so historical reasoning is replayed under the key that issued it.
+// TextReasoningConfig describes a provider that sends reasoning as text in one
+// of Fields. The text goes back in the field that it came from.
 type TextReasoningConfig struct {
 	Fields []TextReasoningField
 	Replay TextReasoningReplay
@@ -146,8 +146,6 @@ func textReasoningFieldFor(part corechat.Part, provider string) (TextReasoningFi
 	return field, true, nil
 }
 
-// Each stream owns its selected wire field; a shared model must not carry one
-// request's model-specific reasoning shape into a concurrent request.
 type textReasoningStream struct {
 	provider string
 	config   TextReasoningConfig
@@ -201,8 +199,7 @@ func textReasoningDeltas(fields map[string]respjson.Field, provider string, fiel
 	return []reasoningDelta{{part: part}}, nil
 }
 
-// NewTextReasoningPart retains the issuing field because providers require the
-// same property during replay even when another model uses a different one.
+// NewTextReasoningPart returns reasoning that provider sent in field.
 func NewTextReasoningPart(provider string, field TextReasoningField, text string) (corechat.Part, error) {
 	if err := metadata.ValidateExtensionNamespace(provider); err != nil {
 		return corechat.Part{}, fmt.Errorf("openai: text reasoning provider: %w", err)

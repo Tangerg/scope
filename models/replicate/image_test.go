@@ -40,7 +40,6 @@ func TestImageModel_Call_Mock(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"id":"pred-1","status":"starting","urls":{"get":"/v1/predictions/pred-1"}}`))
 		}},
-		// GET /v1/predictions/<id>
 		modeltest.Route{Method: "GET", Contains: "/predictions/", Handle: func(w http.ResponseWriter, r *http.Request) {
 			n := polls.Add(1)
 			status := "processing"

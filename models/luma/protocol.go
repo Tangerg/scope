@@ -5,7 +5,6 @@ import "time"
 const (
 	headerContentType = "Content-Type"
 	outputFormatJPG   = "jpg"
-	// An origin-bound client replaces the SDK's own, so the binding restores its
-	// header deadline.
+	// The SDK sets this timeout only in its own default HTTP client.
 	defaultResponseHeaderTimeout = 10 * time.Minute
 )

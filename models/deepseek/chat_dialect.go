@@ -28,15 +28,12 @@ const (
 	reasoningEffortMax       = corechat.ReasoningEffort("max")
 )
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider.
 const RequestExtensionKey = Provider + "/request"
 
 var userIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// RequestOptions contains documented DeepSeek Chat Completions fields that
-// have no provider-neutral Core equivalent. Store it in
-// [corechat.Options.Extensions] under [RequestExtensionKey].
+// RequestOptions holds the request fields of DeepSeek that Core does not have.
+// It goes under [RequestExtensionKey].
 type RequestOptions struct {
 	LogProbs    *bool  `json:"logprobs,omitzero"`
 	TopLogProbs *int64 `json:"top_logprobs,omitzero"`
@@ -69,8 +66,8 @@ func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest)
 	return nil
 }
 
-// ValidateFor admits these options for request, whose tools and tool choice
-// DeepSeek constrains too.
+// ValidateFor also checks the options and tools of request, whose limits depend
+// on whether DeepSeek thinks.
 func (r RequestOptions) ValidateFor(request *corechat.Request) error {
 	thinkingEnabled := request.Options.ReasoningEffort != reasoningEffortNone
 	if err := validateGeneration(request.Options, thinkingEnabled); err != nil {
@@ -84,8 +81,7 @@ func (r RequestOptions) ValidateFor(request *corechat.Request) error {
 
 func validateGeneration(generation corechat.Options, thinkingEnabled bool) error {
 	switch generation.ReasoningEffort {
-	// DeepSeek maps minimal to low and medium or xhigh to high, so those words
-	// would silently become another level; only its own levels are admitted.
+	// DeepSeek maps minimal to low, and medium and xhigh to high.
 	case "", reasoningEffortNone, reasoningEffortLow, reasoningEffortHigh, reasoningEffortMax:
 	default:
 		return fmt.Errorf("options.reasoning_effort has unsupported value %q", generation.ReasoningEffort)
@@ -148,8 +144,6 @@ func (r RequestOptions) validate() error {
 func validateTopP(model string, thinkingEnabled bool, value float64) error {
 	switch model {
 	case "":
-		// Defaults may leave the model to the request. Admission checks the
-		// resolved model before dispatch instead of guessing its sampling policy.
 		return nil
 	case ModelFlash:
 		if !thinkingEnabled {

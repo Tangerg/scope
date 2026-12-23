@@ -50,8 +50,6 @@ func TestModerationModel_Call_Mock(t *testing.T) {
 	if len(out.Outputs) == 0 {
 		t.Fatal("empty outputs")
 	}
-	// The peer still returns one verdict. It cannot authorize treating a
-	// two-input batch as checked, even when that one verdict was valid.
 	unmatched, err := moderation.NewRequest([]string{"first", "unchecked"})
 	if err != nil {
 		t.Fatal(err)

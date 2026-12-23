@@ -8,13 +8,6 @@ import (
 	"github.com/Tangerg/scope/models/voyage"
 )
 
-// Voyage states the rerank ceiling as a limit rather than advice: "the number
-// of documents cannot exceed 1,000". Refusing locally beats a provider round
-// trip certain to fail.
-//
-// Cohere's equivalent is deliberately not enforced: it reads "we recommend
-// against sending more than 1,000 documents in a single request", and refusing
-// a recommendation would reject work Cohere would have done.
 func TestRerankRefusesMoreDocumentsThanTheDocumentedCeiling(t *testing.T) {
 	t.Parallel()
 
@@ -36,8 +29,6 @@ func TestRerankRefusesMoreDocumentsThanTheDocumentedCeiling(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The base URL points nowhere, so a transport error would mean the ceiling
-	// was not enforced before the request left.
 	_, err = model.Call(t.Context(), request)
 	if err == nil {
 		t.Fatal("Call() = nil error, want the oversized batch refused")

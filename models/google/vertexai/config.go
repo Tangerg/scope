@@ -10,8 +10,10 @@ import (
 	"github.com/Tangerg/scope/models/google/internal/protocol"
 )
 
-// HTTPClient remains caller-owned and is never closed by a model; BaseURL is
-// reserved for compatible gateways and test servers.
+// ClientConfig selects a project and a location of Vertex AI. An empty BaseURL
+// selects the endpoint of the location, unless the environment variable
+// GOOGLE_VERTEX_BASE_URL names another. A nil HTTPClient uses Application
+// Default Credentials, and any other client must add the credentials itself.
 type ClientConfig struct {
 	Project    string
 	Location   string

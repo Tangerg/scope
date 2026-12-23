@@ -80,8 +80,6 @@ func TestEmbeddingAdmitsTaskForEffectiveModel(t *testing.T) {
 				request := &embedding.Request{Texts: []string{"document"}, Options: embedding.Options{Model: test.model}}
 				target := &request.Options
 				if defaults {
-					// Defaults must be admissible on their own, so the task is
-					// judged against the default model the request inherits.
 					options.Model, request.Options.Model = test.model, ""
 					target = &options
 				}

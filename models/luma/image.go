@@ -20,9 +20,7 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-// DefaultMaxOutputBytes bounds how much generated media is read into memory. A
-// provider that returns an unexpectedly large asset would otherwise be able to
-// exhaust the process before the response is ever validated.
+// DefaultMaxOutputBytes is the default of MaxOutputBytes in [ImageModelConfig].
 const DefaultMaxOutputBytes = int64(32 * 1024 * 1024)
 
 type ImageModelConfig struct {
@@ -30,11 +28,9 @@ type ImageModelConfig struct {
 	DefaultOptions image.Options
 	BaseURL        string
 	HTTPClient     *http.Client
-	// OutputOrigins is the host-authorized set of origins for presigned assets.
-	// The output client never borrows API credentials or the HTTP client cookie jar.
-	OutputOrigins []string
-	// Polling bounds the wait for the async Luma generation; zero fields
-	// select DefaultPollInterval and DefaultPollTimeout.
+	// OutputOrigins are the origins that an image may be downloaded from. At
+	// least one is required. They receive no credentials or cookies.
+	OutputOrigins  []string
 	Polling        invocation.Polling
 	MaxOutputBytes int64
 }
@@ -69,8 +65,6 @@ func (i ImageModelConfig) Validate() error {
 
 var _ image.Model = (*ImageModel)(nil)
 
-// ImageModel implements Luma Agents image generation and editing with the
-// official SDK. Provider output URLs are downloaded before they expire.
 type ImageModel struct {
 	api            *api
 	defaultOptions image.Options
@@ -91,7 +85,6 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 	if err != nil {
 		return nil, err
 	}
-	// Outputs never receive credentials, even when they share the API host.
 	downloads, err := httpguard.NewDeliveryClient(httpguard.DeliveryConfig{HTTPClient: config.HTTPClient, Destination: origins})
 	if err != nil {
 		return nil, err

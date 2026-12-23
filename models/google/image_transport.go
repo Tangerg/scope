@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	// Inline high-resolution images have a larger wire budget than ordinary JSON.
 	maxImageInteractionResponseBytes = 256 << 20
 	imageInteractionsPath            = "/v1beta/interactions"
 	imageAPIKeyHeader                = "x-goog-api-key"

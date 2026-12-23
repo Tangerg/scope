@@ -96,8 +96,7 @@ func TestConstructorsValidateHTTPBindingWithoutIO(t *testing.T) {
 	}
 }
 
-// The SDK's own client reads OPENAI_BASE_URL; the binding's Config is its only
-// configuration source.
+// openai.NewClient reads OPENAI_BASE_URL.
 func TestEmptyBaseURLSelectsTheDefaultEndpointWhateverTheEnvironment(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "https://environment.example.test/v1/")
 	transport := &bindingTransport{}

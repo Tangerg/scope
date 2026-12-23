@@ -33,10 +33,8 @@ const (
 
 var errGenerationRequestPrepared = errors.New("google: generation request prepared")
 
-// The public SDK owns backend admission and the complete request projection,
-// but offers no request preparation API. This transport captures its request
-// without I/O; a private sentinel prevents entering its unchecked response
-// converters. The real request remains owned by GenerationClient.
+// The SDK cannot build a request without sending it, so generationRequest is
+// the transport that receives it.
 type generationRequest struct {
 	contents      []*genai.Content
 	config        *genai.GenerateContentConfig
@@ -74,8 +72,6 @@ func (g *generationRequest) prepare(ctx context.Context, clientConfig genai.Clie
 	config.HTTPOptions = &options
 	clientConfig.HTTPOptions.Headers = clientConfig.HTTPOptions.Headers.Clone()
 	clientConfig.HTTPOptions.RetryOptions = nil
-	// Cookies, redirects and authentication belong to the real client. Request
-	// preparation must not invoke user transport or cookie-jar callbacks.
 	clientConfig.HTTPClient = &http.Client{Transport: g, Timeout: clientConfig.HTTPClient.Timeout}
 	if clientConfig.Backend == genai.BackendGeminiAPI {
 		clientConfig.Project, clientConfig.Location = "", ""
@@ -127,9 +123,7 @@ func (g *generationRequest) RoundTrip(request *http.Request) (*http.Response, er
 	return nil, errGenerationRequestPrepared
 }
 
-// The SDK decodes arbitrary JSON through float64 before its final encoder.
-// Restore only opaque JSON payloads from their original owners after native
-// projection; require each selected slot to exist so no rejected field returns.
+// The SDK turns the numbers in arbitrary JSON into float64.
 func (g *generationRequest) preserveJSON(body map[string]any) map[string]any {
 	g.projectionErr = g.restoreJSON(body)
 	return body

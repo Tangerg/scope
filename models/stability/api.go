@@ -58,7 +58,6 @@ type generateRequest struct {
 	generateOptions
 }
 
-// generateOptions is the union of native fields the v2beta image endpoints accept.
 type generateOptions struct {
 	AspectRatio string      `json:"aspect_ratio,omitempty"`
 	StylePreset stylePreset `json:"style_preset,omitempty"`
@@ -121,7 +120,6 @@ type generation struct {
 }
 
 func (a *api) generate(ctx context.Context, path string, req generateRequest) (*generation, error) {
-	// Binary responses omit the verdict needed to reject filtered generations.
 	request := a.http.R().
 		SetContext(ctx).
 		SetBody(req.form()).

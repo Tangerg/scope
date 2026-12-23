@@ -26,16 +26,12 @@ const (
 	headerGoogleAPIKey      = "X-Goog-Api-Key"
 )
 
-// GenerationClient owns GenerateContent's native request and response boundary.
-// The SDK owns authentication and complete request projection. Scope owns
-// strict response decoding and the lifetime of the single real HTTP request.
 type GenerationClient struct {
 	config  genai.ClientConfig
 	invalid error
 }
 
-// NewGenerationClient binds generated content to one modality: invalid is the
-// sentinel its contract publishes for an answer this client cannot decode.
+// NewGenerationClient returns a client whose decoding errors wrap invalid.
 func NewGenerationClient(ctx context.Context, config ClientConfig, invalid error) (*GenerationClient, error) {
 	resolved, err := config.resolve(ctx)
 	if err != nil {
@@ -136,8 +132,7 @@ func (g *GenerationClient) request(ctx context.Context, model string, contents [
 	if options.Timeout != nil && *options.Timeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, *options.Timeout)
 	}
-	// SDK request preparation has already canceled its temporary timeout.
-	// The real request and its response body share this invocation's context.
+	// The SDK has canceled the context of the request that it built.
 	httpRequest = httpRequest.WithContext(ctx)
 	dispatched = true
 	response, err := g.config.HTTPClient.Do(httpRequest)
@@ -159,7 +154,6 @@ func (g *GenerationClient) request(ctx context.Context, model string, contents [
 	return response, cancel, nil
 }
 
-// requestHeaders lets one request's headers replace the binding's.
 func (g *GenerationClient) requestHeaders(options *genai.HTTPOptions) (http.Header, error) {
 	headers := make(http.Header)
 	if options != nil {
@@ -220,8 +214,8 @@ func (g *GenerationClient) decode(raw []byte, headers http.Header) (*genai.Gener
 	return &response, nil
 }
 
-// Defining the SDK shape without its custom v1 UnmarshalJSON keeps nested
-// decoding, including Gemini's citationSources projection, in this boundary.
+// The UnmarshalJSON of [genai.GenerateContentResponse] ignores the unmarshalers
+// of encoding/json/v2.
 type generationResponse genai.GenerateContentResponse
 
 func validateGenerationObjects(value reflect.Value) error {
@@ -246,7 +240,6 @@ func validateGenerationObjects(value reflect.Value) error {
 		switch elementType.Kind() {
 		case reflect.Pointer, reflect.Struct, reflect.Slice, reflect.Array:
 		default:
-			// Scalar elements, including inline media bytes, cannot contain SDK objects.
 			return nil
 		}
 		objectPointers := elementType.Kind() == reflect.Pointer && elementType.Elem().Kind() == reflect.Struct

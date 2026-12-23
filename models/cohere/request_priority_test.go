@@ -90,7 +90,6 @@ func TestRequestPriorityAdmission(t *testing.T) {
 							t.Fatalf("Call error=%v requests=%d", err, calls.Load())
 						}
 					} else if defaults {
-						// An invalid default fails construction, before any call.
 						if err == nil || calls.Load() != 0 {
 							t.Fatalf("invalid default priority error=%v requests=%d", err, calls.Load())
 						}

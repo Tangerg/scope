@@ -22,7 +22,6 @@ type audioMultipartObject interface {
 	audioRequestParams | openai.AudioTranscriptionNewParamsChunkingStrategyVadConfig
 }
 
-// Multipart audio request fields Core owns for transcription and translation.
 const (
 	audioFieldModel    = "model"
 	audioFieldFile     = "file"
@@ -59,8 +58,8 @@ func decodeAudioRequest[T audioRequestParams](extensions metadata.Extensions, ke
 }
 
 func decodeAudioMultipartObject[T audioMultipartObject](fields metadata.Map, target *T) error {
-	// The SDK embeds private metadata that JSON v2 cannot decode. Reading its
-	// exported field definitions avoids a second copy of the native schema.
+	// JSON v2 cannot decode the private metadata that the SDK embeds in its
+	// parameters.
 	value := reflect.ValueOf(target).Elem()
 	typeInfo := value.Type()
 	for index := range typeInfo.NumField() {
@@ -117,8 +116,8 @@ func decodeAudioChunkingStrategy(raw []byte, strategy *openai.AudioTranscription
 		strategy.OfAuto = automatic
 		return nil
 	}
-	// The SDK union decoder accepts unknown object members that its multipart
-	// encoder cannot preserve, so its VAD branch needs the same strict projection.
+	// The SDK's union decoder accepts unknown members, which its multipart
+	// encoder drops.
 	var fields metadata.Map
 	if err := jsonv2.Unmarshal(raw, &fields); err != nil {
 		return err

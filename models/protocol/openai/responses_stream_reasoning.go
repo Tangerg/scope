@@ -8,8 +8,6 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// Evidence verifies provider projections without replacing Core's ownership of
-// visible reasoning text or retaining a second replay representation.
 type responsesReasoningEvidence struct {
 	itemID      string
 	segments    map[responsesReasoningSegment][]byte
@@ -102,8 +100,6 @@ func (r responsesStreamReasoning) delta(index int64, indexPresent bool, text str
 	return new(corechat.NewReasoningDelta(text, frame)), segment.part(index), nil
 }
 
-// finish publishes the item's remaining native state on its last segment, or
-// on a part of its own when the item streamed no text.
 func (r responsesStreamReasoning) finish(event responses.ResponseOutputItemDoneEvent) (*corechat.PartDelta, responsesStreamPart, error) {
 	if !event.JSON.OutputIndex.Valid() {
 		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning completion requires an output index", corechat.ErrInvalidResponse)

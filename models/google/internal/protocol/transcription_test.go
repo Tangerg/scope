@@ -11,7 +11,6 @@ import (
 )
 
 func TestTranscriptionModel_Call_Mock(t *testing.T) {
-	// Gemini transcription is multimodal chat: prompt + audio → text.
 	body := `{
   "candidates": [{
     "content": {"role": "model", "parts": [{"text": "hello world"}]},

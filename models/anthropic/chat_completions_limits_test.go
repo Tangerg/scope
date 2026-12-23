@@ -13,11 +13,6 @@ import (
 	"github.com/Tangerg/scope/models/anthropic"
 )
 
-// Anthropic publishes a field-by-field support table for its OpenAI-compatible
-// endpoint, and marks these three "Ignored". Sending one and letting Anthropic
-// discard it is indistinguishable, from the caller's side, from this adapter
-// never having mapped it -- the one outcome Core says an adapter must not
-// produce. Each is refused at the call instead.
 func TestChatCompletionsRefusesOptionsAnthropicIgnores(t *testing.T) {
 	t.Parallel()
 
@@ -50,9 +45,6 @@ func TestChatCompletionsRefusesOptionsAnthropicIgnores(t *testing.T) {
 	}
 }
 
-// The table caps temperature at 1 and says "values greater than 1 are capped at
-// 1". Silently altering a caller's setting is the same class of problem as
-// dropping one, so a larger value is refused rather than sent to be capped.
 func TestChatCompletionsRefusesATemperatureAnthropicWouldCap(t *testing.T) {
 	t.Parallel()
 
@@ -73,8 +65,6 @@ func TestChatCompletionsRefusesATemperatureAnthropicWouldCap(t *testing.T) {
 	}
 }
 
-// A temperature the endpoint honors still travels, so the bound refuses only
-// what Anthropic would have altered.
 func TestChatCompletionsSendsATemperatureAnthropicHonors(t *testing.T) {
 	t.Parallel()
 

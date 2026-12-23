@@ -25,8 +25,6 @@ type ImageModelConfig struct {
 	BaseURL        string
 	HTTPClient     *http.Client
 
-	// Polling bounds the wait for Replicate's async generation; zero
-	// fields select DefaultPollInterval and DefaultImagePollTimeout.
 	Polling invocation.Polling
 }
 
@@ -61,19 +59,14 @@ func (i ImageModelConfig) Validate() error {
 	return err
 }
 
-// FileOutputKind identifies the exact file-output schema declared by a
-// Replicate model version.
+// FileOutputKind is the form of a model's output: one file or a list of files.
 type FileOutputKind string
 
-// The vocabulary is closed because it decides how a prediction's output is
-// read. Guessing between a single URI and a list would either drop results or
-// misreport one as many, so the shape is declared rather than inferred.
 const (
 	FileOutputURI     FileOutputKind = "uri"
 	FileOutputURIList FileOutputKind = "uri_list"
 )
 
-// urls reads the file URLs of one prediction output.
 func (f FileOutputKind) urls(output json.RawMessage) ([]string, error) {
 	var urls []string
 	var err error
@@ -99,8 +92,6 @@ func (f FileOutputKind) validate() error {
 	return nil
 }
 
-// validateInputKeys refuses a schema that would write two Core values to one
-// input key. An empty key declares that the model has no such input.
 func validateInputKeys(keys ...string) error {
 	seen := make(map[string]struct{}, len(keys))
 	for _, key := range keys {
@@ -115,10 +106,9 @@ func validateInputKeys(keys ...string) error {
 	return nil
 }
 
-// ImageInputSchema explicitly binds provider-neutral image fields to one
-// Replicate model's OpenAPI input/output schema. Empty optional keys mean the
-// model cannot represent that Core option; setting the option then fails
-// instead of guessing a similarly named provider field.
+// ImageInputSchema names the input field of a model for each option of Core. An
+// empty name means that the model has no such field, and setting the option is
+// an error.
 type ImageInputSchema struct {
 	PromptKey         string
 	NegativePromptKey string
@@ -148,8 +138,6 @@ func (i ImageInputSchema) Validate() error {
 	if i.OutputFormatKey != "" && len(i.OutputFormats) == 0 {
 		return errors.New("replicate: ImageInputSchema.OutputFormatKey requires OutputFormats")
 	}
-	// Keys are matched against canonical Options.OutputFormat values, so a
-	// non-canonical key could never be selected.
 	for mimeType, value := range i.OutputFormats {
 		if mediaType, err := media.ParseType(string(mimeType)); err != nil || mediaType.TopLevel() != media.TopLevelImage || mediaType != mimeType || value == "" {
 			return fmt.Errorf("replicate: ImageInputSchema.OutputFormats contains invalid mapping %q -> %q", mimeType, value)
@@ -202,10 +190,8 @@ func (i ImageInputSchema) validateOptions(options image.Options) error {
 	return fmt.Errorf("replicate: image: unsupported options: %s", strings.Join(unsupported, ", "))
 }
 
-// FluxSchnellImageInputSchema returns the current official schema binding for
-// black-forest-labs/flux-schnell. Dimensions, seed, and negative prompt are
-// intentionally absent because that model's current schema does not expose
-// them.
+// FluxSchnellImageInputSchema is the schema of black-forest-labs/flux-schnell,
+// which has no dimensions, seed, or negative prompt.
 func FluxSchnellImageInputSchema() ImageInputSchema {
 	return ImageInputSchema{
 		PromptKey:       fieldPrompt,
@@ -221,9 +207,8 @@ func FluxSchnellImageInputSchema() ImageInputSchema {
 
 var _ image.Model = (*ImageModel)(nil)
 
-// ImageModel wraps one explicitly bound Replicate image-model schema. A model
-// override is rejected because Replicate models do not share an input or
-// output contract; construct another adapter with the matching schema instead.
+// ImageModel calls the one model that its schema describes. A request for
+// another model is an error.
 type ImageModel struct {
 	predictions    predictionRunner
 	inputSchema    ImageInputSchema

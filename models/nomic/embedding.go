@@ -90,12 +90,7 @@ func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest,
 	}, nil
 }
 
-// buildResponse assembles one output per input text. This provider answers in
-// input order without tagging each embedding, so arrival order is the position,
-// and sizing the slice from the request is what turns every mismatch into a
-// local error: an extra embedding has nowhere to go, and an input the provider
-// never answered stays nil and fails when the Response is built, naming the
-// text that went unanswered.
+// Nomic returns the embeddings in the order of the texts, without an index.
 func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embedding.Request) (*embedding.Response, error) {
 	outputs := make([]*embedding.Output, len(req.Texts))
 	for index, vec := range apiResp.Embeddings {

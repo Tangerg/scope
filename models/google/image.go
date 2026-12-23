@@ -33,6 +33,8 @@ func (i ImageModelConfig) Validate() error {
 	return err
 }
 
+// ImageModel generates images with the Interactions API. A width, a height, or
+// a negative prompt is an error.
 type ImageModel struct {
 	transport      *imageTransport
 	defaultOptions image.Options

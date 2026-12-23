@@ -7,8 +7,7 @@ import (
 	"errors"
 )
 
-// The SDK coerces malformed scalar values. Admission reads the original event,
-// so those conversions cannot manufacture text, identities, or replay state.
+// The SDK decodes numbers, booleans, and objects into its strings.
 type responseWireString string
 
 func (r *responseWireString) UnmarshalJSON(data []byte) error {

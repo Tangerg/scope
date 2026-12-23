@@ -19,8 +19,6 @@ type TranscriptionModelConfig struct {
 	BaseURL        string
 	HTTPClient     *http.Client
 
-	// Polling bounds the wait for AssemblyAI's async job; zero fields
-	// select DefaultPollInterval and DefaultPollTimeout.
 	Polling invocation.Polling
 }
 
@@ -51,18 +49,8 @@ func (t TranscriptionModelConfig) Validate() error {
 
 var _ transcription.Model = (*TranscriptionModel)(nil)
 
-// TranscriptionModel wraps AssemblyAI's async transcription flow
-// behind a synchronous [transcription.Model.Call] surface. One Call
-// uploads the audio, enqueues a job, and polls until the job reaches a
-// terminal state — callers don't see the polling unless their ctx
-// cancels or the polling timeout elapses.
-//
-// Speaker labels, sentiment analysis, auto chapters, entity detection
-// and the rest of AssemblyAI's analysis features live on
-// official JSON option names under RequestExtensionKey.
-//
-// Audio comes only from transcription.Request.Audio. URI media is submitted
-// directly; inline bytes are uploaded before the transcription is created.
+// TranscriptionModel uploads audio that the request holds as bytes. AssemblyAI
+// itself fetches audio from a URI.
 type TranscriptionModel struct {
 	api            *api
 	defaultOptions transcription.Options

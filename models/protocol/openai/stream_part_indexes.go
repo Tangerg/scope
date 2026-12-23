@@ -1,8 +1,5 @@
 package openai
 
-// streamPartIndexes numbers one stream's native parts in first-seen order. A
-// key must capture every native distinction between parts, because equal keys
-// extend one Core part.
 type streamPartIndexes[K comparable] struct {
 	indexes map[K]int
 }

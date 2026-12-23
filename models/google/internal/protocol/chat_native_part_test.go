@@ -405,8 +405,6 @@ func TestReplayUsesCurrentCoreContentAfterHistoryRoundTrip(t *testing.T) {
 	}
 }
 
-// withNativeDocument gives an SDK value the document its client would have
-// decoded it from.
 func withNativeDocument(t *testing.T, response *genai.GenerateContentResponse) *genai.GenerateContentResponse {
 	t.Helper()
 	document, err := jsonv2.Marshal(response)

@@ -14,8 +14,6 @@ import (
 )
 
 const (
-	// ResponseExtensionKey preserves the native GenerateContent response (or
-	// the current stream chunk) without the inline media its message carries.
 	ResponseExtensionKey = GoogleProvider + ResponseExtensionSuffix
 
 	generatedToolIDNamespaceSuffix = "/generated/"
@@ -138,10 +136,7 @@ func (p *protocolResponseMapper) mapCandidateDelta(candidate *genai.Candidate, r
 	return nil
 }
 
-// protocolStreamParts assigns Core part identity to Gemini stream parts, which
-// carry none of their own. A chunk's text or reasoning continues the previous
-// part of its kind; a part with native replay state, such as a signature, stays
-// whole, and every other kind is complete in one chunk.
+// The parts of a Gemini stream have no index.
 type protocolStreamParts struct {
 	count int
 	open  *protocolStreamPart
@@ -289,11 +284,6 @@ func normalizeProtocolFinishReason(reason genai.FinishReason, hasToolCalls bool)
 		return corechat.FinishReasonStop
 	case genai.FinishReasonMaxTokens, genai.FinishReasonContinuation:
 		return corechat.FinishReasonLength
-	// Every reason where Gemini policy withheld the content belongs together,
-	// recitation included: it stops generation for using an unauthorized
-	// source, which is a policy outcome a caller acts on and not a fault with
-	// no portable match. Escalation rules, Prohibited Use Policy account limits
-	// and Model Armor are policy stops too.
 	case genai.FinishReasonSafety, genai.FinishReasonBlocklist,
 		genai.FinishReasonProhibitedContent, genai.FinishReasonSPII,
 		genai.FinishReasonRecitation,
@@ -302,13 +292,6 @@ func normalizeProtocolFinishReason(reason genai.FinishReason, hasToolCalls bool)
 		genai.FinishReasonEscalation, genai.FinishReasonPupLimitedDisabled,
 		genai.FinishReasonModelArmor:
 		return corechat.FinishReasonContentFilter
-	// MALFORMED_FUNCTION_CALL, UNEXPECTED_TOOL_CALL, TOO_MANY_TOOL_CALLS,
-	// MISSING_THOUGHT_SIGNATURE, MALFORMED_RESPONSE and NO_IMAGE are generation
-	// faults, and LANGUAGE is a capability limit
-	// ("stopped because of using an unsupported language", not a policy
-	// withholding), so none has a portable match. OTHER and IMAGE_OTHER are
-	// unspecified by Gemini itself, which is what Core's Other already means.
-	// Every one of them keeps its provider value as the native finish reason.
 	default:
 		return corechat.FinishReasonOther
 	}
@@ -323,8 +306,7 @@ func mapProtocolUsage(response *genai.GenerateContentResponse) (*corechat.Usage,
 	if usage == nil {
 		return nil, nil
 	}
-	// The SDK's scalar counters erase absence. Presence comes from the same
-	// native envelope, so a reported zero remains distinct from an unknown count.
+	// The counters of the SDK do not tell an unreported count from zero.
 	var native struct {
 		UsageMetadata struct {
 			ThoughtsTokenCount      *int64 `json:"thoughtsTokenCount"`
@@ -334,9 +316,8 @@ func mapProtocolUsage(response *genai.GenerateContentResponse) (*corechat.Usage,
 	if err := jsonv2.Unmarshal([]byte(response.SDKHTTPResponse.Body), &native); err != nil {
 		return nil, fmt.Errorf("%w: google: native usage: %w", corechat.ErrInvalidResponse, err)
 	}
-	// Gemini reports tool-output prompt tokens and thought tokens outside the
-	// similarly named prompt/candidate counters. Core totals include both, while
-	// cache and reasoning remain optional breakdowns.
+	// Gemini does not count the results of its tools in the prompt, or the
+	// thoughts in the candidates.
 	mapped := corechat.Usage{
 		InputTokens:          int64(usage.PromptTokenCount) + int64(usage.ToolUsePromptTokenCount),
 		OutputTokens:         int64(usage.CandidatesTokenCount) + int64(usage.ThoughtsTokenCount),

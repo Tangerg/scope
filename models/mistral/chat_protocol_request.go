@@ -174,9 +174,6 @@ func mapMistralAssistantMessage(parts []corechat.Part) (chatMessage, error) {
 	return message, nil
 }
 
-// assistantContent collects replayed content chunks. Framed reasoning parts of
-// one thinking block accumulate in thinking until the block closes, a part of
-// another block or kind arrives, or the message ends.
 type assistantContent struct {
 	chunks   []any
 	thinking *thinkingReplay
@@ -195,8 +192,6 @@ func (a *assistantContent) flushThinking() error {
 	return nil
 }
 
-// addReasoning replays a framed part into its thinking block; an unframed
-// part is a closed thinking chunk of its own.
 func (a *assistantContent) addReasoning(part corechat.Part) error {
 	state, framed, err := decodeThinkingFrame(part.ReasoningState)
 	if err != nil {
@@ -228,7 +223,6 @@ func (a *assistantContent) addReasoning(part corechat.Part) error {
 	return nil
 }
 
-// value is a plain string for a single text chunk, as Mistral replays it.
 func (a *assistantContent) value() any {
 	if len(a.chunks) == 1 {
 		if text, ok := a.chunks[0].(textChunk); ok {

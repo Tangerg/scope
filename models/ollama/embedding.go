@@ -26,9 +26,6 @@ func (e EmbeddingModelConfig) Validate() error {
 
 var _ embedding.Model = (*EmbeddingModel)(nil)
 
-// EmbeddingModel wraps Ollama's /api/embed endpoint. Works with any
-// embedding model the daemon has pulled: nomic-embed-text, mxbai-embed-large,
-// snowflake-arctic-embed, etc. Use `ollama pull <model>` ahead of time.
 type EmbeddingModel struct {
 	api            *api
 	defaultOptions embedding.Options
@@ -70,12 +67,7 @@ func mapEmbeddingOptions(options embedding.Options) (*nativeEmbedRequest, error)
 	return &nativeEmbedRequest{Model: options.Model, Dimensions: options.Dimensions, embedOptions: native}, nil
 }
 
-// buildResponse assembles one output per input text. This provider answers in
-// input order without tagging each embedding, so arrival order is the position,
-// and sizing the slice from the request is what turns every mismatch into a
-// local error: an extra embedding has nowhere to go, and an input the provider
-// never answered stays nil and fails when the Response is built, naming the
-// text that went unanswered.
+// Ollama returns the embeddings in the order of the texts, without an index.
 func (e *EmbeddingModel) buildResponse(apiResp *nativeEmbedResponse, req *embedding.Request) (*embedding.Response, error) {
 	outputs := make([]*embedding.Output, len(req.Texts))
 	for index, vec := range apiResp.Embeddings {

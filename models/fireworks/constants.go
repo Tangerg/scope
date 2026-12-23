@@ -6,8 +6,7 @@ const (
 	BaseURL = "https://api.fireworks.ai/inference/v1"
 )
 
-// Current serverless model ids. See https://fireworks.ai/models for the live
-// catalog — Fireworks prefixes model ids with "accounts/fireworks/models/".
+// See https://fireworks.ai/models for all models.
 const (
 	ModelKimiK3 = "accounts/fireworks/models/kimi-k3"
 	ModelGLM53  = "accounts/fireworks/models/glm-5p3"

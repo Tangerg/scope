@@ -23,8 +23,8 @@ import (
 
 const (
 	defaultAPIBaseURL = "https://api.anthropic.com/"
-	// WithoutEnvironmentDefaults also omits the SDK's HTTP default, so the
-	// binding restores its header deadline.
+	// WithoutEnvironmentDefaults also leaves out the SDK's HTTP client, which
+	// has this timeout.
 	defaultResponseHeaderTimeout = 10 * time.Minute
 )
 
@@ -149,8 +149,6 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 	}
 }
 
-// modelPageIDs admits one model list page: a data array, a boolean has_more,
-// and a non-empty string ID for every model.
 func modelPageIDs(page *pagination.Page[anthropicsdk.ModelInfo]) ([]string, error) {
 	if page == nil || !page.JSON.Data.Valid() {
 		return nil, errors.New("anthropic: model list response must contain a data array")
@@ -168,8 +166,7 @@ func modelPageIDs(page *pagination.Page[anthropicsdk.ModelInfo]) ([]string, erro
 	return ids, nil
 }
 
-// The SDK decodes a mistyped member into its zero value, so the raw member
-// decides whether the response actually carried the declared JSON type.
+// The SDK decodes a number or a boolean into a string without an error.
 func jsonString(field respjson.Field) bool {
 	return field.Valid() && jsontext.Value(field.Raw()).Kind() == jsontext.KindString
 }
@@ -182,8 +179,7 @@ func jsonBoolean(field respjson.Field) bool {
 	return kind == jsontext.KindTrue || kind == jsontext.KindFalse
 }
 
-// The SDK discards read errors on HTTP failures. Admit the bounded error
-// envelope here and keep the response so retries still follow its status.
+// The SDK discards an error in reading the body of a failed request.
 func messageResponse(limit option.Middleware) option.RequestOption {
 	return option.WithMiddleware(func(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 		response, err := limit(request, next)

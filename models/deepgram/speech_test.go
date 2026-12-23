@@ -11,7 +11,6 @@ import (
 )
 
 func TestSpeechModel_Call_Mock(t *testing.T) {
-	// Deepgram /speak returns raw audio bytes.
 	srv := modeltest.MuxServer(modeltest.Route{Method: "POST", Contains: "/speak", Handle: func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		if query.Get("encoding") != "linear16" || query.Get("container") != "wav" || query.Get("speed") != "1.2" {

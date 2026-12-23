@@ -22,7 +22,7 @@ type DecisionModelConfig struct {
 	BaseURL        string
 	HTTPClient     *http.Client
 	DefaultOptions decision.Options
-	// Timeout configures the SDK's single attempt. Zero uses the SDK default.
+	// Zero selects the default of the SDK.
 	Timeout time.Duration
 }
 
@@ -60,7 +60,7 @@ func NewDecisionModel(ctx context.Context, config DecisionModelConfig) (*Decisio
 		return nil, fmt.Errorf("%w: %w", decision.ErrInvalidOptions, err)
 	}
 	client.Transport = boundedTransport{next: client.Transport}
-	// An explicit SDK default keeps ambient environment settings out of the binding.
+	// The SDK reads an empty option from the environment.
 	native, err := sdk.NewClient(&sdk.ClientOptions{
 		APIKey: config.APIKey, BaseURL: baseURL, DefaultModel: defaults.Model,
 		HTTPClient: client, Timeout: config.Timeout, Retry: &sdk.RetryPolicy{},
@@ -83,8 +83,8 @@ func (d *DecisionModel) Call(ctx context.Context, request decision.Request) (*de
 	if contextErr := ctx.Err(); contextErr != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: contextErr}
 	}
-	// SDK validation runs during encoding. The synchronous transport owns
-	// the evidence that an attempt began, regardless of the error returned.
+	// The SDK validates a request while it encodes it, so its error does not
+	// show whether the request was sent.
 	var dispatched bool
 	ctx = context.WithValue(ctx, dispatchKey{}, &dispatched)
 	nativeResponse, err := d.client.SystemOne(ctx, systemOneRequest(request), nil)
@@ -126,8 +126,7 @@ func sdkCallError(err error) error {
 	return &sdkFailure{summary: decision.ErrInvalidResponse, cause: err}
 }
 
-// The SDK may include the provider's body in errors. Keep that diagnostic
-// inspectable without including it in the default failure message.
+// The SDK puts the start of a response body into its error text.
 type sdkFailure struct {
 	summary error
 	cause   error

@@ -17,13 +17,11 @@ const (
 	safetyIdentifierField = "safety_identifier"
 )
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider.
 const RequestExtensionKey = Provider + "/request"
 
 const partialMessageField = "partial"
 
-// ThinkingType controls thinking for Kimi K2.x models.
+// ThinkingType turns the thinking of a Kimi K2 model on or off.
 type ThinkingType string
 
 const (
@@ -31,15 +29,11 @@ const (
 	ThinkingDisabled ThinkingType = "disabled"
 )
 
-// ThinkingKeep controls preserved thinking for Kimi K2.x models.
+// ThinkingKeep selects how much earlier thinking a Kimi K2 model still sees.
 type ThinkingKeep string
 
-// ThinkingKeepAll is the only preserved-thinking mode Kimi K2.x accepts. It is
-// a named constant so a caller states the intent rather than the vendor's
-// spelling.
 const ThinkingKeepAll ThinkingKeep = "all"
 
-// Thinking configures Kimi K2.x reasoning.
 type Thinking struct {
 	Type ThinkingType `json:"type"`
 	Keep ThinkingKeep `json:"keep,omitempty"`
@@ -62,8 +56,8 @@ func (t Thinking) Validate() error {
 	return nil
 }
 
-// ChatRequestOptions contains Kimi Chat Completions fields without a
-// provider-neutral Core equivalent.
+// ChatRequestOptions holds the request fields of Kimi that Core does not have.
+// It goes under [RequestExtensionKey].
 type ChatRequestOptions struct {
 	Thinking         *Thinking `json:"thinking,omitzero"`
 	PromptCacheKey   string    `json:"prompt_cache_key,omitempty"`
@@ -71,8 +65,8 @@ type ChatRequestOptions struct {
 	Partial          *bool     `json:"partial,omitzero"`
 }
 
-// ValidateFor admits these options for request, whose final assistant message
-// a partial prefix belongs to.
+// ValidateFor also checks request: its model limits the reasoning options, and
+// Partial requires a last message of the assistant with text only.
 func (c ChatRequestOptions) ValidateFor(request *corechat.Request) error {
 	options := request.Options
 	if c.Partial != nil {
@@ -96,7 +90,6 @@ func (c ChatRequestOptions) ValidateFor(request *corechat.Request) error {
 	return c.validateModel(options)
 }
 
-// validateModel admits the reasoning controls each Kimi model family accepts.
 func (c ChatRequestOptions) validateModel(options corechat.Options) error {
 	model := options.Model
 	switch model {
@@ -108,8 +101,7 @@ func (c ChatRequestOptions) validateModel(options corechat.Options) error {
 		if options.ReasoningEffort != "" {
 			return fmt.Errorf("model %q does not accept reasoning_effort", model)
 		}
-		// These models always preserve thinking, so an omitted keep already
-		// means "all".
+		// These models keep all thinking, with or without thinking.keep.
 		if c.Thinking != nil && c.Thinking.Type != ThinkingEnabled {
 			return fmt.Errorf("model %q only accepts thinking type %q", model, ThinkingEnabled)
 		}

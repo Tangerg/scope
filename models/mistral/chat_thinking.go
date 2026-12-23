@@ -151,8 +151,6 @@ func parseThinkingContent(raw json.RawMessage) (thinkingContentState, string, er
 	return state, text, nil
 }
 
-// Core owns text. The replay frame contains only a child's native state and,
-// on the last child, the envelope delta that advances its block boundary.
 type thinkingPartState struct {
 	Block    uint64                `json:"block"`
 	Content  *thinkingContentState `json:"content,omitzero"`

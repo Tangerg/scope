@@ -13,8 +13,6 @@ import (
 )
 
 func TestSpeechModel_Call_Mock(t *testing.T) {
-	// Gemini TTS routes audio through GenerateContent with inline
-	// data — Part.inlineData.{mimeType, data} carries the PCM bytes.
 	audioB64 := base64.StdEncoding.EncodeToString([]byte("FAKE-PCM"))
 	body := `{
   "candidates": [{

@@ -27,8 +27,6 @@ const (
 )
 
 const (
-	// EmbeddingRequestExtensionKey stores [EmbeddingRequestOptions] in Core
-	// embedding options.
 	EmbeddingRequestExtensionKey       = Provider + "/embedding_request"
 	maximumCohereBatchTexts            = 96
 	embeddingDimension256        int64 = 256
@@ -46,16 +44,17 @@ const (
 	cohereInputClustering              = "clustering"
 )
 
-// EmbeddingRequestOptions carries official family-specific InvokeModel fields
-// with no provider-neutral Core equivalent. Unsupported fields are rejected for
-// the selected model family rather than silently ignored.
+// EmbeddingRequestOptions holds the request fields of an embedding that Core
+// does not have. It goes under [EmbeddingRequestExtensionKey]. A field that the
+// model does not have is an error.
 type EmbeddingRequestOptions struct {
-	// InputType is required by Cohere Embed and distinguishes retrieval queries,
-	// retrieval documents, classification inputs, and clustering inputs.
+	// InputType tells a Cohere model what the texts are for, and is required
+	// for it.
 	InputType string `json:"input_type,omitempty"`
-	// Truncate controls Cohere's over-length behavior.
+	// Truncate selects the end of a text that a Cohere model cuts when it is
+	// too long.
 	Truncate string `json:"truncate,omitempty"`
-	// Normalize controls Amazon Titan Text Embeddings V2 output normalization.
+	// Normalize is a field of Titan Text Embeddings V2.
 	Normalize *bool `json:"normalize,omitzero"`
 }
 
@@ -95,9 +94,8 @@ func admitEmbeddingOptions(options embedding.Options) (embeddingFamily, *Embeddi
 
 var _ embedding.Model = (*EmbeddingModel)(nil)
 
-// EmbeddingModel implements the native InvokeModel wire contracts for Amazon
-// Titan Text Embeddings V1/V2 and Cohere Embed V3/V4. Titan accepts one input
-// per invocation; Cohere accepts up to 96 texts in one batch.
+// EmbeddingModel sends one request per text to a Titan model, and one for all
+// texts to a Cohere model.
 type EmbeddingModel struct {
 	api            *api
 	defaultOptions embedding.Options
@@ -243,8 +241,6 @@ type titanEmbeddingResponse struct {
 	InputTextTokenCount *int64                          `json:"inputTextTokenCount"`
 }
 
-// validateOptions admits the dimensions and native controls the family's
-// wire contract accepts.
 func (e embeddingFamily) validateOptions(dimensions *int64, native *EmbeddingRequestOptions) error {
 	if e == embeddingFamilyTitanV1 || e == embeddingFamilyTitanV2 {
 		return e.validateTitanOptions(dimensions, native)
@@ -290,9 +286,6 @@ func (e embeddingFamily) validateTitanOptions(dimensions *int64, native *Embeddi
 	return nil
 }
 
-// encodeTitanRequests encodes the complete batch before its first text is sent,
-// because Titan takes one text per request. Titan V1 admits neither dimensions
-// nor normalize, so both stay absent from its requests.
 func encodeTitanRequests(texts []string, dimensions *int64, native *EmbeddingRequestOptions) ([][]byte, error) {
 	bodies := make([][]byte, len(texts))
 	for index, text := range texts {
@@ -366,8 +359,6 @@ func (e embeddingFamily) encodeCohereRequest(texts []string, dimensions *int64, 
 	if len(texts) > maximumCohereBatchTexts {
 		return nil, fmt.Errorf("bedrock: Cohere Embed accepts at most %d texts per request; got %d", maximumCohereBatchTexts, len(texts))
 	}
-	// Cohere requires input_type, but a request may supply it, so only the
-	// effective request has to carry one.
 	if native.InputType == "" {
 		return nil, fmt.Errorf("bedrock: embedding extension %q input_type is required for Cohere Embed", EmbeddingRequestExtensionKey)
 	}

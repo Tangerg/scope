@@ -15,8 +15,6 @@ import (
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
-// Namespacing preserves provider-specific data without promoting it into the
-// shared Core protocol or colliding with another provider.
 const (
 	OpenAIRequestExtensionKey        = Provider + openai.CompatibleRequestExtensionSuffix
 	OpenAIStreamChunkExtensionKey    = Provider + openai.CompatibleStreamExtensionSuffix

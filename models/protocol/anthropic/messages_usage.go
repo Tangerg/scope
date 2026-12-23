@@ -9,9 +9,8 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// Anthropic reports disjoint input counts and may update just one counter in
-// a later event. Keep the observed native evidence; derive Core's inclusive
-// total only when the input and output counts are both known.
+// Anthropic's input_tokens leaves out cached tokens, and a later event can
+// carry a single counter.
 type messagesUsage struct {
 	Input   *int64 `json:"input_tokens"`
 	Output  *int64 `json:"output_tokens"`

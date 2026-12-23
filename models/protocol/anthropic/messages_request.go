@@ -44,8 +44,8 @@ const (
 )
 
 const (
-	// RequestExtensionKey stores provider-owned top-level Messages API fields in
-	// a Core request for fields without a provider-neutral equivalent.
+	// RequestExtensionKey holds top-level request fields that Core does not
+	// have.
 	RequestExtensionKey          = Provider + "/request"
 	protocolReasoningKindKey     = "anthropic/reasoning_kind"
 	protocolReasoningProviderKey = "anthropic/reasoning_provider"
@@ -116,8 +116,6 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialec
 	return &protocolRequest{params: &params, documents: mapper.documents, discovery: discovery}, nil
 }
 
-// extensionFields decodes the provider's native fields and lets the dialect
-// prepare the request; the dialect may not add a field Core owns either.
 func extensionFields(req *corechat.Request, dialect Dialect) (map[string]any, error) {
 	fields, err := dialect.nativeFields(req.Options.Extensions)
 	if err != nil || dialect.PrepareRequest == nil {
@@ -141,7 +139,6 @@ func rejectCoreOwnedFields(fields map[string]any, extensionKey string) error {
 	return nil
 }
 
-// withSampling adds the sampling options the dialect admitted.
 func withSampling(fields map[string]any, options corechat.Options) map[string]any {
 	for _, sampling := range []struct {
 		name  string
@@ -258,9 +255,6 @@ func mapProtocolOutputFormat(format *corechat.OutputFormat, dialect Dialect, par
 	return nil
 }
 
-// Document positions belong to the transmitted message sequence, including
-// tool results; recording them during projection prevents a second traversal
-// from assigning citations to different sources.
 type protocolMessageMapper struct {
 	provider  string
 	documents protocolDocumentSources
@@ -429,8 +423,6 @@ func (p *protocolMessageMapper) bindDocument(value *media.Media) {
 	case value.ID != "":
 		source = corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: value.ID}
 	default:
-		// Anonymous inline documents have no external locator. Their bytes, not
-		// a title or response ID, define a stable content-addressed reference.
 		digest := sha256.Sum256(value.Source.Bytes)
 		source = corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: fmt.Sprintf("%s%x", inlineDocumentDigestPrefix, digest)}
 	}
@@ -528,8 +520,6 @@ func mapProtocolTools(definitions []toolcontract.Definition) ([]anthropicsdk.Too
 	return tools, nil
 }
 
-// The SDK's encoder treats json.Number as a string. Encoded members keep each
-// provider-owned JSON value intact across that encoder's open-field boundary.
 func nativeJSONFields(fields map[string]any) (map[string]any, error) {
 	encoded, err := metadata.FromValues(fields)
 	if err != nil {

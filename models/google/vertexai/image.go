@@ -34,8 +34,8 @@ const (
 	mediaTypeJPEG    = "image/jpeg"
 )
 
-// ImagePersonGeneration uses GenerateContent's vocabulary. Imagen's similarly
-// named SDK enum uses a different spelling for blocking people.
+// The Imagen enum genai.PersonGeneration of the SDK has another spelling of
+// ALLOW_NONE.
 type ImagePersonGeneration string
 
 const (
@@ -54,9 +54,9 @@ func (i ImagePersonGeneration) validate() error {
 	}
 }
 
-// ImageGenerationOptions carries Vertex-specific GenerateContent controls and
-// optional source images for editing. Store it under
-// [ImageRequestExtensionKey].
+// ImageGenerationOptions holds the request fields of image generation that Core
+// does not have. It goes under [ImageRequestExtensionKey]. InputImages are the
+// images to edit.
 type ImageGenerationOptions struct {
 	InputImages              []*media.Media        `json:"input_images,omitempty"`
 	AspectRatio              string                `json:"aspect_ratio,omitempty"`
@@ -80,9 +80,9 @@ func (i ImageGenerationOptions) validate() error {
 
 var _ image.Model = (*ImageModel)(nil)
 
-// ImageModel implements Gemini native image generation on Vertex AI through
-// GenerateContent. It intentionally does not expose Imagen's Predict endpoint:
-// Google deprecated the Imagen GA endpoints in favor of Gemini image models.
+// ImageModel generates images with the Gemini models that do so in
+// GenerateContent, not with Imagen. A width, a height, or a negative prompt is
+// an error.
 type ImageModel struct {
 	client         *protocol.GenerationClient
 	defaultOptions image.Options
@@ -187,7 +187,6 @@ func vertexImagePart(value *media.Media) (*genai.Part, error) {
 	}
 }
 
-// declaresImage selects image parts; GenerateContent may interleave others.
 func declaresImage(declaration string) bool {
 	mediaType, err := media.ParseType(declaration)
 	return err == nil && mediaType.TopLevel() == media.TopLevelImage

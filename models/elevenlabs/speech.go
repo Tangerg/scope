@@ -22,7 +22,6 @@ const (
 	maximumStreamingLatencyOptimization = 4
 )
 
-// speechResponseMetadata holds the reported facts Core does not model.
 type speechResponseMetadata struct {
 	CharacterCost string `json:"character_cost,omitempty"`
 	RequestID     string `json:"request_id,omitempty"`
@@ -62,13 +61,6 @@ func (s SpeechModelConfig) Validate() error {
 var _ speech.Model = (*SpeechModel)(nil)
 var _ speech.Streamer = (*SpeechModel)(nil)
 
-// SpeechModel wraps ElevenLabs' /text-to-speech endpoint.
-//
-// ElevenLabs is voice-first: every call needs a voice id (the cloned /
-// professional voice that says the text), so [speech.Options].Voice is
-// required. [speech.Options].Model maps to ElevenLabs' model_id (e.g.
-// "eleven_v3", "eleven_multilingual_v2") which selects the synthesis
-// engine.
 type SpeechModel struct {
 	api              *api
 	defaultOptions   speech.Options
@@ -97,8 +89,6 @@ func (s *SpeechModel) buildAPIRequest(req *speech.Request) (*ttsRequest, error) 
 	if err != nil {
 		return nil, err
 	}
-	// Every call needs a voice, but a request may supply it, so only the
-	// effective request has to carry one.
 	if req.Options.Voice == "" {
 		return nil, errors.New("elevenlabs: Voice (voice id) is required - set Options.Voice")
 	}
@@ -111,8 +101,7 @@ func (s *SpeechModel) buildAPIRequest(req *speech.Request) (*ttsRequest, error) 
 }
 
 func mapSpeechOptions(options speech.Options) (*ttsRequest, error) {
-	// The service clamps out-of-range speeds, so local rejection prevents a
-	// successful response from concealing a changed request.
+	// ElevenLabs clamps a speed outside its range without an error.
 	if options.Speed != 0 && (options.Speed < minimumSpeechSpeed || options.Speed > maximumSpeechSpeed) {
 		return nil, fmt.Errorf("elevenlabs: speech speed must be between %g and %g, got %g", minimumSpeechSpeed, maximumSpeechSpeed, options.Speed)
 	}

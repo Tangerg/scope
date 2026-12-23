@@ -7,8 +7,6 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// A single native response may repeat its identity on content or usage events;
-// an omitted field adds no evidence. A mismatched tail cannot close another call.
 type streamIdentity struct {
 	id      string
 	model   string

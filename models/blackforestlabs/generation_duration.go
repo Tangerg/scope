@@ -9,8 +9,7 @@ import (
 	"math"
 )
 
-// The native numeric token preserves precision without inventing an undocumented
-// unit. json.Number alone also accepts quoted numbers, which this wire field does not.
+// BFL does not document the unit of this number.
 type generationDuration struct {
 	number json.Number
 }

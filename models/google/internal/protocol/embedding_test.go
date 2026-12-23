@@ -9,7 +9,6 @@ import (
 	"github.com/Tangerg/scope/models/google/internal/protocol"
 )
 
-// genai embed response: { embeddings: [{ values: [...] }, ...] }
 const googleEmbedJSON = `{
   "embeddings": [
     {"values": [0.1, 0.2, 0.3]},

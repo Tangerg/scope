@@ -79,10 +79,6 @@ const (
 	finishReasonError       finishReason = "error"
 )
 
-// normalized names error explicitly, though it lands on Other like an
-// unrecognized value: it is a value Mistral's client declares, not one this
-// adapter has failed to classify. The native finish reason keeps both
-// distinguishable.
 func (f finishReason) normalized() corechat.FinishReason {
 	switch f {
 	case "":
@@ -207,8 +203,7 @@ type chatToolCall struct {
 }
 
 func (c chatToolCall) validate() error {
-	// Omission carries Mistral's function default; an unknown kind cannot be
-	// promoted into an executable Core tool call merely because it has a name.
+	// Mistral can omit the type of a function call.
 	if c.Type != "" && c.Type != toolTypeFunction {
 		return fmt.Errorf("%w: tool call %d has unsupported type %q", corechat.ErrInvalidResponse, c.Index, c.Type)
 	}

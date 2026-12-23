@@ -17,8 +17,8 @@ const (
 	inlineDataMember = "data"
 )
 
-// PreserveNativeResponse states the native document [GenerationClient] decoded
-// under key: the facts Core does not model, each of them once.
+// PreserveNativeResponse stores under key the JSON that [GenerationClient]
+// decoded response from.
 func PreserveNativeResponse(extra *metadata.Map, key string, response *genai.GenerateContentResponse) error {
 	if response.SDKHTTPResponse == nil {
 		return errors.New("google: response has no native document")
@@ -29,9 +29,8 @@ func PreserveNativeResponse(extra *metadata.Map, key string, response *genai.Gen
 	return nil
 }
 
-// WithoutInlineData copies a native document without the payloads its holders,
-// the members carrying inline media, enclose. Core outputs already carry those
-// bytes, so what remains is every native fact Core does not model.
+// WithoutInlineData returns document without the data member of the objects
+// that the members named in holders contain.
 func WithoutInlineData(document []byte, holders ...string) (jsontext.Value, error) {
 	if !slices.ContainsFunc(holders, func(holder string) bool {
 		return bytes.Contains(document, []byte(`"`+holder+`"`))

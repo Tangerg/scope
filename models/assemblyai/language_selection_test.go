@@ -18,13 +18,9 @@ import (
 
 func TestTranscriptionLanguageSelectionBeforeUpload(t *testing.T) {
 	for _, test := range []struct {
-		name, language, native string
-		codes                  []string
-		detection              *bool
-		// invalid selections are rejected before any request. One that
-		// conflicts alone is rejected by the constructor when it is a
-		// default; one that conflicts only with the Core language reaches
-		// the call.
+		name, language, native  string
+		codes                   []string
+		detection               *bool
 		invalid, conflictsAlone bool
 	}{
 		{name: "default", native: `{}`},

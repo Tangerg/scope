@@ -10,9 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-// Gemini returns no candidates only when the prompt itself was refused, and it
-// puts the reason in promptFeedback. Counting candidates first would report a
-// documented refusal as a response-shape complaint.
 func TestMapResponseReportsBlockedPrompt(t *testing.T) {
 	t.Parallel()
 
@@ -49,8 +46,6 @@ func TestMapResponseReportsBlockedPrompt(t *testing.T) {
 	}
 }
 
-// An unset or unspecified block reason is not a refusal, so the candidate list
-// still decides the outcome.
 func TestMapResponseIgnoresUnspecifiedBlockReason(t *testing.T) {
 	t.Parallel()
 

@@ -9,6 +9,8 @@ import (
 	"github.com/Tangerg/scope/models/google/internal/protocol"
 )
 
+// StreamingSpeechModel synthesizes speech with the models of Gemini 3.1. The
+// audio limit of [SpeechModelConfig] applies to Call, not to Stream.
 type StreamingSpeechModel struct {
 	protocol *protocol.StreamingSpeechModel
 }

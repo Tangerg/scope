@@ -50,8 +50,7 @@ func systemOneRequest(request decision.Request) *sdk.SystemOneRequest {
 	return &sdk.SystemOneRequest{State: request.Input(), Questions: questions, Model: request.Options.Model}
 }
 
-// The SDK's usage fields default to zero and its probability maps admit null
-// values as zero. Read those facts with presence and duplicate-key checks.
+// The SDK reads a missing usage count, and a null probability, as zero.
 type responseFacts struct {
 	Model string `json:"model"`
 	Usage *struct {

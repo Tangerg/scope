@@ -24,11 +24,8 @@ const (
 
 const chatFieldTopK = "top_k"
 
-// RequestFields contains provider-owned top-level JSON fields that are not
-// represented by Core. Fields owned by Core are rejected instead of allowing
-// an extension to silently override the neutral request.
-// Numbers decoded from extensions remain json.Number until a typed/native
-// projection chooses their representation.
+// RequestFields holds top-level request fields that Core does not have. A field
+// that Core owns is an error. Numbers decode as json.Number.
 type RequestFields map[string]any
 
 func validateChatExtraField(name string) error {

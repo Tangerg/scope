@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	// BFL polls and delivers on regional hosts under its own domain, and also
-	// delivers from its storage account.
+	// BFL polls and delivers on hosts under its domain, and also delivers from
+	// this storage account.
 	providerDomain        = "bfl.ai"
 	defaultOutputOrigin   = "https://bfldeliveryprod.blob.core.windows.net"
 	defaultMaxOutputBytes = 32 << 20
@@ -41,8 +41,6 @@ func (a apiConfig) validate() error {
 	return err
 }
 
-// outputs authorizes finished files. The API origin is not part of it: API
-// authority does not grant delivery authority.
 func (a apiConfig) outputs() (httpguard.Namespace, error) {
 	origins, err := httpguard.ParseOrigins(slices.Concat(a.OutputOrigins, []string{defaultOutputOrigin}))
 	if err != nil {
@@ -54,10 +52,9 @@ func (a apiConfig) outputs() (httpguard.Namespace, error) {
 type api struct {
 	http     *resty.Client
 	download *resty.Client
-	// polling holds the origins that may receive the API key.
-	polling httpguard.Namespace
-	client  http.Client
-	apiKey  string
+	polling  httpguard.Namespace
+	client   http.Client
+	apiKey   string
 }
 
 func newAPI(ctx context.Context, config apiConfig) (*api, error) {
@@ -92,8 +89,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return adapter, nil
 }
 
-// BFL returns a regional polling_url. That URL authorizes its own request
-// origin; redirects must not expand the credential's destination further.
+// BFL answers with a polling URL on a regional host.
 func (a *api) credentialedClient(ctx context.Context, endpoint string) (*resty.Client, error) {
 	client, err := restapi.New(ctx, httpguard.Config{HTTPClient: &a.client, BaseURL: endpoint})
 	if err != nil {
@@ -102,10 +98,6 @@ func (a *api) credentialedClient(ctx context.Context, endpoint string) (*resty.C
 	return client.SetHeader(headerAPIKey, a.apiKey), nil
 }
 
-// GenerateRequest is the union of fields the various Flux endpoints
-// accept. Each Flux model (flux-pro-1.1, flux-pro-1.1-ultra,
-// flux-kontext-pro, ...) has its own endpoint path; all fields are
-// admitted by the adapter and then validated by the selected model endpoint.
 type generateRequest struct {
 	Prompt       string `json:"prompt"`
 	Width        *int64 `json:"width,omitzero"`
@@ -136,8 +128,6 @@ type generateOptions struct {
 	WebhookSecret    string   `json:"webhook_secret,omitempty"`
 }
 
-// AsyncResponse is the body of any POST /v1/<model> call — it returns a
-// task id which the caller polls via GetResult.
 type asyncResponse struct {
 	ID         string `json:"id"`
 	PollingURL string `json:"polling_url"`
@@ -150,9 +140,6 @@ type generationBilling struct {
 	OutputMP *float64 `json:"output_mp,omitzero"`
 }
 
-// pollStatus enumerates the statuses BFL's get_result reference declares.
-// Pending, Reasoning, and Generating are the three still-running states; every
-// other value ends the job.
 type pollStatus string
 
 const (
@@ -167,13 +154,11 @@ const (
 	pollStatusContentModerated pollStatus = "Content Moderated"
 	pollStatusTaskNotFound     pollStatus = "Task not found"
 
-	// pollStatusFailed is absent from the get_result enum but is one of the
-	// two values BFL's own quick-start polling loop breaks out of, so it is
-	// treated as the end state that example says it is.
+	// BFL's reference does not list this status, but the polling loop in its
+	// quick start stops on it.
 	pollStatusFailed pollStatus = "Failed"
 )
 
-// PollResult is the body of GET /v1/get_result?id=...
 type pollResult struct {
 	ID       string                     `json:"id"`
 	Status   pollStatus                 `json:"status"`
@@ -188,7 +173,6 @@ type pollResult struct {
 	} `json:"result"`
 }
 
-// generate posts to /<model> (e.g. "flux-pro-1.1", "flux-kontext-pro").
 func (a *api) generate(ctx context.Context, model string, req generateRequest) (*asyncResponse, error) {
 	out, _, err := restapi.Exchange[asyncResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/"+httpguard.PathSegment(model), image.ErrInvalidResponse)
 	if err != nil {
@@ -197,8 +181,6 @@ func (a *api) generate(ctx context.Context, model string, req generateRequest) (
 	return out, nil
 }
 
-// getResult fetches the current task state through the exact polling URL
-// returned by the generation endpoint.
 func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, error) {
 	endpoint, err := httpguard.ParseEndpoint(pollingURL)
 	if err != nil {
@@ -207,7 +189,6 @@ func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, er
 	if !a.polling.Contains(endpoint.Origin()) {
 		return nil, fmt.Errorf("blackforestlabs: polling URL: %w: %s", httpguard.ErrOriginNotAllowed, endpoint.Origin())
 	}
-	// The polling URL names a resource; only its origin binds the client.
 	client, err := a.credentialedClient(ctx, endpoint.Origin().String())
 	if err != nil {
 		return nil, err
@@ -219,8 +200,6 @@ func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, er
 	return out, nil
 }
 
-// downloadOutput retrieves a short-lived BFL delivery URL. The delivery client
-// authorizes the URL and never forwards a credential to it.
 func (a *api) downloadOutput(ctx context.Context, outputURL string) ([]byte, string, error) {
 	body, header, err := restapi.Read(a.download.R().SetContext(ctx), http.MethodGet, outputURL, defaultMaxOutputBytes)
 	if err != nil {

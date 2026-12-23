@@ -50,16 +50,8 @@ func (t TranscriptionModelConfig) validateDefaults() error {
 
 var _ transcription.Model = (*TranscriptionModel)(nil)
 
-// TranscriptionModel wraps Deepgram's /v1/listen synchronous
-// transcription endpoint. Supported models include "nova-3" (latest),
-// "nova-2", "enhanced", "base". Diarization, smart_format, punctuation
-// and provider query options use official JSON keys under
-// TranscriptionRequestExtensionKey. Core owns model and language.
-//
-// The returned [transcription.Output] holds the merged transcript of
-// channel 0 / alternative 0; per-word + per-utterance breakdown is
-// stashed on the output metadata so callers needing diarization or
-// timestamps can dig in.
+// TranscriptionModel returns the first transcript of the first channel. The
+// metadata of the response holds the rest, such as words and speakers.
 type TranscriptionModel struct {
 	api              *api
 	defaultOptions   transcription.Options
@@ -103,7 +95,6 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	return newTranscriptionResponse(apiResp, req.Options.Model)
 }
 
-// transcriptionOptions are the listen parameters Core has no option for.
 type transcriptionOptions struct {
 	Tier           string     `json:"tier,omitempty"`
 	Version        string     `json:"version,omitempty"`
@@ -154,8 +145,6 @@ func mapTranscriptionOptions(options transcription.Options) (url.Values, error) 
 	}, native.Extra)
 }
 
-// newTranscriptionResponse projects the first alternative of the first
-// channel; everything else Deepgram reported stays in the native response.
 func newTranscriptionResponse(apiResp *listenResponse, model string) (*transcription.Response, error) {
 	if len(apiResp.Results.Channels) == 0 || len(apiResp.Results.Channels[0].Alternatives) == 0 {
 		return nil, fmt.Errorf("%w: deepgram: response has no transcript alternatives", transcription.ErrInvalidResponse)

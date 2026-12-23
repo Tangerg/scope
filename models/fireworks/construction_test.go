@@ -12,8 +12,6 @@ func TestProviderIdentifierIsPresent(t *testing.T) {
 	}
 }
 
-// Validate is the same admission NewChatCompletions applies, so a config it
-// accepts cannot fail construction on an endpoint it never checked.
 func TestValidateAdmitsOnlyWhatConstructionAccepts(t *testing.T) {
 	config := fireworks.ChatCompletionsConfig{APIKey: "key", BaseURL: "ftp://api.fireworks.example/v1"}
 	if err := config.Validate(); err == nil {

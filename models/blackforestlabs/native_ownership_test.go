@@ -42,7 +42,6 @@ func TestImageRejectsUnsupportedNativeFieldsBeforeIO(t *testing.T) {
 					request.Options.Extensions = extensions
 				}
 				model, err := blackforestlabs.NewImageModel(t.Context(), blackforestlabs.ImageModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: options})
-				// A default refused at construction never reaches a call.
 				if !defaults {
 					if err != nil {
 						t.Fatal(err)

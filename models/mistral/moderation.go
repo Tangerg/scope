@@ -33,10 +33,7 @@ func (m ModerationModelConfig) Validate() error {
 
 var _ moderation.Model = (*ModerationModel)(nil)
 
-// ModerationModel wraps Mistral's /moderations endpoint. Mistral
-// reports a custom category set (sexual / hate_and_discrimination /
-// violence_and_threats / dangerous_and_criminal_content / selfharm /
-// health / financial / law / pii). Category names are preserved exactly.
+// ModerationModel reports the categories of Mistral under their own names.
 type ModerationModel struct {
 	api            *api
 	defaultOptions moderation.Options

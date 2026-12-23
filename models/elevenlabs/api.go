@@ -35,7 +35,6 @@ const (
 	timestampGranularityCharacter timestampGranularity = "character"
 )
 
-// valid admits the documented granularities; empty leaves the service default.
 func (t timestampGranularity) valid() bool {
 	switch t {
 	case "", timestampGranularityNone, timestampGranularityWord, timestampGranularityCharacter:
@@ -52,7 +51,6 @@ const (
 	transcriptionFileFormatPCM16LE16KHz transcriptionFileFormat = "pcm_s16le_16"
 )
 
-// valid admits the documented formats; empty leaves the service default.
 func (t transcriptionFileFormat) valid() bool {
 	return t == "" || t == transcriptionFileFormatOther || t == transcriptionFileFormatPCM16LE16KHz
 }
@@ -90,8 +88,6 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return &api{http: client}, nil
 }
 
-// ttsRequest is one text-to-speech call; Voice and OutputFormat travel in the
-// URL with the query options.
 type ttsRequest struct {
 	Voice        string
 	OutputFormat string
@@ -99,8 +95,6 @@ type ttsRequest struct {
 	Body         ttsBody
 }
 
-// speechOptions is the native extension. It spans the body and the query
-// because the caller has no reason to know which one carries an option.
 type speechOptions struct {
 	ttsBodyOptions
 	ttsQueryOptions
@@ -112,10 +106,8 @@ type ttsQueryOptions struct {
 }
 
 type ttsBody struct {
-	Text    string `json:"text"`
-	ModelID string `json:"model_id,omitempty"`
-	// VoiceSettings replaces the embedded member of the same name, joining the
-	// Core speed with the native half of that object.
+	Text          string        `json:"text"`
+	ModelID       string        `json:"model_id,omitempty"`
 	VoiceSettings voiceSettings `json:"voice_settings,omitempty"`
 	ttsBodyOptions
 }
@@ -180,7 +172,6 @@ type transcriptionRequest struct {
 	transcriptionOptions
 }
 
-// Asynchronous and multi-result options cannot honor Core's transcription contract.
 type transcriptionOptions struct {
 	Diarize               *bool                   `json:"diarize,omitzero"`
 	NumSpeakers           *int                    `json:"num_speakers,omitzero"`
@@ -259,7 +250,6 @@ func (t *transcriptionRequest) validateRanges() error {
 	return nil
 }
 
-// outsideRange reports a set option outside its documented inclusive bounds.
 func outsideRange[N int | float64](value *N, minimum, maximum N) bool {
 	return value != nil && (*value < minimum || *value > maximum)
 }

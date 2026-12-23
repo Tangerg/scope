@@ -55,10 +55,8 @@ type uploadResponse struct {
 }
 
 type transcriptionRequest struct {
-	AudioURL string `json:"audio_url"`
-	Model    string `json:"model,omitempty"`
-	// LanguageConfig replaces the embedded member of the same name, joining the
-	// Core language with the native half of that object.
+	AudioURL       string         `json:"audio_url"`
+	Model          string         `json:"model,omitempty"`
 	LanguageConfig languageConfig `json:"language_config,omitempty"`
 	transcriptionOptions
 }
@@ -119,8 +117,6 @@ type transcriptionCreateResponse struct {
 	ResultURL string `json:"result_url"`
 }
 
-// transcriptionStatus enumerates the four values Gladia documents for a
-// pre-recorded job. Only queued and processing are still moving.
 type transcriptionStatus string
 
 const (
@@ -130,7 +126,6 @@ const (
 	transcriptionStatusError      transcriptionStatus = "error"
 )
 
-// TranscriptionResult is the body of GET /pre-recorded/{id}.
 type transcriptionResult struct {
 	ID     string              `json:"id"`
 	Status transcriptionStatus `json:"status"`

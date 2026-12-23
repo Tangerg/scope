@@ -151,8 +151,7 @@ func TestBindingPreservesHTTPClientRedirectPolicy(t *testing.T) {
 	}
 }
 
-// The SDK's own client reads ANTHROPIC_BASE_URL; the binding's Config is its
-// only configuration source.
+// anthropicsdk.NewClient reads ANTHROPIC_BASE_URL.
 func TestEmptyBaseURLSelectsTheDefaultEndpointWhateverTheEnvironment(t *testing.T) {
 	t.Setenv("ANTHROPIC_BASE_URL", "https://environment.example.test/")
 	transport := &bindingTransport{}

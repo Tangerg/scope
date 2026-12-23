@@ -9,8 +9,8 @@ import (
 	"github.com/Tangerg/scope/core/rerank"
 )
 
-// RerankRequestOptions contains Voyage controls that do not alter Core's
-// reranking result semantics.
+// RerankRequestOptions holds the request fields of a rerank that Core does not
+// have. It goes under [RerankRequestExtensionKey].
 type RerankRequestOptions struct {
 	Truncation *bool `json:"truncation,omitzero"`
 }
@@ -57,10 +57,7 @@ func NewRerankModel(ctx context.Context, config RerankModelConfig) (*RerankModel
 	return &RerankModel{api: api, defaultOptions: config.DefaultOptions.Clone()}, nil
 }
 
-// MaxDocumentsPerRerankRequest is the documented ceiling for one rerank call:
-// "the number of documents cannot exceed 1,000". Unlike Cohere's, which is
-// phrased as a recommendation, this one is stated as a limit, so a larger
-// request is refused rather than sent to be rejected.
+// MaxDocumentsPerRerankRequest is Voyage's limit for one request.
 const MaxDocumentsPerRerankRequest = 1000
 
 func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, error) {

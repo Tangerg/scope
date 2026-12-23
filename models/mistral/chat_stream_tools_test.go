@@ -12,10 +12,6 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-// A Core tool-call delta cannot carry arguments without an id and a name, so
-// an index is buffered until Mistral sends both. A buffer still held at the
-// finish reason fails the stream before the terminal chunk is yielded, because
-// after that the caller has already been told the response is complete.
 func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 	t.Parallel()
 
@@ -59,8 +55,6 @@ func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 	}
 }
 
-// An id and a name arriving after the first arguments fragment is ordinary, so
-// the check refuses only what it must.
 func TestStreamAcceptsAToolCallIdentifiedAfterItsArguments(t *testing.T) {
 	t.Parallel()
 
@@ -180,8 +174,6 @@ func newToolStreamRequest() *corechat.Request {
 	}
 }
 
-// newToolStreamModel streams one chunk per tool call and closes with the
-// tool_calls finish reason Mistral ends a tool stream with.
 func newToolStreamModel(t *testing.T, toolCalls []string) corechat.Streamer {
 	t.Helper()
 

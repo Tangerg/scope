@@ -22,13 +22,14 @@ const (
 	agentMaxStepsField                  = "max_steps"
 )
 
-// RequestOptions binds Agent API fields without a neutral Core equivalent.
-// Effort configures Perplexity's agent loop (fast, low, medium, high, xhigh,
-// optionally @latest or @version); Options.ReasoningEffort independently
-// configures the selected model. Tools contains native built-in tool objects;
-// function tools belong to chat.Request.Tools. Store controls retrieval, not
-// whether Perplexity retains conversation data. A non-nil empty Tools slice
-// explicitly disables native built-in tools while retaining Core function tools.
+// RequestOptions holds the request fields of Perplexity that Core does not
+// have. It goes under [RequestExtensionKey].
+//
+// Effort is fast, low, medium, high, or xhigh, and can end in @latest or @ and
+// a version. It configures the agent loop, and Options.ReasoningEffort the
+// model. Tools holds Perplexity's built-in tools; an empty list that is not nil
+// turns them off. Store controls retrieval, not whether Perplexity keeps the
+// data.
 type RequestOptions struct {
 	Effort   string            `json:"effort,omitzero"`
 	MaxSteps *int64            `json:"max_steps,omitzero"`
@@ -67,8 +68,8 @@ func prepareRequest(source *corechat.Request, target *openai.CompatibleResponses
 	if err != nil {
 		return err
 	}
-	// Encrypted reasoning replay is an OpenAI-specific include value, not an
-	// Agent API request requirement. Perplexity returns its native output items.
+	// reasoning.encrypted_content is an include value of OpenAI, not of the
+	// Agent API.
 	target.Include = nil
 	if options.Effort != "" {
 		if err := target.SetExtraField(agentEffortField, options.Effort); err != nil {

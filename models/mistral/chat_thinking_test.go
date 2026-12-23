@@ -24,7 +24,6 @@ func TestChatThinkingReplayUsesCurrentParts(t *testing.T) {
 				} `json:"messages"`
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-				// The first request has string user content; capture only the replay.
 				var body map[string]any
 				if err := jsonv2.UnmarshalRead(request.Body, &body); err != nil {
 					t.Error(err)

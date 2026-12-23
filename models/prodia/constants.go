@@ -1,6 +1,5 @@
 package prodia
 
-// Provider is the stable backend name for host-side attribution.
 const (
 	Provider = "prodia"
 )
@@ -8,11 +7,9 @@ const (
 const (
 	ImageRequestExtensionKey = Provider + "/image_request"
 
-	// DefaultBaseURL is Prodia's v2 inference endpoint.
 	DefaultBaseURL = "https://inference.prodia.com/v2"
 )
 
-// Current official text-to-image job type identifiers.
 const (
 	JobFlux2DevTextToImage        = "inference.flux-2.dev.txt2img.v1"
 	JobFlux2FlexTextToImage       = "inference.flux-2.flex.txt2img.v1"

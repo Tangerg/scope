@@ -19,9 +19,8 @@ import (
 
 const outputSchemaTypeObject = "object"
 
-// Native admission must preserve the portable contract. The SDK's convenience
-// transformer drops bounds and adds them to descriptions; doing that here would
-// promise enforcement that neither the endpoint nor the streaming model owns.
+// The SDK's own transformer moves a bound that the API does not support into
+// the description.
 type outputSchema struct {
 	Version              string                   `json:"$schema,omitempty"`
 	Reference            string                   `json:"$ref,omitempty"`

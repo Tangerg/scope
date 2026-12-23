@@ -25,9 +25,6 @@ type openAIStreamTool struct {
 	pendingArguments string
 }
 
-// chatStreamPart identifies one part of the single streamed message: each
-// content field builds one part, while tool calls and reasoning blocks carry
-// their own native identity.
 type chatStreamPart struct {
 	kind  corechat.PartKind
 	block string
@@ -114,12 +111,6 @@ func (o *openAIStreamState) complete(delta *corechat.ResponseDelta) (*corechat.R
 	if o.stopReason == finishReasonToolCalls && len(o.tools) == 0 {
 		return nil, fmt.Errorf("%w: openai: tool_calls finish reason without a tool call", corechat.ErrInvalidResponse)
 	}
-	// A Core tool-call delta cannot carry arguments without an id and a name,
-	// so an index is held back until both arrive -- OpenAI sends them on the
-	// first delta at that index. An index still held at the end is a call the
-	// stream described and never identified, and letting the terminal response
-	// through would hand back something that looks whole while missing a tool
-	// call, with its buffered arguments discarded.
 	for _, index := range slices.Sorted(maps.Keys(o.tools)) {
 		tool := o.tools[index]
 		if tool.id != "" && tool.name != "" {
@@ -223,7 +214,6 @@ func (o *openAIStreamState) reasoningParts(delta openaisdk.ChatCompletionChunkCh
 	return parts, nil
 }
 
-// citationParts reads the URL annotations the SDK leaves as an extra field.
 func (o *openAIStreamState) citationParts(delta openaisdk.ChatCompletionChunkChoiceDelta) ([]corechat.PartDelta, error) {
 	field, found := delta.JSON.ExtraFields[chunkAnnotationsField]
 	if !found || !present(field) {
@@ -241,11 +231,9 @@ func (o *openAIStreamState) citationParts(delta openaisdk.ChatCompletionChunkCho
 	return parts, nil
 }
 
-// chunkAnnotationsField is the delta member the SDK does not model.
+// The SDK has no field for this member of a delta.
 const chunkAnnotationsField = "annotations"
 
-// accumulateAudio appends one audio fragment; a stream carries one audio
-// identity, so a later fragment cannot name another.
 func (o *openAIStreamState) accumulateAudio(audio openaisdk.ChatCompletionChunkChoiceDeltaAudio) error {
 	if audio.ID != "" {
 		if o.audioID != "" && o.audioID != audio.ID {
@@ -262,8 +250,8 @@ func (o *openAIStreamState) accumulateAudio(audio openaisdk.ChatCompletionChunkC
 	return nil
 }
 
-// Audio expiry is a native metadata tail with a choice, unlike usage. It must
-// remain observable without reopening generation after the stop reason.
+// OpenAI sends the expiry of audio in a choice of its own after the finish
+// reason.
 func validateOpenAIStreamTail(choice openaisdk.ChatCompletionChunkChoice) error {
 	if choice.FinishReason != "" {
 		return fmt.Errorf("openai: stream: %w: more than one finish reason", corechat.ErrInvalidResponse)
@@ -292,8 +280,6 @@ func (o *openAIStreamState) delta(part chatStreamPart, delta corechat.PartDelta)
 }
 
 func (o *openAIStreamState) mapChunkTool(delta openaisdk.ChatCompletionChunkChoiceDeltaToolCall) (corechat.PartDelta, bool, error) {
-	// Omitting the index cannot identify a fragment as belonging to call zero;
-	// the SDK represents missing and explicit zero with the same Go value.
 	index, indexed := responseIndex(delta.JSON.Index)
 	if !indexed {
 		return corechat.PartDelta{}, false, fmt.Errorf("%w: tool fragment requires a nonnegative index", corechat.ErrInvalidResponse)

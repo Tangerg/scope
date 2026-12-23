@@ -6,7 +6,7 @@ const (
 	BaseURL = "https://api.x.ai/v1"
 )
 
-// See https://docs.x.ai/developers/models for the current catalog.
+// See https://docs.x.ai/developers/models for all models.
 const (
 	ModelGrok45 = "grok-4.5"
 	ModelGrok43 = "grok-4.3"

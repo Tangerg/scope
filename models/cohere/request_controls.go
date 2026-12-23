@@ -2,8 +2,8 @@ package cohere
 
 import "fmt"
 
-// EmbeddingInputType tells Cohere what the embedded texts are for. Vectors of
-// different purposes are not interchangeable.
+// EmbeddingInputType tells Cohere what the texts are for. A query is embedded
+// differently from the documents that it searches.
 type EmbeddingInputType string
 
 const (
@@ -23,7 +23,8 @@ func (e EmbeddingInputType) Validate() error {
 	}
 }
 
-// EmbeddingTruncation selects which end of an over-long input Cohere discards.
+// EmbeddingTruncation selects the end of a text that Cohere cuts when it is too
+// long.
 type EmbeddingTruncation string
 
 const (

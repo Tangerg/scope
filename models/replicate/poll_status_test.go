@@ -15,9 +15,6 @@ import (
 	"github.com/Tangerg/scope/models/replicate"
 )
 
-// Only starting and processing are still running. A terminal or unrecognized
-// status ends the poll with that status instead of expiring as this call's own
-// timeout, which would invite a retry or a longer deadline.
 func TestPollReportsTerminalStatusInsteadOfWaiting(t *testing.T) {
 	t.Parallel()
 
@@ -86,9 +83,7 @@ func newAbortTestModel(t *testing.T, server *httptest.Server) *replicate.ImageMo
 		DefaultOptions: options,
 		InputSchema:    replicate.FluxSchnellImageInputSchema(),
 		BaseURL:        server.URL,
-		// Short enough that a regression to "keep waiting" fails as a timeout
-		// instead of hanging the suite.
-		Polling: invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 300 * time.Millisecond},
+		Polling:        invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 300 * time.Millisecond},
 	})
 	if err != nil {
 		t.Fatal(err)

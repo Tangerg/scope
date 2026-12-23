@@ -30,10 +30,6 @@ func newChatStreamState() *chatStreamState {
 	return &chatStreamState{tools: make(map[int]chatStreamTool), parts: chatStreamParts{tools: make(map[int]int)}}
 }
 
-// chatStreamParts assigns Core part identity to Mistral chunks, which carry
-// none of their own. Text continues across chunks until another part opens;
-// each thinking child keeps its own replay frame, media is complete in one
-// chunk, and a tool call keeps its native index.
 type chatStreamParts struct {
 	count    int
 	openText *int
@@ -73,10 +69,6 @@ func (c *chatStreamParts) citation() (int, error) {
 	return *c.lastText, nil
 }
 
-// terminated reports whether a chunk carried a finish reason. A stream that
-// stops without one delivered a partial answer, and neither the closing
-// [DONE] marker nor a clean end of body distinguishes that from a complete
-// one, so the caller must be told rather than handed the fragment.
 func (c *chatStreamState) terminated() bool { return c.finish != "" }
 
 func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*corechat.ResponseDelta, error) {
@@ -159,8 +151,6 @@ func (c *chatStreamState) complete(delta *corechat.ResponseDelta) (*corechat.Res
 	return delta, nil
 }
 
-// An unidentified buffer is a call the stream described but cannot report.
-// Publishing completion would hide that call and discard its arguments.
 func (c *chatStreamState) requireIdentifiedTools() error {
 	for _, index := range slices.Sorted(maps.Keys(c.tools)) {
 		tool := c.tools[index]

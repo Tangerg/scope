@@ -15,10 +15,7 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-// nativeResponseTransport owns the one native document its operation receives.
-// The SDK converts response JSON through scalar DTOs and loses field presence,
-// so admit reads the document first and returns what the SDK is left to decode.
-// Read errors occur outside the SDK's retry loop.
+// The response types of the SDK do not tell an absent field from zero.
 type nativeResponseTransport struct {
 	next    http.RoundTripper
 	admit   func(document []byte) ([]byte, error)
@@ -113,8 +110,6 @@ type nativeEmbeddingResult struct {
 	Truncated  json.RawMessage
 }
 
-// admit decodes the embeddings itself, so the SDK, whose projection is
-// discarded, receives an empty document instead of decoding every vector again.
 func (n *nativeEmbeddingResponse) admit(document []byte) ([]byte, error) {
 	type vector struct {
 		Values     corevector.Coordinates[float64] `json:"values"`

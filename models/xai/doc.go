@@ -1,8 +1,5 @@
-// Package xai binds xAI's Grok models through the OpenAI-compatible Chat
-// Completions API, with image input, structured output, reasoning effort, and
-// custom function calling. xAI's server-side search, code execution, and
-// collections tools belong to its Responses API and are not exposed.
-//
-// MaxOutputTokens is sent as max_completion_tokens, which xAI applies to visible
-// output only, not to reasoning or function-call tokens.
+// Package xai calls the Grok models of xAI through their OpenAI-compatible chat
+// API. The tools that xAI runs itself, such as search and code execution, need
+// its Responses API and are not supported. Options.MaxOutputTokens limits the
+// visible output alone, not reasoning or tool calls.
 package xai

@@ -8,15 +8,15 @@ const (
 	DefaultBaseURL = "https://api-atlas.nomic.ai/v1"
 )
 
-// See https://docs.nomic.ai/reference/endpoints/nomic-embed-text for
-// the current catalog.
+// See https://docs.nomic.ai/reference/endpoints/nomic-embed-text for all
+// models.
 const (
 	ModelEmbedTextV15 = "nomic-embed-text-v1.5"
 	ModelEmbedTextV1  = "nomic-embed-text-v1"
 )
 
-// Task types condition the encoder for asymmetric retrieval — pick
-// search_query for the query side, search_document for the corpus side.
+// For retrieval, embed queries with TaskTypeSearchQuery and documents with
+// TaskTypeSearchDocument.
 const (
 	TaskTypeSearchQuery    = "search_query"
 	TaskTypeSearchDocument = "search_document"

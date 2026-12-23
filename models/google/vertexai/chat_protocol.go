@@ -31,9 +31,6 @@ var (
 	_ corechat.Streamer = (*Chat)(nil)
 )
 
-// Chat wraps this provider's protocol implementation so the wire type stays
-// unexported. Callers depend on the Core modality contract, which lets the
-// protocol change without breaking this module's public surface.
 type Chat protocol.Chat
 
 func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {

@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
-# Refresh the embedded model catalog from models.dev, report what
-# moved, and run the module's checks.
+# Update catalog.json from models.dev, print what changed, and check the module.
 #
 # Usage:
 #   models/catalog/update-catalog.sh
 #   models/catalog/update-catalog.sh -source ../models.dev/packages/web/dist
 #
-# A local source is the models.dev static build directory containing both API views.
-# The generator publishes one snapshot after mapping every provider. Review
-# the summary and the changed data together with any generator input changes.
-#
-# Required tools: go, jq.
+# A local source is the directory of a models.dev build. The script needs jq.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -24,7 +19,6 @@ fail() {
 command -v jq >/dev/null 2>&1 || fail 'jq is required'
 [[ -f "$catalog_dir/cmd/generate/main.go" ]] || fail "no generator command at $catalog_dir/cmd/generate/main.go"
 
-# Resolve a local build before entering the generator module.
 generator_args=()
 if (( $# > 0 )); then
   [[ $# == 2 && $1 == -source && -n "${2:-}" ]] || fail 'usage: models/catalog/update-catalog.sh [-source URL_OR_BUILD_DIRECTORY]'
@@ -45,7 +39,6 @@ printf '── regenerating models/catalog\n'
 (cd "$catalog_dir" && go run ./cmd/generate ${generator_args[@]+"${generator_args[@]}"}) >/dev/null ||
   fail 'generation failed'
 
-# Include providers retired by this generation in the same comparison as new ones.
 rows=$(jq -nr --slurpfile before "$previous" --slurpfile after "$snapshot" '
   def ladders: map(select(.reasoning.levels | length > 0)) | length;
   $before[0] as $old | $after[0] as $new |

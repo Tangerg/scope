@@ -10,9 +10,6 @@ import (
 	"github.com/Tangerg/scope/models/deepgram"
 )
 
-// Deepgram /listen response shape (simplified — full payload has
-// channels/alternatives/words/etc.; the package picks out the top
-// transcript via the standard JSON path).
 const deepgramSTTJSON = `{
   "metadata": {"request_id":"abc","model_info":{"model-uuid":{"name":"nova-3","tier":"nova"}}},
   "results": {

@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/core/tokenizer"
 )
 
-// Token counts vary across model families — supply the same Model name you
-// intend to send chat requests under so the count matches the real billing.
 type TextCounterConfig struct {
 	Client ClientConfig
 	Model  string
@@ -28,9 +26,6 @@ func (t TextCounterConfig) Validate() error {
 
 var _ tokenizer.TextCounter = (*TextCounter)(nil)
 
-// TextCounter reports input-token counts via Gemini's count_tokens
-// endpoint. Implements [tokenizer.TextCounter] so it drops into code
-// paths gating on token budgets (RAG chunking, prompt-window checks).
 type TextCounter struct {
 	api   *api
 	model string
@@ -49,8 +44,6 @@ func NewTextCounter(ctx context.Context, config TextCounterConfig) (*TextCounter
 	return &TextCounter{api: api, model: config.Model}, nil
 }
 
-// CountText returns the prompt-token count Gemini would charge if
-// text were sent as a single user message under the configured model.
 func (t *TextCounter) CountText(ctx context.Context, text string) (int, error) {
 	contents := []*genai.Content{genai.NewContentFromText(text, genai.RoleUser)}
 	resp, err := t.api.countTokens(ctx, t.model, contents, nil)

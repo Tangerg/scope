@@ -53,8 +53,6 @@ func TestStreamingSpeechAggregateAndStream(t *testing.T) {
 				if !strings.Contains(r.URL.Path, google.ModelGemini31FlashTTSPreview+":streamGenerateContent") {
 					t.Errorf("wrong endpoint: %s", r.URL.Path)
 				}
-				// The native metadata keeps the HTTP envelope, so both calls must
-				// receive identical headers for their metadata to compare equal.
 				w.Header().Set("Date", speechResponseDate)
 				w.Header().Set("Content-Type", "text/event-stream")
 				writeSpeechAudio(w, "first")

@@ -1,22 +1,17 @@
 package mistral
 
-// Provider is the stable backend name for host-side attribution.
 const (
 	Provider = "mistral"
 )
 
-// Exported defaults keep constructor behavior visible and overridable.
 const (
 	DefaultBaseURL = "https://api.mistral.ai/v1"
 )
 
-// Current chat model ids. See https://docs.mistral.ai/models/.
+// See https://docs.mistral.ai/models/ for all models.
 const (
-
-	// ModelSmall is the current hybrid instruct, reasoning, and coding model.
 	ModelSmall = "mistral-small-2603"
 
-	// ModelLarge is Mistral Large 4.
 	ModelLarge = "mistral-large-4"
 
 	ModelMinistral3B = "ministral-3b-latest"
@@ -24,18 +19,11 @@ const (
 )
 
 const (
-	// ModelEmbed (mistral-embed) is the general-purpose embedding
-	// model. 1024-dim by default; pass [embedding.Options.Dimensions]
-	// to truncate.
 	ModelEmbed = "mistral-embed"
 
-	// ModelCodestralEmbed is the code-tuned
-	// embedding model.
 	ModelCodestralEmbed = "codestral-embed-2505"
 )
 
 const (
-	// ModelModeration is the current moderation
-	// classifier reachable via [NewModerationModel].
 	ModelModeration = "mistral-moderation-2603"
 )

@@ -19,17 +19,16 @@ import (
 )
 
 const (
-	// RequestExtensionKey stores [ChatRequestOptions] in a Core request.
 	RequestExtensionKey = Provider + "/request"
-	// ChatMessageStopExtensionKey preserves the terminal provider outcome and native fields.
+	// ChatMessageStopExtensionKey holds the messageStop event as received.
 	ChatMessageStopExtensionKey = Provider + "/message_stop"
-	// ChatMetadataExtensionKey preserves provider usage, metrics, and trace data.
+	// ChatMetadataExtensionKey holds the metadata event as received, with its
+	// usage, metrics, and trace.
 	ChatMetadataExtensionKey = Provider + "/metadata"
 )
 
-// ChatRequestOptions carries serializable Bedrock Converse fields that have no
-// provider-neutral Core equivalent. Common model, message, tool, and sampling
-// fields are derived exclusively from the Core request.
+// ChatRequestOptions holds the request fields of Converse that Core does not
+// have. It goes under [RequestExtensionKey].
 type ChatRequestOptions struct {
 	AdditionalModelRequestFields      metadata.Map      `json:"additional_model_request_fields,omitempty"`
 	AdditionalModelResponseFieldPaths []string          `json:"additional_model_response_field_paths,omitempty"`
@@ -76,13 +75,9 @@ func admitOptions(options corechat.Options) (ChatRequestOptions, error) {
 	if options.FrequencyPenalty != nil || options.PresencePenalty != nil || options.TopK != nil {
 		return ChatRequestOptions{}, errors.New("bedrock: frequency_penalty, presence_penalty, and top_k are not supported by Converse inference configuration")
 	}
-	// Converse has no portable reasoning control. Mapping an effort to a
-	// model's token budget would invent a value and guess a model generation.
 	if options.ReasoningEffort != "" {
 		return ChatRequestOptions{}, fmt.Errorf("bedrock: options.reasoning_effort %q is not supported by this Converse binding", options.ReasoningEffort)
 	}
-	// MaxTokens is an int32 while Core only checks that the int64 is positive;
-	// a bare conversion would wrap it to a negative token limit and send that.
 	if options.MaxOutputTokens != nil && *options.MaxOutputTokens > math.MaxInt32 {
 		return ChatRequestOptions{}, fmt.Errorf("bedrock: options.max_output_tokens %d exceeds the int32 Converse accepts", *options.MaxOutputTokens)
 	}
@@ -101,14 +96,11 @@ var (
 	_ corechat.Streamer = (*Chat)(nil)
 )
 
-// converseAPI consumes only the streaming capability of the runtime client.
 type converseAPI interface {
 	converseStream(ctx context.Context, params bedrockruntime.ConverseStreamInput) (*bedrockruntime.ConverseStreamEventStream, error)
 }
 
-// Chat implements Core chat through Bedrock's provider-neutral Converse API.
-// Responses support text, reasoning, and client tool calls. Native content
-// without a Core mapping returns [errors.ErrUnsupported].
+// Chat calls the Converse API of Bedrock.
 type Chat struct {
 	api      converseAPI
 	defaults corechat.Options
@@ -134,11 +126,6 @@ func (c *Chat) Call(ctx context.Context, req *corechat.Request) (*corechat.Respo
 	return corechat.Collect(c.Stream(ctx, req))
 }
 
-// Stream performs one Bedrock ConverseStream request and yields validated
-// provider deltas with cumulative usage snapshots. Invalid message or content
-// block lifecycles return [corechat.ErrInvalidResponse], including clean transport
-// EOF before messageStop. Termination follows all metadata and transport checks.
-// Server tool use returns [errors.ErrUnsupported] before publishing a tool call.
 func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
 	return func(yield func(*corechat.ResponseDelta, error) bool) {
 		input, err := c.buildConverseStreamInput(req)
@@ -154,10 +141,7 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 		closeStream := sync.OnceValue(stream.Close)
 		defer func() { _ = closeStream() }()
 
-		// The last delta is held back so the finish reason can be stamped on
-		// it. ConverseStream sends its usage-carrying metadata event after
-		// messageStop, so reporting the end at messageStop put a delta after a
-		// finished stream — which a [corechat.ResponseAccumulator] rejects.
+		// Converse sends the usage after messageStop.
 		state := newConverseStream(aws.ToString(input.ModelId))
 		var terminal *corechat.ResponseDelta
 		for event := range stream.Events() {
