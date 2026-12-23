@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 
 	"github.com/samber/lo"
@@ -13,6 +14,9 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/session"
 )
+
+// ErrInvalidConfig rejects a runner configuration missing an owner it needs.
+var ErrInvalidConfig = errors.New("session/managed: invalid configuration")
 
 type RunnerConfig struct {
 	Turns   session.TurnStore
@@ -26,10 +30,10 @@ type Runner struct{ config RunnerConfig }
 
 func NewRunner(config RunnerConfig) (*Runner, error) {
 	if lo.IsNil(config.Turns) || config.Runtime == nil || !config.Program.Valid() || !(run.StartID{Scope: config.StartScope, Key: "turn"}).Valid() {
-		return nil, fmt.Errorf("session/managed: runner requires a store, Runtime, program and valid start scope")
+		return nil, fmt.Errorf("%w: turn store, runtime, program and start scope are required", ErrInvalidConfig)
 	}
 	if err := interaction.ValidateProgram(config.Program); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	return &Runner{config: config}, nil
 }

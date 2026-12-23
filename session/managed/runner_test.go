@@ -128,9 +128,6 @@ func TestTurnReconnectsAfterObservationAndCompletionAcknowledgmentLoss(t *testin
 }
 
 func TestMissingTerminalRunCannotBecomeANewExecution(t *testing.T) {
-	if _, err := managed.NewRunner(managed.RunnerConfig{}); err == nil {
-		t.Fatal("accepted an unbound runner")
-	}
 	var invocations atomic.Int32
 	ctx := t.Context()
 	turns, logs := new(inmemory.Store), &retiringLog{MemoryStore: run.NewMemoryStore()}
@@ -300,4 +297,21 @@ func inputFor(id session.TurnID, text string) managed.Input {
 
 func finalResponse(text string) *chat.Response {
 	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}
+}
+
+func TestNewRunnerRejectsAnIncompleteConfiguration(t *testing.T) {
+	ctx := t.Context()
+	runtime, err := run.New(ctx, run.Config{Build: "fixture", Store: run.NewMemoryStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+	for _, config := range []managed.RunnerConfig{
+		{},
+		{Turns: new(inmemory.Store), Runtime: runtime, StartScope: "fixture"},
+	} {
+		if _, err := managed.NewRunner(config); !errors.Is(err, managed.ErrInvalidConfig) {
+			t.Errorf("incomplete configuration = %v", err)
+		}
+	}
 }
