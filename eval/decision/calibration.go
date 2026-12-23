@@ -1,4 +1,5 @@
-// Package decision compares probability calibration on labeled decision cases.
+// Package decision compares how well a decision model and a chat model estimate
+// probabilities.
 package decision
 
 import (
@@ -57,8 +58,10 @@ type Config struct {
 	Bins      int
 }
 
-// Compare runs both models on each labeled predicate. It reports abstention
-// and failure separately. Paired scores use only jointly answered cases.
+// Compare asks both models the question of each sample, which must be a single
+// predicate. It counts refusals and failures separately. The paired Brier
+// scores cover only samples that both models answered. If ctx ends, it returns
+// the results so far with the error.
 func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, error) {
 	if lo.IsNil(config.Model) || lo.IsNil(config.Baseline) || config.Bins <= 0 || config.Bins > 100 || len(samples) == 0 {
 		return Comparison{}, errors.New("eval/decision: models, 1–100 bins and labeled samples are required")

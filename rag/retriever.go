@@ -27,10 +27,8 @@ func retrieve(ctx context.Context, query Query, call RetrieverFunc) (Candidates,
 	return candidates, nil
 }
 
-// PipelineRetriever owns the public entry boundary. Its pipeline checks each
-// external stage result before passing it onward, so returning that same result
-// does not require another candidate traversal. Construct it with Transform,
-// Expand, Fuse or Refine; its zero value is invalid.
+// PipelineRetriever is the [Retriever] that [Transform], [Expand], [Fuse], and
+// [Refine] return. The zero value is invalid.
 type PipelineRetriever struct {
 	run func(context.Context, Query) (Candidates, error)
 }
@@ -55,8 +53,8 @@ func (p *PipelineRetriever) Retrieve(ctx context.Context, query Query) (Candidat
 	return candidates, nil
 }
 
-// Transform returns a [Retriever] that rewrites the query through
-// transformers before calling next.
+// Transform returns a [Retriever] that passes the query through each of
+// transformers in turn and then to next.
 func Transform(next Retriever, transformers ...Transformer) (*PipelineRetriever, error) {
 	if lo.IsNil(next) {
 		return nil, ErrNilRetriever
@@ -85,15 +83,13 @@ type ExpansionConfig struct {
 	Retriever Retriever
 	Expander  Expander
 	Fusion    ReciprocalRankFusionConfig
-	// MaxConcurrentRetrievals bounds expanded-query retrievals per invocation.
-	// Zero uses DefaultMaxConcurrentRetrievals; one is sequential.
+	// MaxConcurrentRetrievals limits the retrievals that run at once for one
+	// query. Zero selects [DefaultMaxConcurrentRetrievals].
 	MaxConcurrentRetrievals int
 }
 
-// Expand returns a [Retriever] that retrieves each expanded query under
-// the configured concurrency bound and combines rankings with reciprocal-rank
-// fusion. Every query must succeed; the first failure cancels the remaining
-// retrievals and is returned. Raw scores never cross query boundaries.
+// Expand returns a [Retriever] that retrieves candidates for every query of an
+// [Expander] and fuses the results as [Fuse] does.
 func Expand(config ExpansionConfig) (*PipelineRetriever, error) {
 	if lo.IsNil(config.Retriever) {
 		return nil, ErrNilRetriever
@@ -127,8 +123,8 @@ func Expand(config ExpansionConfig) (*PipelineRetriever, error) {
 	}}, nil
 }
 
-// Refine returns a [Retriever] that calls next and then applies
-// refiners to the returned documents in order.
+// Refine returns a [Retriever] that passes the candidates of next through each
+// of refiners in turn.
 func Refine(next Retriever, refiners ...Refiner) (*PipelineRetriever, error) {
 	if lo.IsNil(next) {
 		return nil, ErrNilRetriever

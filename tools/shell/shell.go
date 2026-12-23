@@ -7,22 +7,19 @@ import (
 	"time"
 )
 
-// Executor is the authority boundary behind the model-facing shell tool. The
-// concrete implementation owns process creation, working-directory policy,
-// environment exposure, output capture, termination, and platform semantics.
+// Executor runs shell commands. It decides on the directory, the environment,
+// and the limits.
 type Executor interface {
-	// Run executes one command, honoring ctx and Input.Timeout. A non-zero exit
-	// status is Output, not an error. An error reports spawn, I/O, or
-	// collection failure and leaves side effects uncertain; Output still
-	// carries every available observation. Return core/tool.Failure only for an
-	// established unsuccessful outcome, since it owns its model-visible output.
+	// Run executes a command until it ends, ctx is done, or in.Timeout has
+	// passed. A non-zero exit code is not an error. After an error the command
+	// may have had effects, and Output holds what was observed.
 	Run(ctx context.Context, in Input) (Output, error)
 }
 
 type Input struct {
 	Cmd string
 
-	// Timeout zero means no timeout beyond ctx.
+	// Timeout applies in addition to ctx. Zero sets none.
 	Timeout time.Duration
 }
 
@@ -36,19 +33,19 @@ func (i Input) Validate() error {
 	return nil
 }
 
-// Output retains the executor's observations. ExitCode is -1 when no exit
-// status was obtained, so an unobserved exit is never reported as success.
+// Output is what was observed of a command. An ExitCode of -1 means that none
+// is known.
 type Output struct {
 	Stdout   []byte
 	Stderr   []byte
 	ExitCode int
 	Duration time.Duration
-	// Dropped counts include bytes observed but not retained, never bytes lost
-	// before collection. A zero count on error does not prove completeness.
+	// StdoutDroppedBytes and StderrDroppedBytes count the bytes that were
+	// received but not kept.
 	StdoutDroppedBytes uint64
 	StderrDroppedBytes uint64
 
-	// CancellationObserved reports that cancellation or timeout was observed
-	// before returning; it does not establish why the process exited.
+	// CancellationObserved reports that the command was canceled or timed out
+	// before it ended, which need not be why it ended.
 	CancellationObserved bool
 }

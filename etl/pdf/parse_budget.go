@@ -15,12 +15,11 @@ const (
 
 var ErrParseBudget = parser.ErrBudget
 
-// ParseBudget bounds a complete Read, independently of compressed source size
-// and declared page count. Work includes lexer bytes, source reads and object
-// traversal. Decoded bytes count each stream decoding stage, conservative
-// reservations for predictor buffers, and the extracted text; objects include xref entries and parsed object values. Zero fields use their
-// corresponding defaults.
-// Exhaustion discards all documents.
+// ParseBudget limits the work of one Read. MaxWork counts bytes read and
+// scanned and objects visited. MaxDecodedBytes counts the output of every
+// decoding stage and the extracted text. MaxObjects counts cross-reference
+// entries and parsed values. A zero field selects its default. A Read that
+// exceeds a limit returns [ErrParseBudget] and no documents.
 type ParseBudget struct {
 	MaxWork         int64
 	MaxDecodedBytes int64

@@ -15,57 +15,44 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-// ToolConcurrencyPolicy supplies a Host classifier for calls from one model
-// response. Its result follows the scheduling contract of
+// ToolConcurrencyPolicy is the policy of a
 // [github.com/Tangerg/scope/agent/interaction.ConcurrentTool].
-// The adapter does not serialize direct Tool.Call invocations.
-// The invocation has passed schema validation. The callback must be
-// deterministic, side-effect-free, and safe for concurrent use and replay.
-// It must not capture a Tool, client, or execution backend; schedulers retain
-// this declaration independently of the endpoint's execution lifetime.
 type ToolConcurrencyPolicy func(toolcontract.Invocation) (key string, concurrent bool)
 
-// Endpoint describes one remote A2A agent to expose as a chat tool. Its zero
-// policy keeps discovery and RPC traffic on CardURL's origin.
+// Endpoint is a remote agent. Requests go to the origin of CardURL only, unless
+// AllowedRPCOrigins adds others.
 type Endpoint struct {
-	// Name overrides the model-visible tool name. Empty derives it from the
-	// resolved AgentCard.
+	// Name is the name of the tool. Empty derives it from the card.
 	Name string
 
-	// CardURL is the absolute HTTP(S) AgentCard URL.
+	// CardURL is the absolute HTTP(S) URL of the agent card itself.
 	CardURL string
 
-	// ContinuationIdentity is the Host's stable, non-secret identity for the
-	// endpoint's principal and execution revision. Reuse it across reconstruction
-	// only while both remain the same. Empty confines continuations to this
-	// ToolSet's lifetime; HTTPClient credentials cannot establish durable identity.
+	// ContinuationIdentity identifies the principal and the revision behind the
+	// endpoint. It must change when either does, and is not secret. Empty means
+	// that only the same ToolSet can answer a question of the agent.
 	ContinuationIdentity string
 
-	// HTTPClient serves card resolution and RPC calls. Nil uses
-	// http.DefaultClient. The caller retains ownership; a restricted shallow
-	// copy is used internally.
+	// HTTPClient fetches the card and sends the requests, as a copy that is
+	// limited to the allowed origins. Nil selects the default transport.
 	HTTPClient *http.Client
 
-	// CardTimeout bounds AgentCard resolution only. Zero selects 30 seconds; it
-	// does not impose a timeout on long-running agent RPC calls.
+	// CardTimeout limits fetching the card, not the calls. Zero selects a
+	// default.
 	CardTimeout time.Duration
 
-	// CardMaxBytes bounds the decoded AgentCard response body before parsing.
-	// Zero selects 1 MiB. Excess data returns an *http.MaxBytesError, even if a
-	// valid card precedes it. This limit does not apply to RPC responses.
+	// CardMaxBytes limits the size of the card, not of other responses. A
+	// larger card is an [http.MaxBytesError]. Zero selects a default.
 	CardMaxBytes int64
 
-	// AllowedRPCOrigins adds trusted RPC origins beyond CardURL's own origin.
-	// Entries use the exact "scheme://host[:port]" form. Empty prevents an
-	// AgentCard from redirecting calls to another origin.
+	// AllowedRPCOrigins are more origins that the card may send requests to,
+	// each as scheme://host[:port].
 	AllowedRPCOrigins []string
 
-	// ConcurrencyPolicy belongs to the host because distinct remote task IDs do
-	// not establish resource independence. Nil supplies no overlap declaration.
 	ConcurrencyPolicy ToolConcurrencyPolicy
 
-	// Effect is the host's replay guarantee for this endpoint. A message ID or
-	// task ID alone does not prove durable deduplication; the default is unsafe.
+	// Effect states what replaying a call does. That a call repeats its message
+	// ID or task ID does not make it idempotent.
 	Effect toolcontract.Effect
 }
 
@@ -74,8 +61,8 @@ const (
 	defaultCardMaxBytes int64 = 1 << 20
 )
 
-// Resolve fetches the card on its configured origin with the card timeout and
-// decoded-body limit. Its advertised RPC interfaces still require admission.
+// Resolve fetches the card. It does not check the interfaces that the card
+// offers.
 func (e Endpoint) Resolve(ctx context.Context) (*sdka2a.AgentCard, error) {
 	policy, err := newEndpointOriginPolicy(e.CardURL, e.AllowedRPCOrigins)
 	if err != nil {
@@ -115,10 +102,9 @@ func (e Endpoint) resolve(ctx context.Context, policy endpointOriginPolicy) (*sd
 	return card, nil
 }
 
-// Connect selects from the offered interfaces and returns the exact binding
-// (including tenant, transport version and URL) to persist with a task. Pass
-// only that binding to reconnect without consulting a changed AgentCard.
-// RPC redirects cannot replace a task's admitted endpoint.
+// Connect connects to one of the offered interfaces and returns that interface.
+// To reach a task again, save the interface with it and offer only that one.
+// The client does not follow redirects.
 func (e Endpoint) Connect(ctx context.Context, offered ...*sdka2a.AgentInterface) (*a2aclient.Client, sdka2a.AgentInterface, error) {
 	policy, err := newEndpointOriginPolicy(e.CardURL, e.AllowedRPCOrigins)
 	if err != nil {

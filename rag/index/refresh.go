@@ -16,17 +16,23 @@ import (
 )
 
 type RefreshConfig struct {
-	// Source identifies the complete revision, even when it has no documents.
+	// Source is the revision that Documents come from. It is required even if
+	// there are none.
 	Source *document.Provenance
-	// A non-nil empty snapshot removes the previous documents for this source.
-	Documents          []*document.Document
+	// Documents holds all documents of the revision. An empty slice removes the
+	// source from the index, and nil is an error.
+	Documents []*document.Document
+	// ProcessingRevision names the version of the code that made Documents.
+	// When it changes, all of them are embedded again.
 	ProcessingRevision string
-	Previous           *RevisionReceipt
+	// Previous is the receipt of the last refresh of this source, or nil for
+	// the first one.
+	Previous *RevisionReceipt
 }
 
-// RevisionReceipt identifies an acknowledged source snapshot. It is scoped to
-// one destination, which the Host also associates with the receipt. Documents
-// maps each ID to its content digest, including metadata and provenance.
+// RevisionReceipt records what a [Refresh] stored. The caller keeps one for
+// each source and destination, for the next [RefreshConfig]. Documents maps the
+// ID of each document to a digest of the whole document.
 type RevisionReceipt struct {
 	Source             string              `json:"source"`
 	Revision           string              `json:"revision"`
@@ -59,8 +65,8 @@ func contentDigest(value any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Refresh retains the destination that admitted the frozen batch. Apply can
-// be retried after acknowledgment loss without calling the encoder again.
+// Refresh is a prepared change of an index. After an error Apply can be
+// repeated without embedding the documents again.
 type Refresh struct {
 	destination vectorstore.Upserter
 	deleter     vectorstore.IDDeleter

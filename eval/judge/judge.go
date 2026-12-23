@@ -1,5 +1,4 @@
-// Package judge evaluates arbitrary subjects with a structured-output chat
-// model. Subject validation and prompt construction remain owned by callers.
+// Package judge evaluates any kind of subject with a chat model.
 package judge
 
 import (
@@ -31,29 +30,28 @@ type aggregation string
 
 const aggregationMedian aggregation = "median"
 
-// Prompt projects a domain subject into one valid judge message.
+// Prompt writes the message that asks the model to judge a subject.
 type Prompt[T any] func(T) (chat.Message, error)
 
-// Config binds a portable metric and subject prompt to a structured-output
-// model judge. Multiple samples use a deterministic median aggregation.
 type Config[T any] struct {
 	Model chat.Model
-	// ModelID identifies the explicitly selected judge model and revision.
+	// ModelID identifies the model and its revision in the metric.
 	ModelID string
-	// RubricID versions the scoring rules implemented by Prompt. Callers must
-	// change it when those rules change; a function cannot reveal its identity.
+	// RubricID identifies the scoring rules of Prompt in the metric and must
+	// change with them.
 	RubricID string
-	// Metric identifies the underlying calculation. Its parameters must not
-	// contain "judge", which this evaluator owns for model and rubric identity.
+	// Metric identifies the calculation. The evaluator adds the parameter
+	// "judge" with the model, the rubric, and the options, so Metric must not
+	// have it.
 	Metric eval.Metric
 	Prompt Prompt[T]
-	// Options configures generation; OutputFormat must be nil because the judge
-	// owns the structured score schema.
+	// Options must have a nil OutputFormat.
 	Options chat.Options
-	// Threshold is optional. Without one, evaluation produces a score without
-	// inventing a pass/fail decision.
+	// Threshold adds a decision to the report. Nil leaves it out.
 	Threshold *eval.Score
-	Samples   int
+	// Samples is how many times the model judges a subject. The score is the
+	// median. Zero selects one.
+	Samples int
 }
 
 func (c Config[T]) validate() error {
@@ -116,7 +114,6 @@ type Evaluator[T any] struct {
 	samples   int
 }
 
-// NewEvaluator copies Options and Threshold; Model and Prompt remain shared.
 func NewEvaluator[T any](config Config[T]) (*Evaluator[T], error) {
 	if err := config.validate(); err != nil {
 		return nil, err

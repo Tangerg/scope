@@ -1,4 +1,4 @@
-// Package ranking evaluates ranked outputs against graded relevance judgments.
+// Package ranking evaluates rankings against judgments of relevance.
 package ranking
 
 import (
@@ -20,22 +20,28 @@ const (
 	metricCutoffKey = "cutoff"
 )
 
-// ErrInvalidSample identifies a ranking or judgment set that cannot define one
-// deterministic relevance calculation.
+// ErrInvalidSample reports a [Sample] without a well-defined score, for example
+// because it has a duplicate identity or no relevant item.
 var ErrInvalidSample = errors.New("eval/ranking: invalid sample")
 
 type Metric string
 
 const (
-	// MetricPrecision measures relevant results among the admitted ranking.
+	// MetricPrecision is the number of relevant items up to the cutoff, divided
+	// by the cutoff.
 	MetricPrecision Metric = "precision"
-	// MetricRecall measures admitted relevant results among all relevant items.
+	// MetricRecall is the share of all relevant items that rank up to the
+	// cutoff.
 	MetricRecall Metric = "recall"
-	// MetricReciprocalRank rewards the rank of the first relevant result.
+	// MetricReciprocalRank is one divided by the rank of the first relevant
+	// item, or zero if there is none up to the cutoff.
 	MetricReciprocalRank Metric = "reciprocal_rank"
-	// MetricAveragePrecision averages precision at every relevant result.
+	// MetricAveragePrecision is the sum of the precision at each relevant item
+	// up to the cutoff, divided by the number of relevant items or by the
+	// cutoff, whichever is smaller.
 	MetricAveragePrecision Metric = "average_precision"
-	// MetricNDCG preserves graded relevance while discounting later ranks.
+	// MetricNDCG is the discounted cumulative gain up to the cutoff, divided by
+	// that of the ideal ranking. It uses the grades of relevance.
 	MetricNDCG Metric = "ndcg"
 )
 
@@ -58,22 +64,21 @@ func (m Metric) reportMetric(cutoff int) (eval.Metric, error) {
 	})
 }
 
-// Judgment assigns a non-negative relevance grade to one ranked identity. A
-// positive grade is relevant for binary metrics; NDCG uses the full grade.
+// Judgment grades the relevance of one item with zero or more. An item is
+// relevant if its grade is positive.
 type Judgment struct {
 	Identity  string  `json:"identity"`
 	Relevance float64 `json:"relevance"`
 }
 
-// Sample contains one observed ranking and its relevance judgments. Ranking
-// identities without a judgment are treated as having zero relevance.
+// Sample is a ranking, best first, with judgments. An item without a judgment
+// is not relevant.
 type Sample struct {
 	Ranking   []string   `json:"ranking,omitzero"`
 	Judgments []Judgment `json:"judgments"`
 }
 
-// NewSample snapshots identities and judgments before validating their unique
-// correlation.
+// NewSample copies its arguments.
 func NewSample(ranking []string, judgments []Judgment) (Sample, error) {
 	sample := Sample{Ranking: slices.Clone(ranking), Judgments: slices.Clone(judgments)}
 	if err := sample.Validate(); err != nil {
@@ -223,8 +228,8 @@ func (m Metric) score(ranking []string, relevance relevanceSet, cutoff int) floa
 	}
 }
 
-// Config configures one deterministic ranking evaluator. Cutoff is required
-// and positive. A nil Threshold produces a score without a pass/fail verdict.
+// Config configures an [Evaluator]. Cutoff is the last rank to consider and
+// must be positive. A Threshold adds a decision to the report.
 type Config struct {
 	Metric    Metric
 	Cutoff    int
@@ -259,7 +264,6 @@ type Evaluator struct {
 	reportMetric eval.Metric
 }
 
-// NewEvaluator copies Threshold so later caller mutation cannot change decisions.
 func NewEvaluator(config Config) (*Evaluator, error) {
 	if err := config.validate(); err != nil {
 		return nil, err

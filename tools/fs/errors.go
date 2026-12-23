@@ -13,17 +13,12 @@ var (
 	ErrPathOutsideRoot = errors.New("fs: path is outside the executor root")
 	ErrEmptyPattern    = errors.New("fs: pattern must not be empty")
 
-	// ErrMutationRejected proves that a write, edit, or patch stopped before
-	// changing any file or directory. Backends must not return it after commit
-	// begins, even when the only acknowledged changes are partial.
+	// ErrMutationRejected reports that a write, edit, or patch changed nothing.
 	ErrMutationRejected = errors.New("fs: mutation rejected without changes")
 	ErrBinaryFile       = errors.New("fs: file appears to be binary; only text files are supported")
 
-	// ErrFileTooLarge reports that the operation returned no partial file.
 	ErrFileTooLarge = errors.New("fs: file exceeds the operation input limit")
 
-	// ErrLineTooLarge preserves the one-based offending line through
-	// LineNumber.
 	ErrLineTooLarge = errors.New("fs: line exceeds the operation line limit")
 )
 
@@ -62,8 +57,8 @@ func (l *lineLimitError) Error() string {
 
 func (l *lineLimitError) Unwrap() error { return ErrLineTooLarge }
 
-// LineNumber returns the one-based line attached to an
-// [ErrLineTooLarge] failure, or zero when the error is not line-specific.
+// LineNumber returns the line, counted from 1, that an [ErrLineTooLarge] is
+// about, or 0 for any other error.
 func LineNumber(err error) int {
 	if target, ok := errors.AsType[*lineLimitError](err); ok {
 		return target.line

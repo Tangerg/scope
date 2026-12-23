@@ -8,8 +8,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Score is a normalized quality score in the closed interval [0, 1], where a
-// higher value is always better.
+// Score is a quality from 0 to 1, where higher is better.
 type Score float64
 
 const (
@@ -37,8 +36,7 @@ func (s Score) Validate() error {
 	return nil
 }
 
-// Decide applies the higher-is-better threshold without changing the identity
-// of the calculation that produced the Score.
+// Decide returns a decision that passes if s is at least threshold.
 func (s Score) Decide(threshold Score) (Decision, error) {
 	if err := s.Validate(); err != nil {
 		return Decision{}, err

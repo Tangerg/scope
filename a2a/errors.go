@@ -31,11 +31,9 @@ var (
 
 var errNilAgentSequence = errors.New("a2a: agent returned a nil output sequence")
 
-// RemoteAgentError reports that a reached remote A2A task did not complete, as
-// distinct from transport or protocol failures. A task that failed, was
-// canceled, or was rejected carries it as the Cause of a definite
-// core/tool.Failure; a task that requires unsupported continuation returns it
-// as an ordinary error, because the remote task may still advance.
+// RemoteAgentError reports that a remote task did not complete. It is the cause
+// of a [github.com/Tangerg/scope/core/tool.Failure] if the task failed, was
+// canceled, or was rejected. Otherwise the task may still continue.
 type RemoteAgentError struct {
 	State sdka2a.TaskState
 

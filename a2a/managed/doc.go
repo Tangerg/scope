@@ -1,20 +1,23 @@
-// Package managed serves a Scope run as an A2A task. StartID derives the root
-// identity, the committed log supplies status, artifacts, and pending questions,
-// and reading or reconnecting never acquires a writer. Hosts supply
-// authentication and resource authority; protocol tokens and message or context
-// IDs are not credentials. If the first commit is unacknowledged, retry with the
-// same message and context IDs and the same input; different input conflicts.
+// Package managed serves durable runs as A2A tasks.
 //
-// SendMessage accepts one plain text part or JSON carried losslessly as text or
-// raw bytes; SDK Data values with numbers, files, and lossy multi-part
-// conversions are rejected before work starts. [Config.Card] owns output
-// encoding.
+// A task is a view of the log of its run, and the handler keeps no other state.
+// Every replica that can read the log can report a task and accept messages for
+// it. The handler never takes over a run whose process has stopped, which needs
+// [run.Runtime.Recover].
 //
-// An input-required status lists every pending question with its wait and schema.
-// Reply to the task and context with the chosen wait as [a2a.WaitMetadataKey] in
-// the message metadata; repeating a consumed answer reconciles through its
-// committed admission, even after the original writer exits. CancelTask requests
-// termination, and only an acknowledged terminal status proves the run stopped.
-// Task enumeration, message history, push notifications, and extended cards are
-// not provided.
+// A message without a task ID starts a run, which its message ID, its context
+// ID, and the authority of the caller identify. A client that receives no
+// response can therefore send the same message again. Another input under the
+// same IDs is an error.
+//
+// A run that waits for input makes the task input-required, and the task lists
+// all open questions under [PendingKey]. A reply names the wait that it answers
+// under [a2a.WaitMetadataKey], and a client can send it again too.
+//
+// CancelTask asks the run to stop. The run has stopped only if the status of
+// the task is terminal.
+//
+// A message has one part, which is plain text or JSON as text or raw bytes. A
+// data part must not contain numbers. The handler does not list tasks and has
+// no message history, push notifications, or extended card.
 package managed

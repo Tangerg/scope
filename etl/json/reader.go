@@ -1,4 +1,4 @@
-// Package json reads JSON values into documents.
+// Package json reads JSON into documents.
 package json
 
 import (
@@ -14,20 +14,13 @@ import (
 	"github.com/Tangerg/scope/etl/internal/origin"
 )
 
-// Reader parses a JSON payload into [*document.Document] entries. Top-level
-// arrays produce one document per element; every other JSON value produces one
-// document containing its raw representation. Numbers retain their source
-// spelling and are not restricted to the float64 range.
-// Read admits one attempt on the sequential source. Reopen the input to
-// retry after a failure; concurrent or later attempts return [etl.ErrSourceConsumed].
+// Reader makes one document of each element of a top-level array, or a single
+// document of any other value. The text is the JSON as written in the source.
 type Reader struct {
 	source *origin.Stream
 }
 
-// ReaderConfig controls the whole-source memory budget. The zero budget uses
-// [etl.DefaultMaxSourceBytes].
 type ReaderConfig struct {
-	// SourceName identifies the original input; empty means anonymous.
 	SourceName   string
 	SourceBudget etl.SourceBudget
 }

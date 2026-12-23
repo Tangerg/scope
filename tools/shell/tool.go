@@ -20,7 +20,6 @@ const toolName = "shell"
 
 const maximumToolTimeout = 10 * time.Minute
 
-// Environment, working directory, and streaming remain executor-owned.
 type Request struct {
 	Command   string `json:"command" jsonschema:"minLength=1" jsonschema_description:"Command line interpreted by the host-configured shell executor."`
 	TimeoutMS int    `json:"timeout_ms,omitzero" jsonschema_description:"Hard execution timeout in milliseconds, within the tool's supported limit. Omit for no timeout."`
@@ -47,7 +46,6 @@ func (Request) JSONSchemaConstraints() jsonschema.Constraints {
 	}}
 }
 
-// Captured bytes remain lossless for binary output and truncated UTF-8 text.
 type Response struct {
 	Stdout               content.Content `json:"stdout"`
 	Stderr               content.Content `json:"stderr"`
@@ -60,8 +58,8 @@ type Response struct {
 
 type Config struct {
 	Executor Executor
-	// Description replaces the neutral default with the host's actual shell
-	// semantics and tool-use policy. Empty selects the neutral description.
+	// Description tells the model which shell this is and when to use it. Empty
+	// selects a general description.
 	Description string
 }
 

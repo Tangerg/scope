@@ -20,12 +20,12 @@ Translated query:`
 type TranslationTransformerConfig struct {
 	Model corechat.Model
 
-	// TargetLanguage is the language the embedding model expects —
-	// "English", "Chinese", "Spanish", etc. Required.
+	// TargetLanguage names the language to translate to, for example "English".
+	// It is required.
 	TargetLanguage string
 
-	// PromptTemplate replaces the built-in prompt. Its top level must print
-	// {{.Target}} and {{.Query}}.
+	// PromptTemplate replaces the default prompt. It must print {{.Target}} and
+	// {{.Query}} at its top level.
 	PromptTemplate *chatclient.Template
 }
 

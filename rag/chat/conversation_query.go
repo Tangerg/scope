@@ -8,9 +8,8 @@ import (
 	"github.com/Tangerg/scope/rag"
 )
 
-// ConversationQuery makes the history dependency of a chat query transform
-// explicit. History is a private snapshot preceding the active user turn;
-// generic retrieval stages receive only the resulting rag.Query.
+// ConversationQuery is the text of a user message with the messages before it.
+// It is immutable, and its zero value is invalid.
 type ConversationQuery struct {
 	query   rag.Query
 	history []corechat.Message
@@ -31,8 +30,7 @@ func NewConversationQuery(query rag.Query, history []corechat.Message) (Conversa
 func (c ConversationQuery) Query() rag.Query            { return c.query }
 func (c ConversationQuery) History() []corechat.Message { return cloneHistory(c.history) }
 
-// Validate rejects the zero ConversationQuery. NewConversationQuery admits the
-// query and every history message once, and the snapshot is never written again.
+// Validate returns an error only for the zero value.
 func (c ConversationQuery) Validate() error { return c.query.Validate() }
 
 func cloneHistory(history []corechat.Message) []corechat.Message {

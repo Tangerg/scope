@@ -1,4 +1,5 @@
-// Package transcription instruments Core transcription calls with OpenTelemetry.
+// Package transcription instruments transcription models by the rules of
+// [github.com/Tangerg/scope/otel].
 package transcription
 
 import (
@@ -35,18 +36,15 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	// LoggerProvider receives GenAI exception events. Nil uses the global provider.
 	LoggerProvider log.LoggerProvider
 }
 
-// Middleware observes transcription calls without recording audio, transcript
-// text, or language hints.
+// Middleware instruments transcription models. It does not record language
+// hints.
 type Middleware struct {
 	client instrument.Client
 }
 
-// NewMiddleware snapshots provider identity and resolves nil OTel providers to
-// the official process globals.
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	client, err := instrument.NewClient(instrument.ClientConfig{
 		InstrumentationName: instrumentationName, Provider: config.Provider,
@@ -59,7 +57,6 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client}, nil
 }
 
-// Call instruments next without changing its response or error.
 func (m Middleware) Call(next coretranscription.Model) coretranscription.Model {
 	if lo.IsNil(next) {
 		return nil

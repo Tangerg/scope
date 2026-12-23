@@ -16,13 +16,13 @@ var (
 	ErrInvalidReceipt     = errors.New("session: invalid append receipt")
 	ErrAppendConflict     = errors.New("session: append ID already names different messages")
 	ErrConversationClosed = errors.New("session: conversation is permanently closed")
-	// ErrSystemMessage rejects a system message as history: the request owns
-	// its current system prefix, so a stored one could only compete with it.
+	// ErrSystemMessage reports a system message in a history. The system prompt
+	// belongs to the request.
 	ErrSystemMessage = errors.New("session: system messages belong to the request, not history")
 )
 
-// AppendID names one immutable append within a conversation. A retry must use
-// the same ID and the same complete batch, including after acknowledgment loss.
+// AppendID names one append within a conversation. A retry must use the same ID
+// with the same messages.
 type AppendID string
 
 func NewAppendID(value string) (AppendID, error) {
@@ -42,8 +42,9 @@ func (a AppendID) Validate() error {
 	return nil
 }
 
-// Batch binds a frozen transcript to a direct append identity. Its zero value
-// cannot be written. Managed turns bind their transcripts to turn IDs instead.
+// Batch is an immutable sequence of messages to append to a conversation under
+// an [AppendID]. A tool call and its results belong in the same Batch. The zero
+// value is invalid.
 type Batch struct {
 	conversationID ConversationID
 	id             AppendID
@@ -66,8 +67,7 @@ func NewBatch(conversationID ConversationID, id AppendID, messages ...chat.Messa
 
 func (b Batch) Transcript() Transcript { return b.transcript }
 
-// Receipt is the acknowledgment a Writer returns once this batch's atomic
-// append is committed.
+// Receipt returns the receipt that a [Writer] returns after it has committed b.
 func (b Batch) Receipt() Receipt {
 	return Receipt{ConversationID: b.conversationID, ID: b.id, Digest: b.transcript.Digest()}
 }
@@ -108,9 +108,8 @@ type batchWire[M any] struct {
 
 func (Batch) JSONSchemaModel() any { return batchWire[[]chat.Message]{} }
 
-// Receipt acknowledges the entire named batch. A zero receipt proves nothing
-// about a failed attempt; submitting the same Batch safely resolves that doubt.
-// Stores return a receipt only after their atomic append is acknowledged.
+// Receipt proves that the [Batch] it names was committed. The zero value proves
+// nothing.
 type Receipt struct {
 	ConversationID ConversationID
 	ID             AppendID

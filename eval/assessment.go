@@ -10,8 +10,7 @@ import (
 	"github.com/samber/lo"
 )
 
-// AssessmentID identifies an evaluation independently of whether it succeeds.
-// The Host keeps this identity stable when comparing the same assessment.
+// AssessmentID identifies an assessment across runs.
 type AssessmentID string
 
 func (a AssessmentID) Validate() error {
@@ -29,8 +28,7 @@ type AssessmentConfig[T any] struct {
 	Evaluator Evaluator[T]
 }
 
-// Assessment binds identity and execution immutably. Reconfiguration creates a
-// new binding; decorators and suites consume the complete binding.
+// Assessment is an [Evaluator] with an ID. The zero value is invalid.
 type Assessment[T any] struct {
 	id        AssessmentID
 	evaluator Evaluator[T]
@@ -65,8 +63,7 @@ func (a Assessment[T]) Evaluate(ctx context.Context, subject T) (Report, error) 
 	return report, nil
 }
 
-// Valid rejects the zero Assessment. NewAssessment admits identity and
-// evaluator once, so presence is enough.
+// Valid reports whether a comes from [NewAssessment].
 func (a Assessment[T]) Valid() bool { return a.evaluator != nil }
 
 func (a Assessment[T]) run(ctx context.Context, subject T) AssessmentResult {
@@ -84,7 +81,7 @@ func (a Assessment[T]) unevaluated(err error) AssessmentResult {
 	return AssessmentResult{ID: a.id, Err: errors.Join(ErrNotEvaluated, err)}
 }
 
-// AssessmentStatus describes execution, independently of a quality verdict.
+// AssessmentStatus states whether an assessment ran, not what it found.
 type AssessmentStatus string
 
 const (
@@ -94,17 +91,15 @@ const (
 	AssessmentNotEvaluated AssessmentStatus = "not_evaluated"
 )
 
-// AssessmentResult has a Report only after successful evaluation. A failed
-// evaluator's returned Report is discarded under the Evaluator contract.
-// ErrNotEvaluated marks work that never started, preserving any cause through
-// errors.Is. Status is derived from these facts rather than stored separately.
+// AssessmentResult has either a Report or an Err. An Err that matches
+// [ErrNotEvaluated] belongs to an assessment that did not start.
 type AssessmentResult struct {
 	ID     AssessmentID
 	Report *Report
 	Err    error
 }
 
-// Status is zero when result facts are missing or competing.
+// Status returns an empty status if a has neither a Report nor an Err, or both.
 func (a AssessmentResult) Status() AssessmentStatus {
 	if (a.Report != nil) == (a.Err != nil) {
 		return ""

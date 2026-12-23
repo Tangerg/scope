@@ -17,15 +17,15 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Log owns every runtime fact. Coverage is an independent host declaration of
-// opaque dispatcher protocols; no outcome, usage, or call can be supplied beside
-// the log and disagree with it.
+// Config is the log of a tree with the meaning of its effects. Without a
+// Coverage, everything that depends on calls fails with
+// [ErrIncompleteRecording].
 type Config struct {
 	Log      run.Log   `json:"log"`
 	Coverage *Coverage `json:"coverage,omitzero"`
 }
 
-// Trajectory is one immutable execution, admitted when it is built or decoded.
+// Trajectory is the immutable record of one tree of processes.
 type Trajectory struct {
 	log       run.Log
 	coverage  *Coverage
@@ -34,8 +34,7 @@ type Trajectory struct {
 	treeUsage run.Usage
 }
 
-// New admits a log that begins at the tree's Start. A recovery segment omits
-// earlier calls and reaped children, so it cannot support an evaluation.
+// New copies the log, which must hold the tree from its start.
 func New(config Config) (Trajectory, error) {
 	log, err := detachLog(config.Log)
 	if err != nil {
@@ -124,7 +123,8 @@ func (t Trajectory) Elapsed() (time.Duration, bool) {
 
 func (t Trajectory) RootUsage() run.Usage { return t.root.Usage }
 
-// ModelCalls returns independent snapshots in structural process and Effect order.
+// ModelCalls returns copies of the model calls in the order of
+// [Trajectory.ToolCalls].
 func (t Trajectory) ModelCalls() []interaction.ModelCall {
 	calls := make([]interaction.ModelCall, len(t.calls.models))
 	for index, call := range t.calls.models {
@@ -133,7 +133,8 @@ func (t Trajectory) ModelCalls() []interaction.ModelCall {
 	return calls
 }
 
-// ToolCalls returns independent snapshots in structural process and Effect order.
+// ToolCalls returns copies of the tool calls, sorted by the path of their
+// process in the tree and in the order of the log within a process.
 func (t Trajectory) ToolCalls() []interaction.ToolCall {
 	calls := make([]interaction.ToolCall, len(t.calls.tools))
 	for index, call := range t.calls.tools {
@@ -142,11 +143,8 @@ func (t Trajectory) ToolCalls() []interaction.ToolCall {
 	return calls
 }
 
-// HistoryComplete reports whether the root has exited. New admits only a log
-// that begins at the tree start, and a root exits only after its descendants
-// exit, so the retained history then holds every Step of the tree. An Effect
-// that settled Unknown stays Unknown in it. Recovery changes Epoch, never the
-// completeness of retained log history.
+// HistoryComplete reports whether the root has ended. The log then holds every
+// step of the tree.
 func (t Trajectory) HistoryComplete() bool {
 	return t.Termination().Valid()
 }
@@ -177,8 +175,8 @@ func (t Trajectory) CheckCoverage() error {
 	return nil
 }
 
-// UsageReport retains known costs even when some calls lack counts. It
-// includes auxiliary receipts observed before reconciliation.
+// UsageReport returns the recorded usage of all models in the tree. Missing
+// counts the entries without complete token counts, which providers may omit.
 func (t Trajectory) UsageReport() (UsageReport, error) {
 	if err := t.CheckCoverage(); err != nil {
 		return UsageReport{}, err
@@ -197,11 +195,12 @@ func (t Trajectory) TotalTokens() (int64, error) {
 	return usage.KnownTokens, nil
 }
 
-// BehaviorDigest excludes provider identifiers, timestamps, writer epochs,
-// sibling publication order, and token accounting. The output projection must
-// select application meaning from the otherwise opaque root output.
-// Compare digests produced by the same version. Store the trajectory as the
-// baseline so both projections can be computed together after an upgrade.
+// BehaviorDigest returns a digest of what the run did. It leaves out provider
+// IDs, times, epochs, token counts, and the order between siblings. project
+// selects what matters in the output of the root.
+//
+// Only digests from the same version of this package are comparable, so store a
+// trajectory, not its digest, as a baseline.
 func (t Trajectory) BehaviorDigest(project eval.Projection[run.Payload, json.RawMessage]) (string, error) {
 	if err := t.CheckCoverage(); err != nil {
 		return "", err

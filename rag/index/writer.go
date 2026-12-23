@@ -1,5 +1,4 @@
-// Package index prepares and embeds source-bound documents before sending precomputed records
-// to a native index. The encoder and database need not share a transaction.
+// Package index embeds documents and writes them to a vector store.
 package index
 
 import (
@@ -16,13 +15,13 @@ import (
 	"github.com/Tangerg/scope/rag/vector"
 )
 
-// Destination names its vector space and its native document limits, so a
-// document it cannot store fails before model I/O.
+// Destination is a vector store for a [Writer].
 type Destination interface {
 	vectorstore.Upserter
 	Space() vectorstore.SpaceID
-	// CheckDocument receives a document that already satisfies
-	// [vectorstore.ValidateDocument] and must not modify it.
+	// CheckDocument returns an error if the store cannot hold the document,
+	// which it must not change. The [Writer] calls it before it embeds
+	// anything, with a document that [vectorstore.ValidateDocument] accepts.
 	CheckDocument(*document.Document) error
 }
 
@@ -59,8 +58,9 @@ func (w *Writer) Write(ctx context.Context, documents []*document.Document) erro
 	return w.config.Destination.Upsert(ctx, batch)
 }
 
-// Prepare freezes the exact embeddings and records before a write. A caller
-// recovering from a missing index acknowledgment can resubmit this batch.
+// Prepare embeds documents, each of which must have a source revision, and
+// returns the batch for the destination. A caller that stores the batch itself
+// can retry without embedding the documents again.
 func (w *Writer) Prepare(ctx context.Context, documents []*document.Document) (*vectorstore.Batch, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -120,10 +120,13 @@ func (w *Writer) Prepare(ctx context.Context, documents []*document.Document) (*
 	return batch, nil
 }
 
-// PrepareRefresh admits a complete source revision. The Host binds each receipt
-// to its destination, gives sources disjoint document IDs there, and serializes
-// refreshes until Apply is acknowledged. New records are written before obsolete
-// IDs are removed. Readers can observe both sets during that transition.
+// PrepareRefresh prepares the change from the previous revision of a source to
+// the one in config, and embeds the documents that are new or changed.
+//
+// The sources of one destination must have different document IDs, and the next
+// refresh of a source must wait until Apply has succeeded. Apply stores the new
+// records before it deletes the old ones, so a search in between can return
+// both.
 func (w *Writer) PrepareRefresh(ctx context.Context, config RefreshConfig) (Refresh, error) {
 	if err := ctx.Err(); err != nil {
 		return Refresh{}, err

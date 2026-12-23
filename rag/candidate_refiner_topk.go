@@ -8,15 +8,14 @@ import (
 
 var _ Refiner = (*TopKRefiner)(nil)
 
-// TopKRefiner retains the bound admitted by TopK. Its zero value is invalid.
+// TopKRefiner is the [Refiner] that [TopK] returns. The zero value is invalid.
 type TopKRefiner struct {
 	topK int
 }
 
-// TopK returns a [Refiner] that stably sorts candidates by descending score and
-// returns at most topK candidates. The result retains only the selected documents.
-// topK must be positive. Use [Deduplicator] before
-// TopK when unique document identities are required.
+// TopK returns a [Refiner] that sorts candidates by descending score and keeps
+// the first topK, which must be positive. Candidates with equal scores keep
+// their order.
 func TopK(topK int) (*TopKRefiner, error) {
 	if topK < 1 {
 		return nil, errors.New("rag: top K must be positive")

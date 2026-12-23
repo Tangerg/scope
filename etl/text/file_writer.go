@@ -22,18 +22,18 @@ const createdTextFileMode os.FileMode = 0o666
 const temporaryNameEntropyBytes = 16
 
 type FileWriterConfig struct {
-	// Path is required. Existing files are replaced unless Append is true.
+	// Path is the file that Write replaces, or extends if Append is set.
 	Path string
-	// DocumentMarkers adds a header naming each document's index within its
-	// Write call, so appended batches each number from zero.
+	// DocumentMarkers writes a header before each document with its index in
+	// the call of Write.
 	DocumentMarkers bool
 	Append          bool
-	// Formatter renders each document. Nil uses [document.TextFormatter],
-	// which rejects media rather than dropping it from the file.
+	// Formatter renders each document. Nil selects [document.TextFormatter],
+	// which refuses media.
 	Formatter document.Formatter
 }
 
-// FileWriter calls os.File.Sync before a successful Write returns.
+// FileWriter writes documents to a text file.
 type FileWriter struct {
 	path            string
 	documentMarkers bool
@@ -58,12 +58,10 @@ func NewFileWriter(config FileWriterConfig) (*FileWriter, error) {
 	}, nil
 }
 
-// Write validates and renders every document before touching the
-// destination, so document or formatting failures leave an existing file
-// untouched. A replacing Write also leaves it intact when writing fails: the
-// payload is committed to a sibling file and renamed over the destination.
-// Once writing starts, the payload is committed even if ctx is subsequently
-// canceled. Close errors are joined with earlier I/O failures.
+// Write renders all documents first, so an invalid one leaves the file
+// unchanged. Without Append, a failed write leaves it unchanged too. The data
+// is synced to disk before Write returns. Write checks ctx only until it starts
+// to write.
 func (f *FileWriter) Write(ctx context.Context, docs []*document.Document) error {
 	payload, err := f.render(ctx, docs)
 	if err != nil {

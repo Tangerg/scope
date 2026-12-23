@@ -1,6 +1,6 @@
-// Package process owns a local command's start, wait, and process-group cleanup.
-// It supports Unix hosts. Process groups are lifetime boundaries, not sandboxes:
-// a descendant that creates another session can escape the group.
+// Package process runs a local command on Unix in its own process group and
+// kills the group in the end. It is not a sandbox: a descendant that starts
+// another session leaves the group.
 package process
 
 import (
@@ -27,16 +27,13 @@ var (
 	ErrUnsupportedPlatform = errors.New("process: process-group cleanup requires Unix")
 )
 
-// Config is frozen by New, except for the supplied I/O objects. Argv includes
-// the executable as its first element. Directory must be explicit; it controls
-// relative paths without confining the command. A nil Env snapshots the host
-// environment; an empty non-nil Env starts with no inherited variables.
+// Config describes a command. Argv starts with the executable. Directory is
+// required; it resolves relative paths but does not confine the command. A nil
+// Env selects the environment of the host, and an empty one no variables.
 //
-// I/O objects remain caller-owned. As with exec.Cmd, non-file streams use copy
-// goroutines. Their Read and Write methods must return when their own lifetime
-// ends: WaitDelay can close command pipes, but cannot interrupt arbitrary Go
-// code blocked inside those methods. Callers must close their own streams to
-// unblock such operations before waiting for Close.
+// The caller owns Stdin, Stdout, and Stderr. As with [exec.Cmd], goroutines
+// copy between the command and any of them that is not a file, and
+// [Process.Close] waits until their Read or Write returns.
 type Config struct {
 	Argv      []string
 	Directory string
@@ -44,17 +41,15 @@ type Config struct {
 	Stdin     io.Reader
 	Stdout    io.Writer
 	Stderr    io.Writer
-	// WaitDelay bounds inherited command pipes after exit or cancellation.
-	// Zero selects one second. A limit expiry is reported as exec.ErrWaitDelay
-	// when exec.Cmd cannot otherwise report the command's failure.
+	// WaitDelay limits how long the pipes stay open after the command has
+	// exited or was canceled, as in [exec.Cmd]. Zero selects a default.
 	WaitDelay time.Duration
 }
 
-// Result records the terminal observations shared by every Wait caller. A
-// non-zero exit code is an outcome, not an error; -1 means that no numeric exit
-// status was observed. CancellationObserved does not establish the exit cause.
-// exec.Cmd's collection-error precedence applies: a non-zero exit can mask a
-// simultaneous stream-copy error, and only the first copy error is available.
+// Result is how a command ended. A non-zero ExitCode is not an error, but hides
+// an error in copying the streams, as in [exec.Cmd]. An ExitCode of -1 means
+// that none is known. CancellationObserved reports that the context was done by
+// then, which need not be why the command ended.
 type Result struct {
 	ExitCode             int
 	CancellationObserved bool
@@ -69,10 +64,8 @@ const (
 	closed
 )
 
-// Process has one execution lifetime, supplied to New. Construct it with New;
-// the zero value is not usable. Start, Wait, and Close may run concurrently.
-// Only its internal worker reaps the command; Wait observes that worker's
-// immutable result, and Close joins it after requesting termination.
+// Process is one run of a command, created by [New]. Its methods may be called
+// concurrently.
 type Process struct {
 	mu       sync.Mutex
 	command  *exec.Cmd
@@ -123,8 +116,8 @@ func New(ctx context.Context, config Config) (*Process, error) {
 	}, nil
 }
 
-// Start attempts creation once. A failed attempt is terminal and is also
-// returned by Wait and Close; no retry can create a second command lifetime.
+// Start starts the command once. If that fails, the Process has ended, and Wait
+// and Close return the same error.
 func (p *Process) Start() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -143,10 +136,8 @@ func (p *Process) Start() error {
 	return nil
 }
 
-// Wait returns ErrNotStarted before a start attempt. After Start or Close, it
-// joins the same completion and preserves the errors reported by exec.Cmd,
-// except that exit status belongs to Result. Group-cleanup failures are joined
-// to that error. Waiting never transfers lifecycle ownership.
+// Wait waits until the command has ended and its process group has been killed.
+// Before Start it returns [ErrNotStarted].
 func (p *Process) Wait() (Result, error) {
 	p.mu.Lock()
 	if p.state == ready {
@@ -158,9 +149,8 @@ func (p *Process) Wait() (Result, error) {
 	return p.result, p.err
 }
 
-// Close is idempotent, requests immediate group termination, and waits for
-// cleanup. Before Start it prevents creation, returns nil, and makes Wait
-// return ErrClosed. Otherwise it returns the same terminal error as Wait.
+// Close kills the process group and returns the error of Wait. Before Start it
+// returns nil, and Start and Wait then return [ErrClosed].
 func (p *Process) Close() error {
 	p.mu.Lock()
 	if p.state == ready {

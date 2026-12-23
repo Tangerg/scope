@@ -25,13 +25,11 @@ const (
 	apiKeyHeader = "X-API-KEY"
 )
 
-// Config configures a [Client]. APIKey is required; an empty BaseURL selects
-// Serper's public endpoint and a nil HTTPClient selects a default client.
+// Config configures a [Client]. APIKey is required. An empty BaseURL selects
+// Serper's public endpoint. HTTPClient is that of [httpguard.Config].
 type Config struct {
-	APIKey  string
-	BaseURL string
-	// HTTPClient remains host-owned. Requests and redirects are restricted to
-	// BaseURL's origin, including when the host redirect policy changes a request.
+	APIKey     string
+	BaseURL    string
 	HTTPClient *http.Client
 }
 

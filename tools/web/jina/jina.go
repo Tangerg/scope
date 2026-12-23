@@ -40,15 +40,14 @@ const (
 	retainNoImages        = "none"
 )
 
-// Config configures a [Client]. APIKey is required. Jina serves search and
-// fetch from different endpoints, so each has its own base URL; an empty one
-// selects Jina's public endpoint. A nil HTTPClient selects a default client.
+// Config configures a [Client]. APIKey is required. Search and fetch have
+// separate base URLs, and an empty one selects Jina's public endpoint.
+// HTTPClient is that of [httpguard.Config].
 type Config struct {
 	APIKey        string
 	SearchBaseURL string
 	FetchBaseURL  string
-	// Each endpoint owns its origin restriction; the host retains the shared client.
-	HTTPClient *http.Client
+	HTTPClient    *http.Client
 }
 
 type Client struct {

@@ -6,10 +6,9 @@ import (
 	"math"
 )
 
-// DistributionDelta summarizes candidate-minus-baseline differences for
-// matched case observations. Only the final mean is rounded. An individual
-// difference that overflows float64 rejects the comparison. Unmatched
-// observations are counted, never imputed. Mean is present when Matched > 0.
+// DistributionDelta compares a number over the cases that have it in both
+// reports. Mean is the average of candidate minus baseline and is zero without
+// such cases. BaselineOnly and CandidateOnly count the other cases.
 type DistributionDelta struct {
 	Mean          float64
 	Matched       int
@@ -17,8 +16,9 @@ type DistributionDelta struct {
 	CandidateOnly int
 }
 
-// DecisionDelta compares only matched decisions produced by the same policy.
-// Incompatible counts pairs whose policies differ, including threshold changes.
+// DecisionDelta compares verdicts over the cases that both reports decide.
+// Incompatible counts the cases decided by different rules, such as different
+// thresholds, which are not compared.
 type DecisionDelta struct {
 	Matched       int
 	BaselineOnly  int
@@ -27,11 +27,11 @@ type DecisionDelta struct {
 	PassedDelta   int
 }
 
-// A paired decision is either pass or fail, so their deltas sum to zero.
 func (d DecisionDelta) FailedDelta() int { return -d.PassedDelta }
 
-// MetricComparison relates the same named assessment and calculation. Numeric
-// deltas use paired cases, while the two summaries retain all observations.
+// MetricComparison compares one metric of one assessment. A summary is nil if
+// its report does not have the metric. The deltas cover only cases in both
+// reports, but each summary covers all cases of its report.
 type MetricComparison struct {
 	AssessmentID     AssessmentID
 	Metric           Metric
@@ -43,7 +43,7 @@ type MetricComparison struct {
 	DecisionDelta    DecisionDelta
 }
 
-// EvaluatedDelta counts a missing metric as zero observations.
+// EvaluatedDelta counts a nil summary as zero cases.
 func (m MetricComparison) EvaluatedDelta() int {
 	var delta int
 	if m.Candidate != nil {
@@ -55,7 +55,7 @@ func (m MetricComparison) EvaluatedDelta() int {
 	return delta
 }
 
-// Comparison preserves execution coverage and paired quality differences.
+// Comparison holds the summaries of two reports and the differences by metric.
 // It makes no claim about statistical significance.
 type Comparison struct {
 	Baseline  ExperimentSummary

@@ -8,10 +8,9 @@ import (
 	"unicode/utf8"
 )
 
-// ResourceURIFormat identifies absolute, nonempty resource identifiers.
-// It permits literal Unicode text, requires unescaped host names or unscoped
-// IPv6 literals, and bounds numeric ports. It never resolves a name or
-// normalizes the supplied identifier.
+// ResourceURIFormat is an absolute URI with something after its scheme. It may
+// contain literal Unicode text. Its host may not contain a percent escape or an
+// IPv6 zone, and its port must fit in 16 bits.
 const ResourceURIFormat = "resource-uri"
 
 const (
@@ -27,7 +26,7 @@ var uriNameSymbols = func() (symbols [utf8.RuneSelf]bool) {
 	return symbols
 }()
 
-// ValidResourceURI applies the resource-uri format to the original string.
+// ValidResourceURI reports whether value has [ResourceURIFormat].
 func ValidResourceURI(value string) bool {
 	scheme, rest, found := strings.Cut(value, ":")
 	if !found || !validURIScheme(scheme) || !utf8.ValidString(rest) {

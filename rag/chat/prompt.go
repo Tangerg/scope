@@ -22,12 +22,8 @@ const (
 	promptVariableTarget    = "Target"
 )
 
-// ErrEmptyModelOutput classifies a model response that [rag.Query] will not
-// accept as query text, such as text that is empty or blank after trimming.
-// Query owns that admission rule; this sentinel only records that the rejected
-// text came from the model, so a caller can tell it apart from its own invalid
-// query. Missing response text and unsuccessful completion preserve the
-// chatclient errors.
+// ErrEmptyModelOutput reports that a model wrote text that is not a valid
+// [rag.Query].
 var ErrEmptyModelOutput = errors.New("rag: model returned empty query text")
 
 func queryFromModel(text string) (rag.Query, error) {

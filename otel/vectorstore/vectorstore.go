@@ -1,4 +1,5 @@
-// Package vectorstore instruments Core vector-store capabilities with OpenTelemetry.
+// Package vectorstore instruments the operations of a vector store by the rules
+// of [github.com/Tangerg/scope/otel].
 package vectorstore
 
 import (
@@ -46,9 +47,9 @@ var (
 	ErrInvalidConfig = errors.New("otel/vectorstore: invalid config")
 )
 
-// MiddlewareConfig identifies the database observed by vector-store
-// instrumentation. System is the OpenTelemetry db.system.name value.
-// Collection and Namespace identify the provider-native storage target.
+// MiddlewareConfig configures a [Middleware]. System is the value of
+// db.system.name and is required. Collection and Namespace are the names that
+// the database uses.
 type MiddlewareConfig struct {
 	System         string
 	Collection     string
@@ -64,10 +65,10 @@ func (m MiddlewareConfig) Validate() error {
 	return nil
 }
 
-// Middleware decorates one Core operation at a time. Its returned value exposes
-// only that operation; provider-specific admission methods remain on the store.
-// A host using RAG must compose those methods with the decorated operations from
-// that same store so admission and execution keep one policy owner.
+// Middleware wraps the operations of a store one by one. The result has only
+// the wrapped operation, so combine it with the other methods of the same store
+// where a caller needs them. The example of [github.com/Tangerg/scope/otel/rag]
+// shows how.
 type Middleware struct {
 	system     string
 	collection string

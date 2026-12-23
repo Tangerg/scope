@@ -16,8 +16,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// ContentMetadataKey names the block metadata that carries MCP facts Core has no
-// field for.
+// ContentMetadataKey is the metadata key of a content block for what MCP states
+// about the block and Core has no field for.
 const ContentMetadataKey = "mcp/content"
 
 const coreContentMetadataKey = "scope/content"

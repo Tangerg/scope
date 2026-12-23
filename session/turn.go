@@ -28,8 +28,8 @@ func (t TurnID) Validate() error {
 	return nil
 }
 
-// TurnKey identifies an admission within a conversation. Its namespace is
-// independent of direct append IDs.
+// TurnKey names a turn of a conversation. A [TurnID] can equal an [AppendID] of
+// the same conversation.
 type TurnKey struct {
 	Conversation ConversationID
 	ID           TurnID
@@ -42,7 +42,8 @@ func (t TurnKey) Validate() error {
 	return t.ID.Validate()
 }
 
-// TurnConfig supplies the program, durable run and model input for a turn.
+// TurnConfig is the input of a turn. Binding names the program that executes
+// it, and RunRef names the run.
 type TurnConfig struct {
 	Binding string         `json:"binding"`
 	RunRef  string         `json:"run_ref"`
@@ -75,8 +76,8 @@ func (t TurnConfig) validateShape() error {
 	return nil
 }
 
-// TurnIntent shares one immutable admission across retries and projections.
-// Its zero value is invalid. Use Matches for independently admitted inputs.
+// TurnIntent is a validated, immutable [TurnConfig]. The zero value is invalid.
+// Compare intents with [TurnIntent.Matches] instead of ==.
 type TurnIntent struct {
 	config *TurnConfig
 }
@@ -116,7 +117,7 @@ func (t TurnIntent) value() TurnConfig {
 func (t TurnIntent) Binding() string { return t.value().Binding }
 func (t TurnIntent) RunRef() string  { return t.value().RunRef }
 
-// Config returns an independent copy of the admitted input.
+// Config returns a copy of the input.
 func (t TurnIntent) Config() TurnConfig { return t.value().clone() }
 
 func (t TurnIntent) MarshalJSONTo(encoder *jsontext.Encoder) error {
@@ -143,7 +144,8 @@ func (t *TurnIntent) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 
 func (TurnIntent) JSONSchemaModel() any { return TurnConfig{} }
 
-// Matches compares admitted inputs using the same rules as append retries.
+// Matches returns [ErrTurnConflict] unless t and other have the same canonical
+// JSON.
 func (t TurnIntent) Matches(other TurnIntent) error {
 	if t.config == nil || other.config == nil {
 		return ErrInvalidTurnIntent
@@ -165,8 +167,9 @@ func (t TurnIntent) Matches(other TurnIntent) error {
 	return nil
 }
 
-// Turn freezes the admitted intent and selected history before any run effects.
-// CompletionDigest is projected from the store's atomic completion record.
+// Turn holds the input of a turn and the history that precedes it.
+// CompletionDigest is the digest of its [Transcript], or empty while the turn
+// is open.
 type Turn struct {
 	Intent           TurnIntent     `json:"intent"`
 	History          []chat.Message `json:"history,omitempty"`
@@ -191,7 +194,8 @@ func (t Turn) Validate() error {
 	return historyMessages(t.History).validate()
 }
 
-// Input projects an independent model request from the frozen acceptance.
+// Input returns the request of the turn, which the caller owns: the system
+// messages, the history, and the user message.
 func (t Turn) Input() *chat.Request {
 	intent := t.Intent.value()
 	messages := make([]chat.Message, 0, len(intent.System)+len(t.History)+1)
@@ -208,16 +212,16 @@ func (t Turn) Clone() Turn {
 	return t
 }
 
-// TurnCompletion holds everything a terminal run added after the admitted user
-// message, whatever its outcome. That may include messages the user sent while
-// the run was open. Every proposed call is answered.
+// TurnCompletion holds the messages that a finished run added after the user
+// message of its turn, whatever the outcome. They can include more user
+// messages, and each tool call has its result.
 type TurnCompletion struct {
 	RunRef   string
 	Messages []chat.Message
 }
 
-// TranscriptFor binds the result to the user message admitted by the store.
-// An empty result still commits that user message.
+// TranscriptFor returns the user message of intent followed by the messages of
+// t. It returns [ErrTurnConflict] if t belongs to another run.
 func (t TurnCompletion) TranscriptFor(intent TurnIntent) (Transcript, error) {
 	if err := intent.Validate(); err != nil {
 		return Transcript{}, err
@@ -237,12 +241,16 @@ func (t TurnCompletion) Validate() error {
 	return historyMessages(t.Messages).validate()
 }
 
+// TurnStore keeps the turns of conversations. While a turn is open, its
+// conversation refuses other turns and appends with [ErrTurnInProgress].
 type TurnStore interface {
-	// BeginTurn admits exactly one active turn, or returns the prior acceptance
-	// for the same intent. Context selection and admission share one boundary.
+	// BeginTurn opens a turn and fixes the history that precedes it, in one
+	// atomic step. If the key already has a turn, BeginTurn returns that turn,
+	// or [ErrTurnConflict] if its intent differs.
 	BeginTurn(context.Context, TurnKey, TurnIntent) (Turn, error)
 	LoadTurn(context.Context, TurnKey) (Turn, error)
-	// CompleteTurn records the terminal projection and releases the active slot
-	// atomically. Repeating an identical completion is safe.
+	// CompleteTurn adds the [Transcript] of a turn to the conversation and
+	// closes the turn, in one atomic step. Repeating the same completion
+	// changes nothing, and a different one returns [ErrTurnConflict].
 	CompleteTurn(context.Context, TurnKey, TurnCompletion) error
 }

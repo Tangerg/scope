@@ -15,8 +15,8 @@ var decoding = jsonv2.JoinOptions(
 	jsonv2.WithUnmarshalers(NumbersAs[json.Number]()),
 )
 
-// Decode consumes one strict wire value on the enclosing decoder. Like
-// [Unmarshal], it never returns a partially decoded value on failure.
+// Decode reads the next value of decoder. A null decodes to the zero value, so
+// use a pointer type to tell it apart.
 func Decode[T any](decoder *jsontext.Decoder) (T, error) {
 	var value T
 	if err := jsonv2.UnmarshalDecode(decoder, &value, decoding); err != nil {
@@ -26,9 +26,10 @@ func Decode[T any](decoder *jsontext.Decoder) (T, error) {
 	return value, nil
 }
 
-// Admit replaces dst only after a non-null wire value passes admission. T is
-// the wire type, so decoding it bypasses the domain value's own JSON method.
-// A nil validate means the fields have no additional cross-field constraints.
+// Admit sets *dst to the next value of decoder if the value is not null and
+// passes validate, which may be nil. Otherwise *dst keeps its value. A null and
+// a decoding error wrap invalid and mention name; an error of validate is
+// returned as it is.
 func Admit[T any](decoder *jsontext.Decoder, dst *T, invalid error, name string, validate func(*T) error) error {
 	kind := decoder.PeekKind()
 	var candidate T
@@ -47,9 +48,8 @@ func Admit[T any](decoder *jsontext.Decoder, dst *T, invalid error, name string,
 	return nil
 }
 
-// NumbersAs decodes numbers in dynamically typed JSON into N, including inside
-// arrays and objects. N must retain the number's original spelling, as
-// [json.Number] and some SDK-specific number types do.
+// NumbersAs decodes each number held by an any, at any depth, as an N with the
+// number's original spelling.
 func NumbersAs[N ~string]() *jsonv2.Unmarshalers {
 	return jsonv2.UnmarshalFromFunc(func(decoder *jsontext.Decoder, value *any) error {
 		if decoder.PeekKind() != jsontext.KindNumber {
@@ -64,9 +64,7 @@ func NumbersAs[N ~string]() *jsonv2.Unmarshalers {
 	})
 }
 
-// Unmarshal admits a complete strict JSON document. Numbers decoded into
-// any keep their original spelling as [json.Number]. On failure the result
-// is the zero value, even if a nested decoder made partial progress.
+// Unmarshal decodes raw, which must hold exactly one JSON value.
 func Unmarshal[T any](raw []byte) (T, error) {
 	var value T
 	if err := jsonv2.Unmarshal(raw, &value, decoding); err != nil {

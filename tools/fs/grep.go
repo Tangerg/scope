@@ -18,8 +18,6 @@ import (
 
 const grepToolName = "grep"
 
-// GrepRequest patterns use the RE2 syntax of [regexp/syntax] and anchor to
-// lines. Matches stay within a single line unless Multiline is set.
 type GrepRequest struct {
 	Pattern  string `json:"pattern" jsonschema_description:"Regular expression in RE2 syntax. ^ and $ anchor lines."`
 	Path     string `json:"path,omitempty" jsonschema_description:"File or directory to search. Defaults to the workspace root."`
@@ -139,13 +137,13 @@ func withoutLineBreak(ranges []rune) []rune {
 	return kept
 }
 
-// Exactly one of Lines, Files, or Counts is populated according to OutputMode.
+// GrepResponse has Lines, Files, or Counts, depending on the output mode.
 type GrepResponse struct {
 	Lines     []GrepLine      `json:"lines,omitempty"`
 	Files     []string        `json:"files,omitempty"`
 	Counts    []GrepFileCount `json:"counts,omitempty"`
 	Truncated bool            `json:"truncated,omitzero"`
-	// SkippedFiles names text files too large to search, whose matches are unknown.
+	// SkippedFiles names the text files that were too large to search.
 	SkippedFiles []string `json:"skipped_files,omitempty"`
 }
 

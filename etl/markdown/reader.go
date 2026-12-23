@@ -21,23 +21,23 @@ const (
 	MetadataHeadingPath  = "markdown.heading.path"
 )
 
-// ReaderConfig controls Markdown extraction. HeadingSplitLevel emits one document
-// per section split on headings at or above that level (1 = H1, 2 = H1+H2).
-// Zero disables splitting; non-zero values must be in [1, 6]. Metadata is
-// cloned by NewReader and cannot contain the reader's heading keys.
-// A zero SourceBudget uses [etl.DefaultMaxSourceBytes].
+// ReaderConfig configures a [Reader]. Metadata is copied into every document
+// and must not contain a key that the reader sets.
 type ReaderConfig struct {
+	// HeadingSplitLevel starts a document at each heading of this level or
+	// above, such as 2 for H1 and H2. Zero makes one document of the whole
+	// source.
 	HeadingSplitLevel int
 	SourceName        string
 	Metadata          coremetadata.Map
 	SourceBudget      etl.SourceBudget
-	// MaxExpandedBytes bounds source bytes before parsing and after reference expansion.
-	// Zero uses DefaultMaxExpandedBytes; whole-document reads do not expand links.
+	// MaxExpandedBytes limits the source after its reference links are written
+	// out, which happens only with a HeadingSplitLevel. Zero selects
+	// [DefaultMaxExpandedBytes].
 	MaxExpandedBytes int
 }
 
-// Reader admits one attempt on the sequential source. Reopen the input to
-// retry after a failure; concurrent or later attempts return [etl.ErrSourceConsumed].
+// Reader makes documents of a Markdown source, or none if the source is blank.
 type Reader struct {
 	source            *origin.Stream
 	references        referenceResolver
@@ -71,7 +71,6 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 	return r, nil
 }
 
-// Read consumes the source once. Blank input yields no documents.
 func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	raw, p, err := r.source.Read(ctx)
 	if err != nil {

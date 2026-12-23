@@ -9,24 +9,23 @@ import (
 	"net/http"
 )
 
-// ResponseBodyLimit admits bytes as they are read, before a decoder can allocate
-// for an untrusted response. The HTTP client still owns retries and body closure.
+// ResponseBodyLimit is the number of bytes a response body may have, and must
+// be positive. A read past it fails with an [http.MaxBytesError]. Its methods
+// are SDK middleware: they send request through next and limit the body of its
+// response.
 type ResponseBodyLimit int64
 
 func (r ResponseBodyLimit) Apply(request *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
 	return r.apply(request, next, r.document)
 }
 
-// ApplyErrors bounds error envelopes while leaving successful bodies such as
-// audio and binary streams to their protocol-specific readers.
+// ApplyErrors limits only the bodies of failed responses.
 func (r ResponseBodyLimit) ApplyErrors(request *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
 	return r.apply(request, next, nil)
 }
 
-// ApplyEventStream serves SDK streaming calls, whose decoders read every
-// successful body as server-sent events. Each event of a successful response
-// and the whole body of every other response is bounded, so long-lived streams
-// keep backpressure without a total byte ceiling.
+// ApplyEventStream limits each server-sent event of a successful response, and
+// the whole body of any other response.
 func (r ResponseBodyLimit) ApplyEventStream(request *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
 	return r.apply(request, next, r.events)
 }
@@ -59,12 +58,11 @@ func (r ResponseBodyLimit) apply(request *http.Request, next func(*http.Request)
 	return response, nil
 }
 
-// ResponseBudget is one aggregate byte grant shared by every response of an
-// operation, such as the pages of a listing, so a scan that follows a server's
-// pagination cannot read more in total than its caller granted. Each body is
-// charged for the bytes read even if it fails. A successful body must be one
-// JSON value. An exhausted grant stops before another request is sent.
-// It is not safe for concurrent use.
+// ResponseBudget is a number of bytes that the responses of one operation
+// share, such as the pages of a listing. It reads every body in full and counts
+// its bytes even if the read fails. A successful body must be one JSON value.
+// Once nothing is left, it fails without sending the request. It is not safe
+// for concurrent use.
 type ResponseBudget struct {
 	remaining int64
 }

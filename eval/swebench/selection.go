@@ -1,20 +1,19 @@
-// Package swebench exchanges predictions and reports with the official
-// SWE-bench harness. It does not execute candidates, parse test logs, or grade
-// patches. The Host supplies a frozen dataset, runs the pinned harness, and
-// grants read access to its completed artifacts.
+// Package swebench writes predictions for the official SWE-bench harness and
+// reads its reports. It does not run candidates, parse test logs, or grade
+// patches.
 //
-// NewSelection freezes dataset content identity and the exact denominator.
-// NewSubmission binds that selection, an explicit attempt, and exact candidate
-// bytes to a content-derived RunID. Export predictions with WritePredictions,
-// run the official harness using that RunID and the selected instance IDs, then
-// import the complete run with Collect. A regrade requires a new AttemptID.
+// [NewSelection] fixes the dataset and the tasks. [NewSubmission] adds the
+// patches and an attempt ID and derives the RunID. Write the predictions with
+// [Submission.WritePredictions], run the harness with [Submission.Arguments],
+// and read the complete run with [Submission.Collect]. Grading the same patches
+// again requires a new attempt ID.
 //
-// Task digests must cover the complete task and grading environment contract:
-// problem input, base commit, test patch, expected tests, parser, evaluation
-// script, consumed image digest and platform, and execution policy. Keep gold
-// patches, hidden tests, and grading assets out of the candidate's input. These
-// identities bind artifacts; this package cannot attest what a container ran.
-// The Host must make the actual harness consume pinned images and dependencies.
+// The digest of a task must cover everything that its grade depends on: the
+// problem, the base commit, the test patch, the expected tests, the parser, the
+// evaluation script, the digest and platform of the image, and the execution
+// policy. The candidate must not see reference patches, hidden tests, or
+// grading files. This package cannot check what the harness ran, so the caller
+// must ensure that it uses the pinned images and dependencies.
 package swebench
 
 import (
@@ -28,9 +27,9 @@ import (
 	"strings"
 )
 
-// HarnessRevision identifies the upstream protocol implemented by this package.
-// Its report and cache behavior are defined in swebench/harness/{grading,
-// reporting,run_evaluation}.py in github.com/SWE-bench/SWE-bench at this commit.
+// HarnessRevision is the commit of github.com/SWE-bench/SWE-bench whose formats
+// this package reads and writes. They are defined in
+// swebench/harness/{grading,reporting,run_evaluation}.py.
 const HarnessRevision = "02e7a74ffd0b707aab73d203fe87bdc7c76afc8e"
 
 var (
@@ -41,16 +40,16 @@ var (
 	ErrNoGrade           = errors.New("eval/swebench: no official grade")
 )
 
-// Task binds an official instance ID to the SHA-256 digest of its complete
-// task and grading contract, written as sha256:<lowercase hex>.
+// Task is an official instance. Digest is the SHA-256 of its task and grading
+// environment, written as sha256:<lowercase hex>.
 type Task struct {
 	InstanceID string `json:"instance_id"`
 	Digest     string `json:"digest"`
 }
 
-// SelectionConfig identifies content independently from an upstream wire
-// schema version. Revision is an immutable 40- or 64-digit hexadecimal commit
-// or content revision; names such as main and latest cannot freeze a dataset.
+// SelectionConfig configures a [Selection]. Revision is the commit or content
+// hash of the dataset in 40 or 64 hexadecimal digits, never the name of a
+// branch.
 type SelectionConfig struct {
 	Dataset  string
 	Revision string
@@ -58,8 +57,7 @@ type SelectionConfig struct {
 	Tasks    []Task
 }
 
-// Selection is an immutable set ordered by instance ID. Caller mutations of
-// the constructor input or Tasks result cannot change its identity.
+// Selection is an immutable set of tasks, ordered by instance ID.
 type Selection struct {
 	dataset  string
 	revision string

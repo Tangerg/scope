@@ -11,19 +11,17 @@ import (
 	"github.com/samber/lo"
 )
 
-// ResourceOpener opens a resource bundled under one exact skill root.
+// ResourceOpener opens the resources of skills.
 type ResourceOpener interface {
-	// OpenResource validates the owning skill and rejects absolute paths,
-	// traversal, and symlink escape. Success returns a non-nil regular file that
-	// the caller owns and closes. Failed opens close any acquired file. An absent
-	// skill returns ErrSkillNotFound; a missing resource returns fs.ErrNotExist.
-	// Cancellation and I/O errors remain identifiable through errors.Is.
+	// OpenResource opens the regular file at the path resource below the
+	// directory of the skill, and the caller closes it. It refuses a path that
+	// leads out of the directory. An absent skill is an [ErrSkillNotFound], and
+	// an absent resource only an [fs.ErrNotExist].
 	OpenResource(ctx context.Context, name, resource string) (fs.File, error)
 }
 
-// ReadResource reads at most maxBytes from a bundled skill resource. The
-// truncated result is valid content but must not be treated as the complete
-// resource. maxBytes must be positive.
+// ReadResource returns at most maxBytes of a resource and reports whether the
+// resource is longer.
 func ReadResource(
 	ctx context.Context,
 	src ResourceOpener,
@@ -147,10 +145,9 @@ func resourceIOError(operation, name, resource string, err error) error {
 	return fmt.Errorf("skills: %s resource %q/%q: %w", operation, name, resource, err)
 }
 
-// ValidateResourceRequest reports whether a resource read targets an admissible
-// skill name and path before any I/O. [ReadResource] applies the same checks; a
-// caller that must distinguish an inadmissible request from a source failure
-// runs this first and treats a non-nil result as a definite input rejection.
+// ValidateResourceRequest returns an error if name or resource cannot name a
+// resource. [ReadResource] checks this too; call it first to tell an invalid
+// request from a failed read.
 func ValidateResourceRequest(name, resource string) error {
 	if err := ValidateName(name); err != nil {
 		return err

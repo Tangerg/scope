@@ -22,21 +22,16 @@ const (
 	defaultFileMode      os.FileMode = 0o644
 )
 
-// LocalExecutor is the reference local filesystem backend. Its constructor
-// grants one immutable directory-tree authority; operation inputs may narrow
-// that authority but cannot replace or escape it.
-// Paths are literal. The Host owns shell expansion, including home-directory
-// interpretation, so process environment changes cannot retarget a tool input.
+// LocalExecutor works on one local directory, which no path can leave. It takes
+// paths literally and expands neither ~ nor variables.
 //
-//   - Glob uses the doublestar matcher and never follows directory symlinks.
-//   - Grep matches the text Read would report. It skips hidden entries,
-//     symlinks and binary files, uses doublestar path filters, and does not
-//     consult ignore files. Text files over 32 MiB are named, not searched.
-//   - Mutations serialize within this executor and pin parent directories.
-//     Directory aliases are supported; leaf symlinks are rejected.
-//   - Read normalizes CRLF to LF and strips a UTF-8 BOM; Write and Edit
-//     restore both when the existing file uses them. Existing mutation inputs
-//     are limited to 8 MiB so format preservation never relies on a sample.
+//   - Read turns CRLF into LF and drops a UTF-8 byte order mark. Write and Edit
+//     restore both in a file that had them.
+//   - Changes run one after the other. They follow a symbolic link to a
+//     directory, but refuse to change a symbolic link to a file.
+//   - Glob does not follow symbolic links to directories.
+//   - Grep skips hidden entries, symbolic links, and binary files, and does not
+//     consult ignore files.
 type LocalExecutor struct {
 	rootPath string
 	root     *os.Root
@@ -44,14 +39,8 @@ type LocalExecutor struct {
 	mutations sync.Mutex
 }
 
-// NewLocalExecutor derives an independent directory handle from root, never
-// reopening its pathname, so host policies can inspect the same directory the
-// executor uses even after its pathname is replaced.
-//
-// root must be open and have an absolute Name, which anchors absolute operation
-// paths. The caller keeps ownership of root and must also Close the executor;
-// closing either handle does not revoke the other. Sharing a root does not make
-// separately issued host and executor operations atomic.
+// NewLocalExecutor opens its own handle on the directory of root, whose Name
+// must be absolute. The caller closes both the executor and root.
 func NewLocalExecutor(root *os.Root) (*LocalExecutor, error) {
 	if root == nil {
 		return nil, ErrInvalidRoot
@@ -66,8 +55,7 @@ func NewLocalExecutor(root *os.Root) (*LocalExecutor, error) {
 	return &LocalExecutor{rootPath: filepath.Clean(root.Name()), root: directory}, nil
 }
 
-// Close prevents new operations. Operations that already acquired their own
-// directory handle may finish independently.
+// Close refuses new operations. Operations in progress may finish.
 func (l *LocalExecutor) Close() error { return l.root.Close() }
 
 func (l *LocalExecutor) authorize(path string, allowRoot bool) (string, error) {
@@ -105,8 +93,8 @@ func (l *LocalExecutor) openRoot() (*os.Root, error) {
 	return root, nil
 }
 
-// Read does not serialize with mutations: atomic replacement means it observes
-// either the complete previous file or the complete new one.
+// Read may run during a change and then sees the file either before or after
+// it.
 func (l *LocalExecutor) Read(ctx context.Context, in ReadInput) (_ ReadOutput, err error) {
 	if err = in.validate(); err != nil {
 		return ReadOutput{}, err

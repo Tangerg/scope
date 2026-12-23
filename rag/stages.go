@@ -13,27 +13,29 @@ import (
 )
 
 var (
-	// ErrInvalidCandidate identifies an invalid document or non-finite score.
+	// ErrInvalidCandidate reports a candidate with an invalid document or a
+	// score that is not finite.
 	ErrInvalidCandidate = errors.New("rag: invalid retrieval candidate")
-	// ErrInvalidReranking identifies invalid model rankings or candidate projections.
+	// ErrInvalidReranking reports candidates that a rerank model cannot
+	// receive, or an invalid ranking from it.
 	ErrInvalidReranking = errors.New("rag: invalid reranking")
 	ErrNilTransformer   = errors.New("rag: transformer must not be nil")
 	ErrNilExpander      = errors.New("rag: expander must not be nil")
 	ErrNilRefiner       = errors.New("rag: refiner must not be nil")
 	ErrEmptyExpansion   = errors.New("rag: expander returned no queries")
-	// ErrInvalidExpansion identifies invalid or duplicate expanded queries.
+	// ErrInvalidExpansion reports invalid, missing, or duplicate queries of an
+	// [Expander].
 	ErrInvalidExpansion = errors.New("rag: invalid query expansion")
 )
 
-// Candidate relates a document to the retrieval operation that produced it.
-// Score is query-specific and therefore does not belong on document.Document.
+// Candidate is a retrieved document with its score.
 type Candidate struct {
 	Document *document.Document `json:"document"`
 	Score    Score              `json:"score"`
 }
 
-// Score is a finite, query-relative ordering value. Scores are comparable only
-// within the retrieval or fusion result that produced them.
+// Score orders the candidates of one result and must be finite. Scores of
+// different results are not comparable.
 type Score float64
 
 func (s Score) Float64() float64 { return float64(s) }
@@ -45,14 +47,13 @@ func (s Score) Validate() error {
 	return nil
 }
 
-// Clone returns an independently owned candidate and document.
+// Clone returns a deep copy.
 func (c Candidate) Clone() Candidate {
 	c.Document = c.Document.Clone()
 	return c
 }
 
-// Candidates is an ordered retrieval result. Its methods never mutate the
-// receiver, preserving declaration and retrieval order where scores tie.
+// Candidates holds the candidates of one result, usually in order of relevance.
 type Candidates []Candidate
 
 func (c Candidates) Clone() Candidates {
@@ -110,9 +111,7 @@ func (c Candidate) Validate() error {
 }
 
 type Transformer interface {
-	// Transform returns one valid query that preserves the caller's retrieval
-	// intent while changing its representation. It must not mutate query, must
-	// honor ctx, and transfers ownership of the returned value to the caller.
+	// Transform rewrites query without changing what it asks for.
 	Transform(ctx context.Context, query Query) (Query, error)
 }
 
@@ -123,10 +122,8 @@ func (t TransformerFunc) Transform(ctx context.Context, query Query) (Query, err
 }
 
 type Expander interface {
-	// Expand returns a non-empty, ordered set of valid alternative or decomposed
-	// queries with distinct Text values. It must not mutate query or expose
-	// reusable backing storage;
-	// ordering is semantic because downstream fusion uses it for stable ties.
+	// Expand returns variants or parts of query, at least one and no two with
+	// the same text. Their order decides between candidates with equal scores.
 	Expand(ctx context.Context, query Query) ([]Query, error)
 }
 
@@ -137,9 +134,7 @@ func (e ExpanderFunc) Expand(ctx context.Context, query Query) ([]Query, error) 
 }
 
 type Retriever interface {
-	// Retrieve returns independently owned, valid candidates in the source's
-	// relevance order. Scores remain query-relative; the implementation must
-	// honor ctx and must not mutate query.
+	// Retrieve returns valid candidates in order of relevance.
 	Retrieve(ctx context.Context, query Query) (Candidates, error)
 }
 
@@ -150,9 +145,8 @@ func (r RetrieverFunc) Retrieve(ctx context.Context, query Query) (Candidates, e
 }
 
 type Refiner interface {
-	// Refine returns a valid, independently owned subset or reordering of
-	// candidates for query. It must not mutate either input; a successful empty
-	// result explicitly means no evidence survived refinement.
+	// Refine returns some or all of candidates in its own order. An empty
+	// result means that none of them is relevant.
 	Refine(ctx context.Context, query Query, candidates Candidates) (Candidates, error)
 }
 

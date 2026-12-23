@@ -9,8 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// Entry is the immutable answer to a scoped query. A cached answer
-// cannot carry provider receipts or opaque replay state.
+// Entry is an immutable answer in an [Index].
 type Entry struct {
 	scope     string
 	text      []string
@@ -18,8 +17,8 @@ type Entry struct {
 	expiresAt time.Time
 }
 
-// NewEntry imports an answer from storage. Check its plain-text projection
-// against the same chat contract that admits a freshly generated response.
+// NewEntry restores an entry from the values that an [Index] stored. It returns
+// an error if they do not form a valid [chat.Response].
 func NewEntry(scope string, expiresAt time.Time, model string, text ...string) (Entry, error) {
 	if scope == "" || expiresAt.IsZero() {
 		return Entry{}, errors.New("rag/cache: missing scope or expiry")

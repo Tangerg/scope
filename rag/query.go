@@ -12,14 +12,13 @@ var (
 	ErrNilRetriever = errors.New("rag: retriever must not be nil")
 )
 
-// Query is the text a retrieval stage acts on. It carries no side slots: a
-// stage that needs more input, such as conversation history, declares it in
-// its own input type instead of reading hidden state from the query.
+// Query is the text to retrieve documents for. The zero value is invalid.
 type Query struct {
 	text string
 }
 
-// NewQuery trims surrounding whitespace and requires valid UTF-8 text.
+// NewQuery returns the query for text without its surrounding white space. The
+// rest must be valid UTF-8 and not empty.
 func NewQuery(text string) (Query, error) {
 	trimmed := strings.TrimSpace(text)
 	if !utf8.ValidString(trimmed) {
@@ -31,8 +30,7 @@ func NewQuery(text string) (Query, error) {
 	return Query{text: trimmed}, nil
 }
 
-// Validate rejects the zero Query. NewQuery is the only way to build any other
-// value, so a non-zero Query already satisfies its text rule.
+// Validate returns an error only for the zero value.
 func (q Query) Validate() error {
 	if q.text == "" {
 		return fmt.Errorf("%w: zero query", ErrInvalidQuery)

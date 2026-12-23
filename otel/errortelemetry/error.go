@@ -1,4 +1,4 @@
-// Package errortelemetry owns the content-free projection of classified failures.
+// Package errortelemetry records errors without their text.
 package errortelemetry
 
 import (
@@ -22,17 +22,15 @@ const (
 	exceptionSeverityWarning = "WARN"
 )
 
-// Class names the stable error.type reported for errors that match Err.
+// Class gives errors that match Err the error.type Type.
 type Class struct {
 	Err  error
 	Type string
 }
 
-// Classify reports cancellation and deadlines before the capability classes,
-// because a provider error produced while unwinding a canceled call does not
-// describe why the call ended. Unmatched errors use semconv.ErrorType, never
-// their message. A nil error has no classification: the zero KeyValue, which
-// is not Valid.
+// Classify returns the error.type attribute of err. A canceled or expired
+// context comes before the classes, and [semconv.ErrorType] after them. The
+// attribute of a nil error is not Valid.
 func Classify(err error, classes ...Class) attribute.KeyValue {
 	switch {
 	case err == nil:
@@ -56,9 +54,9 @@ func (panicError) Error() string { return panicClassification }
 
 func (panicError) ErrorType() string { return panicClassification }
 
-// Finish must be deferred directly by the call boundary before invoking its
-// delegate. A panic is observed without inspecting its value, then propagated
-// unchanged. The caller's returned error remains owned by the delegate.
+// Finish calls record with the error in err. During a panic it passes an error
+// of the type panic instead, without the value of the panic, which goes on.
+// Defer it directly, because it recovers.
 func Finish(err *error, record func(error)) {
 	panicked := recover()
 	observedError := *err
@@ -71,8 +69,8 @@ func Finish(err *error, record func(error)) {
 	}
 }
 
-// Record accepts only a stable classification so raw provider messages cannot
-// reach span status or exception attributes through this boundary.
+// Record marks span as failed. classification must not have the text of an
+// error.
 func Record(span trace.Span, classification attribute.KeyValue, options ...trace.EventOption) {
 	span.SetAttributes(classification)
 	span.SetStatus(codes.Error, classification.Value.AsString())
@@ -80,9 +78,8 @@ func Record(span trace.Span, classification attribute.KeyValue, options ...trace
 	span.AddEvent(exceptionEvent, options...)
 }
 
-// EmitGenAIException uses the official event model. Exception type is sufficient
-// when the exception message is intentionally omitted for content isolation.
-// Caller cancellation must not suppress its own diagnostic; the SDK owns export.
+// EmitGenAIException emits the event gen_ai.client.operation.exception without
+// the text of the error, even if ctx is canceled.
 func EmitGenAIException(ctx context.Context, logger log.Logger, classification attribute.KeyValue, occurredAt time.Time) {
 	var record log.Record
 	record.SetEventName(genAIExceptionEvent)

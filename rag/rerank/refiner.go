@@ -1,6 +1,4 @@
-// Package rerank adapts rerank models to the rag Refiner contract.
-// It validates model indices and resolves them against the original candidate
-// order, preserving document identity and result ownership.
+// Package rerank refines candidates with a rerank model.
 package rerank
 
 import (
@@ -20,11 +18,11 @@ var ErrNilModel = errors.New("rag: rerank model must not be nil")
 
 type RefinerConfig struct {
 	Model corererank.Model
-	// Formatter defaults to [document.TextFormatter], which rejects media with
-	// [document.ErrUnsupportedMedia].
+	// Formatter renders the candidates for the model. Nil selects
+	// [document.TextFormatter].
 	Formatter document.Formatter
-	// TopK explicitly caps results; zero requests every candidate, including
-	// when the model has a configured default limit.
+	// TopK limits the result. Zero keeps all candidates, even if the model has
+	// a lower limit by default.
 	TopK int
 }
 
@@ -38,9 +36,8 @@ func (r RefinerConfig) Validate() error {
 	return nil
 }
 
-// Refiner adapts a reranking model to the Refiner lifecycle. It
-// formats candidates once and resolves returned indices against the immutable
-// input snapshot.
+// Refiner is a [rag.Refiner] that orders candidates by the scores of a rerank
+// model, which replace their own scores.
 type Refiner struct {
 	model     corererank.Model
 	formatter document.Formatter

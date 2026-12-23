@@ -13,31 +13,24 @@ import (
 	"github.com/Tangerg/scope/core/document"
 )
 
-// IDGenerator produces an identifier for a document. Implementations may
-// derive identity from content or generate an unconditional random identity;
-// either is bounded by the document, so Generate takes no context.
 type IDGenerator interface {
-	// Generate returns a non-blank UTF-8 identifier without surrounding whitespace
-	// for one document without mutating it. Content-addressed implementations must
-	// be deterministic, and every implementation rejects a nil document.
+	// Generate returns a non-blank ID in valid UTF-8 without surrounding white
+	// space.
 	Generate(document *document.Document) (string, error)
 }
 
-// SHA256IDGenerator hashes every document field except its assigned ID, so
-// assigning the digest preserves the document's identity.
+// SHA256IDGenerator derives the ID of a document from a salt and all fields but
+// its current ID. The order of members in a JSON object does not matter, but
+// the spelling of a number does.
 type SHA256IDGenerator struct {
 	salt []byte
 }
 
-// NewSHA256IDGenerator snapshots salt so identical documents retain stable IDs
-// without sharing caller-owned bytes.
+// NewSHA256IDGenerator copies salt.
 func NewSHA256IDGenerator(salt []byte) SHA256IDGenerator {
 	return SHA256IDGenerator{salt: bytes.Clone(salt)}
 }
 
-// Generate hashes a JSON projection with ordered object members, minimal string
-// escaping, and no whitespace. Number spellings are preserved exactly, avoiding
-// precision loss through float64 normalization.
 func (s SHA256IDGenerator) Generate(doc *document.Document) (string, error) {
 	if doc == nil {
 		return "", ErrNilDocument
@@ -66,8 +59,7 @@ func (s SHA256IDGenerator) Generate(doc *document.Document) (string, error) {
 	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-// UUIDGenerator creates non-deterministic document identities when stable
-// content identity is not required.
+// UUIDGenerator creates random IDs.
 type UUIDGenerator struct{}
 
 func (UUIDGenerator) Generate(doc *document.Document) (string, error) {

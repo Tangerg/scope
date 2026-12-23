@@ -10,8 +10,9 @@ const (
 	maxBoundedReadBytes         = int64(^uint(0)>>1) - 1
 )
 
-// RepositoryConfig bounds repository discovery and skill-document reads.
-// Zero fields select the package defaults.
+// RepositoryConfig limits what a [Repository] reads. Zero fields select
+// [DefaultMaxRepositoryEntries], [DefaultMaxFrontmatterBytes], and
+// [DefaultMaxSkillBytes].
 type RepositoryConfig struct {
 	MaxEntries          int
 	MaxFrontmatterBytes int64

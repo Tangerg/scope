@@ -9,8 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// CaseResult preserves all assessment outcomes for one fixed case. Result is
-// the sole owner of assessment facts; case completion and verdict are derived.
+// CaseResult holds the results of all assessments for one case.
 type CaseResult struct {
 	ID       CaseID
 	Metadata metadata.Map
@@ -30,8 +29,8 @@ func (c CaseResult) clone() CaseResult {
 	return c
 }
 
-// Distribution summarizes one homogeneous numeric signal. Count distinguishes
-// an absent distribution from a real distribution whose values are all zero.
+// Distribution summarizes a set of numbers. A zero Count means that the set is
+// empty.
 type Distribution struct {
 	Count   int
 	Mean    float64
@@ -42,9 +41,8 @@ type Distribution struct {
 	Maximum float64
 }
 
-// MetricSummary contains one top-level observation per successful case and
-// assessment. Supporting Report.Details never become additional samples; their
-// Metrics, with Metric, identify which observations the summary groups.
+// MetricSummary summarizes the reports of one assessment that have the same
+// metric and the same metrics in their details.
 type MetricSummary struct {
 	AssessmentID AssessmentID
 	Metric       Metric
@@ -57,8 +55,7 @@ type MetricSummary struct {
 	Measurements Distribution
 }
 
-// AssessmentSummary preserves declared membership even if no evaluation
-// produced a metric. Its four execution counts partition its case count.
+// AssessmentSummary counts the cases by the status of one assessment.
 type AssessmentSummary struct {
 	ID           AssessmentID
 	Completed    int
@@ -67,9 +64,9 @@ type AssessmentSummary struct {
 	NotEvaluated int
 }
 
-// ExperimentSummary counts complete and incomplete cases separately. Errors
-// counts incomplete cases, not quality failures; Partial counts the incomplete
-// cases whose completed assessments still contribute to Metrics.
+// ExperimentSummary counts cases. An Evaluated case has completed all its
+// assessments and is Passed, Failed, or Unjudged. Errors counts the other
+// cases, and Partial those of them that completed some assessment.
 type ExperimentSummary struct {
 	Total       int
 	Evaluated   int
@@ -82,8 +79,9 @@ type ExperimentSummary struct {
 	Metrics     []MetricSummary
 }
 
-// ExperimentReport owns ordered case facts and the summary derived from them.
-// NewExperimentReport also imports independently generated observations.
+// ExperimentReport holds the results of all cases and their summary.
+// [NewExperimentReport] also takes results that do not come from an
+// [Experiment].
 type ExperimentReport struct {
 	fixtureID string
 	cases     []CaseResult
@@ -139,8 +137,8 @@ func (e ExperimentReport) Summary() ExperimentSummary {
 	return summary
 }
 
-// Compare requires the same fixture and set of Case IDs, in any order. A
-// changed threshold keeps scores comparable but makes decisions incompatible.
+// Compare returns the differences from e to candidate. Both must have the same
+// FixtureID and the same cases, in any order.
 func (e ExperimentReport) Compare(candidate ExperimentReport) (Comparison, error) {
 	if e.fixtureID == "" || e.fixtureID != candidate.fixtureID {
 		return Comparison{}, fmt.Errorf("%w: fixture identities are absent or differ", ErrInvalidComparison)

@@ -9,20 +9,19 @@ import (
 	"golang.org/x/text/cases"
 )
 
-// SubstringMatcherConfig names the terms to block and controls matching and
-// disclosure. Matching uses Unicode case
-// folding by default, including multi-rune expansions such as ß to ss. It does
-// not normalize Unicode or equate visually similar characters. CaseSensitive
-// compares the original bytes. HideMatch prevents a configured term from
-// entering UnsafeError or OnBlock.
+// SubstringMatcherConfig names the Terms to block. They match under Unicode
+// case folding, in which ß equals ss, unless CaseSensitive is set. The text is
+// not normalized, and characters that only look alike differ. HideMatch keeps
+// the matched term out of [Block] and [UnsafeError].
 type SubstringMatcherConfig struct {
 	Terms         []string
 	CaseSensitive bool
 	HideMatch     bool
 }
 
-// SubstringMatcher is immutable. It trims and deduplicates terms while preserving
-// declaration order for the first match. Disclosure never changes the block decision.
+// SubstringMatcher blocks a text that contains one of its terms and reports the
+// first of them in declaration order. Space around a term is ignored. It is
+// safe for concurrent use.
 type SubstringMatcher struct {
 	terms         []substringTerm
 	caseSensitive bool

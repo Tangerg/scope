@@ -1,4 +1,6 @@
-// Package approval asks for a recoverable decision before invoking a tool.
+// Package approval asks for a yes or no before a tool runs. The question is a
+// [tool.InputRequest], so the call can wait for the answer and resume. A call
+// without an idempotency key is rejected.
 package approval
 
 import (

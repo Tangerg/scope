@@ -18,50 +18,35 @@ import (
 type ServerConfig struct {
 	Agent Agent
 
-	// Card is the AgentCard served at the well-known path. Required and
-	// snapshotted during construction. SupportedInterfaces must contain exactly
-	// one JSON-RPC interface using the SDK's protocol version and an absolute
-	// HTTP(S) URL. Its path is the exact RPC route; hosts own public-origin
-	// routing and reverse-proxy configuration. Its Capabilities must not declare
-	// push notifications or an extended agent card, which this handler does not
-	// provide. Default and skill input/output modes may declare only text/plain,
-	// which the Agent boundary can represent. Streaming and input modes are
-	// enforced from the published snapshot.
+	// Card is required. It must offer one interface: JSON-RPC in the protocol
+	// version of the SDK, at an HTTP(S) URL whose path becomes the route of the
+	// requests. It must declare neither push notifications nor an extended
+	// agent card, and no mode but text/plain. NewHTTPHandler copies it.
 	Card *sdka2a.AgentCard
 
-	// TaskStore persists A2A task state and is required: the Host owns the store
-	// and its retention rather than inheriting a hidden default. The SDK's bundled
-	// in-memory store (taskstore.NewInMemory) keeps every task for the process
-	// lifetime with no eviction, so a long-running server must supply a store it
-	// can bound; a short-lived one may pass that in-memory store explicitly.
+	// TaskStore keeps the tasks and is required. The in-memory store of the SDK
+	// never removes one.
 	TaskStore taskstore.Store
 
-	// MaxRequestBytes bounds one RPC request body. The protocol decoder buffers a
-	// whole request before any authentication or admission can refuse it, so an
-	// unbounded body lets any caller choose this server's memory use. Zero selects
-	// 4 MiB, far above an ordinary text or JSON message; a Host exchanging larger
-	// payloads raises it.
+	// MaxRequestBytes limits the body of one request. Zero selects a default.
 	MaxRequestBytes int64
 }
 
-// ProtocolServerConfig serves an already-bound A2A request handler.
 type ProtocolServerConfig struct {
-	// Card has the requirements of [ServerConfig.Card] apart from its text-only
-	// modes; Handler owns the semantics of every capability it declares.
+	// Card must satisfy [ServerConfig.Card], but may declare any mode that
+	// Handler supports.
 	Card *sdka2a.AgentCard
 
 	Handler a2asrv.RequestHandler
 
-	// MaxRequestBytes has the meaning of [ServerConfig.MaxRequestBytes].
+	// MaxRequestBytes limits the body of one request. Zero selects a default.
 	MaxRequestBytes int64
 }
 
 const defaultMaxRequestBytes int64 = 4 << 20
 
-// NewHTTPHandler leaves listener, TLS, timeouts, and middleware ownership with
-// the Host. The assembled request handler owns which protocol capabilities this
-// server actually provides; the card projects that one fact. Construction
-// rejects unencodable cards and any capability the fixed handler cannot fulfill.
+// NewHTTPHandler returns a handler that serves the agent card at its well-known
+// path and answers JSON-RPC requests with config.Agent.
 func NewHTTPHandler(config ServerConfig) (http.Handler, error) {
 	exec, err := newExecutor(config.Agent)
 	if err != nil {
@@ -90,8 +75,8 @@ func NewHTTPHandler(config ServerConfig) (http.Handler, error) {
 	})
 }
 
-// NewProtocolHTTPHandler serves a fixed agent card and an already-bound A2A
-// request handler on its declared JSON-RPC route.
+// NewProtocolHTTPHandler is like [NewHTTPHandler], but passes the requests to
+// config.Handler.
 func NewProtocolHTTPHandler(config ProtocolServerConfig) (http.Handler, error) {
 	if lo.IsNil(config.Handler) {
 		return nil, ErrNilProtocolHandler

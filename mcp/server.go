@@ -16,8 +16,7 @@ import (
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
-// Register installs either every tool or none. Later changes to a Tool do not
-// affect its registration.
+// Register adds all tools to server, or none if one is invalid.
 func Register(server *sdkmcp.Server, tools ...toolcontract.Binding) error {
 	if server == nil {
 		return ErrNilServer
@@ -109,7 +108,8 @@ func (s serverTool) callError(err error) (*sdkmcp.CallToolResult, error) {
 	return result, nil
 }
 
-// EncodeToolResult projects a validated Scope tool output onto its MCP wire response.
+// EncodeToolResult encodes output as [Register] does, for a handler written
+// against the SDK.
 func EncodeToolResult(output toolcontract.Output) (*sdkmcp.CallToolResult, error) {
 	if err := output.Validate(); err != nil {
 		return nil, fmt.Errorf("mcp: invalid Tool output: %w", err)

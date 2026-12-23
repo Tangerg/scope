@@ -14,8 +14,8 @@ import (
 
 const editToolName = "edit"
 
-// EditRequest drives one atomic exact-text replacement in the executor.
-// Whitespace is significant, including indentation and string literal content.
+// EditRequest replaces OldString, which must match exactly, including white
+// space.
 type EditRequest struct {
 	Path       string `json:"path" jsonschema:"minLength=1" jsonschema_description:"File path, absolute or relative to the workspace root."`
 	OldString  string `json:"old_string" jsonschema:"required" jsonschema_description:"Exact text to find, copied verbatim from the file (the read tool returns raw text — there is no line-number prefix to strip). Keep it to the few unique lines needed; fails when the match is not unique unless replace_all=true."`
@@ -44,7 +44,6 @@ type EditResponse struct {
 
 type editFunc = toolcontract.Func[EditRequest, EditResponse]
 
-// EditTool is the edit tool; it reports the one file a call would change.
 type EditTool struct{ editFunc }
 
 func (e *EditTool) MutationPaths(arguments []byte) ([]string, error) {

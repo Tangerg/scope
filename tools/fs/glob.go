@@ -15,8 +15,6 @@ import (
 
 const globToolName = "glob"
 
-// GlobRequest narrows the executor's immutable authority to a relative subtree;
-// Path can never replace or broaden that root.
 type GlobRequest struct {
 	Pattern    string `json:"pattern" jsonschema_description:"Doublestar path pattern, such as **/*.go or src/**/*.ts."`
 	Path       string `json:"path,omitempty" jsonschema_description:"Directory to search under. Defaults to the workspace root."`

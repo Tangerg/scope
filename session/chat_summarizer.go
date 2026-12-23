@@ -19,8 +19,8 @@ type ChatSummarizerConfig struct {
 	MaxSourceBytes int
 }
 
-// ChatSummarizer treats original messages as data and retains the accounting
-// evidence of the model call through any metering recorder in ctx.
+// ChatSummarizer is a [Summarizer] that uses a chat model. It records the usage
+// of each call in the metering recorder of ctx.
 type ChatSummarizer struct{ config ChatSummarizerConfig }
 
 func NewChatSummarizer(config ChatSummarizerConfig) (*ChatSummarizer, error) {

@@ -16,9 +16,8 @@ import (
 
 var ErrInvalidExecution = errors.New("eval: invalid execution")
 
-// ExecutionStatus describes how a target stopped, independently of the quality
-// of its output. A failed or exhausted execution may still produce a candidate
-// that can be graded. Completed never implies a passing assessment.
+// ExecutionStatus states how a target stopped, not how good its output is. A
+// target that failed or ran out of budget can still have an output.
 type ExecutionStatus string
 
 const (
@@ -28,10 +27,12 @@ const (
 	ExecutionFailed          ExecutionStatus = "failed"
 )
 
-// Execution is the target's receipt for one invocation. A nil Output means no
-// candidate; a present empty candidate is not nil. A present JSON null is valid
-// only when O's codec preserves null. Objects the output references stay borrowed
-// read-only, like Case.Subject. Dynamic JSON numbers decode as [json.Number].
+// Execution is the result of one run of a [Target]. A nil Output means that
+// there is none. Copies share what Output refers to, so nothing may change it.
+// Every status except [ExecutionCompleted] requires a Reason.
+//
+// A JSON null decodes into a non-nil Output only if O encodes that as null
+// again. The numbers of an untyped O decode as [json.Number].
 type Execution[O any] struct {
 	Status   ExecutionStatus `json:"status"`
 	Output   *O              `json:"output,omitzero"`

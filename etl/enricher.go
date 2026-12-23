@@ -23,8 +23,9 @@ type EnricherConfig struct {
 	MaxSourceBytes int
 }
 
-// Enricher adds generated keywords and a summary to a detached source
-// document. The stored provenance and original bytes still name the source.
+// Enricher adds a generated summary and keywords to a copy of a document, which
+// needs text and a known source revision. The usage of the model goes to the
+// recorder of ctx; see [metering.FromContext].
 type Enricher struct {
 	client chatclient.Client
 	config EnricherConfig
@@ -36,8 +37,8 @@ type generatedEnrichment struct {
 	Summary  string   `json:"summary"`
 }
 
-// Enrichment is generated metadata and the identity of the inputs and policy
-// that produced it. Read it from a document under [EnrichmentKey].
+// Enrichment is the metadata that an [Enricher] stores under [EnrichmentKey].
+// SourceRevision is the revision of the source that it describes.
 type Enrichment struct {
 	Keywords       []string `json:"keywords"`
 	Summary        string   `json:"summary"`

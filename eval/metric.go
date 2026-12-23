@@ -16,8 +16,8 @@ const MetricNameComposite MetricName = "composite"
 
 const metricConfigurationKey = "configuration"
 
-// Direction describes how a raw measurement relates to quality. It is kept
-// separate from Score, whose direction is always higher-is-better.
+// Direction states whether a high or a low measurement is good. It does not
+// apply to a [Score].
 type Direction string
 
 const (
@@ -35,11 +35,10 @@ func (d Direction) Validate() error {
 	}
 }
 
-// Metric is an immutable evaluation identity that can be copied by assignment.
-// Parameters holds structured identity for the calculation. A Report's
-// Decision owns any separate acceptance policy, including score thresholds.
-// Unit and Direction describe optional raw measurements; normalized scores
-// are always unitless and higher-is-better.
+// Metric identifies what an evaluator calculates. Reports are compared only if
+// their metrics are equal. Parameters holds what the result depends on, but not
+// the rule of a [Decision]. Unit and Direction describe a raw measurement, not
+// a [Score].
 type Metric struct {
 	namespace  string
 	name       MetricName
@@ -56,9 +55,9 @@ type MetricConfig struct {
 	Parameters metadata.Map
 }
 
-// NewMetric snapshots parameters and normalizes object order, whitespace, and
-// string escaping. Number spellings retain their exact precision. Later caller
-// mutation cannot change report comparability.
+// NewMetric copies the parameters. The order of JSON object members and the
+// escaping of strings do not matter in a comparison, but the spelling of a
+// number does.
 func NewMetric(config MetricConfig) (Metric, error) {
 	metric := Metric{
 		namespace:  config.Namespace,
@@ -92,8 +91,7 @@ func (m Metric) String() string {
 	return qualifiedName(m.namespace, string(m.name))
 }
 
-// Validate rejects the zero Metric. NewMetric admits every other value,
-// including decoded ones, and nothing writes a Metric afterwards.
+// Validate returns an error only for the zero value.
 func (m Metric) Validate() error {
 	if m.name == "" {
 		return fmt.Errorf("%w: zero metric", ErrInvalidMetric)

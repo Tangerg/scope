@@ -7,8 +7,8 @@ import (
 
 const DefaultMaxConcurrency = 4
 
-// ErrorPolicy controls whether independent failures are collected or stop new
-// scheduling at the Suite or Experiment boundary that owns the policy.
+// ErrorPolicy decides whether an error stops a [Suite] or an [Experiment]. The
+// zero value selects [ErrorCollect], which records the error and continues.
 type ErrorPolicy string
 
 const (
@@ -28,10 +28,9 @@ func (e ErrorPolicy) normalize() (ErrorPolicy, error) {
 	}
 }
 
-// ExperimentConfig binds fixed case inputs and context to a Suite. MaxConcurrency
-// limits concurrent cases; zero selects DefaultMaxConcurrency. A Suite defaults
-// to one assessment at a time. Explicitly increasing both limits multiplies the
-// maximum number of direct assessment calls.
+// ExperimentConfig configures an [Experiment]. MaxConcurrency limits the cases
+// that run at once, each with as many assessments as its suite allows. Zero
+// selects [DefaultMaxConcurrency].
 type ExperimentConfig[T any] struct {
 	Dataset        Dataset[T]
 	Suite          *Suite[T]
@@ -39,9 +38,7 @@ type ExperimentConfig[T any] struct {
 	ErrorPolicy    ErrorPolicy
 }
 
-// Experiment is an immutable plan for evaluating one Dataset. It owns bounded
-// scheduling and error semantics, but no persistence, artifacts, or product
-// identity.
+// Experiment runs a [Suite] on every case of a [Dataset].
 type Experiment[T any] struct {
 	dataset        Dataset[T]
 	suite          *Suite[T]
@@ -70,6 +67,8 @@ func NewExperiment[T any](config ExperimentConfig[T]) (Experiment[T], error) {
 	}, nil
 }
 
+// Run returns a report on every case, even with an error. An assessment that
+// did not run has [ErrNotEvaluated].
 func (e Experiment[T]) Run(ctx context.Context) (ExperimentReport, error) {
 	if e.suite == nil || e.dataset.fixtureID == "" {
 		return ExperimentReport{}, fmt.Errorf("%w: uninitialized experiment", ErrInvalidExperiment)

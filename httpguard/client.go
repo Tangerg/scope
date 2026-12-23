@@ -8,22 +8,22 @@ import (
 )
 
 type Config struct {
-	// A nil Transport, including a typed nil, uses http.DefaultTransport.
+	// HTTPClient is the client to copy. Nil, or a nil Transport in it, selects
+	// [http.DefaultTransport].
 	HTTPClient *http.Client
 	BaseURL    string
-	// ResponseHeaderTimeout bounds the wait for response headers when HTTPClient
-	// is nil. It never bounds a body, which may stream for as long as it likes. A
-	// host's own client keeps the limits the host chose.
+	// ResponseHeaderTimeout bounds the wait for response headers when
+	// HTTPClient is nil. It does not bound the body.
 	ResponseHeaderTimeout time.Duration
-	// RejectRedirects binds resource-scoped requests to the original URL, even
-	// when a same-origin server redirects to a different tenant or resource.
+	// RejectRedirects returns a redirect within the origin as the response
+	// instead of following it.
 	RejectRedirects bool
 }
 
-// New copies the client value before applying origin restrictions, so SDK
-// initialization and redirect policy changes cannot mutate the host's client.
-// The host retains ownership of the shared transport and cookie jar. Its
-// redirect policy runs before the final destination and authority checks.
+// New returns a copy of config.HTTPClient whose requests and redirects reach
+// only the origin of config.BaseURL, which must satisfy [ParseBaseURL]. The
+// copy shares the transport and the cookie jar. The redirect policy of
+// HTTPClient runs before the origin check.
 func New(_ context.Context, config Config) (*http.Client, error) {
 	endpoint, err := ParseBaseURL(config.BaseURL)
 	if err != nil {

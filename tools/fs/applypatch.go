@@ -16,8 +16,6 @@ import (
 
 const applyPatchToolName = "apply_patch"
 
-// ApplyPatchRequest changes regular-file text. Unsupported file types and
-// permission changes are rejected before any file can commit.
 type ApplyPatchRequest struct {
 	Patch string `json:"patch" jsonschema:"minLength=1" jsonschema_description:"Git-compatible unified text diff for regular files. Supports create, modify, delete, and rename operations; express moves with Git rename metadata. File type and permission changes are unsupported; new files use mode 100644 subject to the process umask."`
 }
@@ -31,23 +29,22 @@ func (a ApplyPatchRequest) inputError() error {
 	return err
 }
 
-// ApplyPatchResponse reports acknowledged file mutations even when ApplyPatch
-// returns an error. Files are listed in commit order. An interrupted move is
-// reported as a created destination until the source has actually been removed.
+// ApplyPatchResponse lists the files that were changed, in that order, even
+// when ApplyPatch returns an error. An interrupted move is listed as a created
+// file.
 type ApplyPatchResponse struct {
 	Files []PatchFileResponse `json:"files"`
 	Hunks int                 `json:"hunks"`
 }
 
-// PatchFileResponse preserves create, delete, and move identity separately.
-// LocalExecutor reports paths relative to its authority root, even when patch
-// headers use absolute paths.
+// PatchFileResponse is the change of one file. [LocalExecutor] returns paths
+// relative to its root.
 type PatchFileResponse struct {
 	Path    string `json:"path"`
 	Hunks   int    `json:"hunks"`
 	Created bool   `json:"created,omitzero"`
 	Deleted bool   `json:"deleted,omitzero"`
-	// MovedFrom is set only after a move removes its source.
+	// MovedFrom is the old path of a moved file.
 	MovedFrom string `json:"moved_from,omitempty"`
 }
 
@@ -55,7 +52,6 @@ var _ toolcontract.Tool = (*ApplyPatchTool)(nil)
 
 type applyPatchFunc = toolcontract.Func[ApplyPatchRequest, ApplyPatchResponse]
 
-// ApplyPatchTool preserves both complete and partial PatchApplier outcomes.
 type ApplyPatchTool struct{ applyPatchFunc }
 
 func NewApplyPatchTool(executor PatchApplier) (*ApplyPatchTool, error) {
@@ -123,16 +119,10 @@ deleted file mode 100644
 	return &ApplyPatchTool{typed}, nil
 }
 
-// MutationPaths returns the sorted, unique file endpoints named by an invocation,
-// without I/O. A rename includes both endpoints; /dev/null is never a target.
-// Paths are lexically cleaned. Git headers follow Git's own prefix rules, so a
-// real a/ or b/ directory survives; a traditional ---/+++ header drops one
-// leading a/ or b/. Relative paths stay relative to the backend root and
-// absolute paths stay absolute.
-//
-// It shares LocalExecutor's parser and operation validation, so invalid or
-// unsupported patches return no paths. A result does not establish authority,
-// hunk applicability, or success; ApplyPatchResponse alone acknowledges effects.
+// MutationPaths implements [MutationPathReporter]. It returns both files of a
+// rename, and every file once, in sorted order. It reads the paths of a Git
+// header as Git does, and drops one leading a/ or b/ from a traditional ---/+++
+// header.
 func (a *ApplyPatchTool) MutationPaths(arguments []byte) ([]string, error) {
 	var request ApplyPatchRequest
 	if err := jsonv2.Unmarshal(arguments, &request, jsonv2.RejectUnknownMembers(true)); err != nil {

@@ -35,13 +35,11 @@ const (
 	freshnessPastYear        = "py"
 )
 
-// Config configures a [Client]. APIKey is required; an empty BaseURL selects
-// Brave's public endpoint and a nil HTTPClient selects a default client.
+// Config configures a [Client]. APIKey is required. An empty BaseURL selects
+// Brave's public endpoint. HTTPClient is that of [httpguard.Config].
 type Config struct {
-	APIKey  string
-	BaseURL string
-	// HTTPClient remains host-owned. Requests and redirects are restricted to
-	// BaseURL's origin, including when the host redirect policy changes a request.
+	APIKey     string
+	BaseURL    string
 	HTTPClient *http.Client
 }
 
@@ -128,8 +126,6 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	return raw.results()
 }
 
-// recencyFreshness maps a recency onto Brave's freshness window. Brave has no
-// hourly window, and an unset recency sends none.
 func recencyFreshness(recency web.Recency) (string, bool) {
 	switch recency {
 	case "":

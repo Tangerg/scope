@@ -1,8 +1,9 @@
-// Package html reads HTML payloads with github.com/PuerkitoBio/goquery.
+// Package html reads HTML pages into documents.
 //
-// By default the reader emits one document with static body text and the
-// page title, description, and canonical URL as metadata. Hidden subtrees and
-// non-content elements are omitted; CSS and JavaScript are not evaluated. With
-// [ReaderConfig.Selector] it emits one document per element matched by the CSS
-// selector, subject to the same exclusions, including hidden ancestors.
+// A page becomes one document, or one for each element that
+// [ReaderConfig].Selector matches. Everything inside a script, style, noscript,
+// template, or head element, or inside an element with the hidden attribute, is
+// left out. CSS and scripts are not evaluated. An element without text makes no
+// document. The title, the description, and the canonical URL of the page are
+// metadata.
 package html

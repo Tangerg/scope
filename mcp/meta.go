@@ -8,9 +8,6 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-// RequestMetaFunc derives the MCP _meta sent with one remote call from that
-// call. It runs as part of the outgoing call, so ctx carries that call's
-// request-scoped observability values, such as trace context to propagate.
-// Host identity such as a user is bound into the function when the tools are
-// discovered for that user, never read back from the context.
+// RequestMetaFunc returns the _meta to send with one call. ctx is the context
+// of that call.
 type RequestMetaFunc func(ctx context.Context, invocation toolcontract.Invocation) sdkmcp.Meta

@@ -19,24 +19,31 @@ import (
 	"github.com/Tangerg/scope/mcp/internal/registration"
 )
 
-// Grant is derived by the Host from authenticated request context on every
-// round. Session identifies a trusted application conversation on sessionless
-// transports. Native session IDs, when present, are bound independently.
+// Grant is what [Config.Authorize] allows a call to do.
+//
+// StartID identifies the run and must be the same when the client answers a
+// question of the run. Session identifies the conversation, and it is required
+// if the transport has no session ID.
 type Grant struct {
 	StartID run.StartID
 	Session string
 }
 
 type Config[I, O any] struct {
-	Runtime       *run.Runtime
-	Program       run.Program[I, O]
-	Authorize     func(context.Context, *sdk.CallToolRequest) (Grant, error)
-	Project       func(O) (tool.Output, error)
+	Runtime *run.Runtime
+	Program run.Program[I, O]
+	// Authorize authenticates the caller of every call. The ID, headers, and
+	// metadata of a request do not prove who sent it.
+	Authorize func(context.Context, *sdk.CallToolRequest) (Grant, error)
+	// Project converts the output of a run. It can be called more than once for
+	// one run, so it must be deterministic and have no side effects.
+	Project func(O) (tool.Output, error)
+	// ResumeKey encrypts the tokens and must be the same in all replicas. A new
+	// key invalidates all earlier tokens.
 	ResumeKey     [resumeKeyBytes]byte
 	TokenLifetime time.Duration
 }
 
-// ErrInvalidConfig rejects a registration missing an owner it needs.
 var ErrInvalidConfig = errors.New("mcp/managed: invalid configuration")
 
 func (c Config[I, O]) Validate() error {
@@ -49,8 +56,9 @@ func (c Config[I, O]) Validate() error {
 	return nil
 }
 
-// Codes distinguish transport and authorization outcomes from the run's own
-// terminal status. Decline and cancel leave the pending wait unchanged.
+// Codes of the protocol errors of a call. After CodeDeclined and CodeCanceled
+// the question is still open. After CodeStartUnknown the run may have started,
+// so the next attempt needs the same [Grant.StartID].
 const (
 	CodeUnavailable         = -32051
 	CodeDeclined            = -32052
@@ -81,8 +89,8 @@ type binding[I, O any] struct {
 	issuer issuer
 }
 
-// Register exposes a Program's descriptor as an MCP tool. The projection only
-// renders a committed successful result and must be deterministic and side-effect free.
+// Register adds a program to server as a tool with the name, description, and
+// input schema of its descriptor.
 func Register[I, O any](server *sdk.Server, config Config[I, O]) error {
 	if server == nil {
 		return mcp.ErrNilServer

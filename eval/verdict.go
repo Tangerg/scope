@@ -2,8 +2,8 @@ package eval
 
 import "fmt"
 
-// Verdict is an optional categorical judgment. An unspecified verdict is a
-// valid outcome for measurement-only or qualitative evaluations.
+// Verdict states whether a subject passes. It is unspecified if the evaluation
+// only measures.
 type Verdict string
 
 const (

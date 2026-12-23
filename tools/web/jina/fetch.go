@@ -12,8 +12,6 @@ type fetchRequest struct {
 	URL string `json:"url"`
 }
 
-// Reader selects a different property for each requested format. Pointers keep
-// a valid empty payload distinct from a missing one without guessing a fallback.
 type fetchResponseData struct {
 	Content *string `json:"content"`
 	HTML    *string `json:"html"`

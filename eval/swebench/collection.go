@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// Summary preserves official counts for the complete frozen selection.
-// InfrastructureFailures and AmbiguousFailures overlap Unresolved or Errors;
-// neither removes tasks from Total. Completed can include malformed reports.
-// This is a validated import of results.json, not a replacement benchmark score.
+// Summary holds the counts of the official results.json for the whole
+// selection. InfrastructureFailures and AmbiguousFailures are part of
+// Unresolved or Errors. Completed counts every report file, including malformed
+// ones.
 type Summary struct {
 	Total                  int
 	Submitted              int
@@ -24,8 +24,8 @@ type Summary struct {
 	AmbiguousFailures      int
 }
 
-// Collection owns results in the Selection's stable instance order. It can be
-// constructed only by importing and reconciling the official complete run.
+// Collection holds the results of a complete official run, ordered by instance
+// ID.
 type Collection struct {
 	results []CaseResult
 	summary Summary
@@ -34,7 +34,6 @@ type Collection struct {
 func (c Collection) Cases() []CaseResult { return slices.Clone(c.results) }
 func (c Collection) Summary() Summary    { return c.summary }
 
-// This is the upstream wire schema, not a Scope persistence version.
 const officialSummarySchema = 2
 
 type officialSummaryWire struct {

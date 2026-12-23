@@ -22,11 +22,11 @@ const (
 	httpsDefaultPort = 443
 )
 
-// Allowlist is a compiled authority policy. A pattern without a port admits only
-// the request scheme's default port, so allowing a host never opens every
-// service it runs. Exact and leading-wildcard patterns share the same case,
-// trailing-dot, IP, and IDNA normalization as request hosts. The zero value
-// allows nothing.
+// Allowlist is a set of hosts given as patterns, such as "api.example.com",
+// "*.example.com", and "localhost:8080". A wildcard does not match the domain
+// itself. A pattern without a port matches only the default port of the scheme.
+// Hosts are compared after normalizing case, a trailing dot, IP addresses, and
+// IDNA. The zero value allows nothing.
 type Allowlist struct {
 	patterns []authorityPattern
 }
@@ -43,7 +43,7 @@ func NewAllowlist(patterns []string) (Allowlist, error) {
 	return Allowlist{patterns: compiled}, nil
 }
 
-// Allows reports whether target's host and effective port match a pattern.
+// Allows reports whether a pattern matches the host and port of target.
 func (a Allowlist) Allows(target *url.URL) bool {
 	destination, ok := newDestination(target)
 	if !ok {

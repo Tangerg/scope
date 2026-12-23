@@ -11,18 +11,17 @@ import (
 
 const mediaTypeEventStream = "text/event-stream"
 
-// BodyMode chooses how a FrameLimit admits one response body.
+// BodyMode selects what a [FrameLimit] counts as one frame.
 type BodyMode uint8
 
 const (
-	// BodyDocument bounds the whole body as one frame.
+	// BodyDocument counts the whole body.
 	BodyDocument BodyMode = iota
-	// BodyDocumentOrEvents bounds each event of a successful
-	// text/event-stream response and the whole body of any other response.
+	// BodyDocumentOrEvents counts each event of a successful text/event-stream
+	// response, and the whole body of any other response.
 	BodyDocumentOrEvents
-	// BodyEvents bounds each event of every successful response and the whole
-	// body of any other response. It serves a streaming request whose decoder
-	// reads any success as events, whatever media type the server declares.
+	// BodyEvents counts each event of a successful response, whatever its media
+	// type, and the whole body of any other response.
 	BodyEvents
 )
 
@@ -42,11 +41,10 @@ func (b BodyMode) frame(response *http.Response) frameState {
 	return documentFrame
 }
 
-// FrameLimit bounds the bytes a reader admits per frame: a whole document, or
-// one server-sent event including comments, BOM, and delimiters. Empty lines
-// reset admission, so long-lived streams keep backpressure without a total
-// ceiling. The limit preserves bytes; the decoder still interprets them.
-// TooLarge is the error a reader receives once a frame exceeds MaxBytes.
+// FrameLimit bounds each frame of a response body: a whole document, or one
+// server-sent event with its comments and delimiters. A read past MaxBytes
+// fails with TooLarge. Both fields are required, and a method of an incomplete
+// FrameLimit panics.
 type FrameLimit struct {
 	MaxBytes int64
 	TooLarge error
@@ -58,8 +56,7 @@ func (f FrameLimit) validate() {
 	}
 }
 
-// Limit replaces the response body with one that admits bytes as they are
-// read, before a decoder can allocate for an untrusted response.
+// Limit makes the body of response apply f as it is read.
 func (f FrameLimit) Limit(response *http.Response, mode BodyMode) {
 	f.validate()
 	f.wrap(response, mode)
@@ -77,14 +74,14 @@ func (f FrameLimit) bound(body io.ReadCloser, state frameState) *boundedBody {
 
 type eventStreamKey struct{}
 
-// WithEventStream lets a Client built by FrameLimit admit a successful
-// text/event-stream response per event instead of as one document.
+// WithEventStream selects [BodyDocumentOrEvents] for the requests that a client
+// from [FrameLimit.Client] sends with the returned context.
 func WithEventStream(ctx context.Context) context.Context {
 	return context.WithValue(ctx, eventStreamKey{}, BodyDocumentOrEvents)
 }
 
-// Client returns a copy of http.DefaultClient whose transport limits every
-// response. A request context from WithEventStream selects event admission.
+// Client returns a copy of [http.DefaultClient] that applies f to every
+// response. A body is one document unless [WithEventStream] says otherwise.
 func (f FrameLimit) Client() *http.Client {
 	f.validate()
 	client := *http.DefaultClient

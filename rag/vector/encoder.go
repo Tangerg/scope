@@ -13,9 +13,7 @@ type EncoderConfig struct {
 	Queries   embeddingclient.Config
 }
 
-// Encoder binds both halves of a compatible vector space. The Host identifies
-// the deployed revisions and preprocessing; neither a model name nor a vector
-// width is an adequate substitute for that binding.
+// Encoder embeds documents and queries for one vector space.
 type Encoder struct {
 	space     vectorstore.SpaceID
 	documents embeddingclient.Client
@@ -43,8 +41,8 @@ func (e *Encoder) EncodeDocuments(ctx context.Context, texts []string) ([][]floa
 	return e.documents.EmbedTexts(ctx, texts)
 }
 
-// EncodeQuery returns coordinates that can be reused across compatible native
-// indexes. Lexical text is retained only when the selected search requires it.
+// EncodeQuery embeds text for a search with options. The result fits any store
+// of the same space, and it holds the text itself only for a hybrid search.
 func (e *Encoder) EncodeQuery(ctx context.Context, text string, options vectorstore.SearchOptions) (*vectorstore.Query, error) {
 	query := &vectorstore.Query{Space: e.space, Options: options}
 	if options.Mode == vectorstore.SearchModeHybrid {

@@ -11,9 +11,9 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// Transcript freezes one nonempty append. The canonical JSON owns the messages.
-// Its digest ignores object key order and insignificant whitespace, preserving
-// number spellings and the model's exact tool argument strings.
+// Transcript is an immutable, non-empty sequence of messages in canonical JSON.
+// Its digest ignores key order and white space, but not how a number or a tool
+// argument is written.
 type Transcript struct {
 	data   json.RawMessage
 	digest string
@@ -35,15 +35,16 @@ func freezeTranscript(messages []chat.Message) (Transcript, error) {
 func (t Transcript) Digest() string { return t.digest }
 func (t Transcript) Len() int       { return t.count }
 
-// JSON returns the canonical array for storage.
+// JSON returns the messages as a canonical JSON array.
 func (t Transcript) JSON() string { return string(t.data) }
 
-// Messages returns an independent projection of the canonical array.
+// Messages returns a copy of the messages.
 func (t Transcript) Messages() ([]chat.Message, error) {
 	return readMessages(t.data)
 }
 
-// DecodeMessages admits a stored array of messages as one complete append.
+// DecodeMessages decodes the JSON of a [Transcript] and validates the messages
+// like [NewBatch].
 func DecodeMessages(data []byte) ([]chat.Message, error) {
 	messages, err := readMessages(data)
 	if err != nil {

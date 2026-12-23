@@ -15,14 +15,13 @@ import (
 	"github.com/Tangerg/scope/session"
 )
 
-// ErrInvalidConfig rejects a runner configuration missing an owner it needs.
 var ErrInvalidConfig = errors.New("session/managed: invalid configuration")
 
 type RunnerConfig struct {
 	Turns   session.TurnStore
 	Runtime *run.Runtime
 	Program run.Program[interaction.Input, interaction.Output]
-	// StartScope separates independent turn stores sharing a Runtime log.
+	// StartScope separates the runs of turn stores that share a Runtime.
 	StartScope string
 }
 
@@ -45,8 +44,9 @@ type Input struct {
 	Options chat.Options
 }
 
-// Start admits or reconnects to the same turn. The Host retains the associated
-// Runtime log while this turn identity is available for reconnection.
+// Start opens a turn and starts its run. For a turn that already has a run it
+// returns a handle to that run, or [session.ErrTurnConflict] if the input
+// differs.
 func (r *Runner) Start(ctx context.Context, input Input) (*Handle, error) {
 	start := r.startID(input.Key)
 	intent, err := session.NewTurnIntent(session.TurnConfig{
@@ -71,8 +71,8 @@ func (r *Runner) Start(ctx context.Context, input Input) (*Handle, error) {
 	return &Handle{runner: r, key: input.Key, run: handle}, nil
 }
 
-// Recover acquires a new writer for an existing run. Call it when the Host has
-// established that another writer should be superseded.
+// Recover takes over the run of a turn from the process that executed it, as
+// [run.Runtime.Recover] does.
 func (r *Runner) Recover(ctx context.Context, key session.TurnKey) (*Handle, error) {
 	turn, err := r.config.Turns.LoadTurn(ctx, key)
 	if err != nil {
@@ -100,12 +100,12 @@ type Handle struct {
 	run    *run.Handle[interaction.Output]
 }
 
-// RuntimeHandle gives the Host access to the same run's waits and events.
+// RuntimeHandle returns the handle of the run, for example to answer its waits.
 func (h *Handle) RuntimeHandle() *run.Handle[interaction.Output] { return h.run }
 
-// Await waits for the run and completes its turn with everything the run added
-// to the conversation, however it ended. Canceling ctx stops the caller's
-// observation and leaves the turn available for reconnection.
+// Await waits until the run ends and then completes the turn with the messages
+// that the run added, whatever its outcome. If ctx ends first, the turn stays
+// open and can be awaited later.
 func (h *Handle) Await(ctx context.Context) (run.Result[interaction.Output], error) {
 	result, err := h.run.Await(ctx)
 	if err != nil {

@@ -12,14 +12,14 @@ import (
 
 const readToolName = "read"
 
-// StartLine is one-based to match editors, grep, and language servers.
 type ReadRequest struct {
 	Path      string `json:"path" jsonschema:"minLength=1" jsonschema_description:"File path, absolute or relative to the workspace root."`
 	StartLine int    `json:"start_line,omitzero" jsonschema:"minimum=1" jsonschema_description:"1-based line at which to start. Omit to start at line 1."`
 	MaxLines  int    `json:"max_lines,omitzero" jsonschema:"minimum=1" jsonschema_description:"Maximum lines to return. Omit to read through the end of the file."`
 }
 
-// StartLine and EndLine are one-based and inclusive.
+// ReadResponse holds the lines from StartLine to EndLine, inclusive and counted
+// from 1.
 type ReadResponse struct {
 	Content    string `json:"content"`
 	StartLine  int    `json:"start_line"`

@@ -47,6 +47,6 @@ func (f *fetchResponse) content(requestedURL string) (string, error) {
 	if err := (&web.FetchRequest{URL: result.URL}).Validate(); err != nil {
 		return "", fmt.Errorf("tavily: %w: fetched result has no valid URL: %w", web.ErrInvalidFetchResponse, err)
 	}
-	// A single successful result may name the canonical URL after a redirect.
+	// After a redirect Tavily can return the final URL.
 	return *result.RawContent, nil
 }

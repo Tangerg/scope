@@ -24,26 +24,25 @@ const (
 	maxHTTPRedirects = 10
 )
 
-// ErrOriginNotAllowed prevents an API credential or request body from reaching
-// an origin other than the one configured by its owner.
+// ErrOriginNotAllowed reports a request or a redirect to an origin that its
+// client does not allow.
 var ErrOriginNotAllowed = errors.New("httpguard: request origin is not authorized")
 
-// Origin is an immutable HTTP origin. Equality includes the scheme, the
-// canonical host, and the effective port; its zero value authorizes no
-// requests.
+// Origin is the scheme, canonical host, and effective port of an HTTP or HTTPS
+// URL. Origins compare with ==. The zero value allows no request.
 type Origin struct {
 	scheme string
 	host   string
 	port   string
 }
 
-// String returns the origin with its effective port, as scheme://host:port.
+// String returns the origin as scheme://host:port.
 func (o Origin) String() string {
 	return o.scheme + "://" + net.JoinHostPort(o.host, o.port)
 }
 
-// NewOrigin takes the origin of an absolute, hierarchical HTTP(S) URL. Its
-// path, query, and fragment name a resource and do not affect the origin.
+// NewOrigin returns the origin of endpoint, which must satisfy [NewEndpoint],
+// and ignores the path, query, and fragment.
 func NewOrigin(endpoint *url.URL) (Origin, error) {
 	admitted, err := NewEndpoint(endpoint)
 	if err != nil {
@@ -52,9 +51,8 @@ func NewOrigin(endpoint *url.URL) (Origin, error) {
 	return admitted.Origin(), nil
 }
 
-// ParseOrigin admits a configured origin: an endpoint with no path beyond "/",
-// query, or fragment, so a value that names a resource cannot be mistaken for
-// the authority it grants.
+// ParseOrigin parses an origin and refuses a path other than "/", a query, and
+// a fragment.
 func ParseOrigin(raw string) (Origin, error) {
 	endpoint, err := ParseEndpoint(raw)
 	if err != nil {
@@ -66,7 +64,7 @@ func ParseOrigin(raw string) (Origin, error) {
 	return endpoint.Origin(), nil
 }
 
-// ParseOrigins admits a configured set of origins, each as [ParseOrigin] does.
+// ParseOrigins parses each value with [ParseOrigin].
 func ParseOrigins(raw []string) (Origins, error) {
 	origins := make(Origins, len(raw))
 	for index, value := range raw {
@@ -79,9 +77,8 @@ func ParseOrigins(raw []string) (Origins, error) {
 	return origins, nil
 }
 
-// ParseBaseURL admits a configured API base URL: an endpoint with an optional
-// base path. A query or fragment cannot prefix the resource paths appended to
-// it.
+// ParseBaseURL parses the [Endpoint] that resource paths are appended to. It
+// may have a path, but no query or fragment.
 func ParseBaseURL(raw string) (Endpoint, error) {
 	endpoint, err := ParseEndpoint(raw)
 	if err != nil {
@@ -93,17 +90,16 @@ func ParseBaseURL(raw string) (Endpoint, error) {
 	return endpoint, nil
 }
 
-// Endpoint is an admitted absolute HTTP(S) URL. User information would carry
-// a credential the endpoint does not own, so it is refused; the host is
-// canonical, so two spellings of one authority compare equal.
+// Endpoint is an absolute HTTP or HTTPS URL with a canonical host and without
+// user information.
 type Endpoint struct {
 	url url.URL
 	// url.URL drops an empty fragment, which still ends the resource path.
 	fragment bool
 }
 
-// ParseEndpoint admits raw. Errors never include raw, which may carry
-// credentials.
+// ParseEndpoint parses raw. Its errors leave raw out, because it can contain a
+// credential.
 func ParseEndpoint(raw string) (Endpoint, error) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -121,8 +117,7 @@ func ParseEndpoint(raw string) (Endpoint, error) {
 	return endpoint, nil
 }
 
-// NewEndpoint admits an already parsed URL. Only hierarchical URLs are
-// admitted, so Opaque cannot replace the checked authority on the wire.
+// NewEndpoint returns a copy of u with a canonical host. It refuses an opaque URL.
 func NewEndpoint(u *url.URL) (Endpoint, error) {
 	if u == nil {
 		return Endpoint{}, errors.New("URL is nil")
@@ -176,14 +171,15 @@ func canonicalHost(host string) (string, error) {
 	return strings.ToLower(host), nil
 }
 
-// URL returns a copy, so a caller cannot change the admitted endpoint.
+// URL returns a copy.
 func (e Endpoint) URL() *url.URL {
 	clone := e.url
 	return &clone
 }
 
-// CanonicalBase keeps escaped path separators distinct because proxies may
-// route them differently.
+// CanonicalBase returns the endpoint with its effective port and a cleaned
+// path, without a trailing slash, query, or fragment. An escaped slash in the
+// path stays escaped.
 func (e Endpoint) CanonicalBase() string {
 	origin := e.Origin()
 	path := e.url.JoinPath()
@@ -191,21 +187,17 @@ func (e Endpoint) CanonicalBase() string {
 	return strings.TrimRight(base.String(), "/")
 }
 
-// String returns the URL with its canonical host.
 func (e Endpoint) String() string { return e.url.String() }
 
-// Secure reports whether the endpoint uses HTTPS.
+// Secure reports whether the scheme is HTTPS.
 func (e Endpoint) Secure() bool { return e.url.Scheme == schemeHTTPS }
 
-// Loopback reports whether the endpoint names this machine, as localhost or a
-// loopback IP address, so plain HTTP to it does not cross a network.
+// Loopback reports whether the host is localhost or a loopback IP address.
 func (e Endpoint) Loopback() bool {
 	return e.url.Hostname() == localhostName || e.LoopbackIP()
 }
 
 // LoopbackIP reports whether the host is a loopback IP address without a zone.
-// A listener that must stay on this machine needs it, because a name such as
-// localhost depends on resolution.
 func (e Endpoint) LoopbackIP() bool {
 	address, err := netip.ParseAddr(e.url.Hostname())
 	return err == nil && address.Zone() == "" && address.IsLoopback()
@@ -217,8 +209,8 @@ func (e Endpoint) HasQuery() bool { return e.url.RawQuery != "" || e.url.ForceQu
 // HasFragment reports whether the URL has a fragment, including an empty one.
 func (e Endpoint) HasFragment() bool { return e.fragment }
 
-// Port returns the effective port: the explicit one without leading zeros, or
-// the scheme's default.
+// Port returns the explicit port without leading zeros, or the default port of
+// the scheme.
 func (e Endpoint) Port() string {
 	if port := strings.TrimLeft(e.url.Port(), "0"); port != "" {
 		return port
@@ -229,20 +221,17 @@ func (e Endpoint) Port() string {
 	return portHTTP
 }
 
-// IsOrigin reports whether the endpoint names only an authority, with no path
-// beyond "/", query, or fragment.
+// IsOrigin reports whether the endpoint has no path other than "/", no query,
+// and no fragment.
 func (e Endpoint) IsOrigin() bool {
 	path := e.url.EscapedPath()
 	return (path == "" || path == "/") && !e.HasQuery() && !e.HasFragment()
 }
 
-// Origin returns the origin the endpoint belongs to.
 func (e Endpoint) Origin() Origin {
 	return Origin{scheme: e.url.Scheme, host: e.url.Hostname(), port: e.Port()}
 }
 
-// ValidateRequest checks both the destination URL and the authority sent on the
-// wire, because Request.Host can override URL.Host without changing the URL.
 func (o Origin) ValidateRequest(request *http.Request) error {
 	return Origins{o}.ValidateRequest(request)
 }
@@ -251,32 +240,28 @@ func (o Origin) unauthorized() error {
 	return fmt.Errorf("%w: %s", ErrOriginNotAllowed, o)
 }
 
-// Destination authorizes the target of one request, including the authority
-// written to the wire. [Origins] is a fixed set, and a [Namespace] adds the hosts
-// a provider creates under its own domain.
+// Destination decides which requests a client may send.
 type Destination interface {
+	// ValidateRequest returns an [ErrOriginNotAllowed] unless the URL and the
+	// Host of request name the same allowed origin.
 	ValidateRequest(request *http.Request) error
 }
 
-// Origins is a set of authorized origins. A request is authorized when its
-// destination, including the authority written to the wire, is one of them.
+// Origins is a [Destination] that allows its elements.
 type Origins []Origin
 
-// ValidateRequest returns ErrOriginNotAllowed unless both the request URL and
-// the authority written to the wire are origins in the set.
 func (o Origins) ValidateRequest(request *http.Request) error {
 	return authorize(request, func(origin Origin) bool { return slices.Contains(o, origin) })
 }
 
-// Namespace is a set of origins together with every host under one DNS domain,
-// reached over HTTPS on the standard port. Domain is lowercase; an empty one
-// adds no host.
+// Namespace is a [Destination] that allows its Origins, and Domain with every
+// host under it over HTTPS on port 443. Domain is lowercase; an empty one adds
+// no host.
 type Namespace struct {
 	Origins Origins
 	Domain  string
 }
 
-// Contains reports whether origin belongs to the namespace.
 func (n Namespace) Contains(origin Origin) bool {
 	if slices.Contains(n.Origins, origin) {
 		return true
@@ -286,8 +271,6 @@ func (n Namespace) Contains(origin Origin) bool {
 		origin.scheme == schemeHTTPS && origin.port == portHTTPS
 }
 
-// ValidateRequest returns ErrOriginNotAllowed unless both the request URL and
-// the authority written to the wire belong to the namespace as one origin.
 func (n Namespace) ValidateRequest(request *http.Request) error {
 	return authorize(request, n.Contains)
 }

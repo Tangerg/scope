@@ -18,11 +18,9 @@ var (
 
 var _ Reader = WindowReader{}
 
-// WindowReader projects reads to at most limit messages: a suffix of complete
-// conversation turns. A user message starts a turn; every following assistant
-// and tool message remains in that turn until the next user message. This
-// projection owns no write or clear authority. Read returns ErrWindowTooSmall
-// rather than splitting the newest complete turn.
+// WindowReader reads the newest complete turns of a conversation that together
+// have at most limit messages. Every user message starts a turn. Read returns
+// [ErrWindowTooSmall] if the newest turn has more messages than that.
 type WindowReader struct {
 	reader Reader
 	limit  int

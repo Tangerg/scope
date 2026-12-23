@@ -11,11 +11,11 @@ import (
 
 var ErrInvalidRankConstant = errors.New("rag: reciprocal-rank constant must not be negative")
 
-// DefaultReciprocalRankConstant is the conventional RRF smoothing constant.
 const DefaultReciprocalRankConstant = 60
 
-// ReciprocalRankFusionConfig sets the constant added to each one-based rank
-// before reciprocal weighting; zero uses [DefaultReciprocalRankConstant].
+// ReciprocalRankFusionConfig configures reciprocal rank fusion, in which a
+// candidate at rank r of a result, counted from one, scores 1/(RankConstant+r).
+// Zero selects [DefaultReciprocalRankConstant].
 type ReciprocalRankFusionConfig struct {
 	RankConstant int
 }
@@ -30,21 +30,19 @@ func (r ReciprocalRankFusionConfig) normalize() (ReciprocalRankFusionConfig, err
 	return r, nil
 }
 
-// FusionConfig fuses the ordered results of several retrievers for one query.
 type FusionConfig struct {
 	Retrievers []Retriever
 	Fusion     ReciprocalRankFusionConfig
-	// MaxConcurrentRetrievals bounds active child calls independently per
-	// invocation. Zero uses DefaultMaxConcurrentRetrievals; one is sequential.
+	// MaxConcurrentRetrievals limits the retrievals that run at once for one
+	// query. Zero selects [DefaultMaxConcurrentRetrievals].
 	MaxConcurrentRetrievals int
 }
 
-// Fuse returns a [Retriever] that concurrently executes each configured
-// retriever and fuses their ordered results using reciprocal-rank fusion. Raw
-// candidate scores are deliberately ignored because independent retrievers
-// commonly use incomparable score scales. Every retriever must succeed; the
-// first failure cancels the remaining retrievals and is returned without
-// partial results.
+// Fuse returns a [Retriever] that sends the query to several retrievers and
+// combines their results by reciprocal rank fusion, which ignores the scores in
+// them. It merges the candidates that a [Deduplicator] regards as the same
+// document. If a retrieval fails, Fuse cancels the others and returns the
+// error.
 func Fuse(config FusionConfig) (*PipelineRetriever, error) {
 	fusion, err := config.Fusion.normalize()
 	if err != nil {

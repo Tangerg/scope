@@ -18,8 +18,8 @@ type DecisionMatcherConfig struct {
 	Threshold    decision.Probability
 }
 
-// DecisionMatcher screens one complete text projection. An explicit refusal
-// means the matcher could not assess the text.
+// DecisionMatcher blocks a text if a decision model answers at least Threshold.
+// A refusal by the model is an error.
 type DecisionMatcher struct {
 	model     decision.Model
 	question  decision.Question

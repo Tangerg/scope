@@ -1,14 +1,11 @@
-// Package slog writes all three OpenTelemetry signals to a log/slog logger for
-// local development, correlated by trace_id and span_id. Production builds
-// replace these exporters with OTLP exporters without changing business code.
+// Package slog writes OpenTelemetry traces, metrics, and logs to a
+// [log/slog.Logger] for local development. Production code uses OTLP exporters
+// instead.
 //
-// Span and log attributes retain their OTel keys inside an attributes group,
-// keeping them distinct from the SDK metadata and slog record fields. JSON
-// consumers read an application attribute at attributes[key]; TextHandler
-// renders it as attributes.key.
-// Attribute arrays, maps, bytes, empty values, and nonfinite numbers follow
-// the SDK's non-OTLP representation without flattening structured values.
+// The records of a trace have the keys trace_id and span_id. The attributes of
+// a span or a log record form a group named attributes and keep their keys.
+// Arrays and maps are written as JSON, and bytes, NaN, and infinities as text.
 //
-// Callers that also import the standard library log/slog must alias one of
-// the two packages.
+// slog does not report the failure of a handler, so these exporters do not
+// either.
 package slog

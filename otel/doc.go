@@ -1,20 +1,21 @@
-// Package otel is the module overview for Scope's OpenTelemetry integration. It
-// declares no API of its own.
+// Package otel documents the rules of the packages below it, which instrument
+// Scope with OpenTelemetry.
 //
-// The module decorates Scope capabilities from the outside through the official
-// OpenTelemetry API; Core never imports OpenTelemetry.
+// A Middleware wraps a capability and returns its results and errors unchanged.
+// It is safe for concurrent use. A panic is recorded and goes on. In a
+// configuration, a nil provider selects the global one of OpenTelemetry, and
+// the name of a Provider or System is recorded in lower case.
 //
-// Streaming chat and speech record time to first chunk and time per chunk at
-// arrival; chat counts metadata-only deltas, so first chunk is not first token.
-// Token metrics keep known usage when generation fails, and cache and reasoning
-// counts are subsets of the totals. Finish reasons and response models are
-// recorded only when observed.
+// Telemetry never has the content of a request or a response, such as prompts,
+// queries, documents, media, transcripts, the names of voices, or the subjects
+// of evaluations. An error appears only as error.type, whose value is
+// context.canceled, context.deadline_exceeded, panic, the name of a known error
+// of the capability, or the type of the Go error. For a model it is also a
+// gen_ai.client.operation.exception event.
 //
-// Prompts, queries, documents, media, transcripts, and evaluation subjects never
-// enter telemetry. error.type is a metric dimension, so errortelemetry records a
-// stable, content-free classification: context.canceled and
-// context.deadline_exceeded for cancellation, the capability's error name for
-// malformed requests and responses, otherwise semconv.ErrorType, and panic for a
-// panic, which is re-raised unchanged. Model decorators can also emit
-// gen_ai.client.operation.exception events through an optional LoggerProvider.
+// A stream is measured from the start of its iteration to the end, with the
+// time to its first chunk and between chunks. A chunk of chat can have only
+// metadata, so the first chunk is not the first token. Known token counts are
+// recorded even if a call fails. Cache and reasoning tokens are part of the
+// totals.
 package otel

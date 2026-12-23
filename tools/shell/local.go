@@ -17,29 +17,26 @@ const (
 	defaultMaxBytesPerStream = 30 * 1024
 )
 
-// LocalExecutorConfig makes the local process authority visible at construction. The
-// directory controls relative-path resolution but is not a filesystem jail;
-// callers that need confinement must supply an OS sandbox or container.
+// LocalExecutorConfig configures a [LocalExecutor]. Directory is required and
+// made absolute; it resolves relative paths but does not confine a command. An
+// empty Shell selects a default.
 type LocalExecutorConfig struct {
 	Directory string
 	Shell     string
-	// MaxBytesPerStream caps captured stdout and stderr independently.
-	// Zero selects 30 KiB per stream. Capture never inserts presentation text.
+	// MaxBytesPerStream limits stdout and stderr separately. Zero selects a
+	// default.
 	MaxBytesPerStream int
 }
 
-// LocalExecutor runs commands on the local host through one immutable
-// construction-time configuration. Each call owns a Unix process group and
-// kills that group on cancellation or return, including background children.
-// A command that deliberately creates another session requires a host sandbox
-// to keep its lifetime confined; this executor is not a process sandbox.
+// LocalExecutor runs each command on the host in a shell, as a
+// [process.Process], so background children end with the command. It is not a
+// sandbox.
 type LocalExecutor struct {
 	directory         string
 	shell             string
 	maxBytesPerStream int
 }
 
-// NewLocalExecutor freezes an absolute working directory and output limits.
 func NewLocalExecutor(config LocalExecutorConfig) (*LocalExecutor, error) {
 	if config.Directory == "" {
 		return nil, fmt.Errorf("%w: directory must not be empty", ErrInvalidConfig)

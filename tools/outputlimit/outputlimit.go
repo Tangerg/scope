@@ -1,4 +1,6 @@
-// Package outputlimit bounds the result a tool contributes to model context.
+// Package outputlimit limits the size of a tool's result. A larger result
+// becomes a notice with the start of its text and, if there is a [Store], a
+// reference to the full result.
 package outputlimit
 
 import (
@@ -18,8 +20,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Store archives an immutable original output. It returns a reference the
-// Host can resolve, using the call key for idempotence across recovery.
+// Store keeps full results. Save returns a reference that the host can resolve.
+// A recovery may call it again with the same key.
 type Store interface {
 	Save(ctx context.Context, key tool.IdempotencyKey, output tool.Output) (string, error)
 }

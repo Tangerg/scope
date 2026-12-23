@@ -20,8 +20,8 @@ Output:
 
 Evaluation:`
 
-// AnswerRelevanceEvaluator scores whether generated output addresses its
-// originating input. Groundedness is intentionally evaluated separately.
+// AnswerRelevanceEvaluator scores how well an output answers its input, but not
+// whether the answer is true.
 type AnswerRelevanceEvaluator struct {
 	evaluator eval.Evaluator[AnswerRelevanceSample]
 }

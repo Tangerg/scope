@@ -1,2 +1,3 @@
-// Package session instruments Scope conversation stores with OpenTelemetry.
+// Package session instruments conversation stores by the rules of
+// [github.com/Tangerg/scope/otel].
 package session

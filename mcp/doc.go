@@ -1,42 +1,34 @@
-// Package mcp adapts Scope tools and prompts to the Model Context Protocol
-// (https://modelcontextprotocol.io/). Protocol types come from the
-// Scope-maintained SDK fork github.com/Tangerg/go-sdk/mcp, which keeps exact
-// numbers and distinguishes explicit null from absence.
+// Package mcp connects Scope to the Model Context Protocol
+// (https://modelcontextprotocol.io/). [DiscoverTools] makes Scope tools of the
+// tools of a server, and [Register] serves Scope tools. The protocol types come
+// from github.com/Tangerg/go-sdk/mcp, a fork of the official SDK that keeps
+// numbers exact and tells null from an absent value.
 //
 // # Remote tools
 //
-// A transport refusal known to precede the write gives a definite failed
-// outcome with a private diagnostic. An interrupted exchange whose delivery
-// cannot be established remains an ordinary error.
+// A result with IsError is a [github.com/Tangerg/scope/core/tool.Failure] with
+// the content of the result, and so is a request that was certainly not sent.
+// After any other transport error the outcome of the call is unknown. A
+// structured result must satisfy the output schema that the tool had when it
+// was discovered.
 //
-// A remote IsError result becomes a [tool.Failure] of kind
-// [tool.FailureKindFailed] carrying the reported output, even when empty.
-// The remote result supplies no private cause. MCP cannot express refusal,
-// so that kind does not imply execution began. Structured results are
-// validated against the output schema frozen at discovery. With the SDK's
-// automatic multi-round-trip disabled, a single form elicitation becomes a
-// tool.InputRequest whose answer returns through the same binding; other input
-// kinds return [ErrIncompleteResult]. Reconnecting requires explicit
-// reconciliation.
+// When a server asks for one form to be filled in, the call returns a
+// [github.com/Tangerg/scope/core/tool.InputRequest], which only the same
+// RemoteTool can continue. Any other request for input is an
+// [ErrIncompleteResult]. For this the client must disable the automatic
+// multi-round-trip of the SDK.
 //
 // # Served tools
 //
-// [Register] serves Scope tools and projects a Failure back into an IsError
-// result. Invalid arguments stay model-visible results, while validation
-// defects, unknown outcomes, authorization errors, and panics become generic
-// protocol errors whose cause only a receiving middleware of the server can
-// unwrap. Register does not drive tool.InputRequest checkpoints: a native handler
-// that needs input uses the SDK's multi-round-trip protocol and protects any
-// RequestState it sends. A call the client asked to observe carries a progress
-// reporter for tool.ReportProgress.
+// Invalid arguments and a Failure become a result with IsError. Any other
+// error, and a panic, becomes a protocol error without details, whose cause a
+// receiving middleware of the server can unwrap. A served tool cannot ask for
+// input.
 //
 // # Content
 //
-// Tool results and prompts share one content codec. MCP annotations and resource
-// provenance that Core cannot hold go under [ContentMetadataKey], and Core
-// metadata, citations, and media details that MCP cannot hold travel in _meta as
-// JSON. A Core media reference is valid only with its issuing provider, so
-// serving one fails with [ErrMediaReference]. Image and audio content require a
-// declared media type, an empty inline resource returns
-// [ErrEmptyEmbeddedResource], and other malformed content is rejected.
+// What Core cannot represent of an MCP content block goes under
+// [ContentMetadataKey], and what MCP cannot represent of a Core block goes into
+// _meta. A media reference is refused with [ErrMediaReference], because only
+// the provider that issued it can resolve it.
 package mcp

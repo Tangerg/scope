@@ -16,11 +16,10 @@ const (
 
 var credentialHeaders = []string{headerAuthorization, headerProxyAuthorization, headerCookie, headerAPIKey, headerXAPIKey}
 
-// CallerHeaders admits the headers a host adds to an adapter's requests and
-// returns an independent copy under canonical names. It refuses a header that
-// carries a credential, one the adapter names as owned, and two spellings of
-// one name, whose map order would decide the value sent. A name without values
-// asks the adapter to send no such header.
+// CallerHeaders returns a copy, under canonical names, of the headers a host
+// adds to an adapter's requests. It refuses a header that carries a credential,
+// one named in owned, and two spellings of one name. A name without values asks
+// the adapter to send no such header.
 func CallerHeaders(headers http.Header, owned ...string) (http.Header, error) {
 	admitted := make(http.Header, len(headers))
 	for name, values := range headers {

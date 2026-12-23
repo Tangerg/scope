@@ -8,8 +8,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Policy names the rule behind a Decision. It shares Metric's namespace/name
-// grammar, so every evaluation identity reads and renders one way.
+// Policy names the rule behind a [Decision].
 type Policy struct {
 	Namespace string `json:"namespace,omitzero"`
 	Name      string `json:"name"`
@@ -29,9 +28,8 @@ func (p Policy) Validate() error {
 	return nil
 }
 
-// Decision records a categorical result and the policy that produced it.
-// Policy and Parameters identify the rule independently of its observed Verdict.
-// A Report without a categorical judgment has no Decision.
+// Decision is a verdict with the rule that led to it, which Policy and
+// Parameters identify.
 type Decision struct {
 	Policy     Policy       `json:"policy"`
 	Parameters metadata.Map `json:"parameters,omitzero"`

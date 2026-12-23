@@ -10,9 +10,7 @@ import (
 
 var ErrInvalidConversationID = errors.New("session: invalid conversation ID")
 
-// ConversationID identifies one history partition. Its zero value is invalid.
-// Use [NewConversationID] when converting runtime input; string constants may
-// be converted directly when the value is known at compile time.
+// ConversationID names a conversation. The zero value is invalid.
 type ConversationID string
 
 func NewConversationID(value string) (ConversationID, error) {

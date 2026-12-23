@@ -9,9 +9,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-// SpanExporter writes one slog record per finished span. Error spans use the
-// error log level. Attributes retain their OTel keys in the attributes group.
-// Trace structure is represented by trace_id, span_id, and parent_span_id.
+// SpanExporter writes each finished span as one slog record, at the error level
+// if the span failed.
 type SpanExporter struct {
 	logger   *stdslog.Logger
 	shutdown atomic.Bool
@@ -24,8 +23,7 @@ func NewSpanExporter(logger *stdslog.Logger) *SpanExporter {
 	return &SpanExporter{logger: logger}
 }
 
-// ExportSpans returns only context errors, because log/slog does not expose
-// handler failures. After Shutdown it performs no work.
+// ExportSpans does nothing after Shutdown.
 func (s *SpanExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
 	if s.shutdown.Load() {
 		return nil

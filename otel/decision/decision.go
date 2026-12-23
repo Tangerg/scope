@@ -1,4 +1,5 @@
-// Package decision instruments Core decision calls with OpenTelemetry.
+// Package decision instruments decision models by the rules of
+// [github.com/Tangerg/scope/otel].
 package decision
 
 import (

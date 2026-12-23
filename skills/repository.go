@@ -19,22 +19,17 @@ const (
 	directoryReadBatchSize = 64
 )
 
-// ResourceFS supplies repository discovery and directory-confined resource
-// access. An ordinary fs.FS does not promise confinement: fs.Sub and os.DirFS
-// may follow symlinks outside their apparent roots.
+// ResourceFS is the filesystem of a [Repository].
 type ResourceFS interface {
 	fs.FS
-	// OpenInDir opens name relative to dir in this filesystem. Both paths use
-	// io/fs syntax. Resolution must remain within dir, including through symlinks
-	// and concurrent directory changes; lexical prefix checks are insufficient.
-	// The returned file is independently owned by the caller. Errors retain
-	// their filesystem causes, and a failed open closes any acquired handles.
+	// OpenInDir opens name below dir, both in the syntax of [io/fs]. The file
+	// must lie within dir despite symbolic links and concurrent changes, which
+	// [os.DirFS] and [fs.Sub] do not guarantee. The caller closes the file.
 	OpenInDir(dir, name string) (fs.File, error)
 }
 
-// Repository is a read-only Agent Skills repository backed by a [ResourceFS].
-// Reads are lazy and per-call, so changes to the backing filesystem are
-// visible without a refresh operation.
+// Repository reads skills from a [ResourceFS]. Every call reads anew, so it
+// sees changes of the filesystem.
 type Repository struct {
 	fsys   ResourceFS
 	limits repositoryLimits
@@ -43,10 +38,8 @@ type Repository struct {
 var _ Source = (*Repository)(nil)
 var _ ResourceSource = (*Repository)(nil)
 
-// NewRepository requires the backend to own directory confinement rather than
-// assuming an arbitrary fs.FS rejects symlink escape. Embedded and archive
-// backends must provide the same capability; real directories use
-// [NewDirectoryRepository]. Limits bound discovery before any skill runs.
+// NewRepository returns a Repository of the skills whose directories are at the
+// root of fsys.
 func NewRepository(fsys ResourceFS, config RepositoryConfig) (*Repository, error) {
 	if lo.IsNil(fsys) {
 		return nil, ErrNilFilesystem
@@ -58,12 +51,10 @@ func NewRepository(fsys ResourceFS, config RepositoryConfig) (*Repository, error
 	return &Repository{fsys: fsys, limits: limits}, nil
 }
 
-// NewDirectoryRepository borrows the Host's open directory. Renaming or
-// replacing its path cannot switch the repository to another tree. The Host
-// owns root: closing it prevents future opens but does not invalidate files
-// that callers have already acquired. It returns an error matching
-// [errors.ErrUnsupported] on js and plan9, where os.Root cannot preserve this
-// authority across filesystem changes.
+// NewDirectoryRepository returns a Repository of the skills whose directories
+// are in root. The caller closes root after using the Repository. On js and
+// plan9, where [os.Root] cannot keep access within the directory, it returns an
+// [errors.ErrUnsupported].
 func NewDirectoryRepository(root *os.Root, config RepositoryConfig) (*Repository, error) {
 	if root == nil {
 		return nil, ErrNilFilesystem
@@ -88,8 +79,8 @@ func (r *Repository) validate() error {
 	return nil
 }
 
-// List returns summaries sorted by name, skipping invalid skill entries. A
-// missing root directory is an empty repository.
+// List returns the valid skills, sorted by name. A missing root directory has
+// none.
 func (r *Repository) List(ctx context.Context) (summaries []Summary, err error) {
 	if validationErr := r.validate(); validationErr != nil {
 		return nil, validationErr
@@ -213,8 +204,8 @@ func (r *Repository) Load(ctx context.Context, name string) (*Skill, error) {
 	return skill, nil
 }
 
-// Lookup reads only bounded frontmatter. The named directory owns the bundle
-// even when SKILL.md is missing or its metadata is malformed.
+// Lookup reads only the frontmatter. A directory without a valid SKILL.md is an
+// [ErrInvalidSkill] and not an absent skill.
 func (r *Repository) Lookup(ctx context.Context, name string) (Summary, error) {
 	if err := r.validate(); err != nil {
 		return Summary{}, err
@@ -312,9 +303,6 @@ func (r *Repository) missingSkillFileError(ctx context.Context, name string, err
 	return invalidSkill(name, err)
 }
 
-// OpenResource validates the skill and path before asking its ResourceFS to
-// open within that skill's directory. Repository owns regular-file validation;
-// the filesystem owns resolution confinement.
 func (r *Repository) OpenResource(ctx context.Context, name, resource string) (fs.File, error) {
 	if err := r.validate(); err != nil {
 		return nil, err

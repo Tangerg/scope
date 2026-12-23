@@ -31,15 +31,11 @@ var (
 	ErrInvalidConfig = errors.New("otel/rag: invalid config")
 )
 
-// Nil providers use the corresponding OpenTelemetry globals.
 type MiddlewareConfig struct {
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
 }
 
-// Middleware observes retrieval without recording query text or document
-// content. Construct it once at the composition root and wrap only the final
-// Retriever or branches that need distinct attribution.
 type Middleware struct {
 	tracer   trace.Tracer
 	duration metric.Float64Histogram
@@ -61,7 +57,6 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	}, nil
 }
 
-// Retrieve instruments next without changing its candidates or error.
 func (m Middleware) Retrieve(next corerag.Retriever) corerag.Retriever {
 	if lo.IsNil(next) {
 		return nil

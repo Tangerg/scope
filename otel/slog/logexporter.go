@@ -10,10 +10,8 @@ import (
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 )
 
-// LogExporter writes one slog record per OTel log record. Severity maps to
-// slog levels; trace_id and span_id come from the record's own trace context.
-// Application attributes retain their OTel keys within the attributes group.
-// Use a logger that does not feed this LoggerProvider to avoid a feedback loop.
+// LogExporter writes each log record as one slog record. Its logger must not
+// feed the same LoggerProvider, or every record causes another.
 type LogExporter struct {
 	logger   *stdslog.Logger
 	shutdown atomic.Bool
@@ -26,8 +24,7 @@ func NewLogExporter(logger *stdslog.Logger) *LogExporter {
 	return &LogExporter{logger: logger}
 }
 
-// Export returns only context errors and [sdklog.ErrExporterShutdown] after
-// Shutdown.
+// Export returns [sdklog.ErrExporterShutdown] after Shutdown.
 func (l *LogExporter) Export(ctx context.Context, records []sdklog.Record) error {
 	if l.shutdown.Load() {
 		return sdklog.ErrExporterShutdown

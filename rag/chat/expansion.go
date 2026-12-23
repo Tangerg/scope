@@ -28,15 +28,15 @@ const DefaultMultiQueryCount = 3
 type MultiQueryExpanderConfig struct {
 	Model corechat.Model
 
-	// IncludeOriginal prepends the original query to the variant list.
+	// IncludeOriginal puts the original query before the variants.
 	IncludeOriginal bool
 
-	// NumberOfQueries is the variant count requested from the model. Zero
-	// uses [DefaultMultiQueryCount]; negative values are invalid.
+	// NumberOfQueries is the number of variants. Zero selects
+	// [DefaultMultiQueryCount].
 	NumberOfQueries int
 
-	// PromptTemplate replaces the built-in prompt. Its top level must print
-	// {{.Number}} and {{.Query}}.
+	// PromptTemplate replaces the default prompt. It must print {{.Number}} and
+	// {{.Query}} at its top level.
 	PromptTemplate *chatclient.Template
 }
 
@@ -132,9 +132,9 @@ func NewMultiQueryExpander(config MultiQueryExpanderConfig) (*MultiQueryExpander
 	}, nil
 }
 
-// Expand requires exactly NumberOfQueries distinct variants; duplicates, the
-// original query and entries [rag.NewQuery] refuses do not count toward it. No usable variant returns
-// [rag.ErrEmptyExpansion].
+// Expand returns [rag.ErrInvalidExpansion] if the model writes fewer variants
+// than NumberOfQueries, and [rag.ErrEmptyExpansion] if it writes none. Blank
+// variants, duplicates, and the original query do not count.
 func (m *MultiQueryExpander) Expand(ctx context.Context, query rag.Query) ([]rag.Query, error) {
 	if err := query.Validate(); err != nil {
 		return nil, err

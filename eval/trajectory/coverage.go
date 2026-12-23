@@ -7,11 +7,10 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Coverage declares the protocol each Program speaks. Every dispatcher Effect
-// of a process that runs an Interactions Program is decoded as a model or tool
-// call; the Effects of an Opaque Program are never interpreted. The Program
-// that emits an Effect owns its protocol, so the declaration names Programs
-// rather than Effects and cannot disagree with a payload.
+// Coverage states what the dispatched effects of each program mean. Those of an
+// Interactions program are model and tool calls, and those of an Opaque program
+// are not interpreted. With a program in neither list that has such effects,
+// everything that depends on calls fails with [ErrIncompleteRecording].
 type Coverage struct {
 	Interactions []run.ProgramRef `json:"interactions,omitempty"`
 	Opaque       []run.ProgramRef `json:"opaque,omitempty"`

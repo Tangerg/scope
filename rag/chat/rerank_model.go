@@ -28,14 +28,14 @@ const rerankOutputName = "rag_reranking"
 
 type RerankModelConfig struct {
 	Model corechat.Model
-	// The prompt must print {{.Query}} and {{.Documents}} at its top level.
-	// Documents carries the original indexes used in the ranking.
+	// PromptTemplate replaces the default prompt. It must print {{.Query}} and
+	// {{.Documents}} at its top level. Documents is a JSON array that gives the
+	// index of each document.
 	PromptTemplate *chatclient.Template
 }
 
-// RerankModel uses the canonical rerank contract, so candidate formatting and
-// document ownership remain with rag/rerank.Refiner. It ranks every input before
-// applying TopK; a shortened answer cannot hide a missing or repeated index.
+// RerankModel ranks documents with a chat model, which must score each document
+// exactly once even if a request asks for fewer results.
 type RerankModel struct {
 	prompt modelPrompt[rerankOutput]
 }

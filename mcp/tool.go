@@ -19,8 +19,9 @@ import (
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
-// RemoteTool binds a discovered definition to its original MCP identity.
-// The public name may have been escaped or replaced by a naming policy.
+// RemoteTool is a tool of an MCP server. Identity returns the name of its
+// source and its name on the server, which can differ from the name in its
+// Definition.
 type RemoteTool interface {
 	toolcontract.Tool
 	Identity() (sourceName, remoteName string)

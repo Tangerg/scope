@@ -13,12 +13,12 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// MaxReportDepth bounds recursive detail trees at every public trust boundary.
+// MaxReportDepth limits how deep the Details of a [Report] nest.
 const MaxReportDepth = 64
 
-// Report is one evaluation result. Decision, Score, and Measurement are
-// independent and optional, so no evaluation has to invent a threshold or a
-// score. Details are supporting evidence, never additional summary observations.
+// Report is the result of one evaluation. It needs a Decision, a Score, a
+// Measurement, Feedback, or Details. Details support the result and are not
+// counted as results of their own.
 type Report struct {
 	Metric      Metric       `json:"metric"`
 	Decision    *Decision    `json:"decision,omitzero"`
@@ -36,7 +36,7 @@ func (r Report) Verdict() Verdict {
 	return r.Decision.Verdict
 }
 
-// Clone returns a detached copy, or an error when the Report is invalid.
+// Clone returns a deep copy, or an error if r is invalid.
 func (r Report) Clone() (Report, error) {
 	if err := r.Validate(); err != nil {
 		return Report{}, err
@@ -85,10 +85,8 @@ func (r Report) decisionRule() decisionRule {
 	return rule
 }
 
-// DetailMetric is the Metric of one Report Detail with those of its own
-// Details. A summary's Details define what it observed, so its Metric and its
-// DetailMetrics together identify the observation; the summary Metric does not
-// restate them.
+// DetailMetric is the metric of a detail of a [Report], with the metrics of its
+// own details.
 type DetailMetric struct {
 	Metric  Metric         `json:"metric"`
 	Details []DetailMetric `json:"details,omitempty"`

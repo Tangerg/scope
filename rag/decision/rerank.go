@@ -16,7 +16,8 @@ type RerankModelConfig struct {
 	Model coredecision.Model
 }
 
-// RerankModel ranks documents by relevance probability within one query.
+// RerankModel ranks documents by the probability that they are relevant to the
+// query.
 type RerankModel struct{ model coredecision.Model }
 
 var _ rerank.Model = (*RerankModel)(nil)

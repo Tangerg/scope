@@ -27,28 +27,27 @@ const (
 	minimumCodeFenceLength   = 3
 )
 
-// ErrSemanticUnitTooLarge reports a Markdown unit that cannot be split without
-// losing its semantic boundary.
+// ErrSemanticUnitTooLarge reports a table row, a list item, or another unit
+// that a [TextSplitter] does not cut and that exceeds MaxTokensPerChunk.
 var ErrSemanticUnitTooLarge = errors.New("markdown splitter: semantic unit exceeds token limit")
 
-// TextSplitterConfig configures structure-aware Markdown chunking. Zero limits use
-// documented defaults; negative limits are rejected.
+// TextSplitterConfig configures a [TextSplitter]. Zero limits select defaults.
 type TextSplitterConfig struct {
 	Tokenizer tokenizer.Tokenizer
 
 	MaxTokensPerChunk int
 	MaxChunks         int
-	// MaxSearchWork bounds each paragraph prefix search in bytes rendered or
-	// encoded plus tokens decoded; zero uses etl.DefaultMaxSearchWork.
+	// MaxSearchWork is that of [etl.TokenSplitterConfig].
 	MaxSearchWork int
-	// MaxExpandedBytes bounds source bytes before parsing and after reference expansion.
-	// Zero uses DefaultMaxExpandedBytes.
+	// MaxExpandedBytes limits the source after its reference links are written
+	// out. Zero selects [DefaultMaxExpandedBytes].
 	MaxExpandedBytes int
 }
 
-// TextSplitter is the etl.TextSplitter that produces token-bounded Markdown chunks without severing tables,
-// list items, or code lines. Active heading ancestry is repeated in each chunk
-// so independently retrieved chunks retain their section context.
+// TextSplitter is an [etl.TextSplitter] that never cuts a table row, a list
+// item, a code line, or a link. Each chunk starts with the headings above it,
+// and each part of a table or a fenced code block repeats its header or its
+// fences.
 type TextSplitter struct {
 	references        referenceResolver
 	tokenizer         tokenizer.Tokenizer
@@ -87,8 +86,6 @@ func NewTextSplitter(config TextSplitterConfig) (*TextSplitter, error) {
 	}, nil
 }
 
-// SplitText splits one Markdown source string. Every returned chunk is
-// non-empty and within MaxTokensPerChunk. The total is bounded by MaxChunks.
 func (t *TextSplitter) SplitText(ctx context.Context, source string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

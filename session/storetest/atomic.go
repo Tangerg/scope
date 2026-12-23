@@ -16,9 +16,9 @@ import (
 
 const cleanupTimeout = 30 * time.Second
 
-// RunAtomic exercises a configured store's append identity and closure boundary.
-// Unlike Run, it performs real I/O. Every check uses a fresh conversation and
-// closes it afterward; the closure and receipt evidence must remain durable.
+// RunAtomic checks [session.Writer.Append] and [session.Clearer.Clear] against
+// a real store. It closes the conversations that it creates, and their records
+// stay in the store.
 func RunAtomic(t *testing.T, store session.Store) {
 	t.Helper()
 	t.Run("ConcurrentRetriesAppendExactlyOnce", func(t *testing.T) { checkConcurrentRetries(t, store) })

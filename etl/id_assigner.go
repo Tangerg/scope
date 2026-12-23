@@ -13,12 +13,11 @@ import (
 type IDAssignerConfig struct {
 	Generator IDGenerator
 
-	// Overwrite replaces existing IDs instead of preserving them.
+	// Overwrite replaces existing IDs.
 	Overwrite bool
 }
 
-// IDAssigner assigns identifiers to independent copies of input documents.
-// Caller-owned documents, metadata, and media remain untouched.
+// IDAssigner gives IDs to copies of documents.
 type IDAssigner struct {
 	generator IDGenerator
 	overwrite bool
@@ -34,10 +33,8 @@ func NewIDAssigner(config IDAssignerConfig) (*IDAssigner, error) {
 	}, nil
 }
 
-// Assign validates and clones every document before assigning IDs. It returns
-// no partial output on failure and never mutates the input slice or documents.
-// Generated identities must satisfy the canonical document contract. Its work
-// is bounded by the documents, so it takes no context.
+// Assign returns a copy of each document with an ID. If one fails, it returns
+// none.
 func (i *IDAssigner) Assign(docs []*document.Document) ([]*document.Document, error) {
 	owned := make([]*document.Document, len(docs))
 	for index, doc := range docs {

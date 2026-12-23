@@ -2,9 +2,10 @@ package session
 
 import "fmt"
 
-// CommitError retains an already completed generation's immutable append, so
-// callers can retry persistence without invoking the model again. Receipt keeps
-// acknowledged commit evidence even if an ancillary operation also failed.
+// CommitError reports that a model call succeeded and that storing its turn
+// failed. Append [CommitError.Batch] again instead of repeating the model call.
+// [CommitError.Receipt] is not zero if the turn was stored and something else
+// failed.
 type CommitError struct {
 	batch   Batch
 	receipt Receipt

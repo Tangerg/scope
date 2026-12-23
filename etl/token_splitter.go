@@ -18,36 +18,38 @@ const (
 	defaultMinTokensPerChunk = 350
 	defaultMaxChunks         = 10_000
 	sentenceTerminators      = ".?!\n。？！"
-	// DefaultMaxSearchWork bounds token-window search per chunk.
-	DefaultMaxSearchWork = 8 << 20
+	DefaultMaxSearchWork     = 8 << 20
 )
 
-// ErrChunkLimitExceeded reports that splitting would exceed the configured chunk count.
+// ErrChunkLimitExceeded reports a text that needs more than MaxChunks chunks.
 var ErrChunkLimitExceeded = errors.New("etl: chunk limit exceeded")
 
-// ErrChunkBudgetTooSmall means no nonempty trimmed source prefix fits the token budget.
+// ErrChunkBudgetTooSmall reports a text of which not even the first character
+// fits into MaxTokensPerChunk.
 var ErrChunkBudgetTooSmall = errors.New("etl: chunk token budget is too small")
 
-// ErrSearchBudgetExceeded means prefix search stopped before proving whether
-// a nonempty chunk fits.
+// ErrSearchBudgetExceeded reports that the search for a chunk needs more than
+// MaxSearchWork.
 var ErrSearchBudgetExceeded = tokenwindow.ErrSearchBudgetExceeded
 
-// TokenSplitterConfig configures token-aware chunking. Zero sizing values use
-// documented defaults; negative values are rejected.
+// TokenSplitterConfig configures a [TokenSplitter]. Zero limits select
+// defaults.
 type TokenSplitterConfig struct {
 	Tokenizer tokenizer.Tokenizer
 
 	MaxTokensPerChunk int
 	MinTokensPerChunk int
 	MaxChunks         int
-	// MaxSearchWork bounds bytes rendered or encoded and tokens decoded per
-	// prefix search. Each operation costs at least one; zero uses DefaultMaxSearchWork.
-	MaxSearchWork    int
+	// MaxSearchWork limits the work to find one chunk, in bytes rendered or
+	// encoded plus tokens decoded. Zero selects [DefaultMaxSearchWork].
+	MaxSearchWork int
+	// PreserveNewlines keeps newlines, each of which otherwise becomes a space.
 	PreserveNewlines bool
 }
 
-// TokenSplitter is the TextSplitter that breaks text into token-bounded chunks and prefers a
-// sentence boundary once the configured minimum token count has been reached.
+// TokenSplitter is a [TextSplitter] that limits the tokens of each chunk. It
+// ends a chunk after a sentence if the chunk then still has MinTokensPerChunk
+// tokens.
 type TokenSplitter struct {
 	tokenizer         tokenizer.Tokenizer
 	maxTokensPerChunk int
@@ -94,9 +96,8 @@ func NewTokenSplitter(config TokenSplitterConfig) (*TokenSplitter, error) {
 	}, nil
 }
 
-// SplitText emits trimmed chunks whose final text stays within the token budget.
-// Each chunk uses an adaptively sized source probe and an exact final token
-// measurement; chunk boundaries need not match a whole-document tokenization.
+// SplitText returns chunks without surrounding white space. Each has at most
+// MaxTokensPerChunk tokens when it is encoded on its own.
 func (t *TokenSplitter) SplitText(ctx context.Context, text string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

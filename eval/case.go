@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// CaseID is a stable identity within one Dataset.
+// CaseID identifies a case within a [Dataset].
 type CaseID string
 
 func (c CaseID) String() string { return string(c) }
@@ -36,8 +36,8 @@ func validateFixtureID(fixtureID string) error {
 	return nil
 }
 
-// Case gives a stable identity to one evaluation subject. Subject is borrowed
-// read-only: copying a Case does not copy objects referenced by T.
+// Case is one subject to evaluate. Copies of a case share what Subject refers
+// to, so nothing may change it.
 type Case[T any] struct {
 	ID       CaseID
 	Subject  T
@@ -49,17 +49,15 @@ func (c Case[T]) clone() Case[T] {
 	return c
 }
 
-// Dataset owns an ordered snapshot of case identities and metadata. Its
-// Host-assigned FixtureID must change with inputs, references, or selected
-// cases, but not with observed outputs. Subjects stay borrowed read-only while
-// the Dataset is in use.
+// Dataset is an ordered set of cases. FixtureID names its content: choose a new
+// one when an input, a reference, or the selection of cases changes, but not
+// for new outputs.
 type Dataset[T any] struct {
 	fixtureID string
 	cases     []Case[T]
 }
 
-// NewDataset snapshots cases and metadata, copying Subject by assignment, and
-// rejects duplicate IDs that would make result correlation ambiguous.
+// NewDataset copies the cases and their metadata.
 func NewDataset[T any](fixtureID string, cases ...Case[T]) (Dataset[T], error) {
 	if err := validateFixtureID(fixtureID); err != nil {
 		return Dataset[T]{}, fmt.Errorf("%w: %w", ErrInvalidDataset, err)
@@ -83,8 +81,7 @@ func (d Dataset[T]) FixtureID() string { return d.fixtureID }
 
 func (d Dataset[T]) Len() int { return len(d.cases) }
 
-// Cases copies cases and metadata in declaration order; Subject may share
-// referenced objects with the Dataset.
+// Cases returns copies of the cases in their order.
 func (d Dataset[T]) Cases() []Case[T] {
 	cases := slices.Clone(d.cases)
 	for index := range cases {

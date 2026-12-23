@@ -1,4 +1,5 @@
-// Package rerank instruments Core reranking calls with OpenTelemetry.
+// Package rerank instruments reranking models by the rules of
+// [github.com/Tangerg/scope/otel].
 package rerank
 
 import (
@@ -32,16 +33,13 @@ var (
 	ErrInvalidConfig = errors.New("otel/rerank: invalid config")
 )
 
-// Nil providers use the corresponding OpenTelemetry globals.
 type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	// LoggerProvider receives GenAI exception events. Nil uses the global provider.
 	LoggerProvider log.LoggerProvider
 }
 
-// Middleware is an immutable reranking instrumentation decorator.
 type Middleware struct {
 	client instrument.Client
 	tokens genaiconv.ClientTokenUsage
@@ -63,7 +61,6 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client, tokens: tokens}, nil
 }
 
-// Call instruments next without changing its response or error.
 func (m Middleware) Call(next corererank.Model) corererank.Model {
 	if lo.IsNil(next) {
 		return nil

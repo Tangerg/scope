@@ -11,10 +11,9 @@ const (
 	encodedDotSegment = "%2E"
 )
 
-// PathSegment encodes value as exactly one URL path segment. Escaping alone
-// leaves "." and ".." literal, and reference resolution would then drop the
-// segment or climb to its parent, so their dots are percent-encoded too. An
-// empty value encodes to an empty segment; callers own presence validation.
+// PathSegment encodes value as exactly one URL path segment. The segments "."
+// and ".." are escaped too, so that a URL parser does not resolve them. An
+// empty value stays empty.
 func PathSegment(value string) string {
 	if value == dotSegment || value == parentDotSegment {
 		return strings.Repeat(encodedDotSegment, len(value))

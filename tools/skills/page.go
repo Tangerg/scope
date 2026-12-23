@@ -23,8 +23,7 @@ var (
 	ErrOutputLimit   = errors.New("skills: output limit cannot fit one page item and its cursor")
 )
 
-// Cursor identifies a position in one exact content snapshot. It is data, not
-// authority: every page reopens the same source and checks its current content.
+// Cursor is the position in a list or text at which the next page starts.
 type Cursor struct {
 	Offset   int    `json:"offset"`
 	Snapshot string `json:"snapshot"`
@@ -60,16 +59,17 @@ func (c *Cursor) start(snapshot string, length int) (int, error) {
 	return c.Offset, nil
 }
 
-// ListPage never splits a summary. Absence of NextCursor means the list is complete.
+// ListPage is a page of the list of skills. The last page has no NextCursor.
 type ListPage struct {
 	Skills     []skillsrc.Summary `json:"skills"`
 	NextCursor *Cursor            `json:"next_cursor,omitzero"`
 }
 
-// TextPage preserves UTF-8 and every byte of the source. Concatenate Content
-// across pages until NextCursor is absent before treating instructions as complete.
+// TextPage is a page of instructions or of a file. The whole text is the
+// Content of all its pages, and the last page has no NextCursor.
 type TextPage struct {
-	// Snapshot is supplied on the final page. Together with the requested name and path it is a skills.Reference to the complete adopted bytes.
+	// Snapshot is the digest of the whole text, for a [skillsrc.Reference].
+	// Only the last page has it.
 	Snapshot   string  `json:"snapshot,omitzero"`
 	Content    string  `json:"content"`
 	NextCursor *Cursor `json:"next_cursor,omitzero"`

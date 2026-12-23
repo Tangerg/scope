@@ -22,7 +22,7 @@ type RecallConfig struct {
 	MaxExcerptBytes int
 }
 
-// Recall searches one host-bound conversation's raw history in original order.
+// Recall searches the original messages of one conversation, oldest first.
 type Recall struct{ config RecallConfig }
 
 func NewRecall(config RecallConfig) (*Recall, error) {

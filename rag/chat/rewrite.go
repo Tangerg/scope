@@ -19,12 +19,12 @@ Rewritten query:`
 type RewriteTransformerConfig struct {
 	Model corechat.Model
 
-	// TargetSearchSystem names the downstream search engine — "vector
-	// store", "web search engine", "database", etc. Required.
+	// TargetSearchSystem names the search engine that receives the query, for
+	// example "web search engine". It is required.
 	TargetSearchSystem string
 
-	// PromptTemplate replaces the built-in prompt. Its top level must print
-	// {{.Target}} and {{.Query}}.
+	// PromptTemplate replaces the default prompt. It must print {{.Target}} and
+	// {{.Query}} at its top level.
 	PromptTemplate *chatclient.Template
 }
 

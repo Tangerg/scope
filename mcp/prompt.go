@@ -13,7 +13,8 @@ const (
 	promptRoleAssistant sdkmcp.Role = "assistant"
 )
 
-// Core cannot represent an empty text part, so empty MCP messages are omitted.
+// PromptMessagesToChat converts the messages of a prompt. It leaves out a
+// message whose text is empty, which Core cannot represent.
 func PromptMessagesToChat(messages []*sdkmcp.PromptMessage) ([]chat.Message, error) {
 	out := make([]chat.Message, 0, len(messages))
 	for index, message := range messages {

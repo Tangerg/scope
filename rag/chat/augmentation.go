@@ -13,8 +13,8 @@ import (
 	"github.com/Tangerg/scope/rag"
 )
 
-// ErrContextBudgetExceeded means retrieved evidence exists but no complete
-// candidate fits the configured context budget.
+// ErrContextBudgetExceeded reports that no candidate fits into
+// [ContextualAugmenterConfig.ContextTokens].
 var ErrContextBudgetExceeded = errors.New("rag: context token budget cannot admit evidence")
 
 const contextualDefaultInstructions = `Retrieved context is provided below as JSON data.
@@ -32,28 +32,23 @@ const (
 )
 
 type ContextualAugmenterConfig struct {
-	// Instructions is the guidance placed before the evidence block. The
-	// augmenter always writes the evidence block and the query itself, so a
-	// citation can never claim evidence the prompt omits. Empty uses the default.
+	// Instructions precede the evidence and the user's text, which are always
+	// in the prompt. Empty selects a default.
 	Instructions string
 
-	// EmptyContextMessage is the prompt used when no documents are retrieved and
-	// AllowEmptyContext is false. Empty uses the default.
+	// EmptyContextMessage is the prompt if nothing was retrieved. Empty selects
+	// a default.
 	EmptyContextMessage string
 
-	// AllowEmptyContext returns the query unchanged when no documents are
-	// retrieved instead of using EmptyContextMessage.
+	// AllowEmptyContext keeps the original input if nothing was retrieved.
 	AllowEmptyContext bool
 
-	// Formatter renders each retrieved document. The default [document.TextFormatter]
-	// rejects media with [document.ErrUnsupportedMedia].
+	// Formatter renders the candidates. Nil selects [document.TextFormatter].
 	Formatter document.Formatter
 
-	// ContextTokens limits the encoded evidence block; its zero value leaves
-	// context unbounded. Only complete candidates that fit are included, in
-	// retrieval order. Oversized candidates are skipped so later candidates can
-	// still fit. If none fits, Augment returns ErrContextBudgetExceeded
-	// regardless of AllowEmptyContext.
+	// ContextTokens limits the evidence. A candidate that does not fit is left
+	// out, and a smaller one after it can still be used. If no candidate fits,
+	// Augment returns [ErrContextBudgetExceeded]. The zero value is unlimited.
 	ContextTokens tokenizer.Limit
 }
 

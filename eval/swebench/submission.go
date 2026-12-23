@@ -14,9 +14,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// Prediction preserves the exact UTF-8 candidate patch. An empty string is an
-// explicit empty submission; an absent Prediction is a missing submission.
-// Trials are separate Submissions, never duplicate instance IDs in one JSONL.
+// Prediction is a candidate patch, kept byte for byte. An empty Patch is still
+// a submission; a task without a Prediction has none.
 type Prediction struct {
 	InstanceID string
 	Patch      string
@@ -24,8 +23,8 @@ type Prediction struct {
 
 func (p Prediction) Digest() string { return digest([]byte(p.Patch)) }
 
-// SubmissionConfig binds one attempt to immutable selection and candidate
-// values. NewSubmission snapshots Predictions; omitted cases remain missing.
+// SubmissionConfig configures a [Submission]. Predictions may leave out tasks
+// of the selection.
 type SubmissionConfig struct {
 	Selection   Selection
 	Model       string
@@ -33,11 +32,10 @@ type SubmissionConfig struct {
 	Predictions []Prediction
 }
 
-// Submission owns one official run's identity. AttemptID identifies a new
-// execution or regrade even when all candidate bytes are unchanged. Model may
-// contain slashes; after the harness replaces them with __ it must be a safe
-// log-directory component. The full, unmodified model name participates in the
-// run identity so that the upstream directory encoding cannot alias two runs.
+// Submission is one attempt at a [Selection]. The RunID depends on the
+// selection, the harness, the model, the attempt ID, and every patch. The
+// harness replaces each slash in the model name with __, and the result must be
+// a safe directory name.
 type Submission struct {
 	selection   Selection
 	model       string
@@ -93,9 +91,8 @@ func (s Submission) AttemptID() string         { return s.attemptID }
 func (s Submission) RunID() string             { return s.runID }
 func (s Submission) Predictions() []Prediction { return slices.Clone(s.predictions) }
 
-// WritePredictions encodes every row of the official JSONL before writing any
-// bytes and never normalizes patch whitespace. An I/O failure can still leave
-// partial output; the Host owns atomic publication.
+// WritePredictions writes the JSON Lines that the harness reads. A failed write
+// can leave a part of them behind.
 func (s Submission) WritePredictions(writer io.Writer) error {
 	if s.runID == "" || lo.IsNil(writer) {
 		return fmt.Errorf("%w: initialized submission and writer are required", ErrInvalidSubmission)
@@ -119,9 +116,9 @@ func (s Submission) WritePredictions(writer io.Writer) error {
 	return nil
 }
 
-// Arguments returns the official harness module and selection flags as separate
-// process arguments, never shell text. datasetPath must name a frozen dataset
-// matching Selection and predictionsPath must hold WritePredictions output.
+// Arguments returns the arguments with which Python runs the harness on this
+// submission. datasetPath names a copy of the selected dataset, and
+// predictionsPath the output of [Submission.WritePredictions].
 func (s Submission) Arguments(datasetPath, predictionsPath string) ([]string, error) {
 	if s.runID == "" || !nonempty(datasetPath) || !nonempty(predictionsPath) {
 		return nil, fmt.Errorf("%w: initialized submission and dataset/prediction paths are required", ErrInvalidSubmission)
@@ -137,15 +134,15 @@ func (s Submission) Arguments(datasetPath, predictionsPath string) ([]string, er
 	return arguments, nil
 }
 
-// Collect imports a completed official run from a trusted, immutable snapshot
-// of the harness working directory. Confine disk reads with os.OpenRoot and
-// Root.FS; os.DirFS alone does not prevent symlink escapes.
+// Collect reads a complete run from the working directory of the harness, which
+// must not change meanwhile. Open it with [os.OpenRoot] and use [os.Root.FS],
+// because [os.DirFS] follows symbolic links out of the directory.
 //
-// Collect requires one results.json covering the entire Selection; for cases
-// run separately, invoke the official make_run_report once over all of them.
-// Missing or malformed case reports remain StatusError without a grade, while
-// a candidate mismatch, an unbound report, or an inconsistent summary rejects
-// the collection. Matching artifacts do not prove what the harness executed.
+// There must be one results.json for the whole selection. If the cases ran
+// separately, call make_run_report of the harness once for all of them. A
+// missing or malformed report of a case becomes [StatusError]. An artifact of
+// another submission, or a results.json that contradicts the cases, is an
+// error.
 func (s Submission) Collect(artifacts fs.FS) (Collection, error) {
 	if s.runID == "" || lo.IsNil(artifacts) {
 		return Collection{}, fmt.Errorf("%w: initialized submission and artifact filesystem are required", ErrInvalidArtifacts)

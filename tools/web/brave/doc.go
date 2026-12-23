@@ -1,8 +1,8 @@
-// Package brave wires Brave's Web Search API into [web.Searcher].
+// Package brave implements [web.Searcher] with Brave's Web Search API.
 //
-// Brave has no hourly freshness, so an hourly recency is rejected.
-// PublishedTime stays unknown because page_age can be either a publication or a
-// modification date, and the relative age cannot disambiguate it.
+// An hourly recency is refused. PublishedTime is always zero, because Brave
+// does not say whether a date is that of the publication or of a change.
 //
-// Reference: https://api-dashboard.search.brave.com/api-reference/web/search/get
+// Reference:
+// https://api-dashboard.search.brave.com/api-reference/web/search/get
 package brave

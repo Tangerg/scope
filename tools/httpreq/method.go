@@ -27,8 +27,8 @@ func (Method) JSONSchemaEnum() []string {
 	return values
 }
 
-// Normalize applies the wire default and canonical HTTP casing, and rejects
-// methods outside the tool contract.
+// Normalize returns the method in upper case, or GET if it is empty. It fails
+// for a method that the tool does not offer.
 func (m Method) Normalize() (Method, error) {
 	normalized := Method(strings.ToUpper(strings.TrimSpace(string(m))))
 	if normalized == "" {

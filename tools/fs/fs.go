@@ -15,48 +15,34 @@ import (
 	"github.com/Tangerg/scope/tools/content"
 )
 
-// Reader is the read backend used by [NewReadTool]. Implementations must support
-// concurrent calls, including calls through other tools sharing the backend;
-// The tool advertises parallel reads on that promise. Reads, globs and searches
-// never request mutations of application state; completed errors with no usable
-// output are definite failures, while cancellation preserves uncertainty.
+// Reader is the backend of [NewReadTool].
 type Reader interface {
 	Read(ctx context.Context, in ReadInput) (ReadOutput, error)
 }
 
-// Writer is the narrow backend port consumed by [NewWriteTool]. On error the
-// response retains acknowledged writes; an ordinary error does not establish
-// whether a remote write committed or whether it is safe to repeat.
-// ErrMutationRejected explicitly establishes that no mutation began.
+// Writer is the backend of [NewWriteTool].
 type Writer interface {
 	Write(ctx context.Context, request WriteRequest) (WriteResponse, error)
 }
 
-// Editor keeps read-modify-write atomic inside the filesystem authority owner.
-// ErrMutationRejected reports a definite rejection with no mutation. Other errors
-// do not establish the outcome and must not be treated as safe to retry.
-// Responses retain acknowledged replacements even on error.
+// Editor is the backend of [NewEditTool]. An edit must not interleave with
+// another change that the backend makes.
 type Editor interface {
 	Edit(ctx context.Context, request EditRequest) (EditResponse, error)
 }
 
-// PatchApplier validates a complete patch before mutation and reports every
-// acknowledged file effect, including on error. A multi-file patch is not a
-// filesystem transaction: commit failures can leave earlier changes applied.
-// Patch endpoints must follow [ApplyPatchTool.MutationPaths] so hosts can inspect
-// the complete prospective write set before invoking the backend.
-// A core/tool.Failure owns the complete model-visible output of an established
-// unsuccessful outcome; ErrMutationRejected establishes rejection before any
-// mutation; any other error preserves uncertainty.
+// PatchApplier is the backend of [NewApplyPatchTool]. It checks the whole patch
+// before it changes a file, but a failure after that can leave some files
+// changed. It changes only the files that [ApplyPatchTool.MutationPaths]
+// returns.
 type PatchApplier interface {
 	ApplyPatch(ctx context.Context, request ApplyPatchRequest) (ApplyPatchResponse, error)
 }
 
-// MutationPathReporter is implemented by every mutating tool. It names the
-// files an invocation would change without I/O, so a host can lock, watch or
-// approve them before binding the call. Paths are lexically cleaned and stay
-// relative to the backend root unless absolute. A result establishes neither
-// authority nor success; only the tool's response acknowledges effects.
+// MutationPathReporter is implemented by the tools that change files. It
+// returns the files a call would change, without any I/O, so that a host can
+// lock or approve them first. Paths are cleaned, and relative to the root of
+// the backend unless absolute.
 type MutationPathReporter interface {
 	MutationPaths(arguments []byte) ([]string, error)
 }
@@ -78,29 +64,28 @@ func requestedPath[R interface{ Validate() error }](arguments []byte, path func(
 	return []string{filepath.Clean(path(request))}, nil
 }
 
-// Globber lets remote backends search paths without exposing directory walking
-// as many tool calls. Like Reader, it must support concurrent backend calls.
+// Globber is the backend of [NewGlobTool].
 type Globber interface {
 	Glob(ctx context.Context, request GlobRequest) (GlobResponse, error)
 }
 
-// Grepper lets a backend own its content-search engine and filesystem boundary.
-// Like Reader, it must support concurrent backend calls.
+// Grepper is the backend of [NewGrepTool].
 type Grepper interface {
 	Grep(ctx context.Context, request GrepRequest) (GrepResponse, error)
 }
 
-// ReadInput selects a line window by counts, so it carries no numbering base:
-// Offset leading lines are skipped and at most MaxLines follow, zero meaning
-// through the end of the file.
+// ReadInput selects the lines after the first Offset, at most MaxLines or, if
+// that is zero, all of them. A byte limit of zero selects the default of the
+// backend. PartialLine allows the last line to be cut where MaxOutputBytes is
+// reached.
 type ReadInput struct {
 	Path           string
 	Offset         int
 	MaxLines       int
-	MaxInputBytes  int64 // 0 = executor default
-	MaxLineBytes   int   // 0 = executor default
-	MaxOutputBytes int   // 0 = executor default
-	PartialLine    bool  // admit a UTF-8 prefix when the output cap splits a line
+	MaxInputBytes  int64
+	MaxLineBytes   int
+	MaxOutputBytes int
+	PartialLine    bool
 }
 
 func (r ReadInput) validate() error {
@@ -118,11 +103,10 @@ func (r ReadInput) resolvedLimits() readLimits {
 	}
 }
 
-// ReadOutput reports the window by counts: Offset lines precede Content, at
-// most TotalLines, and Content holds Lines lines.
+// ReadOutput holds the Lines lines after the first Offset of a file that has
+// TotalLines.
 type ReadOutput struct {
-	// SourceSHA256 covers the complete original bytes read, before line
-	// normalization or windowing. It is not part of the model-facing response.
+	// SourceSHA256 is the digest of the whole file as it is stored.
 	SourceSHA256 [sha256.Size]byte
 	Content      string
 	Offset       int

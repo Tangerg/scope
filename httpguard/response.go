@@ -10,12 +10,9 @@ const DefaultMaxJSONResponseBytes = 32 << 20
 
 const maximumRequestIDBytes = 128
 
-// ResponseError is the one representation of a failed HTTP response across
-// providers. It exposes transport evidence, including headers such as
-// Retry-After, without turning a remote response body into public
-// diagnostics. It makes no claim about provider execution. An SDK binding
-// wraps its own error beside it, so the SDK error stays reachable through
-// errors.As.
+// ResponseError reports a response whose status is a failure. It has the
+// status, the request ID, and the headers, such as Retry-After, but not the
+// body.
 type ResponseError struct {
 	statusCode int
 	requestID  string

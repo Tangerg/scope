@@ -41,14 +41,12 @@ type MiddlewareConfig struct {
 	MeterProvider  metric.MeterProvider
 }
 
-// Middleware binds the subject type once; Evaluate decorates assessments of
-// that type.
+// Middleware instruments assessments of subjects of type T.
 type Middleware[T any] struct {
 	tracer   trace.Tracer
 	duration metric.Float64Histogram
 }
 
-// NewMiddleware resolves nil OTel providers to the official process globals.
 func NewMiddleware[T any](config MiddlewareConfig) (Middleware[T], error) {
 	tracerProvider := instrument.TracerProvider(config.TracerProvider)
 	meterProvider := instrument.MeterProvider(config.MeterProvider)
@@ -66,12 +64,8 @@ func NewMiddleware[T any](config MiddlewareConfig) (Middleware[T], error) {
 	}, nil
 }
 
-// Evaluate decorates one assessment under the same identity without observing
-// or retaining its subject. Assessment identity is bound before evaluation,
-// including failed attempts. IDs identify configured assessments and must not
-// contain per-case data. An unconstructed Middleware yields an assessment
-// whose every evaluation fails with ErrInvalidConfig; an assessment without a
-// valid identity is returned unchanged and keeps failing its own validation.
+// Evaluate returns next with instrumentation and the same ID. The ID becomes an
+// attribute of metrics, so it must not depend on the case.
 func (m Middleware[T]) Evaluate(next coreeval.Assessment[T]) coreeval.Assessment[T] {
 	assessment, err := coreeval.NewAssessment(coreeval.AssessmentConfig[T]{ID: next.ID(), Evaluator: m.observe(next)})
 	if err != nil {

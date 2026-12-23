@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	// Base64Format is the base64 text accepted by the standard JSON byte codec.
+	// Base64Format is the format that [ValidBase64] checks.
 	Base64Format = "base64"
-	// MediaTypeFormat requires a MIME type/subtype with well-formed parameters.
+	// MediaTypeFormat is the format that [ParseMediaType] checks.
 	MediaTypeFormat = "media-type"
 )
 
@@ -22,8 +22,8 @@ var base64Alphabet = func() (alphabet [256]bool) {
 	return alphabet
 }()
 
-// ValidBase64 checks standard padding and alphabet without decoding the payload.
-// Unlike a MIME transfer encoding, a JSON byte string cannot contain line breaks.
+// ValidBase64 reports whether value is padded standard base64 without line
+// breaks.
 func ValidBase64(value string) bool {
 	if len(value)%4 != 0 {
 		return false
@@ -37,8 +37,9 @@ func ValidBase64(value string) bool {
 	return true
 }
 
-// ParseMediaType checks the entire declaration and returns the lowercase
-// type/subtype. The MIME parser alone also accepts bare disposition tokens.
+// ParseMediaType returns the lowercase type/subtype of value. Unlike
+// [mime.ParseMediaType], it refuses a value without a subtype and returns
+// nothing for malformed parameters.
 func ParseMediaType(value string) (string, error) {
 	name, _, err := mime.ParseMediaType(value)
 	if err != nil {

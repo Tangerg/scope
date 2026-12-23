@@ -19,27 +19,27 @@ import (
 
 const cancellationReason = "A2A cancellation requested"
 
-// ErrInvalidConfig rejects a handler configuration missing an owner it needs.
 var ErrInvalidConfig = errors.New("a2a/managed: invalid configuration")
 
 type Config struct {
 	Runtime *run.Runtime
-	// Program fixes the binding used for new submissions. Bind an existing
-	// typed program with Program.Erase; its actual input/output schemas remain.
+	// Program executes new tasks. [run.Program.Erase] converts a typed program,
+	// whose schemas still apply.
 	Program run.Program[run.Payload, run.Payload]
-	// Card declares the encoding policy independently of the program's value
-	// schemas. DefaultOutputModes defaults to application/json; text/plain
-	// renders strings as text and other values as their exact JSON text. When
-	// both modes are declared, strings use text/plain and other values use JSON.
-	// The same policy encodes questions and artifacts. Clients must accept every
-	// declared output mode. Construction freezes the declaration.
+	// Card describes the agent. Its input and output modes can be
+	// [a2a.MediaTypePlainText] and [a2a.MediaTypeJSON], and a skill must have
+	// the same modes. Without input modes it accepts both, and without output
+	// modes it writes JSON. If plain text is an output mode, a string is
+	// written as text. A client must accept all output modes.
 	Card *sdk.AgentCard
-	// Authority returns a stable server-authorized scope for this authenticated
-	// caller and requested tenant. Never return the untrusted tenant verbatim.
+	// Authority authenticates the caller and returns a stable name for the
+	// authority that it acts under. A task is visible only under the authority
+	// that started it. The tenant comes from the client and is not verified.
 	Authority func(ctx context.Context, tenant string) (string, error)
-	// Service isolates independently deployed endpoints sharing a runtime store.
+	// Service names this endpoint. Endpoints with different names do not share
+	// tasks, even if they share a store.
 	Service string
-	// MaxRequestBytes has the meaning of [a2a.ServerConfig.MaxRequestBytes].
+	// MaxRequestBytes is that of [a2a.ServerConfig].
 	MaxRequestBytes int64
 }
 
@@ -54,8 +54,8 @@ type handler struct {
 
 var _ a2asrv.RequestHandler = (*handler)(nil)
 
-// Tasks derive acceptance and lifecycle facts from readable runtime storage;
-// the protocol endpoint cannot maintain an independent task store.
+// NewHTTPHandler returns the handler of an A2A endpoint. It serves a copy of
+// the card with [a2a.ExternalWaitExtension] added.
 func NewHTTPHandler(config Config) (http.Handler, error) {
 	if config.Card == nil || config.Runtime == nil || !config.Program.Valid() || config.Authority == nil || strings.TrimSpace(config.Service) == "" || !utf8.ValidString(config.Service) {
 		return nil, fmt.Errorf("%w: runtime, program, card, service and authority are required", ErrInvalidConfig)

@@ -1,4 +1,5 @@
-// Package tool instruments Core tool execution with OpenTelemetry.
+// Package tool instruments tool calls by the rules of
+// [github.com/Tangerg/scope/otel].
 package tool
 
 import (
@@ -30,15 +31,11 @@ var (
 	ErrInvalidTool   = errors.New("otel/tool: invalid tool")
 )
 
-// Nil providers use the corresponding OpenTelemetry globals.
 type MiddlewareConfig struct {
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
 }
 
-// Middleware instruments exact Tool.Call boundaries without recording model
-// arguments or results. It is immutable after construction and safe for
-// concurrent use.
 type Middleware struct {
 	tracer   trace.Tracer
 	duration metric.Float64Histogram

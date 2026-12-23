@@ -42,36 +42,28 @@ var (
 	ErrUnsupportedFieldLayout = errors.New("jsonschema: unsupported JSON field layout")
 )
 
-// Modeler is implemented by values whose encoding/json/v2 representation is
-// described by a separate typed model. Implementations must use a value
-// receiver; nested and recursive models share one schema definition set. Each
-// domain type retains its own constraints, so sharing a wire model never couples
-// unrelated domain rules.
+// Modeler is implemented by a type whose JSON differs from its Go type.
 type Modeler interface {
-	// JSONSchemaModel returns a non-nil typed value whose encoding/json/v2 wire shape
-	// exactly matches the receiver's custom encoding. The concrete model type is
-	// part of the schema contract and must remain stable across calls. A pointer
-	// model also admits null, for a receiver that encodes its zero value as null.
+	// JSONSchemaModel returns a value of another type whose encoding/json/v2
+	// encoding has the same shape. Its type must be the same in every call. A
+	// pointer also allows null, for a receiver that encodes its zero value as
+	// null.
 	JSONSchemaModel() any
 }
 
-// Enumerator is implemented by named string types whose JSON value is one of a
-// fixed set, so the schema derives the enum from the type that owns the
-// vocabulary instead of restating it in field tags. Use a value receiver.
+// Enumerator is implemented by a string type that has a fixed set of values.
 type Enumerator interface {
 	JSONSchemaEnum() []string
 }
 
-// Patterned is implemented by named string types constrained to a regular
-// expression, so the schema derives the pattern from the type that owns the
-// rule instead of restating it in field tags. Use a value receiver.
+// Patterned is implemented by a string type whose values match a regular
+// expression.
 type Patterned interface {
 	JSONSchemaPattern() string
 }
 
-// Constrained projects domain-owned limits onto a type or its JSON properties.
-// Runtime validation and schema generation must derive from the same declarations.
-// Implementations use a value receiver.
+// Constrained is implemented by a type that limits its value or its JSON
+// properties.
 type Constrained interface{ JSONSchemaConstraints() Constraints }
 
 type Constraints struct {
@@ -132,22 +124,19 @@ func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Def
 	return schema, nil
 }
 
-// Schema is an immutable, compiled JSON Schema. Its zero value is invalid and
-// successfully constructed values are safe for concurrent validation.
+// Schema is a compiled JSON Schema. The zero value is invalid. It is safe for
+// concurrent use.
 type Schema struct {
 	_ [0]func()
 	*document
 }
 
-// WeakSchema lets derived values remember their contract without extending
-// the lifetime of the compiled validator.
+// WeakSchema refers to a Schema without keeping it in memory.
 type WeakSchema struct{ ref weak.Pointer[document] }
 
-// Weak returns a non-owning reference to the compiled contract.
 func (s Schema) Weak() WeakSchema { return WeakSchema{ref: weak.Make(s.document)} }
 
-// Value returns the zero Schema after collection. Compare live contracts
-// with [Schema.Equal], including when compiled independently.
+// Value returns the Schema, or the zero Schema once it has been collected.
 func (w WeakSchema) Value() Schema { return Schema{document: w.ref.Value()} }
 
 type document struct {
@@ -191,31 +180,30 @@ func (d *documentIndex) publish(doc *document) {
 	runtime.AddCleanup(doc, func(key uint64) { d.live.CompareAndDelete(key, ref) }, key)
 }
 
-// For derives and compiles the JSON Schema contract for T. It follows
-// encoding/json/v2 field names and options and the invopop/jsonschema tag dialect.
-// Structs reject additional properties by default. Machine numeric bounds and
-// byte encoding and length constraints survive wider semantic field tags.
-// Tags cannot replace a wire type or reference: Go types and Modeler own the
-// wire shape. The nullable tag adds null idempotently without changing existing
-// unions; ordinary field constraints and annotations remain supported.
-// The root is published inline with its complete wire shape, and $defs keeps
-// only the named types it references, labeled by Go type name and qualified
-// by package path elements only where names collide. Renaming or moving a type
-// can change its canonical schema and any deployment identities derived from it.
-// Modeler reference chains retain each domain constraint as an intersection.
-// A text codec without a JSON codec derives a string. Other custom encodings
-// require Modeler, except standard-library types with known
-// wire contracts and Schema's owned boolean-or-object document shape. Schema
-// documents still pass through Parse for semantic validation and compilation.
-// A string tag requires a custom encoding and Modeler: numeric constraints do
-// not constrain JSON strings, and other ordinary types reject this tag in JSON v2.
-// Field-specific format tags are not inferred. An enclosing custom codec must
-// own that representation and project its format-free wire model.
-// Embedded ordinary structs follow JSON v2 field precedence. A schema-owning
-// type must keep a named JSON property or use an explicit enclosing wire model;
-// embedding cannot silently discard its Modeler or constraint contract. Embedded
-// map fallbacks and a literal hyphen member name require an explicit schema.
-// Unsupported layouts fail before publishing a contract.
+// For returns the JSON Schema of T's encoding/json/v2 encoding. An object
+// allows no unknown properties, and a number or byte string keeps the bounds of
+// its Go type.
+//
+// Struct tags follow github.com/invopop/jsonschema. They can narrow the bounds
+// of a Go type but not widen them, and they cannot change its JSON type or
+// refer to another schema.
+//
+// A type describes itself through [Modeler], [Enumerator], [Patterned], and
+// [Constrained]. For calls their methods on the zero value, so they need value
+// receivers. A type with its own JSON encoding needs a Modeler, and a type that
+// has only a text encoding is a string.
+//
+// For refuses
+//
+//   - a field with the format option, and one with the string option unless its
+//     type has a Modeler and its own encoding,
+//   - an embedded map, and an embedded struct that has its own encoding or
+//     describes itself, and
+//   - a member named "-".
+//
+// $defs names each type after its Go type, with as many elements of the package
+// path as tell equal names apart. Renaming or moving a type therefore changes
+// the schema.
 func For[T any]() (Schema, error) {
 	typeOf := reflect.TypeFor[T]()
 	load, ok := derivedByType.Load(typeOf)
@@ -243,11 +231,10 @@ func deriveSchema(typeOf reflect.Type) (Schema, error) {
 	return Parse(raw)
 }
 
-// Parse validates, compiles, and takes ownership of one self-contained JSON Schema
-// document. References may resolve within the document or to standard metaschemas;
-// implicit loading of external resources is prohibited. An exact wire match
-// can reuse a live, previously exported contract. Compilation errors report
-// ErrInvalid and the compiler's diagnostic without exposing its rules.
+// Parse compiles one self-contained JSON Schema document, which is Draft
+// 2020-12 unless it names another draft. A reference may lead into the document
+// or to a standard metaschema; nothing else is loaded. An error is an
+// [ErrInvalid].
 func Parse(raw []byte) (Schema, error) {
 	if len(raw) > maxDocumentBytes {
 		return Schema{}, fmt.Errorf("%w: document exceeds %d bytes", ErrInvalid, maxDocumentBytes)
@@ -287,7 +274,8 @@ func Parse(raw []byte) (Schema, error) {
 	return Schema{document: doc}, nil
 }
 
-// MustParse is Parse for documents fixed at compile time; it panics on error.
+// MustParse is like [Parse] but panics on an error, for documents known at
+// compile time.
 func MustParse(raw []byte) Schema {
 	schema, err := Parse(raw)
 	if err != nil {
@@ -296,9 +284,8 @@ func MustParse(raw []byte) Schema {
 	return schema
 }
 
-// JSON returns a detached copy of the schema document. Pass this value to
-// SDKs that use their own encoders. Schema itself implements [encoding/json/v2.MarshalerTo]
-// through a pointer receiver.
+// JSON returns a copy of the document, compact and with sorted members, or nil
+// for the zero Schema.
 func (s Schema) JSON() json.RawMessage {
 	if !s.Valid() {
 		return nil
@@ -306,8 +293,7 @@ func (s Schema) JSON() json.RawMessage {
 	return bytes.Clone(s.wire())
 }
 
-// Type is the root's single "type" keyword, or empty when the root declares
-// none or several.
+// Type returns the type keyword of the root, or "" if it is absent or a list.
 func (s Schema) Type() string {
 	if !s.Valid() {
 		return ""
@@ -315,21 +301,21 @@ func (s Schema) Type() string {
 	return s.rootType
 }
 
-// IsObjectDocument distinguishes a schema object from a boolean schema.
-// Type describes accepted instances instead.
+// IsObjectDocument reports whether the document is an object rather than true
+// or false.
 func (s Schema) IsObjectDocument() bool {
 	return s.Valid() && jsontext.Value(s.raw).Kind() == jsontext.KindBeginObject
 }
 
 func (s Schema) Valid() bool { return s.document != nil }
 
-// Equal compares valid schemas by their canonical JSON contract.
+// Equal reports whether both schemas are valid and have the same [Schema.JSON].
 func (s Schema) Equal(other Schema) bool {
 	return s.Valid() && other.Valid() && bytes.Equal(s.raw, other.raw)
 }
 
-// Validate requires one RFC 7493 JSON document and validates it against the
-// compiled schema without rounding JSON numbers through floating-point values.
+// Validate returns a [ValidationError] unless raw is one RFC 7493 JSON value
+// that satisfies the schema.
 func (s Schema) Validate(raw []byte) error {
 	if !s.Valid() {
 		return ErrInvalid

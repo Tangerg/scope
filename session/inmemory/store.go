@@ -18,8 +18,8 @@ var (
 	_ session.TurnStore    = (*Store)(nil)
 )
 
-// Store orders each conversation independently. Its zero value is usable.
-// All records are lost when the process exits.
+// Store keeps conversations until the process exits. The zero value is ready to
+// use. It is safe for concurrent use.
 type Store struct {
 	mu            sync.RWMutex
 	conversations map[session.ConversationID]*conversation

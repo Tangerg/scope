@@ -11,8 +11,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// InputCountKey counts the inputs of one batched GenAI request, which the
-// semantic conventions do not yet name.
+// InputCountKey counts the inputs of a request, for which the GenAI semantic
+// conventions have no attribute.
 const InputCountKey = attribute.Key("gen_ai.request.input.count")
 
 func TracerProvider(provider trace.TracerProvider) trace.TracerProvider {

@@ -16,7 +16,7 @@ import (
 
 const DefaultMaxExpandedBytes = 32 << 20
 
-// ErrReferenceExpansionTooLarge means no partially expanded source is exposed.
+// ErrReferenceExpansionTooLarge reports a source that exceeds MaxExpandedBytes.
 var ErrReferenceExpansionTooLarge = errors.New("markdown: reference expansion exceeds byte limit")
 
 var (

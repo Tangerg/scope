@@ -17,16 +17,15 @@ const maxSupportedSourceBytes = math.MaxInt64 - 1
 var (
 	ErrInvalidSourceBudget = errors.New("etl: invalid source budget")
 	ErrNilSource           = errors.New("etl: source must not be nil")
-	// ErrSourceConsumed means this stream reader has already attempted its one
-	// read. Reopen the complete input to retry; the current offset is unknown.
+	// ErrSourceConsumed reports a second Read of a source that can be read only
+	// once.
 	ErrSourceConsumed = errors.New("etl: source stream already consumed")
-	// ErrSourceTooLarge reports that no partial payload is returned.
+	// ErrSourceTooLarge reports a source that exceeds its [SourceBudget].
 	ErrSourceTooLarge = errors.New("etl: source exceeds byte budget")
 )
 
-// SourceBudget is the shared memory-safety contract for whole-source readers.
-// Its zero value uses [DefaultMaxSourceBytes]. A custom budget must be created
-// with [NewSourceBudget], so readers never have an implicit unlimited mode.
+// SourceBudget limits how many bytes of a source a reader loads. The zero value
+// selects [DefaultMaxSourceBytes].
 type SourceBudget struct {
 	maxBytes int64
 }
@@ -49,10 +48,9 @@ func (s SourceBudget) MaxBytes() int64 {
 	return s.maxBytes
 }
 
-// ReadAll consumes at most MaxBytes plus one detection byte. It returns no
-// partial payload when the source exceeds the budget and preserves source and
-// context errors for errors.Is/errors.As. Cancellation stops subsequent reads;
-// interruption of an in-flight Read remains the source's responsibility.
+// ReadAll returns the whole source, or [ErrSourceTooLarge] and no data. It
+// checks ctx between reads, so only the source itself can interrupt a read that
+// blocks.
 func (s SourceBudget) ReadAll(ctx context.Context, source io.Reader) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

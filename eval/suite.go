@@ -7,21 +7,17 @@ import (
 	"slices"
 )
 
-// DefaultSuiteConcurrency keeps nested experiment fan-out sequential unless
-// the Host explicitly budgets concurrent assessments within each case.
 const DefaultSuiteConcurrency = 1
 
-// SuiteConfig declares independently identifiable assessments. MaxConcurrency
-// limits direct assessment calls within one Run; zero selects one. ErrorCollect
-// preserves failures without canceling independent assessments.
+// SuiteConfig configures a [Suite]. MaxConcurrency limits the assessments that
+// run at once. Zero selects [DefaultSuiteConcurrency].
 type SuiteConfig[T any] struct {
 	Assessments    []Assessment[T]
 	MaxConcurrency int
 	ErrorPolicy    ErrorPolicy
 }
 
-// Suite executes independent assessments and preserves their individual
-// execution outcomes. It is a collection operation, not an atomic Evaluator.
+// Suite runs several assessments on one subject.
 type Suite[T any] struct {
 	assessments    []Assessment[T]
 	maxConcurrency int
@@ -56,9 +52,9 @@ func NewSuite[T any](config SuiteConfig[T]) (*Suite[T], error) {
 	}, nil
 }
 
-// Run always returns the results accumulated before failure or cancellation.
-// Under ErrorCollect, individual errors live in Results and do not become the
-// operation error. The caller's cancellation and fail-fast error remain visible.
+// Run returns a result for every assessment, even with an error. An assessment
+// that did not run has [ErrNotEvaluated]. With [ErrorCollect], the error of an
+// assessment is only in its result.
 func (s *Suite[T]) Run(ctx context.Context, subject T) (SuiteResult, error) {
 	if s == nil || len(s.assessments) == 0 {
 		return SuiteResult{}, fmt.Errorf("%w: uninitialized suite", ErrInvalidEvaluatorConfig)
@@ -94,8 +90,8 @@ func (s *Suite[T]) unevaluated(err error) SuiteResult {
 	return result
 }
 
-// SuiteResult is an ordered set of assessment facts. Verdict and completion
-// are derived, so there is no independently mutable aggregate outcome.
+// SuiteResult holds one result for each assessment, in the order of the
+// [Suite].
 type SuiteResult struct {
 	Results []AssessmentResult
 }
@@ -154,8 +150,9 @@ func (s SuiteResult) Err() error {
 	return errors.Join(failures...)
 }
 
-// Verdict is unspecified until every assessment completes. Successful reports
-// remain individually available even when the suite has no complete verdict.
+// Verdict returns [VerdictFail] if any report fails, or [VerdictPass] if one
+// passes and none fails. It is unspecified if no report has a decision or an
+// assessment did not complete.
 func (s SuiteResult) Verdict() Verdict {
 	if !s.Complete() {
 		return VerdictUnspecified

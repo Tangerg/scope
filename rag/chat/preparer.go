@@ -1,8 +1,5 @@
-// Package chat composes retrieval with chat models through the rag domain
-// contracts. It owns query transforms, expansion, model-backed ranking,
-// contextual prompts, and retrieval preparation for chat requests.
-// Chat history and prompt policy remain here; queries, candidates, citations,
-// and generation input retain their owners in rag.
+// Package chat augments chat requests with retrieved documents, and implements
+// stages of [github.com/Tangerg/scope/rag] with chat models.
 package chat
 
 import (
@@ -20,21 +17,22 @@ import (
 
 var (
 	ErrNilResponse = errors.New("rag: chat model returned a nil response")
-	// ErrNoFinalUserMessage rejects requests whose active retrieval query is
-	// ambiguous.
+	// ErrNoFinalUserMessage reports a request whose last message is not a user
+	// message.
 	ErrNoFinalUserMessage = errors.New("rag: chat request must end with a user message")
 )
 
 type PreparerConfig struct {
 	Retriever rag.Retriever
-	// QueryTransformer resolves conversational context for retrieval only;
-	// augmentation still receives the active user question. Nil preserves it.
+	// QueryTransformer, if set, makes the query for the Retriever from the
+	// conversation. The Augmenter receives the text of the user message in any
+	// case.
 	QueryTransformer ConversationTransformer
 
-	// Augmenter folds retrieved documents into the outgoing user message.
-	// Required; use [rag.IdentityAugmenter] for retrieval without prompt changes.
+	// Augmenter adds the retrieved documents to the user message.
+	// [rag.IdentityAugmenter] leaves the message as it is.
 	Augmenter rag.Augmenter
-	// Budget optionally admits the final augmented request as a whole.
+	// Budget, if set, checks the augmented request.
 	Budget corechat.RequestBudget
 }
 
@@ -48,12 +46,13 @@ func (p PreparerConfig) validate() error {
 	return nil
 }
 
-// Preparer owns retrieval and augmentation at the start of a user turn.
-// It is immutable after construction and safe for concurrent use when its
-// Retriever, Augmenter and QueryTransformer are safe for concurrent use.
-// Preservation keeps every user Part. Text replacements require exactly one text Part and
-// preserve all other Parts and their relative positions; ambiguous rewrites
-// fail with [rag.ErrInvalidAugmentation] before calling the model.
+// Preparer retrieves documents for the last message of a chat request, which
+// must be a user message, and augments the message with them. It is safe for
+// concurrent use if its Retriever, Augmenter, and QueryTransformer are.
+//
+// A replacement text requires a user message with exactly one text part, whose
+// other parts keep their place. For any other message Prepare returns
+// [rag.ErrInvalidAugmentation].
 type Preparer struct {
 	retriever        rag.Retriever
 	augmenter        rag.Augmenter
@@ -61,9 +60,9 @@ type Preparer struct {
 	budget           corechat.RequestBudget
 }
 
-// PreparedRequest owns an immutable augmented request and its retrieval evidence.
-// Its zero value is invalid. Prepare once, then pass the complete model or tool
-// orchestration to Call or Stream; downstream continuations never retrieve again.
+// PreparedRequest is an augmented request with what was retrieved for it. It is
+// immutable and can be sent more than once without another retrieval. The zero
+// value is invalid.
 type PreparedRequest struct {
 	request    *corechat.Request
 	candidates rag.Candidates
@@ -89,15 +88,13 @@ func (p *PreparedRequest) replaceFinalUserText(text string) error {
 	return nil
 }
 
-// Retrieval is what one prepared request retrieved and cited. It belongs to RAG
-// and remains available independently of model success or stream consumption.
+// Retrieval holds what was retrieved for a request and what its prompt cites.
 type Retrieval struct {
 	Candidates rag.Candidates
 	Citations  rag.Citations
 }
 
-// Retrieval returns an owned candidate snapshot and the immutable prompt citations.
-// Complete documents are never added to model response metadata implicitly.
+// Retrieval returns a copy.
 func (p PreparedRequest) Retrieval() Retrieval {
 	return Retrieval{Candidates: p.candidates.Clone(), Citations: p.citations}
 }
@@ -109,8 +106,7 @@ func NewPreparer(config PreparerConfig) (*Preparer, error) {
 	return &Preparer{retriever: config.Retriever, augmenter: config.Augmenter, queryTransformer: config.QueryTransformer, budget: config.Budget}, nil
 }
 
-// Prepare snapshots request and retrieves evidence for its final user message.
-// Retrieval and augmentation finish before any model or tool execution begins.
+// Prepare returns an augmented copy of request.
 func (p *Preparer) Prepare(ctx context.Context, request *corechat.Request) (PreparedRequest, error) {
 	if err := request.Validate(); err != nil {
 		return PreparedRequest{}, err
@@ -186,8 +182,6 @@ func (p *Preparer) transformQuery(ctx context.Context, query rag.Query, history 
 	return transformed, nil
 }
 
-// Call runs the prepared request through next. Retrieval remains on the prepared
-// request; this call never retrieves again, including on a model failure.
 func (p PreparedRequest) Call(ctx context.Context, next corechat.Model) (*corechat.Response, error) {
 	if p.request == nil {
 		return nil, fmt.Errorf("%w: unprepared request", corechat.ErrInvalidRequest)
@@ -202,8 +196,6 @@ func (p PreparedRequest) Call(ctx context.Context, next corechat.Model) (*corech
 	return response, err
 }
 
-// Stream starts model work lazily and never retrieves again; stopping iteration
-// releases the downstream stream.
 func (p PreparedRequest) Stream(ctx context.Context, next corechat.Streamer) iter.Seq2[*corechat.ResponseDelta, error] {
 	return func(yield func(*corechat.ResponseDelta, error) bool) {
 		if p.request == nil {

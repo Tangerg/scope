@@ -1,4 +1,4 @@
-// Package decision adapts decision models to retrieval refinement.
+// Package decision filters and ranks documents with decision models.
 package decision
 
 import (
@@ -21,8 +21,8 @@ type FilterConfig struct {
 	Formatter document.Formatter
 }
 
-// Filter evaluates document relevance and retains the candidates that meet
-// Threshold with their original order, provenance and retrieval scores.
+// Filter is a [rag.Refiner] that keeps the candidates whose probability of
+// being relevant is at least Threshold. Their order and scores do not change.
 type Filter struct {
 	model     coredecision.Model
 	threshold coredecision.Probability

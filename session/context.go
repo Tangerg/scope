@@ -20,7 +20,7 @@ var (
 
 const MaxPageMessages = 256
 
-// Cursor counts messages in a conversation's immutable history prefix.
+// Cursor counts messages from the start of a conversation's history.
 type Cursor uint64
 
 type Range struct {
@@ -35,7 +35,8 @@ func (r Range) Validate() error {
 	return nil
 }
 
-// End returns the furthest cursor a page can reach at this head.
+// End returns the cursor after the last message that a page can hold if the
+// history ends at head.
 func (r Range) End(head Cursor) (Cursor, error) {
 	if err := r.Validate(); err != nil {
 		return 0, err
@@ -51,8 +52,9 @@ type Page struct {
 	Head     Cursor
 }
 
-// Next checks a reader's progress against the request. Short pages advance
-// only by the number of messages actually delivered.
+// Next returns the cursor after p, the page that a reader returned for query.
+// It returns [ErrInvalidRange] if p holds more messages than query allows, or
+// none while some remain.
 func (p Page) Next(query Range) (Cursor, error) {
 	end, err := query.End(p.Head)
 	if err != nil {
@@ -65,15 +67,16 @@ func (p Page) Next(query Range) (Cursor, error) {
 	return query.After + count, nil
 }
 
-// RangeReader reads one bounded page of original history, including messages
-// covered by compaction. Head cannot regress while the conversation is open.
-// A page must make progress whenever the requested cursor precedes Head.
+// RangeReader reads the original history of a conversation in pages, including
+// the messages that a summary covers. A page can start or end inside a tool
+// exchange, and it holds at least one message if After precedes Head. Head
+// never decreases while the conversation is open.
 type RangeReader interface {
 	ReadRange(context.Context, ConversationID, Range) (Page, error)
 }
 
-// ViewRevision identifies the exact source and compaction boundary a
-// summarizer observed. Both coordinates participate in compare-and-set.
+// ViewRevision identifies the state of a [ContextView] that a summary was made
+// from.
 type ViewRevision struct {
 	Head    Cursor
 	Covered Cursor
@@ -81,7 +84,8 @@ type ViewRevision struct {
 
 const maxSummaryBytes = 64 << 10
 
-// Summary binds a compacted prefix to its text. The zero value covers no history.
+// Summary replaces the first Covered messages of a conversation with a text.
+// The zero value covers none.
 type Summary struct {
 	covered Cursor
 	text    string
@@ -100,7 +104,7 @@ func NewSummary(covered Cursor, text string) (Summary, error) {
 func (s Summary) Covered() Cursor { return s.covered }
 func (s Summary) Text() string    { return s.text }
 
-// ContextView contains exactly the messages following the summarized prefix.
+// ContextView holds a summary and all messages that follow it.
 type ContextView struct {
 	Summary  Summary
 	Messages []chat.Message
@@ -110,8 +114,8 @@ func (c ContextView) Revision() ViewRevision {
 	return ViewRevision{Head: c.Summary.covered + Cursor(len(c.Messages)), Covered: c.Summary.covered}
 }
 
-// ValidateBoundary checks the join between a summary and its retained history.
-// Only raw ranges may begin inside a tool exchange.
+// ValidateBoundary returns [ErrUnsafeCompaction] if there is a summary and the
+// messages after it do not start with a user message.
 func (c ContextView) ValidateBoundary() error {
 	if c.Summary.covered == 0 {
 		return nil
@@ -122,8 +126,8 @@ func (c ContextView) ValidateBoundary() error {
 	return validateTurnStart(c.Messages, 0)
 }
 
-// Prompt includes the summary as an assistant message. The returned messages
-// share the view's storage. A store hands ownership of each view to its reader.
+// Prompt returns the messages for a model, with the summary as an assistant
+// message before the others. They share storage with c.
 func (c ContextView) Prompt() []chat.Message {
 	if c.Summary.covered == 0 {
 		if len(c.Messages) == 0 {
@@ -137,8 +141,9 @@ func (c ContextView) Prompt() []chat.Message {
 	return append(messages, c.Messages...)
 }
 
-// ValidateCompaction checks the revision and replacement against the current
-// view while the store owns the write boundary.
+// ValidateCompaction checks that next can replace the messages before it in c.
+// It returns [ErrContextConflict] if expected is not the revision of c. A
+// [ContextStore] calls it in the transaction that stores next.
 func (c ContextView) ValidateCompaction(expected ViewRevision, next Summary) error {
 	if expected != c.Revision() {
 		return ErrContextConflict
@@ -168,17 +173,20 @@ func (c ContextView) validatePrefix(covered Cursor) error {
 }
 
 type ContextStore interface {
-	// View transfers detached messages to the caller.
+	// View returns a view that the caller owns. It is empty for an unknown
+	// conversation, and a closed one returns [ErrConversationClosed].
 	View(context.Context, ConversationID) (ContextView, error)
-	// Compact compares and commits a boundary atomically with respect to
-	// subsequent append, clear and compaction operations.
+	// Compact stores a summary if the conversation still has the given
+	// revision, and returns [ErrContextConflict] otherwise. The check and the
+	// write are atomic with respect to appends, turns, Clear, and other
+	// compactions.
 	Compact(context.Context, ConversationID, ViewRevision, Summary) error
 }
 
 type ActiveReader struct{ store ContextStore }
 
-// NewActiveReader projects the active context through the direct middleware's
-// Reader contract. RangeReader still exposes the immutable original messages.
+// NewActiveReader returns a [Reader] that reads [ContextView.Prompt] instead of
+// the whole history.
 func NewActiveReader(store ContextStore) (ActiveReader, error) {
 	if lo.IsNil(store) {
 		return ActiveReader{}, ErrNilReader

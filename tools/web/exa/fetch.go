@@ -16,7 +16,8 @@ type fetchTextOptions struct {
 type fetchRequest struct {
 	URLs []string         `json:"urls,omitempty"`
 	Text fetchTextOptions `json:"text"`
-	// An explicit zero forces a fresh crawl; a cached page ignores Text options.
+	// Zero makes Exa crawl the page. For a cached page it ignores the Text
+	// options.
 	MaxAgeHours int `json:"maxAgeHours"`
 }
 
@@ -46,7 +47,8 @@ func (f *fetchResponse) content(requestedURL string) (string, error) {
 	if err := (&web.FetchRequest{URL: result.URL}).Validate(); err != nil {
 		return "", fmt.Errorf("exa: %w: fetched result has no valid URL: %w", web.ErrInvalidFetchResponse, err)
 	}
-	// Status IDs bind the request; result URLs may name redirect destinations.
+	// After a redirect Exa returns the final URL, so only the status names the
+	// requested one.
 	return *result.Text, nil
 }
 

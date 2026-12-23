@@ -7,16 +7,15 @@ import (
 	"github.com/Tangerg/scope/tools/content"
 )
 
-// Response is the model-facing result. Body and header values preserve bytes;
-// UTF-8 remains readable text and other bytes use explicit base64 on the wire.
-// Alongside an error from Client.Do it contains incomplete observations only;
-// Truncated reports the configured size cap, not successful body completion.
+// Response is the answer of a server. Truncated reports that Body was cut at
+// the size limit. A Response returned together with an error is incomplete.
 type Response struct {
 	Status    int                          `json:"status"`
 	Headers   map[string][]content.Content `json:"headers,omitempty"`
 	Body      content.Content              `json:"body"`
 	Truncated bool                         `json:"truncated,omitzero"`
-	// Duration includes transport execution, body reading, and body closure.
+	// Duration is the time it took to send the request and read the body, in
+	// the format of [time.Duration.String].
 	Duration string `json:"duration"`
 }
 

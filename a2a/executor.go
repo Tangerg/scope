@@ -14,13 +14,11 @@ import (
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
-// Agent is the text-only boundary served by [NewHTTPHandler].
+// Agent answers text messages for [NewHTTPHandler].
 type Agent interface {
-	// Run handles one inbound A2A message, containing only plain text, and
-	// yields the reply as a sequence of text chunks. A single-shot agent
-	// yields once; a streaming agent yields deltas. A yielded error ends the
-	// task as failed and stops iteration. Errors are internal diagnostics; the
-	// remote task receives a fixed failure message without their contents.
+	// Run answers one message with a sequence of texts. It receives the text of
+	// that message, not the history of the task. An error ends the task as
+	// failed; the client is not told the error.
 	Run(ctx context.Context, input string) iter.Seq2[string, error]
 }
 
@@ -82,8 +80,8 @@ func (e *executor) Execute(ctx context.Context, execCtx *a2asrv.ExecutorContext)
 			}
 		}
 
-		// The SDK already owns an existing task and its appended input history.
-		// A new Task event on continuation would replace that stored state.
+		// A Task event would replace the task that the SDK has stored, with its
+		// history.
 		if execCtx.StoredTask == nil && !yield(sdka2a.NewSubmittedTask(execCtx, execCtx.Message), nil) {
 			return
 		}

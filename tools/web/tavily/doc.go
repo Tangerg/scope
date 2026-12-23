@@ -1,6 +1,5 @@
-// Package tavily integrates Tavily Search and Extract with the
-// provider-neutral web contracts.
+// Package tavily implements [web.Searcher] and [web.Fetcher] with Tavily's
+// Search and Extract APIs.
 //
-// A [Client] implements both web.Searcher and web.Fetcher. Fetch supports
-// Markdown and plain text.
+// An hourly recency is refused. Fetch returns Markdown or plain text, not HTML.
 package tavily

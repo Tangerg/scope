@@ -25,8 +25,8 @@ type CompactorConfig struct {
 	KeepTurns  int
 }
 
-// Compactor obtains a summary outside the store transaction, then commits it
-// against the exact revision used to generate it.
+// Compactor replaces all turns of a conversation but the last KeepTurns with a
+// summary.
 type Compactor struct{ config CompactorConfig }
 
 func NewCompactor(config CompactorConfig) (*Compactor, error) {
@@ -36,6 +36,9 @@ func NewCompactor(config CompactorConfig) (*Compactor, error) {
 	return &Compactor{config: config}, nil
 }
 
+// Compact reports whether there was a turn to summarize. If the conversation
+// changes while the summary is made, Compact returns [ErrContextConflict] and
+// stores nothing.
 func (c *Compactor) Compact(ctx context.Context, id ConversationID) (bool, error) {
 	view, err := c.config.Store.View(ctx, id)
 	if err != nil {

@@ -28,7 +28,8 @@ const (
 	queryDisjunction          = " OR "
 )
 
-// Recency expresses a relative freshness window shared across backends.
+// Recency limits results to the last hour, day, week, month, or year. The zero
+// value sets no limit.
 type Recency string
 
 const (
@@ -68,8 +69,8 @@ type SearchRequest struct {
 	Recency Recency `json:"recency,omitempty" jsonschema_description:"Optional time window: hour, day, week, month, or year."`
 }
 
-// Prepare owns the request's rules and returns an independently owned,
-// normalized copy; s is never mutated. Validate reports the same verdict.
+// Prepare returns a normalized copy of the request, or an error if it is
+// invalid.
 func (s *SearchRequest) Prepare() (*SearchRequest, error) {
 	if s == nil {
 		return nil, ErrMissingSearchRequest
@@ -179,10 +180,8 @@ func validDomainLabel(label string) bool {
 	return true
 }
 
-// QueryWithSiteOperators returns Query with Google-style site:/-site:
-// operators for the request's domain filters. Providers without native domain
-// fields use this projection. Allowed domains form an OR group; every blocked
-// domain is excluded. Empty domain entries are ignored.
+// QueryWithSiteOperators returns Query followed by site: and -site: operators
+// for the domain filters, for a provider that has no such filters.
 func (s *SearchRequest) QueryWithSiteOperators() string {
 	if s == nil {
 		return ""
@@ -213,7 +212,8 @@ type SearchResult struct {
 	URL        string `json:"url"`
 	Snippet    string `json:"snippet"`
 	FaviconURL string `json:"favicon_url,omitempty"`
-	// A modification or crawl date cannot establish publication; unknown stays zero.
+	// PublishedTime is zero if unknown. A modification or crawl date does not
+	// count.
 	PublishedTime time.Time `json:"published_time,omitzero"`
 	Source        string    `json:"source,omitempty"`
 }
@@ -241,18 +241,16 @@ func (s *SearchResult) Validate() error {
 	return nil
 }
 
-// SearchResponse is the search tool's output, composed from the request the
-// Searcher received and the results it returned.
+// SearchResponse is the output of the search tool.
 type SearchResponse struct {
-	// Query is the prepared query, never a provider's echo of it: providers may
-	// receive rewritten text such as appended site: operators for domain filters.
+	// Query is the query of the request, which can differ from what the
+	// provider received.
 	Query   string          `json:"query"`
 	Results []*SearchResult `json:"results"`
 }
 
-// NewSearchResponse composes the response to a prepared request from the
-// results its Searcher returned, admitting them once. A caller that drives a
-// Searcher directly uses it to apply the same admission as the search tool.
+// NewSearchResponse returns the output of the search tool for a request from
+// [SearchRequest.Prepare] and the results that a [Searcher] returned.
 func NewSearchResponse(prepared *SearchRequest, results []*SearchResult) (*SearchResponse, error) {
 	if prepared.MaxResults > 0 && len(results) > prepared.MaxResults {
 		return nil, fmt.Errorf("%w: returned %d results, maximum is %d", ErrInvalidSearchResponse, len(results), prepared.MaxResults)
@@ -265,18 +263,10 @@ func NewSearchResponse(prepared *SearchRequest, results []*SearchResult) (*Searc
 	return &SearchResponse{Query: prepared.Query, Results: results}, nil
 }
 
-// Searcher is the provider boundary behind the model-facing search tool.
-// Authentication, endpoint selection, and provider defaults are fixed by the
-// implementation. Implementations must be safe for concurrent use because
-// search tools advertise parallel calls.
+// Searcher searches the web for [NewSearchTool].
 type Searcher interface {
-	// Search performs one request without mutating or retaining it and
-	// transfers ownership of the results to the caller. Implementations must
-	// honor ctx, preserve provider error causes, and reject unsupported
-	// explicit fields instead of ignoring them.
-	// A model-correctable local rejection owns an explicit core/tool.Failure;
-	// diagnostic sentinels alone never establish an outcome. External errors
-	// must not supply another invocation's outcome or model feedback.
+	// Search returns results that the caller owns. It refuses a field that it
+	// does not support instead of ignoring it.
 	Search(ctx context.Context, request *SearchRequest) ([]*SearchResult, error)
 }
 

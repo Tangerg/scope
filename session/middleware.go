@@ -13,21 +13,25 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-// MiddlewareConfig binds history to one explicit partition. Calls that do not
-// use history should use the undecorated model.
 type MiddlewareConfig struct {
 	Reader         Reader
 	Writer         Writer
 	ConversationID ConversationID
-	// Budget optionally admits the complete request after inserting history. A
-	// rejection leaves the turn uncommitted, so the Host can compact and retry.
+	// Budget, if set, checks each request together with its history before the
+	// model call. A refused request leaves the history unchanged.
 	Budget chat.RequestBudget
 }
 
-// Middleware replays and persists history around synchronous and streaming
-// chat capabilities. It is immutable and as safe for concurrent use as its
-// Reader and Writer, but it does not serialize Read/model/Append turns of one conversation.
-// Its zero value is invalid; construct it with NewMiddleware.
+// Middleware adds the history of one conversation to the requests of a chat
+// model and appends each completed turn to it.
+//
+// A request holds the system messages and one open turn, which starts with a
+// user message. The history holds the turns before it. If the response has no
+// tool calls, it completes the turn, and Middleware appends the open turn and
+// the response in one [Batch].
+//
+// Middleware is safe for concurrent use if its Reader and Writer are, but it
+// does not order the turns of a conversation. The zero value is invalid.
 type Middleware struct {
 	reader         Reader
 	writer         Writer
@@ -48,9 +52,8 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{reader: config.Reader, writer: config.Writer, conversationID: config.ConversationID, budget: config.Budget}, nil
 }
 
-// Call is a [chat.CallMiddleware]. The response result is the canonical
-// assistant message persisted to session. Bound calls reject invalid complete
-// responses before applying the history retention policy.
+// Call is a [chat.CallMiddleware]. If the append fails, the model returns its
+// response with a [CommitError].
 func (m Middleware) Call(next chat.Model) chat.Model {
 	return chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 		prepared, fresh, err := m.prepare(ctx, request)
@@ -71,9 +74,9 @@ func (m Middleware) Call(next chat.Model) chat.Model {
 	})
 }
 
-// Stream is a [chat.StreamMiddleware]. History I/O remains lazy: no read occurs
-// until the returned sequence is iterated. Fresh input and the accumulated
-// assistant response are persisted only after natural, error-free completion.
+// Stream is a [chat.StreamMiddleware]. It reads the history when the iteration
+// starts, and it appends the turn only if the iteration runs to the end without
+// an error. If the append fails, the last error is a [CommitError].
 func (m Middleware) Stream(next chat.Streamer) chat.Streamer {
 	return chat.StreamerFunc(func(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 		return func(yield func(*chat.ResponseDelta, error) bool) {

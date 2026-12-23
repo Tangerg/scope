@@ -1,8 +1,8 @@
-// Package firecrawl integrates Firecrawl's Search and Scrape APIs with the
-// provider-neutral web contracts.
+// Package firecrawl implements [web.Searcher] and [web.Fetcher] with
+// Firecrawl's Search and Scrape APIs.
 //
-// A [Client] implements both web.Searcher and web.Fetcher. Domain filters are
-// native, so the query text is preserved. Fetch supports Markdown and HTML.
+// Fetch returns Markdown or HTML, not plain text, and includes the content that
+// the scripts of a page add.
 //
 // Reference: https://docs.firecrawl.dev/api-reference/endpoint/search
 package firecrawl

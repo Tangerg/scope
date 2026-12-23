@@ -1,4 +1,5 @@
-// Package image instruments Core image-generation calls with OpenTelemetry.
+// Package image instruments image models by the rules of
+// [github.com/Tangerg/scope/otel].
 package image
 
 import (
@@ -34,17 +35,13 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	// LoggerProvider receives GenAI exception events. Nil uses the global provider.
 	LoggerProvider log.LoggerProvider
 }
 
-// Middleware is an immutable image-generation instrumentation decorator.
 type Middleware struct {
 	client instrument.Client
 }
 
-// NewMiddleware snapshots provider identity and resolves nil OTel providers to
-// the official process globals.
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	client, err := instrument.NewClient(instrument.ClientConfig{
 		InstrumentationName: instrumentationName, Provider: config.Provider,
@@ -57,7 +54,6 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client}, nil
 }
 
-// Call instruments next without changing its response or error.
 func (m Middleware) Call(next coreimage.Model) coreimage.Model {
 	if lo.IsNil(next) {
 		return nil

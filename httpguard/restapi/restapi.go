@@ -1,8 +1,6 @@
-// Package restapi is the one construction and exchange for adapters that
-// address a REST API through resty rather than a provider SDK. Resty builds the
-// URL and headers of a request; this package encodes the body, sends the
-// request, and reads the response, so no answer is buffered past its limit and
-// none is decoded by a second rule.
+// Package restapi sends the requests of an adapter that calls a REST API
+// without a provider SDK. Resty builds the URL and the headers; this package
+// encodes the body, sends the request, and reads the response under a limit.
 package restapi
 
 import (
@@ -28,9 +26,8 @@ const (
 
 var errEmptyBody = errors.New("restapi: response body is empty")
 
-// New returns a resty client whose requests reach only the configured origin.
-// Authentication and media-type headers stay with the adapter, which owns its
-// provider's protocol. Send its requests through [Open], [Read], or [Exchange].
+// New returns a resty client whose requests reach only the origin of
+// config.BaseURL. Send them through [Open], [Read], or [Exchange].
 func New(ctx context.Context, config httpguard.Config) (*resty.Client, error) {
 	owned, err := httpguard.New(ctx, config)
 	if err != nil {
@@ -39,13 +36,13 @@ func New(ctx context.Context, config httpguard.Config) (*resty.Client, error) {
 	return resty.NewWithClient(owned).SetBaseURL(config.BaseURL), nil
 }
 
-// Open sends request and returns its successful response with the body unread
-// and unbounded, for a caller that consumes it as a stream and closes it. A
-// [Form] is sent as multipart/form-data, and any other body that is neither bytes
-// nor a reader as JSON.
+// Open sends request and returns a successful response with its body unread and
+// unlimited. The caller closes the body. A [Form] is sent as
+// multipart/form-data, bytes and readers are sent as they are, and any other
+// body is sent as JSON.
 //
-// A [TransportError] marks an incomplete request, and an
-// [httpguard.ResponseError] a non-2xx status without its body.
+// It fails with a [TransportError] if the exchange is incomplete, and with an
+// [httpguard.ResponseError] if the status is not 2xx.
 func Open(request *resty.Request, method, path string) (*http.Response, error) {
 	if err := encodeBody(request); err != nil {
 		return nil, err
@@ -83,9 +80,9 @@ func encodeBody(request *resty.Request) error {
 	return nil
 }
 
-// Read sends request and returns the complete body and headers of its success.
-// It fails as [Open] does, and with a [TransportError] holding an
-// [http.MaxBytesError] when the body is larger than maxBytes.
+// Read sends request as [Open] does and returns the whole body and the headers.
+// A body larger than maxBytes fails with a [TransportError] that wraps an
+// [http.MaxBytesError].
 func Read(request *resty.Request, method, path string, maxBytes int64) ([]byte, http.Header, error) {
 	response, err := Open(request, method, path)
 	if err != nil {
@@ -98,9 +95,8 @@ func Read(request *resty.Request, method, path string, maxBytes int64) ([]byte, 
 	return body, response.Header, nil
 }
 
-// Decode returns the T a complete body holds. A body that is absent, null, or
-// not a T fails with invalid, the sentinel the caller's contract publishes for
-// an answer it cannot use.
+// Decode decodes body as a T. An empty body, null, and a body that is no T fail
+// with an error that wraps invalid.
 func Decode[T any](body []byte, invalid error) (*T, error) {
 	value := bytes.Trim(body, " \t\n\r")
 	if len(value) == 0 || bytes.Equal(value, []byte("null")) {
@@ -113,9 +109,9 @@ func Decode[T any](body []byte, invalid error) (*T, error) {
 	return result, nil
 }
 
-// Exchange is [Read] followed by [Decode] for a JSON answer within
-// [httpguard.DefaultMaxJSONResponseBytes]. It also returns the original body,
-// which the caller may retain as provider evidence.
+// Exchange sends request with [Read], within
+// [httpguard.DefaultMaxJSONResponseBytes], decodes the answer with [Decode],
+// and also returns the body.
 func Exchange[T any](request *resty.Request, method, path string, invalid error) (*T, json.RawMessage, error) {
 	if request.Header.Get(headerAccept) == "" {
 		request.SetHeader(headerAccept, mediaTypeJSON)
@@ -131,10 +127,8 @@ func Exchange[T any](request *resty.Request, method, path string, invalid error)
 	return result, body, nil
 }
 
-// TransportError reports that the request was not sent or its response was
-// not completely read, so the remote outcome is unknown. The transport's error
-// stays in the chain; a consumer whose contract must not adopt transport
-// failures as its own outcomes detaches it at that boundary.
+// TransportError reports that the request was not sent or its response was not
+// read completely, so its remote outcome is unknown.
 type TransportError struct{ Err error }
 
 func (t *TransportError) Error() string { return t.Err.Error() }

@@ -61,8 +61,8 @@ func (c Client) Ready() bool {
 	return !lo.IsNil(c.Logger) && !lo.IsNil(c.Tracer) && !lo.IsNil(c.Duration.Inst()) && c.classify != nil
 }
 
-// StartOperation names the span "{operation} {request model}", omitting an
-// unknown model as the GenAI semantic conventions specify.
+// StartOperation names the span "{operation} {model}", or only "{operation}"
+// for an unknown model, as the GenAI semantic conventions require.
 func (c Client) StartOperation(
 	ctx context.Context,
 	name genaiconv.OperationNameAttr,

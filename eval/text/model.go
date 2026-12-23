@@ -19,21 +19,19 @@ const (
 	templateReferenceName = "Reference"
 )
 
-// ModelEvaluatorConfig configures model-backed text metrics. Each evaluator
-// exposes only the prompt variables its own sample contains. Samples greater
-// than one use the median judge score.
+// ModelEvaluatorConfig configures an evaluator that asks a chat model.
 type ModelEvaluatorConfig struct {
 	Model chat.Model
-	// ModelID identifies the selected judge model and revision. Prompt identity
-	// is derived from the complete template source, including custom rubrics.
+	// ModelID identifies the model and its revision in the metric, which also
+	// contains a digest of the prompt.
 	ModelID string
-	// A custom rubric must print each required sample field in a top-level
-	// {{.Field}} action, so every evaluation includes that evidence.
+	// PromptTemplate replaces the default prompt. It must print every field of
+	// the sample, such as {{.Output}}, at its top level.
 	PromptTemplate *chatclient.Template
-	// Threshold is optional. Without one, evaluation produces a score without
-	// inventing a pass/fail decision.
+	// Threshold adds a decision to the report. Nil leaves it out.
 	Threshold *eval.Score
-	Samples   int
+	// Samples is that of [judge.Config].
+	Samples int
 }
 
 func (m ModelEvaluatorConfig) prompt[Variables any](fallback string, required ...string) (*chatclient.Template, error) {

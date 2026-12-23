@@ -31,10 +31,9 @@ const (
 	MetricElapsed          eval.MetricName = "recording_elapsed"
 )
 
-// Evaluator deterministically checks the expected terminal outcome, Tool behavior,
-// replay consistency, and configured resource regressions for one Sample.
-// OutputProjection is required only when comparing a replay baseline.
-// Resource counts cover the whole tree; unknown evidence returns an error.
+// Evaluator checks a [Sample]. OutputProjection is required only with a
+// Baseline. The [Limits] apply to the whole tree. If the log does not show
+// whether an expectation holds, the error is [ErrIncompleteRecording].
 type Evaluator struct {
 	OutputProjection eval.Projection[run.Payload, json.RawMessage]
 }

@@ -1,8 +1,6 @@
-// Package exa integrates Exa's Search and Contents APIs with the
-// provider-neutral web contracts.
+// Package exa implements [web.Searcher] and [web.Fetcher] with Exa's Search and
+// Contents APIs.
 //
-// A [Client] implements both web.Searcher and web.Fetcher. Fetch supports
-// Markdown and HTML; plain text is rejected because Exa's non-HTML extraction
-// returns Markdown. Fetch requests fresh content so the requested rendering
-// options take effect.
+// Fetch returns Markdown or HTML, not plain text. It makes Exa read the page
+// again instead of using its cache.
 package exa

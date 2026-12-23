@@ -8,8 +8,8 @@ import (
 
 var (
 	ErrInvalidSkill = errors.New("skills: invalid skill")
-	// ErrSkillNotFound identifies an absent skill, separately from a missing
-	// resource in an existing skill. It also matches fs.ErrNotExist.
+	// ErrSkillNotFound reports an absent skill. It is an [fs.ErrNotExist],
+	// which alone reports an absent resource of an existing skill.
 	ErrSkillNotFound      = fmt.Errorf("skills: skill not found: %w", fs.ErrNotExist)
 	ErrNilSkill           = errors.New("skills: skill must not be nil")
 	ErrNilFilesystem      = errors.New("skills: filesystem must not be nil")

@@ -22,11 +22,9 @@ const (
 	expectedOutputParameter       = "output"
 )
 
-// ToolSequence makes an exact ordered Tool-call assertion explicit. A nil
-// *ToolSequence skips the assertion; a non-nil empty sequence asserts no calls.
-// Order follows structural process paths and EffectID coordinates. Delegate
-// paths exclude provider-generated call identifiers. This is not cross-process
-// causal order; a complete root history is required.
+// ToolSequence lists the exact tool calls to expect, in the order of
+// [Trajectory.ToolCalls]. An empty list expects none, while a nil *ToolSequence
+// is not checked.
 type ToolSequence struct {
 	Calls []ToolExpectation `json:"calls"`
 }
@@ -54,10 +52,9 @@ func (t ToolSequence) report(actual []interaction.ToolCall) (eval.Report, error)
 	return binaryReport(MetricToolCalls, passed, feedback, parameters)
 }
 
-// ToolArguments is one exact semantic JSON argument assertion. Blank text
-// denotes the empty object, as it does for every Tool call, so it matches a
-// call that supplied no argument text or {}. Other values must be strict
-// RFC 7493 JSON; number spelling and precision remain intact.
+// ToolArguments is the JSON that the arguments of a call must equal. The order
+// of object members does not matter, but the spelling of a number does. Blank
+// text equals {}, as in every tool call.
 type ToolArguments string
 
 func (t ToolArguments) Validate() error {
@@ -68,10 +65,8 @@ func (t ToolArguments) Validate() error {
 	return nil
 }
 
-// ToolExpectation asserts one Tool call. Omitted Arguments or Outcome leave that
-// part unasserted, so unrelated prompt or model changes do not break the sample.
-// An unknown actual outcome cannot decide an expected definite outcome and
-// returns ErrIncompleteRecording; a name or argument mismatch still fails.
+// ToolExpectation describes a tool call. Nil Arguments and an empty Outcome are
+// not checked.
 type ToolExpectation struct {
 	Name      string                  `json:"name"`
 	Arguments *ToolArguments          `json:"arguments,omitzero"`
@@ -122,8 +117,7 @@ func (t ToolExpectation) matches(actual interaction.ToolCall) (bool, error) {
 	return actual.Outcome() == t.Outcome, nil
 }
 
-// Limits defines optional upper bounds. Pointers distinguish an asserted zero
-// from a dimension the case does not evaluate.
+// Limits holds upper bounds. A nil bound is not checked, but zero is a bound.
 type Limits struct {
 	CommittedSteps   *uint64        `json:"committed_steps,omitzero"`
 	PreparedEffects  *uint64        `json:"prepared_effects,omitzero"`
@@ -260,9 +254,9 @@ func (l Limits) elapsedReport(actual Trajectory) (eval.Report, error) {
 	)
 }
 
-// Expectation describes case-specific success without contaminating Metric
-// identity. Baseline is optional and enables deterministic replay comparison.
-// A zero Output omits the assertion; a valid JSON null asserts a null output.
+// Expectation describes the end of a run. A zero Output is not checked, but one
+// that holds a JSON null is. A Baseline must have the same
+// [Trajectory.BehaviorDigest].
 type Expectation struct {
 	Status   run.Status    `json:"status"`
 	Output   run.Payload   `json:"output,omitzero"`

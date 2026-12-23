@@ -1,5 +1,5 @@
-// Package annotation captures a short user-visible purpose alongside a tool
-// proposal. The underlying tool receives its own validated business input.
+// Package annotation makes the model state the purpose of a tool call and shows
+// it to the host. The tool receives only its own arguments.
 package annotation
 
 import (
@@ -24,8 +24,8 @@ type Annotation struct {
 
 type Config struct {
 	Tool tool.Tool
-	// Observe consumes the admitted purpose. Dispatch replay and continuation
-	// may observe the same stable call identity again.
+	// Observe receives the purpose before the tool runs. A replayed or
+	// continued call reports it again under the same Call.
 	Observe func(context.Context, Annotation)
 }
 

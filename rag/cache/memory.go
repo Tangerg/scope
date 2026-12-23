@@ -11,9 +11,9 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Memory retains up to capacity entries in insertion order. Each scope uses
-// a consistent embedding space. It uses exact cosine comparison.
-// Construct it with [NewMemory] to set a positive capacity.
+// Memory is an [Index] in process memory. When it is full, a new entry replaces
+// the oldest one. All directions of a scope have the same width. The zero value
+// is invalid. Memory is safe for concurrent use.
 type Memory struct {
 	mu       sync.RWMutex
 	capacity int
@@ -93,7 +93,8 @@ func (m *Memory) insert(value indexedEntry) {
 	m.scopes[scope] = append(m.scopes[scope], slot)
 }
 
-// Nearest returns the most similar unexpired answer. The latest insertion wins a tie.
+// Nearest compares query with every entry of scope. Of equally similar entries
+// it returns the newest.
 func (m *Memory) Nearest(ctx context.Context, scope string, query Direction, now time.Time) (Entry, float64, bool, error) {
 	if err := m.validate(); err != nil {
 		return Entry{}, 0, false, err

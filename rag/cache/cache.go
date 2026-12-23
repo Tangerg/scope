@@ -1,5 +1,9 @@
-// Package cache offers an opt-in semantic cache for scoped, pure chat
-// generation. It is intended for direct model calls with a Host-owned scope.
+// Package cache provides a semantic cache for a chat model. A [Model] answers a
+// request with the stored answer to a similar one.
+//
+// Only a request that consists of system messages and one user message, all
+// plain text, can be answered from the cache. Any other request goes to the
+// model.
 package cache
 
 import (
@@ -20,23 +24,31 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
+// HitKey is the key, in [chat.ResponseMetadata.Extra], of the similarity that
+// made the cache answer a request.
 const HitKey = "scope/semantic_cache"
 
-// Index compares directions within a scope. A miss can pass the same
-// direction to Put. Both directions and answers may be retained.
+// Index stores the answers of a [Model].
 type Index interface {
+	// Nearest returns the entry of scope whose direction is most similar to
+	// query, with their cosine similarity. It returns false if scope has no
+	// entry that is valid at now.
 	Nearest(ctx context.Context, scope string, query Direction, now time.Time) (Entry, float64, bool, error)
+	// Put stores an entry in its scope. Direction and Entry are immutable, so
+	// the index can keep them.
 	Put(context.Context, Direction, Entry) error
 }
 
+// Config configures a [Model]. An answer is reused only for a request with the
+// same system messages and options, and by a Model with the same SharingScope,
+// Binding, PolicyRevision, EvidenceRevision, and EmbeddingSpace.
 type Config struct {
-	Model     chat.Model
-	Embedding embeddingclient.Config
-	// EmbeddingSpace identifies the deployed encoder revision and preprocessing
-	// used to compare queries in a shared index.
+	Model          chat.Model
+	Embedding      embeddingclient.Config
 	EmbeddingSpace vectorstore.SpaceID
 	Index          Index
-	// Admit identifies generation for which a similar cached reply is suitable.
+	// Admit reports whether a similar answer is good enough for a request. A
+	// request that it refuses goes to the model.
 	Admit             func(*chat.Request) bool
 	SharingScope      string
 	Binding           string

@@ -27,20 +27,18 @@ const (
 	hiddenAttribute     = "hidden"
 )
 
-// ReaderConfig controls HTML extraction. By default whitespace runs are collapsed;
-// PreserveWhitespace retains the source spacing instead. Metadata is cloned
-// by NewReader and cannot contain the reader's title, description, canonical,
-// or selector keys. A zero SourceBudget uses [etl.DefaultMaxSourceBytes].
+// ReaderConfig configures a [Reader]. Metadata is copied into every document
+// and must not contain a key that the reader sets.
 type ReaderConfig struct {
-	Selector           string
-	SourceName         string
+	Selector   string
+	SourceName string
+	// PreserveWhitespace keeps white space as written. Otherwise each run of it
+	// becomes one space.
 	PreserveWhitespace bool
 	Metadata           coremetadata.Map
 	SourceBudget       etl.SourceBudget
 }
 
-// Reader admits one attempt on the sequential source. Reopen the original
-// source for a new attempt; cancellation before reading leaves it intact.
 type Reader struct {
 	source          *origin.Stream
 	selector        string
@@ -49,8 +47,6 @@ type Reader struct {
 	extraMetadata   coremetadata.Map
 }
 
-// NewReader validates the selector without consuming source. The byte budget is
-// enforced by Read because io.Reader does not provide a source length.
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
 	if err != nil {

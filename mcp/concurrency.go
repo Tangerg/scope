@@ -8,8 +8,9 @@ import (
 
 var _ ToolConcurrencyPolicy = AnnotatedReadOnlyConcurrencyPolicy
 
-// Only the host can establish whether remote hints describe actual effects.
-// Classification neither orders execution nor authorizes calls.
+// AnnotatedReadOnlyConcurrencyPolicy lets the calls of a tool overlap if its
+// server declares it read-only and not destructive. Use it only for a server
+// whose annotations are trusted.
 func AnnotatedReadOnlyConcurrencyPolicy(_, _ string, annotations sdkmcp.ToolAnnotations, _ toolcontract.Invocation) (key string, concurrent bool) {
 	if !annotations.ReadOnlyHint {
 		return "", false

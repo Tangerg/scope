@@ -13,9 +13,8 @@ import (
 
 var errNilResourceMetrics = errors.New("otel/slog: resource metrics must not be nil")
 
-// MetricExporter writes one slog record per metric, including its instrument,
-// unit, scope, and data points. It preserves SDK accumulation defaults and
-// provides local diagnostics without additional delivery guarantees.
+// MetricExporter writes each metric as one slog record that sums up its data
+// points. It uses the default temporality and aggregation of the SDK.
 type MetricExporter struct {
 	logger   *stdslog.Logger
 	shutdown atomic.Bool
@@ -36,8 +35,7 @@ func (m *MetricExporter) Aggregation(k sdkmetric.InstrumentKind) sdkmetric.Aggre
 	return sdkmetric.DefaultAggregationSelector(k)
 }
 
-// Export reports cancellation, invalid or unsupported input, and shutdown.
-// log/slog does not expose handler failures, so they cannot become collection errors.
+// Export returns [sdkmetric.ErrExporterShutdown] after Shutdown.
 func (m *MetricExporter) Export(ctx context.Context, rm *metricdata.ResourceMetrics) error {
 	if m.shutdown.Load() {
 		return sdkmetric.ErrExporterShutdown
@@ -76,8 +74,8 @@ func (m *MetricExporter) Export(ctx context.Context, rm *metricdata.ResourceMetr
 
 func (m *MetricExporter) ForceFlush(ctx context.Context) error { return ctx.Err() }
 
-// Shutdown returns [sdkmetric.ErrExporterShutdown] when the exporter is
-// already shut down, as the sdkmetric.Exporter contract requires.
+// Shutdown returns [sdkmetric.ErrExporterShutdown] if m is already shut down,
+// as [sdkmetric.Exporter] requires.
 func (m *MetricExporter) Shutdown(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err

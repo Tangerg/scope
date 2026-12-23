@@ -1,4 +1,5 @@
-// Package chat instruments Core chat capabilities with OpenTelemetry.
+// Package chat instruments chat models by the rules of
+// [github.com/Tangerg/scope/otel].
 package chat
 
 import (
@@ -43,8 +44,6 @@ var (
 	ErrInvalidConfig = errors.New("otel/chat: invalid config")
 )
 
-// Provider is normalized to lowercase for stable telemetry dimensions. Nil
-// signal providers use the corresponding OpenTelemetry globals.
 type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
@@ -52,9 +51,6 @@ type MiddlewareConfig struct {
 	LoggerProvider log.LoggerProvider
 }
 
-// Middleware adds GenAI spans, metrics, and exception events to synchronous and
-// streaming chat capabilities. It is immutable after construction and safe for
-// concurrent use.
 type Middleware struct {
 	client instrument.Client
 	tokens genaiconv.ClientTokenUsage
@@ -81,8 +77,7 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client, tokens: tokens, timing: timing}, nil
 }
 
-// Call is a [corechat.CallMiddleware]. It preserves the wrapped model's response
-// and error exactly; observation is a read-only side effect.
+// Call is a [corechat.CallMiddleware].
 func (m Middleware) Call(next corechat.Model) corechat.Model {
 	if lo.IsNil(next) {
 		return nil
@@ -113,11 +108,7 @@ func (m Middleware) Call(next corechat.Model) corechat.Model {
 	return observedModel{Model: observe, discoveryCapability: discoveryCapability{next: next}}
 }
 
-// Stream is a [corechat.StreamMiddleware]. Observation starts when the caller
-// iterates and ends synchronously on completion, provider failure, or early
-// stop. Deltas pass through unchanged and content is never buffered. Every
-// non-nil delta counts as a chunk, including metadata-only increments, and
-// known usage survives an incomplete stream.
+// Stream is a [corechat.StreamMiddleware].
 func (m Middleware) Stream(next corechat.Streamer) corechat.Streamer {
 	if lo.IsNil(next) {
 		return nil

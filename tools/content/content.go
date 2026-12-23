@@ -1,5 +1,5 @@
-// Package content preserves arbitrary tool-response bytes in a readable JSON
-// representation. Valid UTF-8 remains text; other bytes use explicit base64.
+// Package content encodes bytes in a tool result as JSON: as text if they are
+// valid UTF-8, and as base64 otherwise.
 package content
 
 import (
@@ -15,9 +15,7 @@ import (
 
 var ErrInvalidContent = errors.New("tools/content: invalid encoded bytes")
 
-// Content is an immutable byte sequence. Its zero value is empty content.
-// A UTF-8 prefix cut in the middle of a character remains recoverable bytes;
-// encoding never replaces invalid bytes with a Unicode replacement character.
+// Content is an immutable byte sequence. The zero value is empty.
 type Content struct {
 	data string
 }
@@ -30,8 +28,7 @@ func (Content) JSONSchemaModel() any {
 	return contentWire[string]{}
 }
 
-// Text reports whether the entire content is valid UTF-8. It never guesses an
-// encoding or repairs a truncated sequence.
+// Text returns the content as a string if all of it is valid UTF-8.
 func (c Content) Text() (string, bool) {
 	if !utf8.ValidString(c.data) {
 		return "", false

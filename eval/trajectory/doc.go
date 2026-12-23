@@ -1,14 +1,8 @@
-// Package trajectory evaluates an owned copy of a committed agent log.
+// Package trajectory evaluates the log of an agent run.
 //
-// The append log is the only portable runtime evidence: calls, terminal output,
-// usage, elapsed time, and behavior comparisons are derived projections of it.
-// Token accounting is never inferred from a successful model response without
-// explicit provider usage.
+// Pass the log from [run.Runtime.History] to [New]. The tree may still run, but
+// most results need a root that has ended.
 //
-// Read a committed history snapshot with run.Runtime.History and pass it to
-// [New]. An active tree can be exported repeatedly; await the root first when
-// evaluation requires terminal evidence.
-//
-// Raw logs may contain prompts, answers, and tool data; protect exported
-// evidence under the same policy as the persisted agent log.
+// A log can contain prompts, answers, and the data of tools, so an exported one
+// needs the same protection as the store of the runs.
 package trajectory

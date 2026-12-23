@@ -6,38 +6,22 @@ import (
 	"fmt"
 )
 
-// Source is the read-only repository that discovers and loads skills. Its
-// operations preserve progressive disclosure, so a consumer
-// pulls in only as much as a task needs:
-//
-//   - List — name + description for every skill (level 1)
-//   - Lookup — name + description for one exact skill (level 1)
-//   - Load — one skill's full instructions (level 2)
-//
-// Implementations must return valid Summary and Skill models and honor ctx
-// cancellation. Cancellation errors preserve both context.Canceled or
-// context.DeadlineExceeded and any custom cancellation cause through errors.Is.
-// Concurrent I/O and cleanup failures remain identifiable through errors.Is.
+// Source finds and loads skills. It must honor ctx, and [errors.Is] must find
+// both the error and the cause of ctx in its error.
 type Source interface {
-	// List returns detached, valid summaries in the implementation's stable
-	// discovery order. Invalid skill bundles may be skipped, but repository I/O,
-	// permission, and context failures must be returned rather than disguised as
-	// an empty source.
+	// List returns valid summaries in a stable order and may skip an invalid
+	// skill. It must return an I/O or permission error rather than an empty
+	// list.
 	List(ctx context.Context) ([]Summary, error)
-	// Lookup checks one name's ownership and metadata without loading its
-	// instructions or resources. An absent bundle returns ErrSkillNotFound;
-	// invalid metadata returns ErrInvalidSkill. Access and cancellation errors
-	// remain distinct from both. A valid summary does not guarantee that the
-	// full document fits Load's limits or passes its validation.
+	// Lookup returns the summary of one skill without reading its instructions,
+	// so Load may still fail for it. An absent skill is an [ErrSkillNotFound],
+	// and invalid metadata an [ErrInvalidSkill].
 	Lookup(ctx context.Context, name string) (Summary, error)
-	// Load validates and returns one complete skill by exact name. The caller owns
-	// the returned value. An absent skill returns ErrSkillNotFound; malformed
-	// bundles, I/O errors, and cancellation must not be classified as absence.
+	// Load returns one skill, which the caller owns. Only an absent skill is an
+	// [ErrSkillNotFound].
 	Load(ctx context.Context, name string) (*Skill, error)
 }
 
-// ResourceSource extends [Source] with progressive-disclosure level 3:
-// opening a resource bundled under a skill directory.
 type ResourceSource interface {
 	Source
 	ResourceOpener

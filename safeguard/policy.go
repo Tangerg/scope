@@ -12,14 +12,14 @@ var (
 	ErrInvalidSubstringConfig  = errors.New("safeguard: invalid substring matcher config")
 )
 
-// Scope selects which directions a Middleware screens. Both is the zero value.
+// Scope selects what a [Middleware] screens. The zero value is [ScopeBoth].
 type Scope string
 
 const (
 	ScopeBoth Scope = ""
-	// ScopeInput screens system and user text before provider I/O.
+	// ScopeInput screens the system and user messages of a request.
 	ScopeInput Scope = Scope(DirectionInput)
-	// ScopeOutput screens assistant text before it reaches the caller.
+	// ScopeOutput screens the text of a response.
 	ScopeOutput Scope = Scope(DirectionOutput)
 )
 
@@ -36,7 +36,6 @@ func (s Scope) inspects(direction Direction) bool {
 	return direction.Valid() && (s == ScopeBoth || s == Scope(direction))
 }
 
-// Direction identifies the single content flow rejected by a policy decision.
 type Direction string
 
 const (
@@ -48,34 +47,29 @@ func (d Direction) Valid() bool {
 	return d == DirectionInput || d == DirectionOutput
 }
 
-// Match is a Matcher's decision for one text projection. Term should be empty
-// when policy details must not be disclosed.
+// Match is the result of a [Matcher]. Term becomes part of the [UnsafeError],
+// so leave it empty to keep it secret.
 type Match struct {
 	Term  string
 	Found bool
 }
 
-// Matcher screens a text projection, possibly through a remote policy service.
-// Middleware treats a completed custom input check as possible provider work
-// when classifying later failures. SubstringMatcher checks locally.
+// Matcher decides whether a text is unsafe.
 type Matcher interface {
-	// Match evaluates one provider-neutral text projection. Found=false means the
-	// text passed; a returned error means no policy decision was reached. Remote
-	// implementations must honor ctx and preserve context errors.
+	// Match returns an error if it reaches no decision, which also fails the
+	// call.
 	Match(ctx context.Context, text string) (Match, error)
 }
 
-// StreamMatcher supplies independent scans for append-only text. Interleaved
-// parts can require a new scan of the assembled projection while the fragment
-// scan continues. Each scan must match across earlier fragment boundaries.
-// Other matchers screen the buffered output once before it is exposed.
+// StreamMatcher is implemented by a [Matcher] that can screen a text as it
+// arrives. One stream may use several Scans, which must not share state.
 type StreamMatcher interface {
 	NewScan() Scan
 }
 
-// Scan consumes successive UTF-8 fragments. Found is a rejection of the text
-// seen so far, and errors mean no decision was reached. A scan belongs to one
-// sequential caller and must not be reused for another stream.
+// Scan screens the fragments of one text in order and finds a match that spans
+// fragments. An error means that it reached no decision. One goroutine uses it
+// at a time.
 type Scan interface {
 	Add(ctx context.Context, fragment string) (Match, error)
 }
@@ -91,7 +85,7 @@ type Block struct {
 	Term      string
 }
 
-// UnsafeError is a policy rejection. It unwraps to ErrUnsafeContent.
+// UnsafeError reports a blocked text. It is an [ErrUnsafeContent].
 type UnsafeError struct {
 	Block Block
 }

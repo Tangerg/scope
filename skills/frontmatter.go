@@ -16,17 +16,17 @@ const (
 	maxCompatibilityLen = 500
 )
 
-// Frontmatter is the YAML metadata block of a SKILL.md document.
+// Frontmatter is the YAML block at the start of a SKILL.md.
 type Frontmatter struct {
-	// Name is the unique skill identifier in Unicode NFKC form; it must equal
-	// the skill's parent directory name.
+	// Name satisfies [ValidateName] and equals the name of the skill's
+	// directory.
 	Name          string            `yaml:"name"`
 	Description   string            `yaml:"description"`
 	License       string            `yaml:"license,omitempty"`
 	Compatibility string            `yaml:"compatibility,omitempty"`
 	Metadata      map[string]string `yaml:"metadata,omitempty"`
-	// AllowedTools is a space-separated advisory list of pre-approved tools;
-	// this package does not enforce it.
+	// AllowedTools is a space-separated list of pre-approved tools, which this
+	// package does not enforce.
 	AllowedTools string `yaml:"allowed-tools,omitempty"`
 }
 
@@ -72,9 +72,9 @@ func (f Frontmatter) Validate() error {
 	return errors.Join(errs...)
 }
 
-// ValidateName admits only names in Unicode NFKC form. Equivalent spellings
-// of one name would otherwise identify one skill through several directories
-// and frontmatter values, so the name's spelling is its identity.
+// ValidateName returns an error unless name consists of lowercase letters and
+// numbers joined by single hyphens, is in Unicode NFKC form, and is within the
+// length limit of the specification.
 func ValidateName(name string) error {
 	if strings.TrimSpace(name) == "" {
 		return ErrNameEmpty

@@ -18,16 +18,14 @@ const (
 	frontmatterReadBufferBytes = 4096
 )
 
-// Skill contains metadata and instructions. ResourceSource opens bundled files
-// on demand; loading a skill does not read its resources.
+// Skill is the content of a SKILL.md.
 type Skill struct {
 	Frontmatter
 	Instructions string
 }
 
-// Parse requires exact YAML fences so arbitrary Markdown cannot silently enter
-// the skill discovery path as a partially populated manifest. The body after
-// the closing fence remains untouched UTF-8 Markdown instruction content.
+// Parse parses a SKILL.md. The instructions are everything after the
+// frontmatter, unchanged.
 func Parse(content []byte) (*Skill, error) {
 	metadata, consumed, err := readFrontmatter(context.Background(), bytes.NewReader(content), int64(len(content)))
 	if err != nil {
@@ -110,7 +108,7 @@ func (s *Skill) Validate() error {
 	return s.Frontmatter.Validate()
 }
 
-// ValidateFor prevents a source's response from being attributed to a different bundle.
+// ValidateFor returns an error unless s is valid and its name is name.
 func (s *Skill) ValidateFor(name string) error {
 	if err := s.Validate(); err != nil {
 		return invalidSkill(name, err)
@@ -128,7 +126,7 @@ func (s *Skill) matchDirectoryName(name string) error {
 	return nil
 }
 
-// Summary supports discovery without loading a skill's instructions.
+// Summary is what [Source.List] tells about a skill.
 type Summary struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`

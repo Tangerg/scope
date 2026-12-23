@@ -19,7 +19,7 @@ const (
 type ContentFormat string
 
 const (
-	// FormatMarkdown is the default format.
+	// FormatMarkdown is the default.
 	FormatMarkdown ContentFormat = "markdown"
 	FormatHTML     ContentFormat = "html"
 	FormatText     ContentFormat = "text"
@@ -58,8 +58,8 @@ type FetchRequest struct {
 	Format ContentFormat `json:"format,omitempty" jsonschema_description:"Content format: markdown (default and best for readable structure), html, or text."`
 }
 
-// Prepare owns the request's rules and returns an independently owned,
-// normalized copy; f is never mutated. Validate reports the same verdict.
+// Prepare returns a normalized copy of the request, or an error if it is
+// invalid.
 func (f *FetchRequest) Prepare() (*FetchRequest, error) {
 	if f == nil {
 		return nil, ErrMissingFetchRequest
@@ -93,16 +93,14 @@ func isHTTPURL(raw string) bool {
 	return err == nil && parsed.Hostname() != "" && (parsed.Scheme == httpScheme || parsed.Scheme == httpsScheme)
 }
 
-// FetchResponse is the fetch tool's output: the content a Fetcher returned in
-// the format the request asked for.
+// FetchResponse is the output of the fetch tool.
 type FetchResponse struct {
 	Content string        `json:"content"`
 	Format  ContentFormat `json:"format"`
 }
 
-// NewFetchResponse composes the response to a prepared request from the content
-// its Fetcher returned, admitting it once. A caller that drives a Fetcher
-// directly uses it to apply the same admission as the fetch tool.
+// NewFetchResponse returns the output of the fetch tool for a request from
+// [FetchRequest.Prepare] and the content that a [Fetcher] returned.
 func NewFetchResponse(prepared *FetchRequest, content string) (*FetchResponse, error) {
 	if !utf8.ValidString(content) {
 		return nil, fmt.Errorf("%w: content must be valid UTF-8", ErrInvalidFetchResponse)
@@ -110,18 +108,9 @@ func NewFetchResponse(prepared *FetchRequest, content string) (*FetchResponse, e
 	return &FetchResponse{Content: content, Format: prepared.Format}, nil
 }
 
-// Fetcher is the provider boundary behind the model-facing page fetch tool.
-// Network authority, authentication, redirects, and provider defaults are fixed
-// by the implementation rather than supplied by model arguments.
-// Implementations must be safe for concurrent use because fetch tools
-// advertise parallel calls.
+// Fetcher fetches pages for [NewFetchTool].
 type Fetcher interface {
-	// Fetch retrieves exactly request.URL in the requested format without
-	// mutating or retaining request and returns its content, which may be
-	// empty. Implementations must honor ctx and preserve network error
-	// causes.
-	// A model-correctable local rejection owns an explicit core/tool.Failure;
-	// diagnostic sentinels alone never establish an outcome. External errors
-	// must not supply another invocation's outcome or model feedback.
+	// Fetch returns the content of request.URL in request.Format. The content
+	// may be empty.
 	Fetch(ctx context.Context, request *FetchRequest) (string, error)
 }

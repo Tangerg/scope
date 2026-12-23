@@ -16,8 +16,8 @@ const (
 	gradeEvidenceKey         = "grade"
 )
 
-// Status separates an official quality outcome from absent predictions and
-// harness failures.
+// Status is the outcome of a case. Only [StatusResolved] and [StatusUnresolved]
+// come from an official report.
 type Status string
 
 const (
@@ -40,15 +40,14 @@ const (
 	FailureAmbiguous      FailureKind = "ambiguous"
 )
 
-// Failure preserves the official run summary's additive diagnostic advice.
-// The harness can classify logs for an error even when no case report exists.
+// Failure is how the official run summary classifies an unsuccessful case. The
+// harness can derive it from the logs of a case that has no report.
 type Failure struct {
 	Kind   FailureKind
 	Reason string
 }
 
-// TestResults contains the official grader's test identities without
-// recalculating its parser-specific resolution or maintenance rules.
+// TestResults holds the names of tests as the official grader reports them.
 type TestResults struct {
 	Success []string `json:"success"`
 	Failure []string `json:"failure"`
@@ -58,8 +57,8 @@ func (t TestResults) clone() TestResults {
 	return TestResults{Success: slices.Clone(t.Success), Failure: slices.Clone(t.Failure)}
 }
 
-// TestsStatus retains the four official test-transition groups. Values returned
-// by CaseResult.Official own their slices and may be edited by the caller.
+// TestsStatus holds the four official groups of tests, named by their result
+// before and after the reference patch.
 type TestsStatus struct {
 	FailToPass TestResults `json:"FAIL_TO_PASS"`
 	PassToPass TestResults `json:"PASS_TO_PASS"`
@@ -83,11 +82,11 @@ func (t TestsStatus) complete() bool {
 	return true
 }
 
-// OfficialReport is a detached view of one imported harness report. In the
-// pinned harness, PatchSuccessfullyApplied is set after test logs are accepted;
-// it is not merely the patch command's exit status. InfraFailure and its reason
-// are the case report's advice; CaseResult.Failure preserves the independently
-// generated run summary's classification, which can also inspect harness logs.
+// OfficialReport is what the harness reports about one case.
+// PatchSuccessfullyApplied is set once the harness accepts the test log, and is
+// not the exit status of the patch command. InfraFailure belongs to this
+// report, while [CaseResult.Failure] comes from the run summary, which can also
+// inspect logs.
 type OfficialReport struct {
 	PatchIsNone              bool
 	PatchExists              bool
@@ -117,10 +116,9 @@ func (o OfficialReport) clone() OfficialReport {
 	return o
 }
 
-// CaseResult is immutable evidence for one selected task. Completed reflects
-// the upstream summary's report-file-exists count: a malformed file can be
-// completed and still StatusError. Only an imported, valid OfficialReport owns
-// an evaluation result. Candidate and report digests refer to exact bytes.
+// CaseResult is the result of one task. Completed reports whether there is a
+// report file, which can still be malformed. The digests cover the exact bytes
+// of the patch and of the report.
 type CaseResult struct {
 	task            Task
 	selectionDigest string
@@ -136,8 +134,6 @@ type CaseResult struct {
 
 func (c CaseResult) Task() Task { return c.task }
 
-// Status follows from the evidence: the imported official report owns
-// resolution, and the prediction owns whether a candidate exists at all.
 func (c CaseResult) Status() Status {
 	switch {
 	case c.official != nil && c.official.Resolved:
@@ -166,8 +162,8 @@ func (c CaseResult) Official() (OfficialReport, bool) {
 	return c.official.clone(), true
 }
 
-// GradeID binds the exact official report to its candidate, task, selection,
-// harness, and attempt. It is empty when no valid official grade was imported.
+// GradeID identifies the official report together with its candidate, task,
+// selection, harness, and attempt. It is empty without a valid report.
 func (c CaseResult) GradeID() string {
 	if c.official == nil {
 		return ""
@@ -175,12 +171,10 @@ func (c CaseResult) GradeID() string {
 	return digest([]byte(c.runID + c.selectionDigest + c.task.Digest + HarnessRevision + c.candidateDigest + c.reportDigest))
 }
 
-// Report projects an imported official decision into eval's general contract.
-// Missing predictions, empty patches, and harness errors return ErrNoGrade;
-// they do not manufacture zero quality scores. A legitimate unresolved report
-// has score zero even when the official harness also advises an infra failure.
-// The mean of available grades is conditional on grade availability; the
-// official resolution rate instead divides Summary.Resolved by Summary.Total.
+// Report converts the official report. Without one it returns [ErrNoGrade]
+// rather than a score of zero, so a mean of these scores covers only graded
+// cases. The official resolution rate is Resolved divided by Total in the
+// [Summary].
 func (c CaseResult) Report() (eval.Report, error) {
 	if c.official == nil {
 		if c.err != nil {

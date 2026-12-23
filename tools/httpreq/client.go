@@ -16,7 +16,9 @@ import (
 	"github.com/Tangerg/scope/tools/content"
 )
 
-// Client executes requests through an immutable network and resource policy.
+// Client sends requests within the limits of a [ClientConfig]. A redirect must
+// stay within them too; one to another origin drops the headers of the request,
+// and fails if the request has a body. A Client is safe for concurrent use.
 type Client struct {
 	transport *http.Client
 	headers   http.Header
@@ -76,11 +78,9 @@ func NewClient(config ClientConfig) (*Client, error) {
 	return &Client{transport: transport, headers: headers, policy: policy}, nil
 }
 
-// Do applies the frozen client policy. If body reading or closure fails, the
-// returned Response retains the received status, headers, and admitted body
-// prefix as evidence alongside the error. The error does not establish whether
-// a request with side effects committed at the server, unless it matches
-// ErrNotSent.
+// Do sends request. After an error the server may still have acted on the
+// request, unless the error is an [ErrNotSent]. If reading the body fails, Do
+// returns what it received together with the error.
 func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	if c == nil {
 		return nil, ErrNilClient

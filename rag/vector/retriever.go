@@ -1,6 +1,4 @@
-// Package vector adapts core vector search to the rag Retriever contract.
-// Search policy is fixed at construction, and [RetrieverConfig.FilterFunc] is
-// the only source of a retrieval's metadata filter.
+// Package vector retrieves documents from a vector store.
 package vector
 
 import (
@@ -15,13 +13,13 @@ import (
 	"github.com/Tangerg/scope/rag"
 )
 
-// Source names its vector space and its native search limits, so a search it
-// cannot answer fails before the query is encoded.
+// Source is a vector store for a [Retriever].
 type Source interface {
 	corevs.Querier
 	Space() corevs.SpaceID
-	// CheckOptions receives options that already satisfy
-	// [corevs.SearchOptions.Validate].
+	// CheckOptions returns an error if the store does not support the options.
+	// The [Retriever] calls it before it encodes a query, with options that
+	// [corevs.SearchOptions.Validate] accepts.
 	CheckOptions(corevs.SearchOptions) error
 }
 
@@ -29,23 +27,15 @@ type RetrieverConfig struct {
 	Encoder     *Encoder
 	VectorStore Source
 
-	// TopK caps the number of returned documents. Zero uses
-	// [corevs.DefaultTopK]; negative values are invalid.
+	// TopK, MinScore, and SearchMode are those of [corevs.SearchOptions].
 	TopK int
 
-	// MinScore filters semantic matches below this relevance threshold. Hybrid
-	// mode requires zero because fusion scores are not portable across stores.
-	// Range [0.0, 1.0].
 	MinScore corevs.Score
 
-	// SearchMode selects semantic or native hybrid retrieval. The zero value is
-	// semantic; a store that cannot honor hybrid returns a typed error.
 	SearchMode corevs.SearchMode
 
-	// FilterFunc builds each retrieval's metadata filter from the query and is
-	// the filter's only source. Host policy such as tenant isolation is bound
-	// into it when the Retriever is built. Nil applies no filter; an error
-	// fails the retrieval before the store is searched.
+	// FilterFunc, if set, returns the metadata filter for a query. No other
+	// filter applies, so FilterFunc must add restrictions such as the tenant.
 	FilterFunc func(ctx context.Context, query rag.Query) (filter.Predicate, error)
 }
 

@@ -8,9 +8,9 @@ import (
 	"github.com/Tangerg/scope/core/tokenizer"
 )
 
-// BatchConfig bounds one embedding request by item count, tokens or both. The
-// Writer measures the exact texts it embeds, so a budget needs no reserve for
-// formatting it cannot see. The zero value sends every document in one request.
+// BatchConfig limits the texts of one embedding request. Tokens counts the
+// texts as they are embedded, and a single text over that limit is an error.
+// The zero value is unlimited.
 type BatchConfig struct {
 	MaxItems int
 	Tokens   tokenizer.Limit

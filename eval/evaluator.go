@@ -2,10 +2,12 @@ package eval
 
 import "context"
 
+// Evaluator examines subjects. It must be safe for concurrent use, because an
+// [Experiment] runs several cases at once.
 type Evaluator[T any] interface {
-	// Evaluate inspects one subject without mutating it and returns a valid,
-	// owned report for the evaluator's metric. Implementations must honor ctx;
-	// a non-nil error means the report must not be consumed.
+	// Evaluate returns a valid report, which the caller owns. It honors ctx and
+	// does not change subject. A report that comes with an error has no
+	// meaning.
 	Evaluate(ctx context.Context, subject T) (Report, error)
 }
 

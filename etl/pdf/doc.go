@@ -1,18 +1,12 @@
-// Package pdf extracts text from PDF payloads with a resource-bounded Go parser.
+// Package pdf reads the text of PDF files into documents.
 //
-// The reader emits one document with the text of every page, or one per page
-// with [ReaderConfig.PerPage]. Text follows content stream order, including
-// nested Form XObjects; table and column layout is not reconstructed, and scanned
-// PDFs need OCR upstream.
+// A file becomes one document, or one for each page with
+// [ReaderConfig].PerPage. The text has the order of the content streams and
+// includes nested Form XObjects. The layout of tables and columns is not
+// reconstructed, and a scanned page has no text.
 //
-// Fonts decode through ToUnicode, or StandardEncoding, WinAnsi, MacRoman, and
-// UniGB-UCS2-H. A page whose encoding cannot establish Unicode text is omitted
-// with [ErrUnsupportedFontEncoding] wrapped in [ErrPartialRead], and the other
-// pages remain available. UserPassword opens RC4 and AES-128 documents; owner
-// passwords and AES-256 are unsupported.
-//
-// SourceBudget limits encoded bytes, MaxPages declared pages, and ParseBudget
-// lexer work, allocation, and expanded bytes across the whole read. Parsing runs
-// on the caller's goroutine and observes cancellation, but cannot interrupt a
-// custom ReadAt that blocks.
+// Fonts decode through ToUnicode, StandardEncoding, WinAnsi, MacRoman, or
+// UniGB-UCS2-H. A page that needs another encoding fails with
+// [ErrUnsupportedFontEncoding]. A user password opens a file encrypted with RC4
+// or AES-128. Owner passwords and AES-256 are not supported.
 package pdf

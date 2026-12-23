@@ -8,13 +8,13 @@ import (
 
 const defaultSeparator = "\n"
 
-// SeparatorSplitterConfig configures fixed-separator chunking. The zero
-// Separator uses a newline.
+// SeparatorSplitterConfig configures a [SeparatorSplitter]. An empty Separator
+// selects a newline.
 type SeparatorSplitterConfig struct {
 	Separator string
 }
 
-// SeparatorSplitter is the TextSplitter that breaks text on a fixed separator.
+// SeparatorSplitter is a [TextSplitter] that cuts text at every separator.
 type SeparatorSplitter struct {
 	separator string
 }

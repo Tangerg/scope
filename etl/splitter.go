@@ -17,8 +17,7 @@ var (
 	ErrUnsupportedDocumentMedia = errors.New("etl: text splitting does not support document media")
 )
 
-// TextSplitter is the atomic policy a Splitter applies to each document's
-// text: it owns where chunks break, while Splitter owns metadata and lineage.
+// TextSplitter cuts a text into chunks.
 type TextSplitter interface {
 	SplitText(ctx context.Context, text string) ([]string, error)
 }
@@ -30,14 +29,13 @@ func (t TextSplitterFunc) SplitText(ctx context.Context, text string) ([]string,
 }
 
 type SplitterConfig struct {
-	// TextSplitter is required.
 	TextSplitter TextSplitter
 }
 
-// Splitter applies a TextSplitter to documents, clones source metadata onto
-// every chunk, and records chunk lineage. Documents containing media are
-// rejected because a text policy cannot assign media to chunks. Chunks have no
-// ID; an IDAssigner identifies them, including before a nested split.
+// Splitter cuts documents into chunks with a [TextSplitter]. A chunk has the
+// metadata of its document and its own position in the provenance, but no ID.
+// Blank chunks are dropped. A document with media fails with
+// [ErrUnsupportedDocumentMedia].
 type Splitter struct {
 	textSplitter TextSplitter
 }
@@ -70,7 +68,7 @@ func validateTextEncoding(text string) error {
 	return nil
 }
 
-// Split preserves input order and per-document chunk order.
+// Split keeps the order of the documents and of their chunks.
 func (s *Splitter) Split(ctx context.Context, docs []*document.Document) ([]*document.Document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

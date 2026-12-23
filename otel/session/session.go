@@ -52,6 +52,8 @@ var (
 	ErrInvalidConfig = errors.New("otel/session: invalid config")
 )
 
+// MiddlewareConfig configures a [Middleware]. System is the value of
+// db.system.name and is required.
 type MiddlewareConfig struct {
 	System         string
 	TracerProvider trace.TracerProvider
@@ -65,8 +67,6 @@ func (m MiddlewareConfig) Validate() error {
 	return nil
 }
 
-// Middleware instruments history capabilities without entering a
-// provider package or changing the wrapped operation's result.
 type Middleware struct {
 	system   string
 	tracer   trace.Tracer
@@ -105,8 +105,6 @@ func (m Middleware) Store(next coresession.Store) coresession.Store {
 	return historyStore{middleware: m, next: next}
 }
 
-// Conversations instruments the optional cross-conversation listing
-// capability without synthesizing it for stores that do not provide it.
 func (m Middleware) Conversations(next coresession.Lister) coresession.Lister {
 	if lo.IsNil(next) {
 		return nil

@@ -7,7 +7,7 @@ import (
 	"github.com/samber/lo"
 )
 
-// Projection narrows an aggregate case to the subject owned by one evaluator.
+// Projection selects the subject of an evaluator from a larger value.
 type Projection[T, Subject any] func(T) (Subject, error)
 
 type ProjectionEvaluator[T, Subject any] struct {

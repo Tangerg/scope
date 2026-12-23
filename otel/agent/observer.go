@@ -36,15 +36,12 @@ var (
 	ErrObservationSequence = errors.New("otel/agent: noncontiguous log observation")
 )
 
-// Nil providers use the corresponding OpenTelemetry globals.
 type ObserverConfig struct {
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
 }
 
-// LogSource is the one read a [run.Runtime] offers an Observer. It exposes no
-// control: telemetry cannot advance a Process, acknowledge an Effect, or acquire
-// a writer epoch.
+// LogSource is what an [Observer] needs of a [run.Runtime].
 type LogSource interface {
 	Follow(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error]
 }
@@ -65,11 +62,14 @@ func NewObserver(config ObserverConfig) (*Observer, error) {
 	return &Observer{tracer: instrument.TracerProvider(config.TracerProvider).Tracer(instrumentationName), instruments: instruments, readers: make(map[*logProjection]context.CancelFunc)}, nil
 }
 
-// Consume projects the entries of root's tree after the given LSN, whichever
-// Runtime writes them. It returns the last fully projected LSN, including on
-// cancellation.
-// A resumed reader records only new facts; missing historical span starts are
-// not fabricated. The caller persists the cursor and owns reader scheduling.
+// Consume records the entries of the tree of root after the given position,
+// whichever runtime writes them. It returns the position of the last entry that
+// it recorded, even with an error, and the caller stores it to continue there
+// later.
+//
+// When Consume returns, the spans that are still open end with the error.type
+// agent.observation.incomplete. A later call records no span for a process or
+// an effect that began before its position.
 func (o *Observer) Consume(ctx context.Context, source LogSource, root run.ProcessID, after run.LSN) (run.LSN, error) {
 	if o == nil || o.tracer == nil || lo.IsNil(source) || !root.IsRoot() {
 		return after, ErrInvalidConfig
@@ -110,6 +110,8 @@ func (o *Observer) Consume(ctx context.Context, source LogSource, root run.Proce
 	return after, nil
 }
 
+// Close ends every call of [Observer.Consume] and waits until they have
+// returned or ctx is done.
 func (o *Observer) Close(ctx context.Context) error {
 	if o == nil || o.tracer == nil {
 		return ErrInvalidConfig

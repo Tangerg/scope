@@ -12,9 +12,8 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// PassPolicy decides a composite's categorical verdict from how many components
-// passed. Its zero value decides nothing, so the composite reports only a score;
-// the at-least threshold belongs to the policy that uses it.
+// PassPolicy decides whether a composite passes. The zero value decides
+// nothing, so the report has only a score.
 type PassPolicy struct {
 	kind    passKind
 	minimum int
@@ -32,10 +31,8 @@ const (
 	defaultComponentWeight = 1
 )
 
-// PassAll passes only when every component passes.
 func PassAll() PassPolicy { return PassPolicy{kind: passAll} }
 
-// PassAtLeast passes when at least minimum components pass.
 func PassAtLeast(minimum int) PassPolicy { return PassPolicy{kind: passAtLeast, minimum: minimum} }
 
 func (p PassPolicy) decides() bool { return p.kind != "" }
@@ -54,11 +51,9 @@ func (p PassPolicy) threshold(componentCount int) (int, error) {
 	}
 }
 
-// Component assigns score weight and pass criticality to one evaluator.
-// A zero Weight selects 1. Required components must pass independently of the
-// aggregate pass policy and still contribute to the score. To keep a gate out
-// of the quality score, declare it as another assessment in a [Suite]. Required
-// is only valid when CompositeEvaluatorConfig explicitly selects a pass policy.
+// Component is an evaluator with its weight in the score. A zero Weight selects
+// 1. A Required component must pass in addition to what the [PassPolicy]
+// demands, which must not be zero then.
 type Component[T any] struct {
 	Evaluator Evaluator[T]
 	Weight    float64
@@ -81,17 +76,16 @@ func (c Component[T]) normalize(index int, policy PassPolicy) (Component[T], err
 	return c, nil
 }
 
-// CompositeEvaluatorConfig defines score aggregation and an optional categorical policy.
-// A zero PassPolicy produces only a score and accepts score-only components.
-// A zero MaxConcurrency selects DefaultMaxConcurrency.
+// CompositeEvaluatorConfig configures a [CompositeEvaluator]. A zero
+// MaxConcurrency selects [DefaultMaxConcurrency].
 type CompositeEvaluatorConfig[T any] struct {
 	Components     []Component[T]
 	PassPolicy     PassPolicy
 	MaxConcurrency int
 }
 
-// CompositeEvaluator combines scored child reports. A configured pass policy
-// additionally requires decided children; it does not change score identity.
+// CompositeEvaluator scores a subject with the weighted mean of its components.
+// Every component must return a score and, with a [PassPolicy], a decision.
 type CompositeEvaluator[T any] struct {
 	components     []Component[T]
 	minimumPassed  int
@@ -100,7 +94,6 @@ type CompositeEvaluator[T any] struct {
 	rule           *Decision
 }
 
-// NewCompositeEvaluator copies the component slice; evaluators remain shared.
 func NewCompositeEvaluator[T any](config CompositeEvaluatorConfig[T]) (*CompositeEvaluator[T], error) {
 	if len(config.Components) == 0 {
 		return nil, fmt.Errorf("%w: at least one component is required", ErrInvalidEvaluatorConfig)

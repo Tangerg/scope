@@ -33,13 +33,11 @@ const (
 	extractFormatText        = "text"
 )
 
-// Config configures a [Client]. APIKey is required; an empty BaseURL selects
-// Tavily's public endpoint and a nil HTTPClient selects a default client.
+// Config configures a [Client]. APIKey is required. An empty BaseURL selects
+// Tavily's public endpoint. HTTPClient is that of [httpguard.Config].
 type Config struct {
-	APIKey  string
-	BaseURL string
-	// HTTPClient remains host-owned. Requests and redirects are restricted to
-	// BaseURL's origin, including when the host redirect policy changes a request.
+	APIKey     string
+	BaseURL    string
 	HTTPClient *http.Client
 }
 
@@ -164,8 +162,6 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	return raw.content(prepared.URL)
 }
 
-// recencyTimeRange maps a recency onto Tavily's time range. Tavily has no
-// hourly range, and an unset recency sends none.
 func recencyTimeRange(recency web.Recency) (string, bool) {
 	switch recency {
 	case "":
@@ -183,8 +179,6 @@ func recencyTimeRange(recency web.Recency) (string, bool) {
 	}
 }
 
-// contentExtractFormat maps a content format onto Tavily's extract format,
-// which has no HTML rendering.
 func contentExtractFormat(format web.ContentFormat) (string, bool) {
 	switch format {
 	case web.FormatMarkdown:

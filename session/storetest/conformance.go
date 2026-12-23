@@ -1,4 +1,5 @@
-// Package storetest provides reusable conformance checks for history stores.
+// Package storetest checks that a store keeps the contracts of
+// [github.com/Tangerg/scope/session].
 package storetest
 
 import (
@@ -11,8 +12,8 @@ import (
 	"github.com/Tangerg/scope/session"
 )
 
-// Capabilities is the exact history interface set a store promises. False
-// means the store must not accidentally satisfy that capability.
+// Capabilities holds the interfaces that a store must implement. It must not
+// implement one that is false.
 type Capabilities struct {
 	Reader  bool
 	Writer  bool
@@ -20,13 +21,9 @@ type Capabilities struct {
 	Lister  bool
 }
 
-// Run verifies a store's exact capability set and the validation that must
-// complete before external I/O. Pass a non-nil zero-value *Store; the calls
-// below must not reach provider dependencies.
-//
-// Each check is a pure function returning a violation message, reported through
-// named subtests. The checks are verified independently against conforming and
-// non-conforming stores, so the suite's own detection is tested.
+// Run checks that store implements exactly the interfaces in want, and that its
+// methods refuse a canceled context and invalid arguments before any I/O. store
+// must be a pointer to the zero value of its type.
 func Run(t *testing.T, store any, want Capabilities) {
 	t.Helper()
 	if store == nil {

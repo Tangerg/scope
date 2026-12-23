@@ -1,6 +1,4 @@
-// Package tool exposes rag retrieval through the ordinary core Tool contract.
-// A Retrieval accepts an already composed retriever and owns strict argument
-// decoding and candidate result encoding without an Agent-specific API.
+// Package tool offers a retriever to a model as a tool.
 package tool
 
 import (
@@ -13,10 +11,6 @@ import (
 	"github.com/Tangerg/scope/rag"
 )
 
-// RetrievalConfig describes a model-visible retrieval capability. Name
-// and Description follow [coretool.Definition] requirements. Retriever is
-// required and may already be composed with transformers, expansion, fusion,
-// and refiners.
 type RetrievalConfig struct {
 	Name        string
 	Description string
@@ -31,9 +25,8 @@ type RetrievalOutput struct {
 	Candidates rag.Candidates `json:"candidates"`
 }
 
-// NewRetrieval adapts a [rag.Retriever] to the ordinary [coretool.Tool]
-// contract. It can be advertised immediately or placed in an agent's
-// deferred ToolSet entry.
+// NewRetrieval returns a tool that takes a query and returns the retrieved
+// candidates.
 func NewRetrieval(config RetrievalConfig) (coretool.Func[RetrievalRequest, RetrievalOutput], error) {
 	if lo.IsNil(config.Retriever) {
 		return coretool.Func[RetrievalRequest, RetrievalOutput]{}, rag.ErrNilRetriever

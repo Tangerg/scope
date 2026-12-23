@@ -9,10 +9,9 @@ import (
 	"github.com/samber/lo"
 )
 
-// Restrict returns a copy of client whose requests, including every redirect,
-// reach only the origins supplied at construction. A nil client is an empty
-// client on the default transport. The host keeps ownership of the shared
-// transport and cookie jar.
+// Restrict returns a copy of client whose requests and redirects reach only the
+// allowed origins. The copy shares the transport and the cookie jar. A nil
+// client selects the default transport.
 func Restrict(client *http.Client, allowed Origins) (*http.Client, error) {
 	if len(allowed) == 0 || slices.Contains(allowed, Origin{}) {
 		return nil, errors.New("httpguard: restriction requires at least one valid origin")
@@ -22,24 +21,23 @@ func Restrict(client *http.Client, allowed Origins) (*http.Client, error) {
 	return owned, nil
 }
 
-// DeliveryConfig restricts a client that follows provider-issued output URLs.
-// Such a URL is data, not a grant of the host's network or credentials.
+// DeliveryConfig configures a client that downloads from URLs in a provider's
+// responses.
 type DeliveryConfig struct {
 	HTTPClient *http.Client
-	// Destination authorizes every request and every redirect.
+	// Destination checks every request and redirect, and is required.
 	Destination Destination
-	// CredentialOrigin is the one origin that may still receive credentials,
-	// such as an API that serves its own files; the zero value strips them
-	// from every request.
+	// CredentialOrigin is the only origin that still receives credentials. The
+	// zero value strips them from every request.
 	CredentialOrigin Origin
-	// CredentialHeaders names provider credentials removed alongside the
-	// conventional ones.
+	// CredentialHeaders names headers to strip in addition to the conventional
+	// ones.
 	CredentialHeaders []string
 }
 
-// NewDeliveryClient returns a copy of the configured client that sends no
-// cookie jar, never follows a redirect from HTTPS to HTTP, reaches only the
-// Destination, and strips credentials outside CredentialOrigin.
+// NewDeliveryClient returns a copy of config.HTTPClient that has no cookie jar,
+// reaches only config.Destination, never follows a redirect from HTTPS to HTTP,
+// and sends credentials only to config.CredentialOrigin.
 func NewDeliveryClient(config DeliveryConfig) (*http.Client, error) {
 	if lo.IsNil(config.Destination) {
 		return nil, errors.New("httpguard: delivery requires a destination policy")

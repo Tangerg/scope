@@ -10,9 +10,9 @@ import (
 	"github.com/samber/lo"
 )
 
-// Reference identifies the exact instructions or resource bytes actually used
-// by a run. An empty Path names the instructions, excluding discovery metadata.
-// A reference grants no access: resolving it always reopens the authorized source.
+// Reference identifies the exact content of the resource at Path, or, if Path
+// is empty, of the skill's instructions without the frontmatter. It grants no
+// access.
 type Reference struct {
 	Name   string `json:"name"`
 	Path   string `json:"path,omitzero"`
@@ -21,7 +21,8 @@ type Reference struct {
 
 var ErrUnresolvedReference = errors.New("skills: exact content unavailable")
 
-// NewReference binds the complete adopted content, never a page or truncated prefix.
+// NewReference returns the Reference of data, which must be the complete
+// content.
 func NewReference(name, path string, data []byte) (Reference, error) {
 	if err := validateTarget(name, path); err != nil {
 		return Reference{}, err
@@ -47,9 +48,9 @@ type ContentSource interface {
 	Load(context.Context, string) (*Skill, error)
 }
 
-// Resolve returns the complete, verified bytes or an error. A changed or missing
-// binding matches ErrUnresolvedReference; transport and permission errors retain
-// their original meaning. maxResourceBytes only bounds bundled resources.
+// Resolve reads the content from source again and returns it if it still
+// matches. Missing or different content is an [ErrUnresolvedReference].
+// maxResourceBytes limits a resource but not the instructions.
 func (r Reference) Resolve(ctx context.Context, source ContentSource, maxResourceBytes int64) ([]byte, error) {
 	if err := validateTarget(r.Name, r.Path); err != nil {
 		return nil, err

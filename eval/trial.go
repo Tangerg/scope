@@ -10,22 +10,20 @@ import (
 
 var ErrInvalidTrial = errors.New("eval: invalid trial")
 
-// TrialSample keeps Execution apart from Case so generated outputs never change
-// fixture identity and can be regraded without invoking the target again.
+// TrialSample is a case with the execution of the target on it.
 type TrialSample[I, O any] struct {
 	Case      Case[I]
 	Execution Execution[O]
 }
 
-// TrialConfig requires both fields; share them only when they support the
-// Host's concurrent calls, because Trial adds no scheduling of its own.
+// TrialConfig configures a [Trial]. Both fields are required.
 type TrialConfig[I, O any] struct {
 	Target Target[I, O]
 	Suite  *Suite[TrialSample[I, O]]
 }
 
-// Trial composes one execution with independent assessments. Dataset
-// scheduling, retries, persistence, and sandboxes belong to the Host.
+// Trial runs a [Target] on a case and assesses the execution. It is safe for
+// concurrent use if its target is.
 type Trial[I, O any] struct {
 	target Target[I, O]
 	suite  *Suite[TrialSample[I, O]]
@@ -41,11 +39,9 @@ func NewTrial[I, O any](config TrialConfig[I, O]) (*Trial[I, O], error) {
 	return &Trial[I, O]{target: config.Target, suite: config.Suite}, nil
 }
 
-// Run returns every accumulated stage result: a valid execution survives failed
-// or canceled grading, and an ExecutionError leaves assessments not evaluated.
-// An execution without output is still graded; assessments decide which
-// evidence they require. The result holds runtime errors and is not a storage
-// schema.
+// Run returns what it has even with an error. If there is no execution, every
+// assessment has [ErrNotEvaluated]. An execution without output is still
+// assessed.
 func (t *Trial[I, O]) Run(ctx context.Context, caseValue Case[I]) (TrialResult[O], error) {
 	if t == nil || lo.IsNil(t.target) || t.suite == nil {
 		return TrialResult[O]{}, fmt.Errorf("%w: uninitialized trial", ErrInvalidTrial)
@@ -76,9 +72,9 @@ func (t *Trial[I, O]) Run(ctx context.Context, caseValue Case[I]) (TrialResult[O
 	return result, err
 }
 
-// TrialResult preserves execution and assessment outcomes independently. Case
-// can be included in NewExperimentReport with other cases from the same fixture.
-// ExecutionError is an invocation/protocol error, never a quality judgment.
+// TrialResult holds the execution of a target and its assessment.
+// ExecutionError is set if there is no Execution. [NewExperimentReport] takes
+// the Case together with others.
 type TrialResult[O any] struct {
 	Case           CaseResult
 	Execution      *Execution[O]

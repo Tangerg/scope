@@ -1,17 +1,10 @@
-// Package etl provides explicit extract-transform-load building blocks for
-// documents.
+// Package etl turns source data into documents for an index.
 //
-// Format readers extract source data into core document values. Formatters,
-// splitting, and identifier assignment transform those values for a downstream
-// index; rag/index.Writer groups the exact embedded texts under its own budget.
-// A [Splitter] applies one [TextSplitter] policy to documents and owns chunk
-// metadata and lineage for every policy.
+// A reader of an [io.Reader] reads it once. Every further or concurrent Read
+// returns [ErrSourceConsumed], and a retry needs a new reader of the reopened
+// source. A Read that finds ctx already done does not count.
 //
-// Named readers bind the source and revision to the original bytes in
-// document.Provenance. Splitting appends a chunk to its parent's path, leaving
-// business metadata untouched. Byte positions are present only where a reader
-// can prove an exact half-open interval in the original input.
-//
-// Formats whose parser dependencies are materially larger are separate leaf
-// modules.
+// A reader with a SourceName records the source and its revision in
+// [document.Provenance], and byte positions only where it knows them exactly. A
+// [Splitter] adds the position of each chunk.
 package etl

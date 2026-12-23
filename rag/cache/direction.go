@@ -6,14 +6,13 @@ import (
 	"github.com/Tangerg/scope/core/vector"
 )
 
-// Direction owns a finite, nonzero embedding for cosine lookup and insertion.
-// A miss can retain the same value without reading the encoder's buffer again.
+// Direction is the direction of a finite, nonzero embedding. It is immutable.
 type Direction struct {
 	scaled      vector.Coordinates[float64]
 	squaredNorm float64
 }
 
-// NewDirection snapshots coordinates supplied by the caller.
+// NewDirection returns the direction of coordinates, which it copies.
 func NewDirection(coordinates vector.Coordinates[float64]) (Direction, error) {
 	if err := coordinates.Validate(); err != nil {
 		return Direction{}, err
@@ -42,7 +41,7 @@ func scaleDirection(dst, values vector.Coordinates[float64]) (Direction, error) 
 	return Direction{scaled: dst, squaredNorm: squared}, nil
 }
 
-// Unit returns detached unit coordinates for indexes that require them.
+// Unit returns a new unit vector.
 func (d Direction) Unit() vector.Coordinates[float64] {
 	values := make(vector.Coordinates[float64], len(d.scaled))
 	norm := math.Sqrt(d.squaredNorm)

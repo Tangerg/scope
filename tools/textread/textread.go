@@ -1,5 +1,4 @@
-// Package textread provides bounded UTF-8 line scanning for filesystem
-// adapters with different consumer result policies.
+// Package textread reads UTF-8 text line by line within limits.
 package textread
 
 import (
@@ -39,8 +38,8 @@ type lineError struct {
 func (l *lineError) Error() string { return l.cause.Error() }
 func (l *lineError) Unwrap() error { return l.cause }
 
-// LineNumber returns the one-based line attached to a scan failure, or zero
-// when the failure is not line-specific.
+// LineNumber returns the line, counted from 1, that err is about, or 0 if it is
+// about no line.
 func LineNumber(err error) int {
 	if target, ok := errors.AsType[*lineError](err); ok {
 		return target.number
@@ -48,9 +47,9 @@ func LineNumber(err error) int {
 	return 0
 }
 
-// Options defines one complete scan. Offset is the number of leading lines to
-// skip, MaxLines zero means the rest of the file, and PartialLine permits the last selected line
-// to be clipped at a UTF-8 boundary when the output budget is exhausted.
+// Options selects the lines after the first Offset, at most MaxLines or, if
+// that is zero, all of them. PartialLine allows the last line to be cut between
+// characters where OutputBytes is reached.
 type Options struct {
 	InputBytes  int64
 	LineBytes   int
@@ -60,18 +59,16 @@ type Options struct {
 	PartialLine bool
 }
 
-// Limits define one complete UTF-8 line scan without prescribing what a
-// consumer retains. InputBytes includes line separators and a UTF-8 BOM;
-// LineBytes applies after BOM/CRLF normalization.
+// Limits bounds a scan. InputBytes includes line breaks and a byte order mark,
+// and LineBytes does not.
 type Limits struct {
 	InputBytes int64
 	LineBytes  int
 }
 
-// Result reports normalized LF text and the whole-file line count. Offset is
-// the number of lines before Content, at most TotalLines, and Lines the number
-// of lines Content holds; counts carry no numbering base. OutputTruncated
-// reports that the output byte budget clipped the selected window.
+// Result holds the Lines lines after the first Offset of a text that has
+// TotalLines, separated by LF. OutputTruncated reports that the output limit
+// cut them.
 type Result struct {
 	Content         string
 	Offset          int
@@ -80,13 +77,12 @@ type Result struct {
 	OutputTruncated bool
 }
 
-// Truncated reports whether Content omits any line or byte of the file.
+// Truncated reports whether Content lacks any part of the text.
 func (r Result) Truncated() bool {
 	return r.Offset > 0 || r.Offset+r.Lines < r.TotalLines || r.OutputTruncated
 }
 
-// Scan validates and counts the complete admitted input while retaining only
-// the selected output window.
+// Scan reads and validates all of source, not only the lines it returns.
 func Scan(ctx context.Context, source io.Reader, options Options) (Result, error) {
 	if options.OutputBytes <= 0 || options.Offset < 0 || options.MaxLines < 0 {
 		return Result{}, ErrInvalidLimits
@@ -108,13 +104,13 @@ func Scan(ctx context.Context, source io.Reader, options Options) (Result, error
 	return collector.result(), nil
 }
 
-// VisitLines validates and normalizes each line before calling visit with its
-// one-based number. Visits are incremental: a later input or callback error
-// does not undo earlier visits. The line slice is valid only until visit
-// returns. If the source returned a non-EOF error with buffered data, the
-// returned error includes a [SourceError] even when a visitor or validation
-// stopped the scan first. A trailing newline contributes a final empty line,
-// matching Scan's editor-facing line identity.
+// VisitLines calls visit with each line of source, without its line break, and
+// the number of the line, counted from 1. The slice is valid only during the
+// call. A text that ends with a line break has an empty last line.
+//
+// Lines are visited as they are read, so an error can follow visits. If source
+// fails, the error contains a [SourceError], even when visit or a limit stopped
+// the scan.
 func VisitLines(ctx context.Context, source io.Reader, limits Limits, visit func(number int, line []byte) error) (err error) {
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
@@ -302,8 +298,7 @@ func validPrefix(line []byte, limit int) int {
 	return prefix
 }
 
-// SourceError identifies an observed read failure independently of content
-// and visitor errors. Unwrap returns the original failure.
+// SourceError is an error of the source, as opposed to one about its content.
 type SourceError struct{ cause error }
 
 func (s *SourceError) Error() string { return "textread: read source: " + s.cause.Error() }

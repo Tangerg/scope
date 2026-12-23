@@ -26,8 +26,8 @@ func corpus(texts ...string) rag.RetrieverFunc {
 	}
 }
 
-// Example composes stages around one retriever and routes queries by
-// implementing Retriever.
+// This example routes each query to one of two retrievers with its own
+// [rag.Retriever].
 func Example() {
 	logs := corpus("error: disk full", "error: timeout")
 	docs := corpus("disk layout guide")

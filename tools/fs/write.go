@@ -40,7 +40,6 @@ type WriteResponse struct {
 
 type writeFunc = toolcontract.Func[WriteRequest, WriteResponse]
 
-// WriteTool is the write tool; it reports the one file a call would replace.
 type WriteTool struct{ writeFunc }
 
 func (w *WriteTool) MutationPaths(arguments []byte) ([]string, error) {

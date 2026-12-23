@@ -26,8 +26,8 @@ var (
 	ErrRedirectBody            = errors.New("httpreq: a redirect cannot replay a request body to another origin")
 	ErrRedirectLimitReached    = errors.New("httpreq: redirect limit reached")
 
-	// ErrNotSent marks a request Do refused before sending anything. Redirect
-	// checks share the policy sentinels after the first request was sent, so
-	// only ErrNotSent proves the request never left.
+	// ErrNotSent reports that [Client.Do] refused a request before sending it.
+	// The other errors can also come from a redirect, when the first request
+	// has been sent.
 	ErrNotSent = errors.New("httpreq: request was not sent")
 )

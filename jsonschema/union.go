@@ -7,24 +7,26 @@ import (
 	reflection "github.com/invopop/jsonschema"
 )
 
-// TaggedUnion selects the payload fields of an object by a string property.
-// Properties outside all variants are common to every case. Several variants
-// can share a value when more than one payload shape is valid.
+// TaggedUnion describes an object whose Discriminator, a string property,
+// decides which other properties it has. A property that no variant names is
+// allowed in every case. Variants may share a value.
 type TaggedUnion struct {
 	Discriminator string
 	Variants      []Variant
 }
 
-// Variant identifies the fields a discriminator value requires or permits.
+// Variant names the properties that go with one value of the discriminator. A
+// property that only other variants name is refused.
 type Variant struct {
 	Value    string
 	Required []string
 	Optional []string
-	// Properties refines the allowed payload fields only in this branch.
+	// Properties limits properties of this variant further.
 	Properties map[string]Constraints
 }
 
-// Values returns the discriminator vocabulary in declaration order.
+// Values returns the values of the discriminator in declaration order, each
+// once.
 func (t TaggedUnion) Values() []string {
 	var values []string
 	for _, v := range t.Variants {
@@ -35,8 +37,8 @@ func (t TaggedUnion) Values() []string {
 	return values
 }
 
-// Matches checks presence only. Supply the names of populated payload fields,
-// excluding the discriminator and common fields.
+// Matches reports whether the named properties may go together with value.
+// Leave out the discriminator and the properties that no variant names.
 func (t TaggedUnion) Matches(value string, fields ...string) bool {
 	for _, v := range t.Variants {
 		if v.Value == value && v.matches(fields) {

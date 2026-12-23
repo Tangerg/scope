@@ -29,19 +29,14 @@ const (
 	scrapeFormatHTML         = "html"
 )
 
-// Config configures a [Client]. APIKey is required; an empty BaseURL selects
-// Firecrawl's public endpoint and a nil HTTPClient selects a default client.
+// Config configures a [Client]. APIKey is required. An empty BaseURL selects
+// Firecrawl's public endpoint. HTTPClient is that of [httpguard.Config].
 type Config struct {
-	APIKey  string
-	BaseURL string
-	// HTTPClient remains host-owned. Requests and redirects are restricted to
-	// BaseURL's origin, including when the host redirect policy changes a request.
+	APIKey     string
+	BaseURL    string
 	HTTPClient *http.Client
 }
 
-// Client implements [web.Searcher] and [web.Fetcher] against Firecrawl, whose
-// fetch path renders a page before extracting content produced by client-side
-// scripts.
 type Client struct {
 	http *resty.Client
 }
@@ -166,8 +161,6 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	return *content, nil
 }
 
-// contentScrapeFormat maps a content format onto Firecrawl's scrape format,
-// which has no plain-text rendering.
 func contentScrapeFormat(format web.ContentFormat) (string, bool) {
 	switch format {
 	case web.FormatMarkdown:

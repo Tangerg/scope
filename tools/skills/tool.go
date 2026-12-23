@@ -19,13 +19,11 @@ type ListSkillsRequest struct {
 	Cursor *Cursor `json:"cursor,omitzero" jsonschema_description:"Echo next_cursor from the preceding page; omit to start a new listing."`
 }
 
-// LoadSkillRequest uses an exact name; it does not search or broaden the selection.
 type LoadSkillRequest struct {
 	Cursor *Cursor `json:"cursor,omitzero" jsonschema_description:"Echo next_cursor to continue this exact skill; omit to start."`
 	Name   string  `json:"name" jsonschema:"minLength=1" jsonschema_description:"Exact name of the selected skill."`
 }
 
-// Resource reads remain confined to the named skill.
 type ReadSkillResourceRequest struct {
 	Cursor *Cursor `json:"cursor,omitzero" jsonschema_description:"Echo next_cursor to continue this exact resource; omit to start."`
 	Name   string  `json:"name" jsonschema:"minLength=1" jsonschema_description:"Exact name of the skill whose instructions referenced the resource."`
@@ -48,16 +46,16 @@ const (
 	maximumMaxOutputBytes = int64(^uint(0)>>1) - 1
 )
 
-// Config bounds each serialized JSON page independently of resource reads.
-// MaxResourceBytes bounds a complete resource snapshot; larger files fail instead
-// of silently losing their suffix. Zero fields select the package defaults.
+// Config limits what the tools return. MaxOutputBytes limits the JSON of one
+// page. MaxResourceBytes limits a file, and a larger file is an error. Zero
+// selects [DefaultMaxOutputBytes] and [skillsrc.DefaultMaxResourceBytes].
 type Config struct {
 	MaxOutputBytes   int64
 	MaxResourceBytes int64
 }
 
-// Source provides the operations exposed by the three skill Tools. List and Load
-// follow skills.Source's validity, cancellation, and detached-value contracts.
+// Source holds the skills. List and Load keep the contracts of
+// [skillsrc.Source].
 type Source interface {
 	skillsrc.ResourceOpener
 	List(ctx context.Context) ([]skillsrc.Summary, error)

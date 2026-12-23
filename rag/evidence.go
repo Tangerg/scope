@@ -6,20 +6,19 @@ import (
 	"strings"
 )
 
-// Excerpt pairs an original retrieval candidate with the exact text rendered
-// from it. Content may be a host-formatted projection rather than a byte range
-// in the original. The candidate's document remains the provenance owner.
+// Excerpt is the text of a candidate that goes into a prompt. Content need not
+// occur in the document.
 type Excerpt struct {
 	Candidate Candidate
 	Content   string
 }
 
-// Evidence is an ordered selection of complete excerpts. The same sequence
-// renders the prompt block and binds its marker positions to original documents.
+// Evidence holds the excerpts for a prompt. Their position determines their
+// marker, which [CitationMarker] returns.
 type Evidence []Excerpt
 
-// Render returns the JSON block that Augment inserts verbatim. A host can pass
-// it to its token counter when deciding whether the next whole excerpt fits.
+// Render returns the JSON array that [Evidence.Augment] puts into the prompt,
+// for example to count its tokens.
 func (e Evidence) Render() (string, error) {
 	type item struct {
 		Citation string `json:"citation"`
@@ -43,8 +42,8 @@ func (e Evidence) Render() (string, error) {
 	return string(data), nil
 }
 
-// Augment inserts the selected evidence block between prefix and suffix and
-// freezes exactly those citations. There is no separate marker-table input.
+// Augment returns an [Augmentation] whose text is prefix, the rendered
+// evidence, and suffix, and which cites every excerpt.
 func (e Evidence) Augment(prefix, suffix string) (Augmentation, error) {
 	block, err := e.Render()
 	if err != nil {

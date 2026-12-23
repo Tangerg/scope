@@ -1,4 +1,5 @@
-// Package moderation instruments Core moderation calls with OpenTelemetry.
+// Package moderation instruments moderation models by the rules of
+// [github.com/Tangerg/scope/otel].
 package moderation
 
 import (
@@ -34,18 +35,15 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	// LoggerProvider receives GenAI exception events. Nil uses the global provider.
 	LoggerProvider log.LoggerProvider
 }
 
-// Middleware observes moderation metadata without recording classified text or
-// provider category names.
+// Middleware instruments moderation models. It does not record the names of
+// categories.
 type Middleware struct {
 	client instrument.Client
 }
 
-// NewMiddleware snapshots provider identity and resolves nil OTel providers to
-// the official process globals.
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	client, err := instrument.NewClient(instrument.ClientConfig{
 		InstrumentationName: instrumentationName, Provider: config.Provider,
@@ -58,7 +56,6 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client}, nil
 }
 
-// Call instruments next without changing its response or error.
 func (m Middleware) Call(next coremoderation.Model) coremoderation.Model {
 	if lo.IsNil(next) {
 		return nil

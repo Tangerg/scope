@@ -20,12 +20,12 @@ var encoding = jsonv2.JoinOptions(
 	jsontext.AllowDuplicateNames(false),
 )
 
-// Encode borrows an addressable wire value so nested values share one encoder.
 func Encode[T any](encoder *jsontext.Encoder, wire *T) error {
 	return jsonv2.MarshalEncode(encoder, wire, encoding)
 }
 
-// WriteValue writes an already admitted JSON value, preserving its numbers.
+// WriteValue writes value, which must be valid JSON, with the original spelling
+// of its numbers.
 func WriteValue(encoder *jsontext.Encoder, value json.RawMessage) error {
 	options := encoder.Options()
 	integers, _ := jsonv2.GetOption(options, jsontext.CanonicalizeRawInts)

@@ -28,13 +28,11 @@ const (
 	recencyFilterYear    = "year"
 )
 
-// Config configures a [Client]. APIKey is required; an empty BaseURL selects
-// Perplexity's public endpoint and a nil HTTPClient selects a default client.
+// Config configures a [Client]. APIKey is required. An empty BaseURL selects
+// Perplexity's public endpoint. HTTPClient is that of [httpguard.Config].
 type Config struct {
-	APIKey  string
-	BaseURL string
-	// HTTPClient remains host-owned. Requests and redirects are restricted to
-	// BaseURL's origin, including when the host redirect policy changes a request.
+	APIKey     string
+	BaseURL    string
 	HTTPClient *http.Client
 }
 
@@ -63,9 +61,8 @@ type searchRequest struct {
 	SearchRecencyFilter string   `json:"search_recency_filter,omitempty"`
 }
 
-// newSearchRequest relies on web.SearchRequest.Prepare for the mutually
-// exclusive domain lists and their 20-entry cap, which matches Perplexity's
-// own limit on search_domain_filter.
+// Perplexity accepts at most 20 domains, which web.SearchRequest.Prepare
+// ensures.
 func newSearchRequest(request *web.SearchRequest) (*searchRequest, error) {
 	recencyFilter, supported := searchRecencyFilter(request.Recency)
 	if !supported {

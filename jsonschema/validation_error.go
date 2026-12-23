@@ -15,11 +15,8 @@ var (
 	pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
 )
 
-// ValidationError reports why an instance fails its schema: one reason per
-// violated keyword, located by the instance's JSON Pointer, without the
-// schema locations a caller cannot act on. Syntax failures retain their JSON
-// location. Validator errors can reference the compiled rules, so only their
-// rendered diagnostics leave this package.
+// ValidationError reports how a value fails its schema. It is an
+// [ErrValidation]. For invalid JSON it also wraps the error of the decoder.
 type ValidationError struct {
 	reasons []string
 	syntax  error
@@ -71,7 +68,8 @@ func instancePointer(tokens []string) string {
 	return pointer.String()
 }
 
-// Reasons lists the violations in schema evaluation order.
+// Reasons returns a copy of the messages, one for each violated keyword, each
+// with the JSON Pointer of the value it is about.
 func (v *ValidationError) Reasons() []string { return append([]string(nil), v.reasons...) }
 
 func (v *ValidationError) Error() string {

@@ -1,4 +1,4 @@
-// Package genaimetric owns the histogram boundaries that the GenAI semantic
+// Package genaimetric holds the histogram buckets that the GenAI semantic
 // conventions recommend.
 package genaimetric
 

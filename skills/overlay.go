@@ -11,16 +11,9 @@ import (
 	"github.com/samber/lo"
 )
 
-// Overlay layers several resource sources into one. Earlier sources take
-// precedence: on a name collision the first source that has the skill wins, so
-// callers express precedence by order (e.g. a project source before a global
-// one). The winning source owns the complete skill bundle; missing resources
-// do not fall through to a lower-precedence copy with the same name.
-// Discovery resolves name ownership through bounded metadata lookups: invalid
-// higher-precedence metadata never advertises a lower-precedence copy.
-//
-// Nil and typed-nil sources are dropped; an empty overlay lists nothing and
-// reports every skill as not found.
+// Overlay combines sources. The first source that has a skill provides all of
+// it, even if the skill is invalid there or lacks a resource. Nil sources are
+// ignored.
 func Overlay(sources ...ResourceSource) *OverlaySource {
 	kept := make([]ResourceSource, 0, len(sources))
 	for _, s := range sources {
@@ -31,8 +24,8 @@ func Overlay(sources ...ResourceSource) *OverlaySource {
 	return &OverlaySource{sources: kept}
 }
 
-// OverlaySource owns the ordered sources admitted by Overlay. Its zero value
-// is an empty source.
+// OverlaySource is the source that [Overlay] returns. The zero value has no
+// skills.
 type OverlaySource struct {
 	sources []ResourceSource
 }
@@ -40,7 +33,7 @@ type OverlaySource struct {
 var _ Source = (*OverlaySource)(nil)
 var _ ResourceSource = (*OverlaySource)(nil)
 
-// List preserves level-one discovery. Full-document validation remains with Load.
+// List fails if a skill that one source lists is invalid in an earlier source.
 func (o *OverlaySource) List(ctx context.Context) ([]Summary, error) {
 	listed, err := o.listFirstSeen(ctx)
 	if err != nil {
@@ -136,8 +129,6 @@ func (o *OverlaySource) Lookup(ctx context.Context, name string) (Summary, error
 	})
 }
 
-// Load returns immediately on a malformed skill so a broken higher-precedence
-// copy is not masked by a lower one.
 func (o *OverlaySource) Load(ctx context.Context, name string) (*Skill, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err

@@ -12,8 +12,8 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-// ToolSet owns the clients behind an immutable view of remote-agent tools.
-// Tools remain usable until Close; the value must not be copied after first use.
+// ToolSet holds one tool for each remote agent, and the clients that the tools
+// use until Close.
 type ToolSet struct {
 	clients   []*a2aclient.Client
 	tools     []toolcontract.Tool
@@ -21,8 +21,8 @@ type ToolSet struct {
 	closeErr  error
 }
 
-// OpenToolSet closes every client opened before a later endpoint fails, so a
-// failed construction never transfers partial lifecycle ownership to callers.
+// OpenToolSet fetches the card of each endpoint and connects to its agent. If
+// one of them fails, it closes the clients it has opened.
 func OpenToolSet(ctx context.Context, endpoints ...Endpoint) (*ToolSet, error) {
 	toolSet := &ToolSet{}
 	seen := make(map[string]struct{}, len(endpoints))
@@ -57,7 +57,7 @@ func OpenToolSet(ctx context.Context, endpoints ...Endpoint) (*ToolSet, error) {
 	return toolSet, nil
 }
 
-// Tools returns a snapshot so callers cannot mutate the set's ordered view.
+// Tools returns the tools in the order of the endpoints.
 func (t *ToolSet) Tools() []toolcontract.Tool {
 	if t == nil {
 		return nil
@@ -65,7 +65,7 @@ func (t *ToolSet) Tools() []toolcontract.Tool {
 	return slices.Clone(t.tools)
 }
 
-// Close releases clients in reverse acquisition order and is nil-safe and idempotent.
+// Close closes the clients. Calling it again returns the same error.
 func (t *ToolSet) Close() error {
 	if t == nil {
 		return nil

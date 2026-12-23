@@ -1,12 +1,8 @@
-// Package jsoncodec gives a protocol ownership of its JSON representation
-// inside an encoding/json/v2 stream. A codec borrows the current encoder
-// or decoder and uses a distinct wire type to avoid calling itself.
+// Package jsoncodec implements the JSON codec of a type by encoding and decoding
+// a separate wire type, which must not have the JSON methods of the first.
+// Options and callbacks of the enclosing encoder or decoder change only the
+// spacing and escaping of a value, not its content.
 //
-// The enclosing codec still controls layout and escaping. Inside the value,
-// caller callbacks cannot access private storage, change numeric values,
-// drop required zeroes or relax admission. An explicit callback for the
-// protocol type itself replaces its codec and assumes its responsibilities.
-// Use [Unmarshal] for a complete document. [Decode] and [Admit] consume one
-// value at a time from an existing decoder. Admit is for concrete values.
-// Use Decode with a pointer when the wire explicitly allows null.
+// Decoding refuses unknown and duplicate members, turns the numbers held by an
+// any into [json.Number], and returns the zero value on failure.
 package jsoncodec

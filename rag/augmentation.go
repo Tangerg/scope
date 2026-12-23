@@ -14,42 +14,43 @@ import (
 )
 
 var (
-	// ErrInvalidAugmentation identifies generation input or citation numbering
-	// that cannot be represented portably.
+	// ErrInvalidAugmentation reports a text or evidence that cannot go into a
+	// prompt.
 	ErrInvalidAugmentation = errors.New("rag: invalid augmentation")
 	ErrNilAugmenter        = errors.New("rag: augmenter must not be nil")
 )
 
-// Augmentation owns the decision to preserve or replace generation text.
-// Its zero value preserves the original input, including content omitted by
-// [Query]'s retrieval projection. Values and citations are immutable.
+// Augmentation is the text that replaces the user's text in a prompt, with its
+// citations. The zero value keeps the original input, including parts that are
+// not text. An Augmentation is immutable.
 type Augmentation struct {
 	replacementText *string
 	citations       Citations
 }
 
-// Citations is the immutable selection supplied to one prompt. The position
-// owns its marker; neither model output nor changes to a returned document can
-// create or renumber an entry. Its zero value is an empty selection.
+// Citations holds the candidates that a prompt cites. Their position determines
+// their marker, which [CitationMarker] returns. Citations is immutable, and its
+// zero value is empty.
 type Citations struct{ selected Candidates }
 
-// Len reports how many prompt markers can resolve to admitted material.
 func (c Citations) Len() int { return len(c.selected) }
 
-// Candidates returns an owned snapshot of admitted evidence in marker order.
-// This also exposes temporary material without claiming that it is reproducible.
+// Candidates returns a copy of the cited candidates in the order of their
+// markers.
 func (c Citations) Candidates() Candidates { return c.selected.Clone() }
 
-// ErrUnknownCitation means the marker is malformed or is outside this prompt's selection.
+// ErrUnknownCitation reports a marker that is malformed or has no citation.
 var ErrUnknownCitation = errors.New("rag: unknown citation marker")
 
-// ErrUnidentifiedCitation means the selected document has no stable document ID.
+// ErrUnidentifiedCitation reports a cited document without an ID.
 var ErrUnidentifiedCitation = errors.New("rag: citation requires a document ID")
 
-// Resolve returns the original, detached document for an exact canonical prompt
-// marker such as "[1]". Its Provenance owns the source, revision and known
-// location. Anonymous material returns document.ErrUnversionedSource. Resolution
-// neither fetches a source nor establishes that it supports a generated claim.
+// Resolve returns a copy of the document that marker cites. The marker must be
+// exactly what [CitationMarker] returns. A document without a source revision
+// returns [document.ErrUnversionedSource], and one without an ID returns
+// [ErrUnidentifiedCitation].
+//
+// Resolve does not check that the document supports what the model wrote.
 func (c Citations) Resolve(marker string) (*document.Document, error) {
 	if len(marker) < 3 || marker[0] != '[' || marker[len(marker)-1] != ']' {
 		return nil, ErrUnknownCitation
@@ -68,17 +69,18 @@ func (c Citations) Resolve(marker string) (*document.Document, error) {
 	return doc.Clone(), nil
 }
 
-// MarshalJSONTo exposes the ordered admitted entries to host clients. Position,
-// rather than a second stored field, determines each entry's marker.
+// MarshalJSONTo encodes the cited candidates as an array in the order of their
+// markers.
 func (c *Citations) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &c.selected)
 }
 
-// CitationMarker is the one-based prompt marker of the citation at index.
+// CitationMarker returns the marker of the citation at a zero-based index. The
+// first marker is "[1]".
 func CitationMarker(index int) string { return fmt.Sprintf("[%d]", index+1) }
 
-// NewAugmentation requires replacement even when text equals the retrieval
-// query. The non-blank UTF-8 text is preserved exactly.
+// NewAugmentation returns an Augmentation that replaces the user's text with
+// text, even if both are equal. The text must be valid UTF-8 and not blank.
 func NewAugmentation(text string) (Augmentation, error) {
 	if !utf8.ValidString(text) {
 		return Augmentation{}, fmt.Errorf("%w: text must be valid UTF-8", ErrInvalidAugmentation)
@@ -89,8 +91,7 @@ func NewAugmentation(text string) (Augmentation, error) {
 	return Augmentation{replacementText: new(text)}, nil
 }
 
-// ReplacementText separates an explicit rewrite from preserving the original
-// input; consumers must not infer that decision by comparing text.
+// ReplacementText returns the new text, or false if the original input stays.
 func (a Augmentation) ReplacementText() (string, bool) {
 	if a.replacementText == nil {
 		return "", false
@@ -98,13 +99,11 @@ func (a Augmentation) ReplacementText() (string, bool) {
 	return *a.replacementText, true
 }
 
-// Citations returns the immutable selection used for this prompt.
 func (a Augmentation) Citations() Citations { return a.citations }
 
 type Augmenter interface {
-	// Augment decides whether to replace generation text using one query and
-	// its ordered candidates. It must not mutate either input, must preserve any
-	// citation-to-candidate relationship it emits, and must honor ctx.
+	// Augment returns the text that replaces the user's, with a citation for
+	// each marker in it. candidates are in order of relevance.
 	Augment(ctx context.Context, query Query, candidates Candidates) (Augmentation, error)
 }
 

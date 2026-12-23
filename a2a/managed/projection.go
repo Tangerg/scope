@@ -9,17 +9,16 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Task metadata keys a managed task publishes; clients read each by name.
+// Keys in the metadata of a task.
 const (
-	// PendingKey lists the questions the tree is waiting on.
-	PendingKey = "scope.pending"
-	// ProgramKey names the Program reference the task runs.
-	ProgramKey = "scope.program"
-	// RootKey is the root Process ID.
-	RootKey = "scope.root_id"
-	// RootStatusKey is the root Process status.
+	// PendingKey holds the open questions of the run, each with its wait, the
+	// JSON Schema of the answer, and the maximum size of the answer.
+	PendingKey    = "scope.pending"
+	ProgramKey    = "scope.program"
+	RootKey       = "scope.root_id"
 	RootStatusKey = "scope.root_status"
-	// TerminationKey is the root's termination cause once it has exited.
+	// TerminationKey holds the cause of the termination and is absent until
+	// then.
 	TerminationKey = "scope.termination"
 )
 

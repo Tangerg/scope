@@ -1,4 +1,5 @@
-// Package speech instruments Core speech-synthesis calls with OpenTelemetry.
+// Package speech instruments speech models by the rules of
+// [github.com/Tangerg/scope/otel].
 package speech
 
 import (
@@ -39,19 +40,14 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	// LoggerProvider receives GenAI exception events. Nil uses the global provider.
 	LoggerProvider log.LoggerProvider
 }
 
-// Middleware observes synthesis metadata without recording input text, voice
-// names, or generated audio.
 type Middleware struct {
 	client instrument.Client
 	timing instrument.ChunkTiming
 }
 
-// NewMiddleware snapshots provider identity and resolves nil OTel providers to
-// the official process globals.
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	client, err := instrument.NewClient(instrument.ClientConfig{
 		InstrumentationName: instrumentationName, Provider: config.Provider,
@@ -68,7 +64,6 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client, timing: timing}, nil
 }
 
-// Call instruments next without changing its response or error.
 func (m Middleware) Call(next corespeech.Model) corespeech.Model {
 	if lo.IsNil(next) {
 		return nil
@@ -85,8 +80,6 @@ func (m Middleware) Call(next corespeech.Model) corespeech.Model {
 	})
 }
 
-// Stream decorates one streaming speech capability. Provider work remains
-// lazy and stopping iteration closes the observation synchronously.
 func (m Middleware) Stream(next corespeech.Streamer) corespeech.Streamer {
 	if lo.IsNil(next) {
 		return nil

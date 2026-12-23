@@ -20,38 +20,35 @@ const (
 
 const maxSupportedResponseBytes = int64(math.MaxInt64 - 1)
 
-// ClientConfig requires AllowedHosts; there is no default network access.
+// ClientConfig configures a [Client]. AllowedHosts is required.
 type ClientConfig struct {
-	// AllowedHosts accepts exact hosts and one leading wildcard, each with an
-	// optional port, such as "api.example.com", "*.example.com" or
-	// "localhost:8080". A wildcard does not match its root. A pattern without a
-	// port admits only the request scheme's default port.
+	// AllowedHosts are the patterns of an [Allowlist].
 	AllowedHosts []string
 
-	// AllowedNetworks admits connections to addresses outside public unicast
-	// space, such as 127.0.0.0/8 for a loopback service. Without a matching
-	// network the client refuses private, loopback, link-local and other
-	// special-purpose addresses, including those a permitted host resolves to.
-	// It governs only the client's own transport.
+	// AllowedNetworks are the networks outside the public address space that a
+	// host may resolve to, such as 127.0.0.0/8. Every other private, loopback,
+	// link-local, or special-purpose address is refused.
 	AllowedNetworks []netip.Prefix
 
-	// AllowedMethods defaults to GET and HEAD. Comparison is case-insensitive.
+	// AllowedMethods defaults to GET and HEAD, and ignores case.
 	AllowedMethods []Method
 
 	// DefaultHeaders are added unless [Request.Headers] overrides them.
 	DefaultHeaders map[string]string
 
-	// MaxResponseBytes selects [DefaultMaxResponseBytes] at zero.
+	// MaxResponseBytes is where a longer body is cut. Zero selects
+	// [DefaultMaxResponseBytes].
 	MaxResponseBytes int64
 
-	// DefaultTimeout selects [DefaultTimeout] at zero.
+	// DefaultTimeout applies to a request without a timeout. Zero selects
+	// [DefaultTimeout].
 	DefaultTimeout time.Duration
 
-	// HTTPClient supplies caller-owned redirect policy, cookie jar, and
-	// timeout. NewClient clones the value before installing its own redirect
-	// policy. A nil Transport selects the client's own, which connects directly
-	// through the address policy. A supplied Transport decides where its
-	// connections go, so it cannot be combined with AllowedNetworks.
+	// HTTPClient provides the redirect policy, cookie jar, timeout, and
+	// transport. NewClient copies it. Its redirect policy can only refuse more.
+	// Without a Transport the client connects directly, not through a proxy,
+	// and checks AllowedNetworks. With one it cannot check them, so
+	// AllowedNetworks must be empty.
 	HTTPClient *http.Client
 }
 

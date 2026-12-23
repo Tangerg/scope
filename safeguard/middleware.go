@@ -13,8 +13,8 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// MiddlewareConfig controls one immutable Middleware. Matcher is required.
-// OnBlock runs synchronously before a rejection is returned.
+// MiddlewareConfig configures a [Middleware]. Matcher is required. OnBlock is
+// called before an [UnsafeError] is returned.
 type MiddlewareConfig struct {
 	Matcher Matcher
 	Scope   Scope
@@ -100,8 +100,8 @@ func (m *Middleware) screenOutput(ctx context.Context, response *chat.Response) 
 	return m.decision(ctx, DirectionOutput, match, err)
 }
 
-// Call is a [chat.CallMiddleware]. Input is screened before the model runs;
-// output is screened before a response becomes visible to the caller.
+// Call is a [chat.CallMiddleware]. It screens the input before the model runs,
+// and the response before returning it.
 func (m *Middleware) Call(next chat.Model) chat.Model {
 	return chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 		work, err := m.screenInput(ctx, request)
@@ -128,11 +128,10 @@ func (m *Middleware) outputFailure(cause, screeningErr error) error {
 	return &invocation.Failure{Kind: kind, Cause: errors.Join(cause, screeningErr)}
 }
 
-// Stream is a [chat.StreamMiddleware]. Incremental matchers screen both the
-// delivered fragments and the assembled text before yielding each chunk.
-// Other matchers screen the complete buffered output once. A safe, completed
-// generation survives a later provider error. A chunk paired with an error is
-// never exposed.
+// Stream is a [chat.StreamMiddleware]. With a [StreamMatcher] it screens each
+// chunk, together with the text before it, and then yields it. With any other
+// Matcher it yields nothing until the whole output has passed, and only the
+// error if the model fails before the output is complete.
 func (m *Middleware) Stream(next chat.Streamer) chat.Streamer {
 	return chat.StreamerFunc(func(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 		return func(yield func(*chat.ResponseDelta, error) bool) {

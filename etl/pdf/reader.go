@@ -24,26 +24,25 @@ const (
 	DefaultMaxPages = 10_000
 )
 
-// ErrPartialRead accompanies usable output when one or more pages could not be read.
+// ErrPartialRead reports pages that could not be read. [Reader.Read] returns it
+// together with the text of the other pages.
 var ErrPartialRead = errors.New("pdf reader: one or more pages could not be read")
 
-// ErrPageLimit prevents an untrusted page count from driving allocation or work.
+// ErrPageLimit reports a file that declares more than MaxPages pages.
 var ErrPageLimit = errors.New("pdf reader: page limit exceeded")
 
 var ErrInvalidPassword = parser.ErrInvalidPassword
 
 var ErrUnsupportedFontEncoding = parser.ErrUnsupportedFontEncoding
 
-// ReaderConfig controls PDF extraction. PerPage emits one document per readable
-// page. Metadata is cloned by NewReader,
-// and cannot contain the reader's page total key. A zero
-// SourceBudget uses [etl.DefaultMaxSourceBytes]. A zero MaxPages uses
-// [DefaultMaxPages], independently of the encoded source's byte size.
+// ReaderConfig configures a [Reader]. Metadata is copied into every document
+// and must not contain [MetadataPagesTotal]. A zero MaxPages selects
+// [DefaultMaxPages].
 type ReaderConfig struct {
 	PerPage    bool
 	SourceName string
-	// Revisions 2–4 derive keys from bytes. Accepting encoded bytes avoids
-	// guessing the text encoding used by the document's producer.
+	// UserPassword is the password in the encoding that the producer of the
+	// file used.
 	UserPassword []byte
 	Metadata     coremetadata.Map
 	SourceBudget etl.SourceBudget
@@ -63,8 +62,7 @@ type Reader struct {
 	parseLimits   parser.Limits
 }
 
-// NewReader rejects a source larger than its budget. A PDF is read by random access
-// from its trailer, so it needs an [io.ReaderAt] and an explicit size.
+// NewReader returns the reader of a source with size bytes.
 func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, error) {
 	if lo.IsNil(source) {
 		return nil, fmt.Errorf("pdf reader: %w", etl.ErrNilSource)
@@ -106,9 +104,10 @@ func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, er
 	return r, nil
 }
 
-// Read skips pages that fail to parse and reports them through
-// [ErrPartialRead] alongside the documents that were decoded. A document-level
-// parse failure, cancellation or exhausted ParseBudget returns no documents.
+// Read returns the text of the pages that it can read, with [ErrPartialRead] if
+// there are others. With any other error it returns no documents. It can be
+// called again, and it checks ctx while it parses, but only the source can
+// interrupt a ReadAt that blocks.
 func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
