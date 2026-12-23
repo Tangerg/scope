@@ -1,19 +1,6 @@
 // Package agent is the module overview for durable agent execution. It declares
-// no API of its own; every capability lives in a sibling package listed below.
-//
-// # Packages
-//
-//   - run: the kernel. Deterministic Programs run as processes over an
-//     append-only tree log; Steps are replayed on recovery, and Effects are
-//     external work whose intent and result are recorded.
-//   - operation: one external call as a Program, the leaf that performs I/O for
-//     every strategy that starts children.
-//   - interaction: the model and tool loop, compiled into a Program.
-//   - workflow, planning, coordination, team: the other strategies, each a
-//     sibling policy package over the same kernel.
-//   - messaging: delivery across trees, as an operation.
-//   - run/runtest: conformance suites for Stores, Definitions, and resolvers.
-//     The PostgreSQL Store is the separately versioned run/postgres module.
+// no API of its own. Package run is the kernel, and every strategy is a sibling
+// package that compiles its declarations into a run.Program.
 //
 // Every strategy owns only its business progress. The Runtime owns scheduling,
 // persistence, admission, cancellation, mailbox delivery, and reaping, and a

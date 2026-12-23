@@ -34,6 +34,8 @@ type Trajectory struct {
 	treeUsage run.Usage
 }
 
+// New admits a log that begins at the tree's Start. A recovery segment omits
+// earlier calls and reaped children, so it cannot support an evaluation.
 func New(config Config) (Trajectory, error) {
 	log, err := detachLog(config.Log)
 	if err != nil {

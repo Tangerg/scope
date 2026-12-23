@@ -7,9 +7,8 @@
 //
 // SendMessage accepts one plain text part or JSON carried losslessly as text or
 // raw bytes; SDK Data values with numbers, files, and lossy multi-part
-// conversions are rejected before work starts. Card.DefaultOutputModes owns
-// output encoding: application/json by default, or text/plain to render strings
-// as text, with JSON for other values when both are declared.
+// conversions are rejected before work starts. [Config.Card] owns output
+// encoding.
 //
 // An input-required status lists every pending question with its owner and
 // schema. Reply to the task and context with the chosen scope.wait address in

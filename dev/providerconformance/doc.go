@@ -20,9 +20,8 @@
 //   - anthropic-messages: SCOPE_TEST_ANTHROPIC_KEY, SCOPE_TEST_ANTHROPIC_MESSAGES_MODEL
 //   - google-generate-content: SCOPE_TEST_GOOGLE_KEY, SCOPE_TEST_GOOGLE_CHAT_MODEL
 //
-// Live runs use only the official HTTPS origins, at most eight requests and 256
-// output tokens per generation for each binding, and a 12-minute deadline;
-// provider pricing still applies. A capability counts as supported or
+// Live runs use only the official HTTPS origins and bound their requests,
+// output tokens, and time; provider pricing still applies. A capability counts as supported or
 // unsupported only after its test passes, and a provider error never counts as
 // unsupported. The report records the source revision and excludes credentials
 // and test output; run from a clean checkout to tie it to one revision.

@@ -19,7 +19,8 @@ type MiddlewareConfig struct {
 	Reader         Reader
 	Writer         Writer
 	ConversationID ConversationID
-	// Budget optionally admits the complete request after inserting history.
+	// Budget optionally admits the complete request after inserting history. A
+	// rejection leaves the turn uncommitted, so the Host can compact and retry.
 	Budget chat.RequestBudget
 }
 
