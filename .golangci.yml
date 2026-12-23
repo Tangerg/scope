@@ -30,11 +30,6 @@ linters:
         - -ST1020
         - -ST1021
         - -ST1022
-        # SA4023's nilness fact analyzer panics with an index-out-of-range on
-        # some packages under Go 1.27 (honnef.co/go/tools v0.8.1, the newest
-        # release). The panic aborts the whole metalinter, so an exclusion rule
-        # cannot filter it. Re-enable once a fixed staticcheck ships.
-        - -SA4023
   exclusions:
     generated: lax
     presets:
