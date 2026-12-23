@@ -97,7 +97,7 @@ func TestTypedOutputHasOneFormatOwner(t *testing.T) {
 	if _, err := d.Start(must(run.EncodePayload(input))); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("input supplied a second format: %v", err)
 	}
-	request := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
+	request := modelRequest{sequence: 1, context: testInput()}
 	if _, err := (ContextInvocation{offered: &request, definition: d}).RequestFor(PreparedContext{Request: &input}); !errors.Is(err, ErrInvalidProtocol) {
 		t.Errorf("prepared a second format: %v", err)
 	}

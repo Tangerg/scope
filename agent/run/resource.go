@@ -34,10 +34,6 @@ func (p *ProcessProgress) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(p))
 }
 
-func (p ProcessProgress) restorable(terminal Termination) bool {
-	return !terminal.Valid() && p.CommittedSteps != 0
-}
-
 func (p ProcessProgress) preparedEffects(pending int) uint64 {
 	return p.CompletedEffects + uint64(pending)
 }
@@ -224,8 +220,6 @@ func (t TreeLimits) validate() error {
 	}
 }
 
-func (t TreeLimits) admitsDepth(depth uint32) bool { return depth <= t.MaxDepth }
-
 func (t TreeLimits) admitsChildren(children, active uint64) bool {
 	return t.MaxChildren.Allows(children) && active <= uint64(t.MaxActiveChildren)
 }
@@ -235,16 +229,13 @@ func (t TreeLimits) admitsTreeSize(processes uint64) bool {
 }
 
 func (t TreeLimits) freeze(record Record) (frozenRecord, error) {
-	record, err := admitRecord(record)
+	kind, body, err := EncodeRecord(record)
 	if err != nil {
 		return frozenRecord{}, err
 	}
-	kind, body, err := encodeAdmittedRecord(record)
-	if err != nil {
-		return frozenRecord{}, err
-	}
-	if err := t.admitRecordBytes(kind, uint64(len(body))); err != nil {
-		return frozenRecord{}, err
+	size := uint64(len(body))
+	if !t.MaxRecordBytes.Allows(size) || kind == RecordKindCheckpoint && !t.MaxCheckpointBytes.Allows(size) {
+		return frozenRecord{}, ErrResourceLimitExceeded
 	}
 	return frozenRecord{record: detachRecord(record), body: body}, nil
 }
@@ -258,23 +249,4 @@ func (t TreeLimits) freezeAll(records []Record) ([]frozenRecord, error) {
 		}
 	}
 	return frozen, nil
-}
-
-func (t TreeLimits) admitRecord(record Record) error {
-	kind := record.recordKind()
-	if bounded := t.MaxRecordBytes.limited || kind == RecordKindCheckpoint && t.MaxCheckpointBytes.limited; !bounded {
-		return nil
-	}
-	_, encoded, err := encodeAdmittedRecord(record)
-	if err != nil {
-		return err
-	}
-	return t.admitRecordBytes(kind, uint64(len(encoded)))
-}
-
-func (t TreeLimits) admitRecordBytes(kind RecordKind, size uint64) error {
-	if !t.MaxRecordBytes.Allows(size) || kind == RecordKindCheckpoint && !t.MaxCheckpointBytes.Allows(size) {
-		return ErrResourceLimitExceeded
-	}
-	return nil
 }

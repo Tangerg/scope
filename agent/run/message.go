@@ -100,6 +100,8 @@ type SignalReceipt struct {
 	PayloadDigest Digest   `json:"payload_digest"`
 }
 
+func (s SignalReceipt) valid() bool { return s.ID.Valid() && s.PayloadDigest.Valid() }
+
 func (s SignalReceipt) confirm(signal Signal) error {
 	if signal.receipt != s {
 		return ErrSignalConflict
@@ -300,48 +302,6 @@ func (i Inbox) split(step Stepped) (consumed, left Inbox, err error) {
 	return consumed, left, nil
 }
 
-func (i Inbox) conform(conformSignal func(Signal) (Signal, error)) (Inbox, error) {
-	messages, err := conformSignals(i.messages, conformSignal)
-	if err != nil {
-		return Inbox{}, err
-	}
-	signals, err := conformSignals(i.signals, conformSignal)
-	if err != nil {
-		return Inbox{}, err
-	}
-	return Inbox{messages: messages, signals: signals}, nil
-}
-
-func conformSignals[M Message](queue []M, conformSignal func(Signal) (Signal, error)) ([]M, error) {
-	conformed := queue
-	for index, message := range queue {
-		signal, ok := Message(message).(Signal)
-		if !ok {
-			continue
-		}
-		checked, err := conformSignal(signal)
-		if err != nil {
-			return nil, err
-		}
-		if checked.payload.checked == signal.payload.checked {
-			continue
-		}
-		if shares(conformed, queue) {
-			conformed = slices.Clone(queue)
-		}
-		conformed[index] = Message(checked).(M)
-	}
-	return conformed, nil
-}
-
-func (i Inbox) shares(other Inbox) bool {
-	return shares(i.messages, other.messages) && shares(i.signals, other.signals)
-}
-
-func shares[M Message](queue, other []M) bool {
-	return len(queue) == len(other) && (len(queue) == 0 || &queue[0] == &other[0])
-}
-
 func (i Inbox) receipts(yield func(SignalReceipt) bool) {
 	for _, message := range i.messages {
 		if signal, ok := message.(Signal); ok && !yield(signal.receipt) {
@@ -416,6 +376,14 @@ type messageWire struct {
 	Completion     *Completion     `json:"completion,omitzero"`
 	Exit           *Exit           `json:"exit,omitzero"`
 	StartRejection *StartRejection `json:"start_rejection,omitzero"`
+}
+
+func claim[K comparable](seen map[K]struct{}, key K) bool {
+	if _, exists := seen[key]; exists {
+		return false
+	}
+	seen[key] = struct{}{}
+	return true
 }
 
 type signalBatch []Signal

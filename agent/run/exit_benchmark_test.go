@@ -15,7 +15,7 @@ func BenchmarkExitReadiness(b *testing.B) {
 			b.Cleanup(writer.cancel)
 			key := must(ParseChildKey("finished"))
 			child := newProcessState(Started{Process: must(root.Child(key))})
-			parent.retain(key, child)
+			parent.retain(child)
 			child.terminate(Termination{output: must(EncodePayload(42))})
 			call := must(NewDispatcherEffect(nullPayload, replayNever))
 			for i := range count {

@@ -7,7 +7,6 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -46,7 +45,7 @@ func BenchmarkActionHistory(b *testing.B) {
 			captured := executionState{
 				Attempts: attempts, Sensing: true, Child: child.Unbound(),
 			}
-			point := runtest.RestorePoint(must(run.EncodePayload("work")), must(captured.snapshot()), validationTurn(1).Process)
+			point := run.RestorePoint{Process: validationTurn(1).Process, Input: must(run.EncodePayload("work")), State: must(captured.snapshot())}
 			b.ReportAllocs()
 			for b.Loop() {
 				recovered := must(definition.Restore(b.Context(), point)).(*execution)

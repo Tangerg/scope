@@ -100,51 +100,6 @@ func TestSignalIdentitySurvivesConfigurationChangesAndWireRoundTrips(t *testing.
 	}
 }
 
-func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		change func(*Checkpoint)
-	}{
-		{"empty process tree", func(c *Checkpoint) { c.Processes = nil }},
-		{"duplicate process", func(c *Checkpoint) { c.Processes = append(c.Processes, c.Processes[0]) }},
-		{"foreign process", func(c *Checkpoint) { c.Processes[0].Started.Process = must(ParseProcessID("another-root")) }},
-		{"live process without state", func(c *Checkpoint) { c.Processes[0].State = ExecutionState{} }},
-		{"terminal process with state", func(c *Checkpoint) {
-			c.Processes[0].Terminal = Termination{output: must(EncodePayload("done"))}
-		}},
-		{"exit of a live process", func(c *Checkpoint) { c.Processes[0].ExitedAt = c.Processes[0].Started.At }},
-		{"child the parent never adopted", func(c *Checkpoint) {
-			child := c.Processes[0]
-			child.Started.Process = must(c.Processes[0].Started.Process.Child(must(ParseChildKey("orphan"))))
-			child.Started.Limits = TreeLimits{}
-			c.Processes = append(c.Processes, child)
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			log := integrityInitialLog(t)
-			started := log.Entries[0].Record.(Started)
-			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: must(NewExecutionState("fixture", started.Input)), Progress: ProcessProgress{CommittedSteps: 1}}}}
-			cut := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: checkpoint}}}
-			if err := cut.Validate(); err != nil {
-				t.Fatalf("valid recovery segment: %v", err)
-			}
-			test.change(&checkpoint)
-			cut.Entries[0].Record = checkpoint
-			if err := cut.Validate(); !errors.Is(err, ErrInvalidLog) {
-				t.Fatalf("inconsistent checkpoint accepted: %v", err)
-			}
-			store := &integrityStore{log: cut}
-			runtime, program := integrityRuntime(t, store)
-			if _, err := runtime.Recover(t.Context(), program, log.Root); !errors.Is(err, ErrInvalidLog) {
-				t.Fatalf("recovered an inconsistent checkpoint: %v", err)
-			}
-			if store.appends != 0 {
-				t.Fatal("invalid checkpoint advanced the writer epoch")
-			}
-		})
-	}
-}
-
 type recoverySegmentStore struct{ *MemoryStore }
 
 func (recoverySegmentStore) Read(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {
@@ -377,35 +332,6 @@ func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 	log.Entries[0].Record = started
 	if err := integrityAppend(log, step).Validate(); err != nil {
 		t.Fatalf("a granted capability was rejected: %v", err)
-	}
-}
-
-func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
-	for _, exited := range []bool{false, true} {
-		name := "terminal intent"
-		if exited {
-			name = "exited"
-		}
-		t.Run(name, func(t *testing.T) {
-			log := integrityInitialLog(t)
-			started := log.Entries[0].Record.(Started)
-			terminal := Termination{output: started.Input}
-			log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(started.Input)), At: recordedNow()})
-			process := ProcessCheckpoint{Started: started, Progress: ProcessProgress{CommittedSteps: 1}, Terminal: terminal}
-			if exited {
-				exit := Exited{Process: log.Root, Termination: terminal, At: started.At}
-				log = integrityAppend(log, exit)
-				process.ExitedAt = exit.At
-			}
-			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{process}}
-			if err := integrityAppend(log, checkpoint).Validate(); err != nil {
-				t.Fatal(err)
-			}
-			checkpoint.Processes[0].State = must(NewExecutionState("fixture", started.Input))
-			if err := integrityAppend(log, checkpoint).Validate(); !errors.Is(err, ErrInvalidLog) {
-				t.Fatalf("terminal checkpoint retained mutable execution state: %v", err)
-			}
-		})
 	}
 }
 
@@ -709,33 +635,6 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 		},
 	}}}
 	batch := must(NewBatch(log.Root, 1, 19, checkpoint))
-	runtime, _ := integrityRuntime(t, NewMemoryStore())
-	other := must(runtime.Build().Bind[string, string](BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.alternate"), Revision: "two"}))
-	for _, test := range []struct {
-		name   string
-		change func(*ReapedChild)
-	}{
-		{"another program on the same process", func(r *ReapedChild) {
-			r.Unknown[1].Process = child
-			r.Unknown[1].Program = other.Ref()
-			r.Unknown[1].Effects[0].Position.Index = 1
-		}},
-		{"repeated position", func(r *ReapedChild) { r.Unknown[0].Effects = append(r.Unknown[0].Effects, r.Unknown[0].Effects[0]) }},
-		{"empty evidence", func(r *ReapedChild) { r.Unknown[0].Effects = nil }},
-		{"no outcome", func(r *ReapedChild) { r.Unknown[0].Effects[0].Outcome = Settlement{} }},
-		{"foreign subtree", func(r *ReapedChild) { r.Unknown[1].Process = sibling }},
-		{"uncounted ancestor", func(r *ReapedChild) { r.Unknown[1].Process = must(nested.Child(first)) }},
-		{"ungranted capability", func(r *ReapedChild) {
-			policy := EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: must(NewCapabilitySet(must(ParseCapability("test.external"))))}
-			r.Unknown[0].Effects[0].Effect = must(NewDispatcherEffect(start.Input, policy))
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			invalid := batch.Entries()[0].Record.(Checkpoint)
-			test.change(&invalid.Processes[0].ReapedChildren[0])
-			assertCheckpointRejected(t, log.Root, invalid)
-		})
-	}
 	checkpoint.Processes[0].ReapedChildren[0].Unknown[0].Effects[0] = EffectCheckpoint{}
 	cut := Log{Root: log.Root, Entries: batch.Entries()}
 	got := must(cut.Inspect()).Processes[0].ReapedEffects

@@ -1,7 +1,6 @@
 package run
 
 import (
-	"context"
 	"math"
 	"strings"
 )
@@ -24,22 +23,6 @@ func (t *treeState) fold(entry Entry) (Inbox, error) {
 		return Inbox{}, entry.rejected(err)
 	}
 	return t.apply(entry), nil
-}
-
-func (t *treeState) conform(entry Entry) (Entry, error) {
-	p := t.lookup(entry.Record.process())
-	if p == nil {
-		return entry, nil
-	}
-	var err error
-	switch record := entry.Record.(type) {
-	case SignalAdmitted:
-		record.Signal, err = p.conformSignal(record.Signal)
-		entry.Record = record
-	case Stepped:
-		entry.Record, err = record.conform(p.program.descriptor)
-	}
-	return entry, err
 }
 
 func (t *treeState) admit(entry Entry) error {
@@ -70,18 +53,6 @@ func (t *treeState) admit(entry Entry) error {
 		return p.admitExit(record)
 	default:
 		return ErrInvalidLog
-	}
-}
-
-func (t *treeState) verify(ctx context.Context, entry Entry) (effectOperands, error) {
-	switch record := entry.Record.(type) {
-	case Stepped:
-		return t.lookup(record.Process).verifyStep(ctx, record)
-	case EffectSettled:
-		p := t.lookup(record.ID.Process)
-		return nil, p.validateResolution(p.pending[record.ID.Position()], record.Outcome)
-	default:
-		return nil, nil
 	}
 }
 
@@ -176,8 +147,7 @@ func (t *treeState) spawn(spawned Spawned, lsn LSN) {
 	spec, _ := parent.pending[spawned.Position].effect.ChildStart()
 	child := newProcessState(spec.started(spawned.Process, spawned.At))
 	child.spawnLSN = lsn
-	parent.allocated, _ = parent.started.Budget.allocate(parent.allocated, spec.Budget)
-	parent.retain(spec.Key, child)
+	parent.retain(child)
 	parent.complete(spawned.Position)
 	t.startedProcesses++
 }
@@ -188,64 +158,6 @@ func (t *treeState) exit(exited Exited) {
 	if parent, child := exited.Process.Parent(); child {
 		t.lookup(parent).acceptExit(p)
 	}
-}
-
-func (t *treeState) restoreAccounting(head LSN) error {
-	claimedStarts := make(map[LSN]struct{})
-	t.startedProcesses = 1
-	for process := range t.rootProcess.subtree {
-		depth := process.started.Process.Depth()
-		children := process.startedChildren()
-		if !t.limits.admitsDepth(depth) || children > 0 && depth == t.limits.MaxDepth {
-			return ErrInvalidLog
-		}
-		charge := func(start LSN, descendants uint64, budget Budget) bool {
-			if start < firstSpawnLSN || start <= process.spawnLSN || start >= head || !claim(claimedStarts, start) {
-				return false
-			}
-			if descendants >= uint64(head-start) || descendants > 0 && depth+1 == t.limits.MaxDepth || !sumFits(uint64(head)-1, t.startedProcesses, 1, descendants) {
-				return false
-			}
-			t.startedProcesses += 1 + descendants
-			var ok bool
-			process.allocated, ok = process.started.Budget.allocate(process.allocated, budget)
-			return ok
-		}
-		for _, child := range process.children {
-			if process.admitProgram(child.started.Program, child.started.Capabilities) != nil || !charge(child.spawnLSN, 0, child.started.Budget) {
-				return ErrInvalidLog
-			}
-		}
-		for _, child := range process.reaped {
-			if !charge(child.SpawnLSN, child.Descendants, child.Budget) {
-				return ErrInvalidLog
-			}
-		}
-		if !t.limits.admitsChildren(children, process.activeChildren) || process.admitResources(t.limits, Usage{}, len(process.inbox.messages), len(process.inbox.signals)) != nil || !process.distinctStarts(nil, process.inbox) {
-			return ErrInvalidLog
-		}
-		if process.exited() && !process.drained() || !t.validExits(process) {
-			return ErrInvalidLog
-		}
-	}
-	if !t.limits.admitsTreeSize(t.startedProcesses) {
-		return ErrInvalidLog
-	}
-	return nil
-}
-
-func (t *treeState) validExits(process *processState) bool {
-	var exits uint64
-	for _, message := range process.inbox.messages {
-		if exit, ok := message.(Exit); ok {
-			child := t.lookup(exit.Child)
-			if child == nil || !child.exited() || !exit.Termination.equal(child.terminal) {
-				return false
-			}
-			exits++
-		}
-	}
-	return exits == uint64(len(process.children))-process.activeChildren
 }
 
 type snapshotError struct {
@@ -304,7 +216,7 @@ func (t *treeState) foldAll(entries []Entry, visit func(Entry, Inbox) error) err
 func (t *treeState) advance(entries []Entry, visit func(Entry, Inbox) error) error {
 	epoch := t.epoch
 	for _, entry := range entries {
-		if err := entry.admitAfter(epoch, t.limits); err != nil {
+		if err := entry.admitAfter(epoch); err != nil {
 			return err
 		}
 		epoch = entry.Epoch

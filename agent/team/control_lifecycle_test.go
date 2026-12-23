@@ -2,7 +2,6 @@ package team
 
 import (
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"strings"
 	"testing"
 
@@ -65,7 +64,7 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 			if transition.Kind() != run.TransitionKindYield || string(actual) != string(want) {
 				t.Fatalf("control lost its runtime-owned destination: %s", actual)
 			}
-			restored := must(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), must(execution.Snapshot()), fourth.Process, fourth.EffectID(0).Position())))
+			restored := must(definition.Restore(t.Context(), run.RestorePoint{Process: fourth.Process, Input: input("initial"), State: must(execution.Snapshot())}))
 			failure := run.NewFailureClassification(run.FailureKindContract, "test.task.finished").Failure("task already exited")
 			receipt := must(run.NewFailedSettlement(failure, run.Payload{}))
 			resumed := must(restored.Step(t.Context(), testTurn(5, run.Completion{Effect: fourth.EffectID(0), Outcome: receipt})))
@@ -79,24 +78,15 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 			if !observed.State.Equal(handoff) || saved.WorkingState.Valid() || len(saved.Controls) != 0 {
 				t.Fatal("the coordinator did not take sole ownership of its working state and receipts")
 			}
-			coordinating := must(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), handed, testTurn(5).Process)))
+			coordinating := must(definition.Restore(t.Context(), run.RestorePoint{Process: testTurn(5).Process, Input: input("initial"), State: handed}))
 			id := must(testTurn(5).Process.Child(childStart(t, resumed.Effects()[0]).Key))
 			finished := must(coordinating.Step(t.Context(), testTurn(6, run.Exit{Child: id, Termination: completed(Decision{State: input("fresh"), Output: input("done")})})))
 			if output, ok := finished.Output(); !ok || !output.Equal(input("done")) {
 				t.Fatal("restored coordinator lost its decision")
 			}
-			saved.WorkingState = handoff
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), must(run.NewExecutionState(executionStateKind, saved)), testTurn(5).Process)); !errors.Is(err, ErrInvalidExecutionState) {
-				t.Fatal("restored a second owner of the coordinator state", err)
-			}
-			saved.WorkingState = run.Payload{}
-			saved.Controls = []ControlReceipt{{Control: control, Result: receipt}}
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), must(run.NewExecutionState(executionStateKind, saved)), testTurn(5).Process)); !errors.Is(err, ErrInvalidExecutionState) {
-				t.Fatal("restored a second copy of a delivered receipt", err)
-			}
 			runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{
 				Definition: definition, Input: input("initial"), InitialTurn: testTurn(1),
-				RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task end before control", Point: runtest.RestorePoint(input("initial"), state, fourth.Process), Turn: fourth}},
+				RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task end before control", Point: run.RestorePoint{Process: fourth.Process, Input: input("initial"), State: state}, Turn: fourth}},
 			})
 		})
 	}

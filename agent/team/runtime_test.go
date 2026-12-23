@@ -220,22 +220,10 @@ func TestTaskExitDuringCoordinatorTurnRemainsVisibleToNextTurn(t *testing.T) {
 	if transition.EffectCount() != 1 {
 		t.Fatal("already arrived outcome left team waiting without wake source")
 	}
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: runtest.RestorePoint(input("initial"), state, third.Process), Turn: third}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: run.RestorePoint{Process: third.Process, Input: input("initial"), State: state}, Turn: third}}})
 }
 
-func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
-	runtime := conformancetest.Runtime(t, run.Config{})
-	coordinator := transformed(t, runtime, "test.coordinator", func(turn Turn) (Decision, error) {
-		return Decision{State: turn.State, Output: input("done")}, nil
-	})
-	worker := transformed(t, runtime, "test.worker", func(value string) (string, error) { return value, nil })
-	compiled := compileTeam(t, runtime, coordinator, worker).Definition()
-	for _, raw := range []string{`{"working_state":"initial","turn_number":0}`, `{"turn_number":1,"coordinator":{}}`, `{"working_state":"initial","turn_number":1,"unknown":true}`} {
-		state := must(run.NewExecutionState(executionStateKind, must(run.ParsePayload([]byte(raw)))))
-		if _, err := compiled.Restore(t.Context(), runtest.RestorePoint(input("initial"), state, testTurn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatalf("accepted or unclassified %s: %v", raw, err)
-		}
-	}
+func TestTeamHoldsNoProcessAuthority(t *testing.T) {
 	for _, kind := range []reflect.Type{reflect.TypeFor[definition](), reflect.TypeFor[execution]()} {
 		conformancetest.AssertNoProcessAuthority(t, kind)
 	}

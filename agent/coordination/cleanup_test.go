@@ -90,7 +90,7 @@ func TestCleanupFollowsHoweverTheBodyEnded(t *testing.T) {
 	}
 }
 
-func cleanupDefinitionPoints(t testing.TB) (run.Definition, []run.RestorePoint, []run.Turn) {
+func cleanupDefinitionPoints(t *testing.T) (run.Definition, []run.RestorePoint, []run.Turn) {
 	t.Helper()
 	build := conformancetest.Build
 	program := must(CompileCleanup[string, string](build, CleanupConfig{
@@ -116,13 +116,9 @@ func cleanupDefinitionPoints(t testing.TB) (run.Definition, []run.RestorePoint, 
 
 	execution := must(program.Definition().Start(input))
 	var points []run.RestorePoint
-	for index, delivered := range turns[:3] {
+	for _, delivered := range turns[:3] {
 		must(execution.Step(t.Context(), delivered))
-		var pending []run.EffectPosition
-		if index == 1 {
-			pending = append(pending, canceling.EffectID(0).Position())
-		}
-		points = append(points, runtest.RestorePoint(input, must(execution.Snapshot()), process, pending...))
+		points = append(points, run.RestorePoint{Process: process, Input: input, State: must(execution.Snapshot())})
 	}
 	return program.Definition(), points, turns
 }
@@ -137,9 +133,4 @@ func TestCleanupResumesFromEveryStep(t *testing.T) {
 	}
 	runtest.RunDefinitionConformance(t, config)
 	conformancetest.CheckRestoreCancellation(t, definition, points[0])
-}
-
-func FuzzCleanupRestoreRoundTrip(f *testing.F) {
-	definition, points, _ := cleanupDefinitionPoints(f)
-	conformancetest.FuzzRestoreRoundTrip(f, definition, cleanupStateKind, points...)
 }

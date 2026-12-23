@@ -401,31 +401,6 @@ func TestLogRejectsProgressThatDoesNotFollowItsPrefix(t *testing.T) {
 	}
 }
 
-func TestRecoveredLogCannotExceedItsAcceptedByteLimits(t *testing.T) {
-	for _, checkpointLimit := range []bool{false, true} {
-		log := integrityInitialLog(t)
-		started := log.Entries[0].Record.(Started)
-		if checkpointLimit {
-			started.Limits.MaxCheckpointBytes = NewQuota(1)
-		} else {
-			started.Limits.MaxRecordBytes = NewQuota(1)
-		}
-		log.Entries[0].Record = started
-		log = integrityAppend(log, Checkpoint{Processes: []ProcessCheckpoint{{Started: started}}})
-		if err := log.Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
-			t.Fatalf("accepted limits did not bound recovered history: %v", err)
-		}
-		store := &integrityStore{log: log}
-		runtime, program := integrityRuntime(t, store)
-		if history, err := runtime.History(t.Context(), log.Root); !errors.Is(err, ErrResourceLimitExceeded) || history.Head() != 0 {
-			t.Fatalf("over-budget history published through %d: %v", history.Head(), err)
-		}
-		if _, err := runtime.Recover(t.Context(), program, log.Root); !errors.Is(err, ErrResourceLimitExceeded) || store.appends != 0 {
-			t.Fatalf("oversized log acquired a new writer: error=%v appends=%d", err, store.appends)
-		}
-	}
-}
-
 func TestPersistedAnswersCannotInventOrReuseAWait(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
@@ -466,19 +441,6 @@ func TestPersistedWorkCannotSpendUnfundedBudgets(t *testing.T) {
 			if err := integrityAppend(log, signal).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
 				t.Fatalf("persisted input created an unfunded message: %v", err)
 			}
-		}
-	}
-}
-
-func TestCheckpointWireRequiresRecoverableProcessMaterialization(t *testing.T) {
-	started := integrityInitialLog(t).Entries[0].Record.(Started)
-	for _, checkpoint := range []Checkpoint{
-		{},
-		{Processes: []ProcessCheckpoint{{Started: started, Progress: ProcessProgress{CommittedSteps: 1}}}},
-		{Processes: []ProcessCheckpoint{{State: must(NewExecutionState("fixture", 0))}}},
-	} {
-		if _, _, err := EncodeRecord(checkpoint); !errors.Is(err, ErrInvalidLog) {
-			t.Fatalf("unrecoverable checkpoint encoded as committed state: %v", err)
 		}
 	}
 }

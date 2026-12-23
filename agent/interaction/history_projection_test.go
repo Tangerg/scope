@@ -251,10 +251,11 @@ func TestHistoryProjectionRefusesAContinuationOfNoRecordedCall(t *testing.T) {
 		{"itself", continuation.EffectID},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			resumed := toolDispatch{Call: continuation.Call, Resume: &toolResume{
-				Reference: row.reference, InputResponse: []byte(`true`),
-				InputRequest: must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`))),
+			resumed := toolDispatch{ToolCallIntent: continuation.ToolCallIntent, Resume: &toolResume{
+				InputRequest:  must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`))),
+				InputResponse: []byte(`true`),
 			}}
+			resumed.ContinuationOf = row.reference
 			broken := replaceLoggedEffect(t, recorded.log, continuation.EffectID, must(resumed.effect(toolManifest{})))
 			dispatched := slices.IndexFunc(broken.Entries, func(entry run.Entry) bool {
 				step, ok := entry.Record.(run.Stepped)
@@ -265,22 +266,6 @@ func TestHistoryProjectionRefusesAContinuationOfNoRecordedCall(t *testing.T) {
 				t.Fatalf("the continuation was attributed to %s: %v", row.reference, err)
 			}
 		})
-	}
-}
-
-func TestTranscriptReadOwnsItsProposalAndResults(t *testing.T) {
-	_, program, log := toolRoundHistory(t, 1)
-	projection := must(ProjectHistory(log, program.Ref()))
-	first := projection.ToolTranscript(log.Root)
-	want := []chat.Message{first[0].Clone(), first[1].Clone()}
-	first[0].Parts[0].ToolCall.Name = "edited"
-	first[1].Parts[0].ToolResult.Output.Content[0].Text = "edited"
-	if next := projection.ToolTranscript(log.Root); !reflect.DeepEqual(next, want) {
-		t.Fatalf("caller edits changed a subsequent transcript: %+v", next)
-	}
-	entry := projection.SettledResults()[0].Entries()[0]
-	if entry.Call != *want[0].Parts[0].ToolCall || !reflect.DeepEqual(entry.Result, *want[1].Parts[0].ToolResult) {
-		t.Fatal("snapshot and transcript disagree on the committed exchange")
 	}
 }
 

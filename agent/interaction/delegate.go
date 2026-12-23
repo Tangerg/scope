@@ -76,7 +76,7 @@ func delegateResult(delegated child.Invocation) (toolCallResult, error) {
 	}
 	result, err := tool.NewJSONOutput(output.JSON())
 	if err != nil {
-		return toolCallResult{}, fmt.Errorf("%w: encode Delegate Tool output: %w", ErrInvalidExecutionState, err)
+		return toolCallResult{}, fmt.Errorf("%w: encode Delegate Tool output: %w", ErrInvalidProtocol, err)
 	}
 	return succeededCallResult(result), nil
 }

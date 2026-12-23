@@ -96,13 +96,6 @@ func forward(output run.Payload) (outcome, error) { return outcome{value: output
 
 func (s Stage) Valid() bool { return s.open != nil }
 
-func (s Stage) visit(at cursor, input run.Payload) (batch, error) {
-	if s.begin == nil && at != (cursor{}) {
-		return batch{}, fmt.Errorf("%w: a %s Stage has one place to start", ErrInvalidExecutionState, s.shape.Kind)
-	}
-	return s.open(at, input)
-}
-
 func (s Stage) childKey(child member) (run.ChildKey, error) {
 	return run.DeriveChildKey("workflow.child", s.shape.ID, child.id)
 }

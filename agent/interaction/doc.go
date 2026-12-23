@@ -39,7 +39,7 @@
 // its [run.Log]. A dispatch records only how its conversation differs from
 // what they establish, so the log holds each message once however many model
 // calls repeat it, and a checkpoint does not retain these exchanges.
-// [ProjectHistory] reads a complete log back into the calls it committed, their
-// outcomes, and their usage. Project once per log and share the
-// [HistoryProjection] across its readers.
+// [ProjectHistory] reads a complete log back into the conversations it holds,
+// the calls it committed, their outcomes, and their usage. Project once per log
+// and share the [HistoryProjection] across its readers.
 package interaction

@@ -20,29 +20,6 @@ func overlappingCalls(b *testing.B, count, limit int) (*definition, *chat.Respon
 	return must(newDefinition(Config{Name: "test.round", Description: "Run overlapping calls.", Tools: tools})), callResponse(calls...)
 }
 
-func BenchmarkRoundValidation(b *testing.B) {
-	for _, size := range []int{4, 64, 256} {
-		b.Run(fmt.Sprintf("calls_%d", size), func(b *testing.B) {
-			d, response := overlappingCalls(b, size, size)
-			round := admittedRound(b, d, response)
-			if _, err := round.start(b.Context(), testTurn(3), nil, d.tools); err != nil {
-				b.Fatal(err)
-			}
-			positions := make([]run.EffectPosition, size)
-			for index, call := range round.Calls {
-				positions[index] = call.Reference
-			}
-			point := statePoint(run.ExecutionState{}, positions...)
-			b.ReportAllocs()
-			for b.Loop() {
-				if err := round.validate(b.Context(), d, point); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
-	}
-}
-
 func BenchmarkReversedToolCompletions(b *testing.B) {
 	for _, n := range []int{4, 64, 256, 1024} {
 		b.Run(fmt.Sprintf("calls_%d", n), func(b *testing.B) {
@@ -79,14 +56,10 @@ func BenchmarkPendingCallCheckpoint(b *testing.B) {
 	for _, size := range []int{4, 64, 256} {
 		b.Run(fmt.Sprintf("calls_%d", size), func(b *testing.B) {
 			d, response := overlappingCalls(b, size, size)
-			positions := make([]run.EffectPosition, size)
-			for index := range positions {
-				positions[index] = testTurn(2).EffectID(uint32(index)).Position()
-			}
 			current := must(d.Start(testPayload()))
 			advance(b, current, 1)
 			advance(b, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())})
-			point := statePoint(must(current.Snapshot()), positions...)
+			point := statePoint(must(current.Snapshot()))
 			b.ReportAllocs()
 			for b.Loop() {
 				point.State = must(current.Snapshot())

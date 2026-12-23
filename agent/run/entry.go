@@ -47,7 +47,7 @@ func (e Entry) rejected(err error) error {
 	return fmt.Errorf("%w: record %d: %w", ErrInvalidLog, e.LSN, err)
 }
 
-func (e *Entry) admitAt(root ProcessID, next LSN) error {
+func (e Entry) admitAt(root ProcessID, next LSN) error {
 	if e.LSN != next {
 		return ErrInvalidLog
 	}
@@ -85,19 +85,17 @@ func (e Entry) next(record Record) Entry {
 	return Entry{LSN: e.LSN + 1, Epoch: e.Epoch.after(record), Record: record}
 }
 
-func (e Entry) admitAfter(previous Epoch, limits TreeLimits) error {
+func (e Entry) admitAfter(previous Epoch) error {
 	if e.Epoch != previous.after(e.Record) {
 		return ErrInvalidLog
 	}
-	return limits.admitRecord(e.Record)
+	return nil
 }
 
-func (e *Entry) admitMember(root ProcessID) error {
-	record, err := admitRecord(e.Record)
-	if err != nil {
+func (e Entry) admitMember(root ProcessID) error {
+	if err := validateRecord(e.Record); err != nil {
 		return err
 	}
-	e.Record = record
 	if !e.belongsTo(root) {
 		return ErrInvalidLog
 	}

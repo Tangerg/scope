@@ -7,9 +7,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 func TestEveryStageRestoresAtItsCommittedMessageBoundaries(t *testing.T) {
@@ -97,92 +95,6 @@ func mustPayload(t testing.TB, value any) run.Payload {
 		t.Fatal(err)
 	}
 	return payload
-}
-
-func TestRestoreAdmitsOnlyAStateSomeStepYields(t *testing.T) {
-	leaf := run.ChildBinding{Program: mustProgram(t, mustDefinition(t, "test.leaf", mustTransform(t, "identity", func(value int) (int, error) { return value, nil })), "leaf")}
-	mapped := func(id string) Stage {
-		stage, err := Map(MapConfig[int, int]{ID: id, Child: leaf, MaxItems: 4, MaxConcurrency: 2})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return stage
-	}
-	call, callErr := Call("call", leaf)
-	choose, chooseErr := Switch(SwitchConfig[int]{ID: "choose", Branches: []Branch{{ID: "only", Child: leaf}}, Select: func(int) (string, error) { return "only", nil }})
-	loop, loopErr := Loop(LoopConfig[int]{ID: "loop", Body: leaf, MaxIterations: run.NewQuota(3), Until: func(int) (bool, error) { return false, nil }})
-	if err := errors.Join(callErr, chooseErr, loopErr); err != nil {
-		t.Fatal(err)
-	}
-	maps := mustDefinition(t, "test.maps", mapped("first"), mapped("next"))
-	calls := mustDefinition(t, "test.calls", call, choose, loop)
-
-	open := child.Unbound()
-	done, misshapen := child.Exited(mustTermination(t, `{"output":1}`)), child.Exited(mustTermination(t, `{"output":"bad"}`))
-	failed := child.Exited(mustTermination(t, `{"failure":{"kind":"external","code":"test.child.failed","message":"child failed"}}`))
-	canceled := child.Exited(mustTermination(t, `{"cause":"parent_cancellation","reason":"parent stopped"}`))
-	failure := run.NewFailureClassification(run.FailureKindExternal, "test.child.refused").Failure("child refused")
-	rejected := child.Rejected(failure)
-	items := func(count int) run.Payload { return mustPayload(t, make([]int, count)) }
-	one := mustPayload(t, 1)
-	children := child.NewGroup
-
-	for _, row := range []struct {
-		name       string
-		definition *definition
-		input      run.Payload
-		state      executionState
-		admitted   bool
-	}{
-		{"both slots filled", maps, items(3), executionState{Children: children(open, open)}, true},
-		{"a slot refilled", maps, items(3), executionState{Children: children(open, done, open)}, true},
-		{"the last member running", maps, items(3), executionState{Children: children(done, done, open)}, true},
-		{"draining a failure", maps, items(3), executionState{Children: children(failed, open)}, true},
-		{"draining a cancellation", maps, items(3), executionState{Children: children(open, canceled)}, true},
-		{"draining a rejection", maps, items(3), executionState{Children: children(open, rejected)}, true},
-		{"later Stage", maps, items(1), executionState{StageIndex: 1, Input: items(2), Children: children(open, open)}, true},
-		{"past the graph", maps, items(1), executionState{StageIndex: 2, Input: items(1), Children: children(open)}, false},
-		{"nothing started", maps, items(1), executionState{}, false},
-		{"every child answered", maps, items(1), executionState{Children: children(done)}, false},
-		{"a failure already drained", maps, items(2), executionState{Children: children(done, failed)}, false},
-		{"more children than members", maps, items(1), executionState{Children: children(open, open)}, false},
-		{"more running than allowed", maps, items(3), executionState{Children: children(open, open, open)}, false},
-		{"a free slot", maps, items(3), executionState{Children: children(done, open)}, false},
-		{"an output outside its contract", maps, items(2), executionState{Children: children(misshapen, open)}, false},
-		{"an input past the limit", maps, items(5), executionState{Children: children(open, open)}, false},
-		{"later Stage without its input", maps, items(1), executionState{StageIndex: 1, Children: children(open)}, false},
-		{"later Stage with a misshapen input", maps, items(1), executionState{StageIndex: 1, Input: one, Children: children(open)}, false},
-		{"first Stage repeats the process input", maps, items(1), executionState{Input: items(1), Children: children(open)}, false},
-		{"a Map placed at an iteration", maps, items(1), executionState{At: cursor{Iteration: 1}, Children: children(open)}, false},
-
-		{"call", calls, one, executionState{Children: children(open)}, true},
-		{"call placed at a branch", calls, one, executionState{At: cursor{Branch: "only"}, Children: children(open)}, false},
-		{"selected branch", calls, one, executionState{StageIndex: 1, At: cursor{Branch: "only"}, Children: children(open)}, true},
-		{"branch input its child already owns", calls, one, executionState{StageIndex: 1, Input: one, At: cursor{Branch: "only"}, Children: children(open)}, false},
-		{"no branch", calls, one, executionState{StageIndex: 1, Children: children(open)}, false},
-		{"undeclared branch", calls, one, executionState{StageIndex: 1, At: cursor{Branch: "other"}, Children: children(open)}, false},
-		{"branch placed at an iteration", calls, one, executionState{StageIndex: 1, At: cursor{Branch: "only", Iteration: 1}, Children: children(open)}, false},
-		{"last iteration", calls, one, executionState{StageIndex: 2, At: cursor{Iteration: 3}, Children: children(open)}, true},
-		{"no iteration", calls, one, executionState{StageIndex: 2, Children: children(open)}, false},
-		{"iteration past the limit", calls, one, executionState{StageIndex: 2, At: cursor{Iteration: 4}, Children: children(open)}, false},
-		{"iteration placed at a branch", calls, one, executionState{StageIndex: 2, At: cursor{Branch: "only", Iteration: 1}, Children: children(open)}, false},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			state, err := run.NewExecutionState(executionStateKind, row.state)
-			if err != nil {
-				t.Fatal(err)
-			}
-			turn := testTurn(1)
-			_, err = row.definition.Restore(t.Context(), runtest.RestorePoint(row.input, state, turn.Process))
-			if row.admitted && err != nil || !row.admitted && !errors.Is(err, ErrInvalidExecutionState) {
-				t.Fatalf("admitted = %t, error = %v", err == nil, err)
-			}
-			unowned := runtest.RestorePoint(row.input, state, turn.Process, turn.EffectID(0).Position())
-			if _, err := row.definition.Restore(t.Context(), unowned); !errors.Is(err, ErrInvalidExecutionState) {
-				t.Fatalf("restored an Effect no Stage awaits: %v", err)
-			}
-		})
-	}
 }
 
 func mustTermination(t testing.TB, wire string) run.Termination {

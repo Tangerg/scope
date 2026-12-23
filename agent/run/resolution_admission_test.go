@@ -19,45 +19,32 @@ func (r *resolutionProbe) ValidateResolution(Effect, any, Settlement, Settlement
 	return r.reject
 }
 
-func TestVerifyRecoveryRejectsResolutionAfterExitBeforeCallingDefinition(t *testing.T) {
-	runtime := kernelRuntime(t, Config{})
-	probe := &resolutionProbe{boundaryDefinition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.probe")}}
-	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: probe, Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
+func TestLogRejectsAResolutionAfterExit(t *testing.T) {
 	root := hostStartID().Root()
 	at := recordedNow()
 	value := must(EncodePayload(42))
-	start := Started{Process: root, Program: program.Ref(), Input: value, At: at, Limits: DefaultTreeLimits()}
+	log := integrityInitialLog(t)
+	start := log.Entries[0].Record.(Started)
+	start.Process, start.Input = root, value
 	pending := EffectCheckpoint{Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(value, replayNever)), Outcome: must(NewSettlement(SettlementStatusUnknown, value))}
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
+	exited := Checkpoint{Processes: []ProcessCheckpoint{{
 		Started: start, Progress: ProcessProgress{CommittedSteps: 2}, Terminal: Termination{output: value},
 		Pending: []EffectCheckpoint{pending}, ExitedAt: at,
 	}}}
-	log := Log{Root: root, Entries: []Entry{{LSN: 9, Epoch: 1, Record: checkpoint}}}
-	if err := runtime.VerifyRecovery(t.Context(), program, log); err != nil {
-		t.Fatal(err)
-	}
+	cut := Log{Root: root, Entries: []Entry{{LSN: 9, Epoch: 1, Record: exited}}}
 	resolved := EffectSettled{ID: pending.Position.ID(root), Outcome: must(NewSettlement(SettlementStatusSucceeded, value)), At: at}
-	invalid := integrityAppend(log, resolved)
-	err := runtime.VerifyRecovery(t.Context(), program, invalid)
-	if !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrProcessFinished) || probe.calls.Load() != 0 {
-		t.Fatalf("after exit, validator called %d times, error %v", probe.calls.Load(), err)
+	if err := integrityAppend(cut, resolved).Validate(); !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrProcessFinished) {
+		t.Fatalf("resolution after exit: %v", err)
 	}
-
-	drainingCheckpoint := checkpoint.clone()
-	drainingCheckpoint.Processes[0].ExitedAt = time.Time{}
-	log.Entries[0].Record = drainingCheckpoint
-	probe.reject = errors.New("resolution lacks evidence")
-	draining := integrityAppend(log, resolved)
-	if err = draining.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	err = runtime.VerifyRecovery(t.Context(), program, draining)
-	if !errors.Is(err, probe.reject) || errors.Is(err, ErrInvalidLog) || probe.calls.Load() != 1 {
-		t.Fatalf("valid record lost the definition's error: calls=%d error=%v", probe.calls.Load(), err)
+	draining := exited.clone()
+	draining.Processes[0].ExitedAt = time.Time{}
+	cut.Entries[0].Record = draining
+	if err := integrityAppend(cut, resolved).Validate(); err != nil {
+		t.Fatalf("resolution before exit: %v", err)
 	}
 }
 
-func TestValidationRunsOnceBeforeResolutionCommitAndOnceOnRecovery(t *testing.T) {
+func TestResolutionIsValidatedOnceBeforeItCommits(t *testing.T) {
 	for _, origin := range []string{"host", "dispatcher"} {
 		t.Run(origin, func(t *testing.T) {
 			runtime := kernelRuntime(t, Config{})
@@ -92,8 +79,9 @@ func TestValidationRunsOnceBeforeResolutionCommitAndOnceOnRecovery(t *testing.T)
 			if err := history.Validate(); err != nil || probe.calls.Load() != 1 {
 				t.Fatalf("inspection ran the definition: calls=%d err=%v", probe.calls.Load(), err)
 			}
-			if err := runtime.VerifyRecovery(ctx, program, history); err != nil || probe.calls.Load() != 2 {
-				t.Fatalf("replay calls=%d err=%v", probe.calls.Load(), err)
+			probe.reject = errors.New("the evidence is no longer available")
+			if err := runtime.VerifyRecovery(ctx, program, history); err != nil || probe.calls.Load() != 1 {
+				t.Fatalf("recovery judged a committed resolution again: calls=%d err=%v", probe.calls.Load(), err)
 			}
 		})
 	}
@@ -135,6 +123,4 @@ func TestDispatchAdmissionCannotDependOnWhereTheLogWasCut(t *testing.T) {
 	if err := full.Validate(); !errors.Is(err, ErrInvalidEffect) {
 		t.Fatalf("unbound log accepted an external declaration: %v", err)
 	}
-	checkpoint.Processes[0].Started = start
-	assertCheckpointRejected(t, root, checkpoint)
 }

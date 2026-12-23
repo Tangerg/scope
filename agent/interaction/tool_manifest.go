@@ -26,11 +26,6 @@ func (t toolManifest) tool(name string) (toolManifestEntry, bool) {
 	return entry, found && !entry.delegate.Valid()
 }
 
-func (t toolManifest) delegate(name string) (Delegate, bool) {
-	delegate := t.entries[name].delegate
-	return delegate, delegate.Valid()
-}
-
 func (t toolManifest) childPrograms() []run.Program[run.Payload, run.Payload] {
 	var programs []run.Program[run.Payload, run.Payload]
 	for _, entry := range t.entries {
@@ -41,12 +36,13 @@ func (t toolManifest) childPrograms() []run.Program[run.Payload, run.Payload] {
 	return programs
 }
 
-func (t toolManifest) offered(visible toolNames) []tool.Definition {
+func (t toolManifest) offered(messages []chat.Message) []tool.Definition {
 	if t.discovery != nil {
-		visible = nil
+		return t.initial
 	}
-	definitions := slices.Grow(slices.Clip(t.initial), len(visible))
-	for _, name := range slices.Sorted(maps.Keys(visible)) {
+	disclosed := t.disclosed(messages)
+	definitions := slices.Grow(slices.Clip(t.initial), len(disclosed))
+	for _, name := range slices.Sorted(maps.Keys(disclosed)) {
 		definitions = append(definitions, t.entries[name].definition)
 	}
 	return definitions
@@ -94,16 +90,29 @@ func (t toolManifest) completesDirectly(name string) bool {
 
 type toolNames map[string]bool
 
-func (t *toolNames) add(names []string) {
-	if len(names) == 0 {
-		return
+func loadedTools(part *chat.Part) []string {
+	switch {
+	case part.Kind == chat.PartDiscovery:
+		return part.Discovery.Loaded
+	case part.Kind == chat.PartToolResult && part.ToolResult.Discovery != nil:
+		return part.ToolResult.Discovery.Loaded
+	default:
+		return nil
 	}
-	if *t == nil {
-		*t = make(toolNames, len(names))
+}
+
+func (t toolManifest) disclosed(messages []chat.Message) toolNames {
+	disclosed := make(toolNames)
+	for _, message := range messages {
+		for index := range message.Parts {
+			for _, name := range loadedTools(&message.Parts[index]) {
+				if t.entries[name].deferred() {
+					disclosed[name] = true
+				}
+			}
+		}
 	}
-	for _, name := range names {
-		(*t)[name] = true
-	}
+	return disclosed
 }
 
 func (t toolManifest) projectResult(source string, outcome *toolDispatchResult) {
@@ -141,106 +150,12 @@ func (t toolManifest) projectDiscovery(source string, output tool.Output) (disco
 	return new(discovery.Clone()), nil
 }
 
-func (t toolManifest) validateProjection(name string, output tool.Output, recorded *chat.ToolDiscoveryResult, failure string) error {
-	projected, err := t.projectDiscovery(name, output)
-	if err != nil {
-		if recorded == nil && failure == run.NormalizeDiagnostic(err.Error()) {
-			return nil
-		}
-		return fmt.Errorf("%w: tool %q discovery: %w", ErrInvalidProtocol, name, err)
-	}
-	if failure != "" {
-		return fmt.Errorf("%w: tool %q recorded a failure for a successful discovery projection", ErrInvalidProtocol, name)
-	}
-	if !projected.SameDisclosure(recorded) {
-		return fmt.Errorf("%w: tool %q output disagrees with its disclosure", ErrInvalidProtocol, name)
-	}
-	return nil
-}
-
-func (t toolManifest) discloseHosted(item *chat.ToolDiscoveryItem, visible *toolNames) error {
-	if t.discovery == nil || t.discovery.Mode != chat.ToolDiscoveryHosted {
-		return fmt.Errorf("%w: hosted discovery was not configured", ErrInvalidProtocol)
-	}
-	if err := t.validateDeferredNames(item.Loaded); err != nil {
-		return fmt.Errorf("%w: discovery: %w", ErrInvalidProtocol, err)
-	}
-	visible.add(item.Loaded)
-	return nil
-}
-
-func (t toolManifest) visibility(messages []chat.Message) (toolNames, error) {
-	var visible toolNames
-	pending := make(map[string]string)
-	for _, message := range messages {
-		if message.Role != chat.RoleTool {
-			clear(pending)
-		}
-		for index := range message.Parts {
-			part := &message.Parts[index]
-			switch part.Kind {
-			case chat.PartDiscovery:
-				if err := t.discloseHosted(part.Discovery, &visible); err != nil {
-					return nil, err
-				}
-			case chat.PartToolCall:
-				call := part.ToolCall
-				if entry, available := t.available(call.Name, visible[call.Name]); available && entry.project != nil {
-					pending[call.ID] = call.Name
-				}
-			case chat.PartToolResult:
-				result := part.ToolResult
-				paired := pending[result.ID] == result.Name
-				if result.Discovery != nil && !paired {
-					return nil, fmt.Errorf("%w: unpaired disclosure from tool %q", ErrInvalidProtocol, result.Name)
-				}
-				if paired && !result.IsError {
-					if err := t.validateProjection(result.Name, result.Output, result.Discovery, ""); err != nil {
-						return nil, err
-					}
-					if result.Discovery != nil {
-						visible.add(result.Discovery.Loaded)
-					}
-				}
-				delete(pending, result.ID)
-			}
-		}
-	}
-	return visible, nil
-}
-
-func (t toolManifest) propose(message *chat.Message, visible toolNames) (proposal, error) {
-	if message == nil {
-		return nil, nil
-	}
-	var calls proposal
-	var disclosed toolNames
-	for index := range message.Parts {
-		part := &message.Parts[index]
-		switch part.Kind {
-		case chat.PartDiscovery:
-			if err := t.discloseHosted(part.Discovery, &disclosed); err != nil {
-				return nil, err
-			}
-		case chat.PartToolCall:
-			call := part.ToolCall
-			calls = append(calls, proposedCall{ToolCall: call, disclosed: visible[call.Name] || disclosed[call.Name]})
-		}
-	}
-	return calls, nil
-}
-
 func (t toolManifest) validateDiscovery(discovery chat.ToolDiscoveryResult) error {
 	if err := discovery.Validate(); err != nil {
 		return err
 	}
-	return t.validateDeferredNames(discovery.Loaded)
-}
-
-func (t toolManifest) validateDeferredNames(names []string) error {
-	for _, name := range names {
-		entry, found := t.entries[name]
-		if !found || !entry.deferred() {
+	for _, name := range discovery.Loaded {
+		if !t.entries[name].deferred() {
 			return fmt.Errorf("tool %q is not a deferred entry", name)
 		}
 	}

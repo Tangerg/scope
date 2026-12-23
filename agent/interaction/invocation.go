@@ -50,9 +50,7 @@ func ToolInvocationFromContext(ctx context.Context) (ToolInvocation, bool) {
 type ToolInvocation struct {
 	// Effect is the request this attempt dispatches.
 	Effect run.EffectRequest
-
-	reference run.EffectID
-	call      chat.ToolCall
+	intent ToolCallIntent
 }
 
 func ToolInvocationFromRequest(request run.EffectRequest) (ToolInvocation, error) {
@@ -66,24 +64,31 @@ func ToolInvocationFromRequest(request run.EffectRequest) (ToolInvocation, error
 	if envelope.ToolCall == nil {
 		return ToolInvocation{}, fmt.Errorf("%w: a tool invocation requires a tool Effect", ErrInvalidProtocol)
 	}
-	return newToolInvocation(request, *envelope.ToolCall)
+	return newToolInvocation(request, envelope.ToolCall.ToolCallIntent)
 }
 
-func newToolInvocation(request run.EffectRequest, call toolDispatch) (ToolInvocation, error) {
-	reference := request.ID()
-	if call.Resume != nil {
-		if !call.Resume.Reference.Precedes(request.ID()) {
-			return ToolInvocation{}, ErrInvalidProtocol
-		}
-		reference = call.Resume.Reference
+func newToolInvocation(request run.EffectRequest, intent ToolCallIntent) (ToolInvocation, error) {
+	if intent.ContinuationOf.Valid() && !intent.ContinuationOf.Precedes(request.ID()) {
+		return ToolInvocation{}, ErrInvalidProtocol
 	}
-	return ToolInvocation{Effect: request, reference: reference, call: call.Call}, nil
+	return ToolInvocation{Effect: request, intent: intent}, nil
 }
 
-func (t ToolInvocation) ToolCall() chat.ToolCall { return t.call }
+// ModelCallSequence and ToolCallIndex are the place of the call in the model
+// responses of its process.
+func (t ToolInvocation) ModelCallSequence() uint64 { return t.intent.ModelCallSequence }
+
+func (t ToolInvocation) ToolCallIndex() uint32 { return t.intent.ToolCallIndex }
+
+func (t ToolInvocation) ToolCall() chat.ToolCall { return t.intent.Call }
 
 // Reference is the Effect that started the logical call.
-func (t ToolInvocation) Reference() run.EffectID { return t.reference }
+func (t ToolInvocation) Reference() run.EffectID {
+	if t.intent.ContinuationOf.Valid() {
+		return t.intent.ContinuationOf
+	}
+	return t.Effect.ID()
+}
 
 // IdempotencyKey is the key the Tool receives in its Admission. Hosts use it to
 // find the external record of a call whose outcome the runtime cannot know.
@@ -95,4 +100,4 @@ func idempotencyKey(reference run.EffectID) tool.IdempotencyKey {
 	return tool.IdempotencyKey(run.ComputeDigest([]byte(reference.String())).String())
 }
 
-func (t ToolInvocation) Valid() bool { return t.reference.Valid() }
+func (t ToolInvocation) Valid() bool { return t.Effect.Valid() }

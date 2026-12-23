@@ -110,30 +110,34 @@ func TestReplayCannotSkipPartiallyMatchedNativeExchange(t *testing.T) {
 	}
 }
 
-func TestReplayRetainsEvidenceForDisclosures(t *testing.T) {
-	proposed := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "lookup", Name: "lookup", Arguments: "{}"}))
-	result := chat.ToolResult{ID: "lookup", Name: "lookup", Output: tool.NewTextOutput("read, write"),
+func TestReplayKeepsWhatASearchDisclosedButNotItsText(t *testing.T) {
+	search := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "search", Name: chat.ToolSearchName, Arguments: "{}"}))
+	found := chat.ToolResult{ID: "search", Name: chat.ToolSearchName, Output: tool.NewTextOutput("read, write"),
 		Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"read", "write"}}}
-	history := []chat.Message{proposed, chat.NewToolMessage(result)}
-	if err := chat.ValidateContextReplacement(history, nil, false); err != nil {
-		t.Fatalf("dropping a whole portable search: %v", err)
+	history := []chat.Message{search, chat.NewToolMessage(found)}
+	edited := func(change func(*chat.ToolResult)) []chat.Message {
+		result := found.Clone()
+		change(&result)
+		return []chat.Message{search, chat.NewToolMessage(result)}
 	}
-	if err := chat.ValidateContextReplacement(history, nil, true); !errors.Is(err, chat.ErrContextReplay) {
-		t.Fatalf("dropped native search result: %v", err)
-	}
-	for _, edit := range []struct {
-		name   string
-		change func(*chat.ToolResult)
+	shortened := edited(func(r *chat.ToolResult) { r.Output = tool.NewTextOutput("two tools") })
+	for _, tc := range []struct {
+		name                string
+		replacement         []chat.Message
+		portable, forVendor bool
 	}{
-		{"output", func(r *chat.ToolResult) { r.Output = tool.NewTextOutput("no matches") }},
-		{"names", func(r *chat.ToolResult) { r.Discovery.Loaded = []string{"write", "read"} }},
-		{"absence", func(r *chat.ToolResult) { r.Discovery = nil }},
+		{"kept", history, true, true},
+		{"dropped", nil, true, false},
+		{"shortened", shortened, true, false},
+		{"reordered names", edited(func(r *chat.ToolResult) { r.Discovery.Loaded = []string{"write", "read"} }), false, false},
+		{"withdrawn names", edited(func(r *chat.ToolResult) { r.Discovery = nil }), false, false},
 	} {
-		t.Run(edit.name, func(t *testing.T) {
-			changed := result.Clone()
-			edit.change(&changed)
-			if err := chat.ValidateContextReplacement(history, []chat.Message{proposed, chat.NewToolMessage(changed)}, false); !errors.Is(err, chat.ErrContextReplay) {
-				t.Fatalf("edited disclosure: %v", err)
+		t.Run(tc.name, func(t *testing.T) {
+			for native, legal := range map[bool]bool{false: tc.portable, true: tc.forVendor} {
+				err := chat.ValidateContextReplacement(history, tc.replacement, native)
+				if legal && err != nil || !legal && !errors.Is(err, chat.ErrContextReplay) {
+					t.Errorf("native discovery %t: %v, want legal %t", native, err, legal)
+				}
 			}
 		})
 	}
@@ -224,38 +228,61 @@ func TestReplayAcceptsEquivalentServerAction(t *testing.T) {
 	}
 }
 
-func TestReplayChecksBorrowedAndDroppedEvidence(t *testing.T) {
-	proposal := chat.NewAssistantMessage(
-		chat.NewToolCallPart(chat.ToolCall{ID: "a", Name: "read"}),
-		chat.NewToolCallPart(chat.ToolCall{ID: "b", Name: "lookup"}),
-	)
-	invalid := chat.ToolResult{ID: "b", Name: "lookup", Output: tool.NewTextOutput("\xff"), Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"read"}}}
-	records := []chat.Message{proposal, chat.NewToolMessage(chat.ToolResult{ID: "a", Name: "read"}, invalid)}
-	for _, native := range []bool{false, true} {
-		if err := chat.ValidateContextReplacement(nil, records, native); !errors.Is(err, tool.ErrInvalidOutput) {
-			t.Errorf("invalid replacement (native=%t): %v", native, err)
-		}
-		if err := chat.ValidateContextReplacement(records, records, native); !errors.Is(err, chat.ErrContextReplay) || !errors.Is(err, tool.ErrInvalidOutput) {
-			t.Errorf("invalid retained result (native=%t): %v", native, err)
-		}
+func TestReplayRefusesAMalformedNativeRecord(t *testing.T) {
+	malformed := []chat.Message{
+		chat.NewAssistantMessage(chat.NewReasoningPart("need a record", []byte("state")), chat.NewToolCallPart(chat.ToolCall{ID: "a", Name: "read"})),
+		chat.NewToolMessage(chat.ToolResult{ID: "a", Name: "read", Output: tool.NewTextOutput("\xff")}),
 	}
-	if err := chat.ValidateContextReplacement(records, nil, false); !errors.Is(err, tool.ErrInvalidOutput) {
-		t.Errorf("invalid dropped disclosure: %v", err)
+	for name, original := range map[string][]chat.Message{"introduced": nil, "retained": malformed} {
+		if err := chat.ValidateContextReplacement(original, malformed, false); !errors.Is(err, chat.ErrContextReplay) || !errors.Is(err, tool.ErrInvalidOutput) {
+			t.Errorf("%s result: %v", name, err)
+		}
 	}
 	badSignature := []chat.Message{chat.NewAssistantMessage(chat.NewReasoningPart("\xff", []byte("state")))}
 	if err := chat.ValidateContextReplacement(badSignature, badSignature, true); !errors.Is(err, chat.ErrInvalidMessage) {
 		t.Errorf("malformed signed message: %v", err)
 	}
-	request := chat.Request{Messages: records}
+	request := chat.Request{Messages: malformed}
 	var visited int
 	for result, err := range request.ReducibleToolResults() {
 		visited++
 		if result != nil || !errors.Is(err, chat.ErrContextReplay) || !errors.Is(err, tool.ErrInvalidOutput) {
-			t.Fatalf("exposed a sibling of an invalid disclosure: %v, %v", result, err)
+			t.Fatalf("reduced a malformed native exchange: %v, %v", result, err)
 		}
 	}
 	if visited != 1 {
 		t.Fatalf("got %d results, want one error", visited)
+	}
+}
+
+func TestADisclosureIsReducibleUntilTheVendorHoldsIt(t *testing.T) {
+	proposal := chat.NewAssistantMessage(
+		chat.NewToolCallPart(chat.ToolCall{ID: "a", Name: "read"}),
+		chat.NewToolCallPart(chat.ToolCall{ID: "b", Name: chat.ToolSearchName}),
+	)
+	answers := chat.NewToolMessage(
+		chat.ToolResult{ID: "a", Name: "read", Output: tool.NewTextOutput("record")},
+		chat.ToolResult{ID: "b", Name: chat.ToolSearchName, Output: tool.NewTextOutput("write"), Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"write"}}},
+	)
+	for _, tc := range []struct {
+		name      string
+		discovery *chat.ToolDiscovery
+		want      []string
+	}{
+		{"function calls", nil, []string{"a", "b"}},
+		{"native search", deferredRequest().Discovery, nil},
+	} {
+		request := chat.Request{Messages: []chat.Message{proposal, answers}, Discovery: tc.discovery}
+		var reducible []string
+		for result, err := range request.ReducibleToolResults() {
+			if err != nil {
+				t.Fatal(err)
+			}
+			reducible = append(reducible, result.ID)
+		}
+		if !slices.Equal(reducible, tc.want) {
+			t.Errorf("%s: reducible %v, want %v", tc.name, reducible, tc.want)
+		}
 	}
 }
 

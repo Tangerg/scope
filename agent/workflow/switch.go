@@ -56,7 +56,7 @@ func Switch[I any](config SwitchConfig[I]) (Stage, error) {
 		},
 		open: func(at cursor, encoded run.Payload) (batch, error) {
 			index := slices.IndexFunc(branches, func(branch Branch) bool { return branch.ID == at.Branch })
-			if index < 0 || at.Iteration != 0 {
+			if index < 0 {
 				return batch{}, fmt.Errorf("%w: %q", ErrUnknownBranch, at.Branch)
 			}
 			return lone(member{id: at.Branch, child: &branches[index].Child, input: encoded}, forward), nil

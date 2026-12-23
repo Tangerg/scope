@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
 	"github.com/Tangerg/scope/session/managed"
@@ -171,6 +173,123 @@ func TestMissingTerminalRunCannotBecomeANewExecution(t *testing.T) {
 	}
 }
 
+func TestNewRunnerRejectsAnIncompleteConfiguration(t *testing.T) {
+	ctx := t.Context()
+	runtime, err := run.New(ctx, run.Config{Build: "fixture", Store: run.NewMemoryStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+	for _, config := range []managed.RunnerConfig{
+		{},
+		{Turns: new(inmemory.Store), Runtime: runtime, StartScope: "fixture"},
+	} {
+		if _, err := managed.NewRunner(config); !errors.Is(err, managed.ErrInvalidConfig) {
+			t.Errorf("incomplete configuration = %v", err)
+		}
+	}
+}
+
+func TestTheNextTurnReadsEverythingTheLastOneDid(t *testing.T) {
+	steer := func(ctx context.Context, turn *run.Handle[interaction.Output]) error {
+		id, err := run.ParseSignalID("steer")
+		if err != nil {
+			return err
+		}
+		signal, err := interaction.NewSteerSignal(id, chat.NewUserMessage(chat.NewTextPart("and remember this")))
+		if err != nil {
+			return err
+		}
+		_, err = turn.DeliverSignals(ctx, signal)
+		return err
+	}
+	stop := func(ctx context.Context, turn *run.Handle[interaction.Output]) error {
+		return turn.Cancel(ctx, run.Cancellation{Target: turn.ID(), Reason: "stopped by the user"})
+	}
+	for _, row := range []struct {
+		name          string
+		whileToolRuns func(context.Context, *run.Handle[interaction.Output]) error
+		replies       []*chat.Response
+		ended         run.Status
+		want          []string
+	}{
+		{"steered and corrected", steer, []*chat.Response{callResponse("mail"), callResponse("unknown"), finalResponse("sent")}, run.StatusCompleted, []string{
+			"user mail the report", "call mail", "mail returned mailed", "user and remember this", "call unknown", "unknown failed", "assistant sent", "user go on",
+		}},
+		{"stopped", stop, []*chat.Response{callResponse("mail")}, run.StatusCanceled, []string{
+			"user mail the report", "call mail", "mail returned mailed", "user go on",
+		}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			ctx := t.Context()
+			mailing, release := make(chan struct{}), make(chan struct{})
+			mail, err := tool.NewFunc(tool.FuncConfig{Name: "mail"}, func(context.Context, struct{}) (string, error) {
+				close(mailing)
+				<-release
+				return "mailed", nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			replies := append(row.replies, finalResponse("noted"))
+			var read []chat.Message
+			runner, runtime, err := newRunner(ctx, new(inmemory.Store), run.NewMemoryStore(), chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+				read = request.Messages
+				reply := replies[0]
+				replies = replies[1:]
+				return reply, nil
+			}), interaction.ToolEntry{Tool: mail})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+			first, err := runner.Start(ctx, inputFor("first", "mail the report"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-mailing
+			if err = row.whileToolRuns(ctx, first.RuntimeHandle()); err != nil {
+				t.Fatal(err)
+			}
+			close(release)
+			result, err := first.Await(ctx)
+			if err != nil || result.Termination().Status() != row.ended {
+				t.Fatalf("first turn ended %v: %v", result.Termination().Status(), err)
+			}
+			second, err := runner.Start(ctx, inputFor("second", "go on"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = second.Await(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := outline(read); !slices.Equal(got, row.want) {
+				t.Fatalf("the next turn reads %q, want %q", got, row.want)
+			}
+		})
+	}
+}
+
+func outline(messages []chat.Message) []string {
+	var lines []string
+	for _, message := range messages {
+		for _, part := range message.Parts {
+			switch {
+			case part.ToolCall != nil:
+				lines = append(lines, "call "+part.ToolCall.Name)
+			case part.ToolResult != nil && part.ToolResult.IsError:
+				lines = append(lines, part.ToolResult.Name+" failed")
+			case part.ToolResult != nil:
+				text, _ := part.ToolResult.Output.Text()
+				lines = append(lines, part.ToolResult.Name+" returned "+text)
+			default:
+				lines = append(lines, string(message.Role)+" "+part.Text)
+			}
+		}
+	}
+	return lines
+}
+
 func TestRecoverChecksTheAdmittedProgramAndStartScope(t *testing.T) {
 	ctx := t.Context()
 	runtime, err := run.New(ctx, run.Config{Build: "fixture", Store: run.NewMemoryStore()})
@@ -277,12 +396,20 @@ func TestTurnsWithTheSameJoinedIdentityRunSeparately(t *testing.T) {
 	}
 }
 
-func newRunner(ctx context.Context, store session.TurnStore, logs run.Store, model chat.Model) (*managed.Runner, *run.Runtime, error) {
+func newRunner(ctx context.Context, store session.TurnStore, logs run.Store, model chat.Model, entries ...interaction.ToolEntry) (*managed.Runner, *run.Runtime, error) {
+	config := interaction.Config{Name: "conversation", Description: "Answer one conversation turn.", Model: interaction.CallModel(model)}
+	if len(entries) != 0 {
+		tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: entries})
+		if err != nil {
+			return nil, nil, err
+		}
+		config.Tools = tools
+	}
 	runtime, err := run.New(ctx, run.Config{Build: "session-fixture", Store: logs})
 	if err != nil {
 		return nil, nil, err
 	}
-	program, err := interaction.Compile(runtime.Build(), interaction.Config{Name: "conversation", Description: "Answer one conversation turn.", Model: interaction.CallModel(model)})
+	program, err := interaction.Compile(runtime.Build(), config)
 	if err != nil {
 		_ = runtime.Close(ctx)
 		return nil, nil, err
@@ -299,19 +426,6 @@ func finalResponse(text string) *chat.Response {
 	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}
 }
 
-func TestNewRunnerRejectsAnIncompleteConfiguration(t *testing.T) {
-	ctx := t.Context()
-	runtime, err := run.New(ctx, run.Config{Build: "fixture", Store: run.NewMemoryStore()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
-	for _, config := range []managed.RunnerConfig{
-		{},
-		{Turns: new(inmemory.Store), Runtime: runtime, StartScope: "fixture"},
-	} {
-		if _, err := managed.NewRunner(config); !errors.Is(err, managed.ErrInvalidConfig) {
-			t.Errorf("incomplete configuration = %v", err)
-		}
-	}
+func callResponse(name string) *chat.Response {
+	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: name, Arguments: "{}"}))), FinishReason: chat.FinishReasonToolCalls}
 }

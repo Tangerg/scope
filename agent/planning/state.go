@@ -1,8 +1,6 @@
 package planning
 
 import (
-	"context"
-	"fmt"
 	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
@@ -45,53 +43,15 @@ func (e *executionState) childKey() (run.ChildKey, error) {
 	return run.DeriveChildKey("planning.action", e.Action, strconv.FormatUint(ordinal, 10))
 }
 
-func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
-	if !definition.maxActionAttempts.Allows(uint64(len(e.Attempts))) {
-		return fmt.Errorf("%w: action attempt count exceeds configured limit", ErrInvalidExecutionState)
-	}
-	for index, attempt := range e.Attempts {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := attempt.Validate(); err != nil {
-			return fmt.Errorf("%w: attempt %d: %w", ErrInvalidExecutionState, index, err)
-		}
-		name := string(attempt.ActionName)
-		if _, found := definition.action(name); !found {
-			return fmt.Errorf("%w: attempt references unknown Action %q", ErrInvalidExecutionState, name)
-		}
-		if e.excluded[name] {
-			return fmt.Errorf("%w: Action %q was attempted after exclusion", ErrInvalidExecutionState, name)
-		}
+func (e *executionState) restore(process run.ProcessID) error {
+	for _, attempt := range e.Attempts {
 		e.indexAttempt(attempt)
-	}
-	if e.Action != "" || !e.Sensing {
-		if err := e.validateAction(definition); err != nil {
-			return err
-		}
 	}
 	key, err := e.childKey()
 	if err != nil {
-		return fmt.Errorf("%w: child key: %w", ErrInvalidExecutionState, err)
+		return err
 	}
-	if err := e.Child.Restore(point, key); err != nil {
-		return fmt.Errorf("%w: child: %w", ErrInvalidExecutionState, err)
-	}
-	return nil
-}
-
-func (e *executionState) validateAction(definition *definition) error {
-	if _, settled := e.settled(definition); settled {
-		return fmt.Errorf("%w: no further Action was admissible", ErrInvalidExecutionState)
-	}
-	binding, found := definition.action(e.Action)
-	if !found {
-		return fmt.Errorf("%w: unknown current Action %q", ErrInvalidExecutionState, e.Action)
-	}
-	if e.excluded[e.Action] || !binding.Action.Applicable(e.WorldState) {
-		return fmt.Errorf("%w: current Action %q was excluded or inapplicable", ErrInvalidExecutionState, e.Action)
-	}
-	return nil
+	return e.Child.Bind(process, key)
 }
 
 func (e *executionState) settled(definition *definition) (Outcome, bool) {

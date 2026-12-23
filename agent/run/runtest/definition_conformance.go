@@ -248,7 +248,7 @@ func verifyFreshExecutions(ctx context.Context, config DefinitionConformanceConf
 		config.Definition,
 		executions[0],
 		executions[1],
-		run.RestorePoint{Input: checked}, config.InitialTurn, config.FollowingTurns...,
+		run.RestorePoint{Process: config.InitialTurn.Process, Input: checked}, config.InitialTurn, config.FollowingTurns...,
 	); pairErr != nil {
 		return pairErr
 	}
@@ -326,7 +326,7 @@ func verifyExecutionStep(
 	if checkErr := requireState("original versus recovered resulting state", state, recovered); checkErr != nil {
 		return false, checkErr
 	}
-	*point = RestorePoint(point.Input, state, turn.Process, OutstandingEffects(*point, turn, transition)...)
+	point.State = state
 	restored, err := callRestore(ctx, definition, *point)
 	if err != nil {
 		return false, err
@@ -341,41 +341,6 @@ func ends(transition run.Transition) bool {
 	default:
 		return false
 	}
-}
-
-// RestorePoint supplies the kernel side of a hand-written conformance case.
-// All outstanding positions belong to process, including queued completions.
-func RestorePoint(input run.Payload, state run.ExecutionState, process run.ProcessID, effects ...run.EffectPosition) run.RestorePoint {
-	checkpoint := run.ProcessCheckpoint{State: state, Started: run.Started{Process: process, Input: input}}
-	checkpoint.Pending = make([]run.EffectCheckpoint, len(effects))
-	for index, position := range effects {
-		checkpoint.Pending[index].Position = position
-	}
-	return checkpoint.RestorePoint()
-}
-
-// OutstandingEffects projects the positions whose answer a process still awaits
-// after a successful Step. A child start is never among them, because its answer
-// names the child.
-func OutstandingEffects(before run.RestorePoint, turn run.Turn, transition run.Transition) []run.EffectPosition {
-	answered := make(map[run.EffectID]struct{})
-	for _, message := range turn.Inbox.Messages() {
-		if completion, ok := message.(run.Completion); ok {
-			answered[completion.Effect] = struct{}{}
-		}
-	}
-	var remaining []run.EffectPosition
-	for id := range before.Effects {
-		if _, done := answered[id]; !done {
-			remaining = append(remaining, id.Position())
-		}
-	}
-	for i, effect := range transition.Effects() {
-		if _, start := effect.ChildStart(); !start {
-			remaining = append(remaining, turn.EffectID(uint32(i)).Position())
-		}
-	}
-	return remaining
 }
 
 func stepIsolatedPair(ctx context.Context, left, right run.Execution, turn run.Turn) (run.Transition, run.ExecutionState, error) {

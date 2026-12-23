@@ -103,31 +103,23 @@ type Handle struct {
 // RuntimeHandle gives the Host access to the same run's waits and events.
 func (h *Handle) RuntimeHandle() *run.Handle[interaction.Output] { return h.run }
 
-// Await waits for the run and confirms its immutable transcript. Canceling ctx
-// stops the caller's observation and leaves the turn available for reconnection.
+// Await waits for the run and completes its turn with everything the run added
+// to the conversation, however it ended. Canceling ctx stops the caller's
+// observation and leaves the turn available for reconnection.
 func (h *Handle) Await(ctx context.Context) (run.Result[interaction.Output], error) {
 	result, err := h.run.Await(ctx)
 	if err != nil {
 		return result, err
 	}
-	completion := session.TurnCompletion{RunRef: result.ProcessID().String()}
-	if _, succeeded := result.Termination().Output(); succeeded {
-		log, err := h.runner.config.Runtime.History(ctx, result.ProcessID())
-		if err != nil {
-			return result, err
-		}
-		projection, err := interaction.ProjectHistory(log, h.runner.config.Program.Ref())
-		if err != nil {
-			return result, err
-		}
-		completion.Messages = projection.ToolTranscript(result.ProcessID())
-		output, err := result.Output()
-		if err != nil {
-			return result, err
-		}
-		if output.ModelResponse != nil {
-			completion.Messages = append(completion.Messages, *output.ModelResponse.Message)
-		}
+	log, err := h.runner.config.Runtime.History(ctx, result.ProcessID())
+	if err != nil {
+		return result, err
 	}
-	return result, h.runner.config.Turns.CompleteTurn(ctx, h.key, completion)
+	projection, err := interaction.ProjectHistory(log, h.runner.config.Program.Ref())
+	if err != nil {
+		return result, err
+	}
+	return result, h.runner.config.Turns.CompleteTurn(ctx, h.key, session.TurnCompletion{
+		RunRef: result.ProcessID().String(), Messages: projection.Conversation(result.ProcessID()),
+	})
 }

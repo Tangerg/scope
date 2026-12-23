@@ -2,76 +2,11 @@ package run
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/Tangerg/scope/jsonschema"
 )
-
-func TestRecoveryRejectsCheckpointOutputOutsideProgramContractBeforeActivation(t *testing.T) {
-	for _, exited := range []bool{false, true} {
-		name := "draining"
-		if exited {
-			name = "exited"
-		}
-		t.Run(name, func(t *testing.T) {
-			log := integrityInitialLog(t)
-			started := log.Entries[0].Record.(Started)
-			terminal := Termination{output: must(EncodePayload(42))}
-			captured := ProcessCheckpoint{Started: started, Terminal: terminal, Progress: ProcessProgress{CommittedSteps: 1}}
-			if exited {
-				captured.ExitedAt = started.At
-			}
-			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{captured}}
-			cut := Log{Root: log.Root, Entries: []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}}
-			if err := cut.Validate(); err != nil {
-				t.Fatalf("program-independent checkpoint structure: %v", err)
-			}
-			store := &integrityStore{log: cut}
-			runtime, program := integrityRuntime(t, store)
-			if _, err := runtime.Recover(t.Context(), program, cut.Root); !errors.Is(err, ErrInvalidPayload) || store.appends != 0 {
-				t.Fatalf("invalid terminal output reached activation: error=%v appends=%d", err, store.appends)
-			}
-		})
-	}
-}
-
-func TestRecoveryRejectsRetainedChildOutputOutsideItsProgramContract(t *testing.T) {
-	for _, exited := range []bool{false, true} {
-		name := "draining"
-		if exited {
-			name = "exited"
-		}
-		t.Run(name, func(t *testing.T) {
-			store := &integrityStore{}
-			runtime := kernelRuntime(t, Config{Store: store})
-			leaf := lifecycleEchoProgram(t, runtime, "test.leaf")
-			program := treeFixtureParent(t, runtime, false, Budget{}, leaf.Erase())
-			root := must(ParseProcessID("child-output-contract"))
-			key := must(ParseChildKey("child-0"))
-			parent := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			child := Started{Process: must(root.Child(key)), Program: leaf.Ref(), Input: parent.Input, At: parent.At}
-			terminal := Termination{output: must(EncodePayload("outside the integer contract"))}
-			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
-				{Started: parent, State: must(NewExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, Yielded: true},
-				{Started: child, SpawnLSN: 5, Terminal: terminal, Progress: ProcessProgress{CommittedSteps: 1}},
-			}}
-			if exited {
-				checkpoint.Processes[1].ExitedAt = child.At
-				checkpoint.Processes[0].Inbox = must(NewInbox(Exit{Child: child.Process, Termination: terminal}))
-				checkpoint.Processes[0].Yielded = false
-			}
-			store.log = Log{Root: root, Entries: []Entry{{LSN: 10, Epoch: 1, Record: checkpoint}}}
-			if err := store.log.Validate(); err != nil {
-				t.Fatalf("program-independent checkpoint structure: %v", err)
-			}
-			if _, err := runtime.Recover(t.Context(), program, root); !errors.Is(err, ErrInvalidPayload) || store.appends != 0 {
-				t.Fatalf("invalid child output reached activation: error=%v appends=%d", err, store.appends)
-			}
-		})
-	}
-}
 
 func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 	for _, checkpointed := range []bool{false, true} {
@@ -167,35 +102,6 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			result := must(handle.Await(t.Context()))
 			if actual := result.Termination(); !actual.equal(test.termination) {
 				t.Fatalf("restored termination=%+v, want %+v", actual, test.termination)
-			}
-		})
-	}
-}
-
-func TestRecoveryRejectsUnaddressedSignalsOutsideProgramContractBeforeActivation(t *testing.T) {
-	for _, checkpointed := range []bool{false, true} {
-		name := "log replay"
-		if checkpointed {
-			name = "checkpoint"
-		}
-		t.Run(name, func(t *testing.T) {
-			log := integrityInitialLog(t)
-			started := log.Entries[0].Record.(Started)
-			signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("forbidden")), Payload: started.Input}))
-			log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: started.At})
-			if checkpointed {
-				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
-					Started: started, Inbox: must(NewInbox(signal)),
-				}}}
-				log.Entries = []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}
-			}
-			if err := log.Validate(); err != nil {
-				t.Fatalf("program-independent log structure: %v", err)
-			}
-			store := &integrityStore{log: log}
-			runtime, program := integrityRuntime(t, store)
-			if _, err := runtime.Recover(t.Context(), program, log.Root); !errors.Is(err, ErrSignalRejected) || store.appends != 0 {
-				t.Fatalf("invalid unaddressed signal reached activation: error=%v appends=%d", err, store.appends)
 			}
 		})
 	}

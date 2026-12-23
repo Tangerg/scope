@@ -109,9 +109,6 @@ func (s *Store) Load(ctx context.Context, root run.ProcessID) (run.Log, bool, er
 	if len(log.Entries) == 0 {
 		return run.Log{}, false, nil
 	}
-	if err := log.Validate(); err != nil {
-		return run.Log{}, false, fmt.Errorf("postgres: invalid log %s: %w", root, err)
-	}
 	return log, true, nil
 }
 

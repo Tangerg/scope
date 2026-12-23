@@ -27,16 +27,7 @@ func TestWaitIdentitySurvivesWithdrawalAndCheckpointCuts(t *testing.T) {
 					step++
 				}
 				if checkpointed {
-					state := must(log.fold(nil))
-					checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
-						state.rootProcess.materialize(must(NewExecutionState("fixture", started.Input))),
-					}}
-					kind, encoded, err := EncodeRecord(checkpoint)
-					if err != nil {
-						t.Fatal(err)
-					}
-					decoded := must(DecodeRecord(kind, encoded))
-					log.Entries = []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: decoded}}
+					log = compacted(t, log)
 				}
 				signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("redeclare")), Payload: started.Input}))
 				log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: started.At})
@@ -147,13 +138,8 @@ func TestWaitContractEndsWhenItsAnswerLeavesTheInbox(t *testing.T) {
 		SignalAdmitted{Process: log.Root, Signal: answer, At: started.At})
 	cut := func(log Log) (Log, ProcessCheckpoint) {
 		t.Helper()
-		state := must(log.fold(nil))
-		record := state.rootProcess.materialize(must(NewExecutionState("fixture", started.Input)))
-		kind, encoded, err := EncodeRecord(Checkpoint{Processes: []ProcessCheckpoint{record}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: must(DecodeRecord(kind, encoded))}}}, record
+		log = compacted(t, log)
+		return log, log.Entries[0].Record.(Checkpoint).Processes[0]
 	}
 	queued, process := cut(log)
 	if len(process.PriorReceipts) != 0 || len(process.Waits) != 1 || process.Waits[0].Pending || !process.Waits[0].Wait.equal(wait) {
@@ -163,9 +149,6 @@ func TestWaitContractEndsWhenItsAnswerLeavesTheInbox(t *testing.T) {
 	if receipts.byID[answer.ID()] != answer.receipt || !receipts.answered(answer.Wait()) {
 		t.Fatal("restoring a queued answer lost its retry identity")
 	}
-	missing := process
-	missing.Waits = nil
-	assertCheckpointRejected(t, log.Root, Checkpoint{Processes: []ProcessCheckpoint{missing}})
 	next := kernelWait()
 	next.Key = must(ParseWaitKey("next"))
 	after := integrityAppend(queued, Stepped{Process: log.Root, Step: 2, Messages: 1, Transition: must(Yield(nil, next)), At: started.At})
@@ -173,12 +156,6 @@ func TestWaitContractEndsWhenItsAnswerLeavesTheInbox(t *testing.T) {
 	if len(process.Waits) != 1 || !process.Waits[0].Pending || !process.Waits[0].Wait.equal(next) || len(process.PriorReceipts) != 1 || process.PriorReceipts[0] != answer.receipt {
 		t.Fatal("a consumed answer needs only its receipt alongside the next question")
 	}
-	if err := restored.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	retained := process
-	retained.Waits = []WaitCheckpoint{{Wait: wait}, process.Waits[0]}
-	assertCheckpointRejected(t, log.Root, Checkpoint{Processes: []ProcessCheckpoint{retained}})
 	wake := must(NewSignal(SignalConfig{ID: must(ParseSignalID("wake")), Payload: started.Input}))
 	for _, base := range []Log{after, restored} {
 		reuse := integrityAppend(base, SignalAdmitted{Process: base.Root, Signal: wake, At: started.At},

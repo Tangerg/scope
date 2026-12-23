@@ -12,11 +12,6 @@ var (
 )
 
 var (
-	ErrInvalidExecutionState = run.NewClassifiedError(
-		run.FailureKindContract,
-		"workflow.state.invalid",
-		"workflow: invalid execution state",
-	)
 	ErrInvalidProtocol = run.NewClassifiedError(
 		run.FailureKindContract,
 		"workflow.protocol.invalid",

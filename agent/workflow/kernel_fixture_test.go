@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 func testTurn(step uint64) run.Turn {
@@ -39,21 +38,21 @@ func stepThrough(t *testing.T, stage Stage, input run.Payload, answers ...[]answ
 		t.Fatal(err)
 	}
 	decided := []run.Transition{transition}
-	var point run.RestorePoint
 	for _, delivered := range answers {
 		state, err := execution.Snapshot()
 		if err != nil {
 			t.Fatal(err)
 		}
-		point = runtest.RestorePoint(input, state, turn.Process, runtest.OutstandingEffects(point, turn, transition)...)
-		if execution, err = definition.Restore(t.Context(), point); err != nil {
+		if execution, err = definition.Restore(t.Context(), run.RestorePoint{Process: turn.Process, Input: input, State: state}); err != nil {
 			t.Fatal(err)
 		}
-		turn = testTurn(turn.Step + 1)
 		var messages []run.Message
-		for receipt := range point.Effects {
-			messages = append(messages, run.Completion{Effect: receipt, Outcome: mustSettlement(t)})
+		for index, effect := range transition.Effects() {
+			if _, starts := effect.ChildStart(); !starts {
+				messages = append(messages, run.Completion{Effect: turn.EffectID(uint32(index)), Outcome: mustSettlement(t)})
+			}
 		}
+		turn = testTurn(turn.Step + 1)
 		for _, ended := range delivered {
 			key, keyErr := stage.childKey(member{id: ended.member})
 			child, childErr := turn.Process.Child(key)

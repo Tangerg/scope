@@ -95,11 +95,7 @@ func TestRawResolutionCannotPublishSuccessOutsideTheBoundToolSchema(t *testing.T
 	if err := handle.ResolveUnknownEffect(t.Context(), effect, forged); !errors.Is(err, tool.ErrInvalidResult) {
 		t.Fatalf("invalid success acquired a receipt: %v", err)
 	}
-	log := must(runtime.History(t.Context(), handle.ID()))
-	err := runtime.VerifyRecovery(t.Context(), program, historyWithOutcome(t, log, effect, forged))
-	if !errors.Is(err, tool.ErrInvalidResult) {
-		t.Errorf("history accepted an invalid successful result: %v", err)
-	}
+
 	correct := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(`{"id":7}`)}}
 	if err := handle.ResolveUnknownEffect(t.Context(), effect, must(toolDispatchResult{Completion: &correct}.settlement())); err != nil {
 		t.Fatal(err)
@@ -107,25 +103,5 @@ func TestRawResolutionCannotPublishSuccessOutsideTheBoundToolSchema(t *testing.T
 	output := awaitOutput(t, handle)
 	if len(output.DirectToolResults) != 1 || string(output.DirectToolResults[0].Output.Details) != `{"id":7}` || attempts != 1 {
 		t.Fatalf("corrected output=%+v attempts=%d", output.DirectToolResults, attempts)
-	}
-}
-
-func TestRestoreChecksTheBoundOutputOfACompletedCall(t *testing.T) {
-	tools := toolSetTest(t, structuredRecoveryTool{scriptTool{name: "checked"}})
-	definition := must(newDefinition(Config{Name: "test.restore.outputs", Description: "Admit the declared output of every completed call.", Tools: tools}))
-	running := testTurn(3).EffectID(0).Position()
-	for _, test := range []struct {
-		details string
-		admit   bool
-	}{{`{"id":7}`, true}, {`{"id":"wrong"}`, false}} {
-		completed := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(test.details)}}
-		checkpoint := recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: &toolRound{
-			Response: callResponse(requested("checked", "first"), requested("checked", "second")),
-			Calls:    []callState{{Result: &completed}, {Reference: running}},
-		}})
-		_, err := definition.Restore(t.Context(), recordPoint(checkpoint, running))
-		if test.admit && err != nil || !test.admit && (!errors.Is(err, ErrInvalidExecutionState) || !errors.Is(err, tool.ErrInvalidResult)) {
-			t.Errorf("details=%s admit=%v restore=%v", test.details, test.admit, err)
-		}
 	}
 }

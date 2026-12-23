@@ -412,7 +412,6 @@ type LSN uint64
 const (
 	startLSN      LSN = 1
 	activationLSN     = startLSN + 1
-	firstSpawnLSN     = activationLSN + 2
 )
 
 func (l LSN) maxActivations() Epoch { return Epoch(l - startLSN) }

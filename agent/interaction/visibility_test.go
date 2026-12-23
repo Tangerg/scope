@@ -9,7 +9,6 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -29,30 +28,19 @@ func searchHistory(count int) Input {
 	return input
 }
 
-func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
-	projections := 0
-	tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
-		{Tool: scriptTool{name: "lookup", discover: func(output tool.Output) (*chat.ToolDiscoveryResult, error) {
-			projections++
-			return discoveryFromSearch(output)
-		}}},
-		{Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred},
-	}}))
-	d := must(newDefinition(Config{Name: "test.visibility", Description: "Offer admitted tools.", Tools: tools}))
+func TestADisclosedToolStaysOfferedAcrossRestore(t *testing.T) {
+	d := must(newDefinition(Config{Name: "test.visibility", Description: "Offer admitted tools.", Tools: contextDiscoveryTools()}))
 	input := must(run.EncodePayload(searchHistory(1)))
 	current := must(d.Start(input))
-	if projections != 1 {
-		t.Fatalf("start projected one search %d times", projections)
-	}
 	first := testTurn(1)
 	advance(t, current, first.Step)
 	if offered := sentRequest(t, current, first.EffectID(0)).Tools; len(offered) != 2 || offered[1].Name != "hidden" {
 		t.Fatalf("missing tool after search: %v", offered)
 	}
 	snapshot := must(current.Snapshot())
-	recovered := must(d.Restore(t.Context(), runtest.RestorePoint(input, snapshot, first.Process, first.EffectID(0).Position())))
-	if projections != 2 || !must(recovered.Snapshot()).Payload().Equal(snapshot.Payload()) {
-		t.Fatalf("restore must rebuild the view once from the transcript, projections=%d", projections)
+	recovered := must(d.Restore(t.Context(), run.RestorePoint{Process: first.Process, Input: input, State: snapshot}))
+	if !must(recovered.Snapshot()).Payload().Equal(snapshot.Payload()) {
+		t.Fatal("restore changed the recorded state")
 	}
 	for _, strategy := range []run.Execution{current, recovered} {
 		response := callResponse(requested("hidden", "follow-up"))
@@ -62,8 +50,106 @@ func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
 			t.Fatal("the offered tool could not be dispatched")
 		}
 	}
-	if projections != 2 {
-		t.Fatalf("unchanged evidence reprojected %d times", projections-2)
+}
+
+func TestAConversationOutlivesTheToolSetThatDisclosedItsTools(t *testing.T) {
+	loaded := chat.ToolDiscoveryResult{Loaded: []string{"removed", "eager", "deferred"}}
+	searched := []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("find the tools")),
+		chat.NewAssistantMessage(chat.NewToolCallPart(requested("removed_search", "search"))),
+		chat.NewToolMessage(chat.ToolResult{ID: "search", Name: "removed_search", Output: tool.NewTextOutput("three tools"), Discovery: &loaded}),
+	}
+	hosted := []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("find the tools")),
+		chat.NewAssistantMessage(chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{
+			Provider: "fixture", Kind: chat.ToolDiscoveryOutput, Wire: []byte(`{}`), ToolDiscoveryResult: loaded,
+		}), chat.NewTextPart("found")),
+	}
+	eager, deferred := ToolEntry{Tool: scriptTool{name: "eager"}}, ToolEntry{Tool: scriptTool{name: "deferred"}, Loading: chat.ToolLoadingDeferred}
+	other := ToolEntry{Tool: scriptTool{name: "other"}, Loading: chat.ToolLoadingDeferred}
+	search := DiscoveryConfig{Searcher: namedSearch{"other"}}
+	for _, row := range []struct {
+		name    string
+		tools   ToolSet
+		offered []string
+	}{
+		{"no tools", ToolSet{}, nil},
+		{"every tool eager", toolSetTest(t, scriptTool{name: "eager"}, scriptTool{name: "deferred"}), []string{"eager", "deferred"}},
+		{"one tool still deferred", must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{eager, deferred, other}, Discovery: search})), []string{"eager", chat.ToolSearchName, "deferred"}},
+		{"another search", must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{other}, Discovery: search})), []string{chat.ToolSearchName}},
+		{"hosted search", must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{eager, other}, Discovery: DiscoveryConfig{Mode: chat.ToolDiscoveryHosted}})), []string{"eager"}},
+	} {
+		for kind, history := range map[string][]chat.Message{"client": searched, "hosted": hosted} {
+			t.Run(row.name+" after a "+kind+" search", func(t *testing.T) {
+				d := must(newDefinition(Config{Name: "test.visibility", Description: "Continue an older conversation.", Tools: row.tools}))
+				input := must(run.EncodePayload(Input{Messages: slices.Concat(history, testInput().Messages)}))
+				current, err := d.Start(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				advance(t, current, 1)
+				var names []string
+				for _, definition := range sentRequest(t, current, testTurn(1).EffectID(0)).Tools {
+					names = append(names, definition.Name)
+				}
+				if !slices.Equal(names, row.offered) {
+					t.Fatalf("offered %q, want %q", names, row.offered)
+				}
+			})
+		}
+	}
+}
+
+func TestRecoveryKeepsTheDisclosureItsToolProjectedThen(t *testing.T) {
+	question := must(newInputRequest([]byte(`"Continue?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
+	compile := func(runtime *run.Runtime, project func(tool.Output) (*chat.ToolDiscoveryResult, error)) run.Program[Input, Output] {
+		lookup := scriptTool{name: "lookup", discover: project, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+			return tool.Result{Output: must(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}, nil
+		}}
+		hidden := scriptTool{name: "hidden", direct: true, invoke: func(_ context.Context, invocation tool.Invocation) (tool.Result, error) {
+			if _, resumed := invocation.Continuation(); !resumed {
+				return tool.Result{InputRequest: &question}, nil
+			}
+			return tool.Result{Output: tool.NewTextOutput("found")}, nil
+		}}
+		return compileTest(t, runtime, Config{
+			Tools: must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: lookup}, {Tool: hidden, Loading: chat.ToolLoadingDeferred}}})),
+			Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+				if len(request.Tools) == 1 {
+					return callResponse(requested("lookup", "search")), nil
+				}
+				return callResponse(requested("hidden", "use")), nil
+			})),
+		})
+	}
+	store := run.NewMemoryStore()
+	original := conformancetest.Runtime(t, run.Config{Store: store})
+	program := compile(original, discoveryFromSearch)
+	handle := startInteraction(t, original, program)
+	var pending PendingToolInput
+	awaitInspection(t, original, handle.ID(), func(view run.TreeInspection) bool {
+		inputs := PendingToolInputs(program, view)
+		if len(inputs) == 1 {
+			pending = inputs[0]
+		}
+		return len(inputs) == 1
+	})
+	if err := original.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	replacement := conformancetest.Runtime(t, run.Config{Store: store})
+	rewritten := compile(replacement, func(tool.Output) (*chat.ToolDiscoveryResult, error) {
+		return nil, errors.New("the search output has a new shape")
+	})
+	recovered, err := replacement.Recover(t.Context(), rewritten, handle.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recovered.Answer(t.Context(), pending.WaitID(), true); err != nil {
+		t.Fatal(err)
+	}
+	if output := awaitOutput(t, recovered); len(output.DirectToolResults) != 1 {
+		t.Fatalf("output = %+v", output)
 	}
 }
 
@@ -144,7 +230,7 @@ func TestClientDiscoveryRequiresABoundProjection(t *testing.T) {
 	}
 }
 
-func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
+func TestARejectedRoundKeepsItsHostedDisclosure(t *testing.T) {
 	tools := must(NewToolSet(ToolSetConfig{
 		Entries:   []ToolEntry{{Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}},
 		Discovery: DiscoveryConfig{Mode: chat.ToolDiscoveryHosted},
@@ -154,20 +240,12 @@ func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 	response.FinishReason = chat.FinishReasonLength
 	response.Message.Parts = append(response.Message.Parts, chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{
 		Provider: "fixture", Kind: chat.ToolDiscoveryOutput, Wire: []byte(`{}`),
-		ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{"unknown"}},
+		ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{"hidden"}},
 	}))
-	current := must(d.Start(must(run.EncodePayload(testInput()))))
-	first, second := testTurn(1), testTurn(2)
-	_ = must(current.Step(t.Context(), first))
-	second.Inbox = must(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())}))
-	if _, err := current.Step(t.Context(), second); !errors.Is(err, ErrInvalidProtocol) {
-		t.Fatalf("truncation bypassed hosted disclosure admission: %v", err)
-	}
-	response.Message.Parts[1].Discovery.Loaded[0] = "hidden"
-	current = must(d.Start(must(run.EncodePayload(testInput()))))
+	current := must(d.Start(testPayload()))
 	advance(t, current, 1)
-	advance(t, current, 2, run.Completion{Effect: first.EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())})
-	dispatched := advance(t, current, 3, run.Completion{Effect: second.EffectID(0), Outcome: must((resultEnvelope{ModelResult: callResponse(requested("hidden", "later"))}).settlement())})
+	advance(t, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: response}).settlement())})
+	dispatched := advance(t, current, 3, run.Completion{Effect: testTurn(2).EffectID(0), Outcome: must((resultEnvelope{ModelResult: callResponse(requested("hidden", "later"))}).settlement())})
 	if call := must(decodeEffect(dispatched.Effects()[0].Payload())).ToolCall; call == nil || call.Call.Name != "hidden" {
 		t.Fatal("a valid disclosure did not survive the rejected round")
 	}

@@ -41,24 +41,3 @@ func (c callState) wait() (run.Wait, error) {
 	}
 	return run.Wait{Key: key, Question: question, AnswerSchema: c.Input.ResponseSchema(), MaxAnswerBytes: tool.MaxInputBytes}, nil
 }
-
-func (c callState) validate(call proposedCall, d *definition) error {
-	switch {
-	case c.Result != nil:
-		if c != (callState{Result: c.Result}) {
-			return ErrInvalidProtocol
-		}
-		return d.validateCallResult(call.Name, *c.Result, "")
-	case call.child != nil:
-		if c != (callState{}) {
-			return ErrInvalidProtocol
-		}
-		return nil
-	case c.Continuation.Valid() && c.Continuation.Step <= c.Reference.Step:
-		return ErrInvalidProtocol
-	case c.Input != nil && !c.Input.Valid():
-		return tool.ErrInvalidInputRequest
-	default:
-		return nil
-	}
-}

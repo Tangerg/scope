@@ -159,54 +159,70 @@ func contextDiscoveryTools() ToolSet {
 	}}))
 }
 
-func TestContextReplacementRejectsEditedSearchEvidenceAtAdmission(t *testing.T) {
-	edit := func(request *chat.Request) ([]chat.Message, error) {
-		messages := cloneMessages(request.Messages)
-		for _, message := range messages {
-			for _, part := range message.Parts {
-				if part.ToolResult != nil {
-					part.ToolResult.Output = must(tool.NewJSONOutput([]byte(`{"loaded":[]}`)))
+func TestCompactionMayRewriteWhatASearchReturnedButNotWhatItDisclosed(t *testing.T) {
+	editing := func(edit func(*chat.ToolResult)) ContextPolicy {
+		return func(request *chat.Request) ([]chat.Message, error) {
+			messages := cloneMessages(request.Messages)
+			for _, message := range messages {
+				for _, part := range message.Parts {
+					if part.ToolResult != nil {
+						edit(part.ToolResult)
+					}
 				}
 			}
+			return messages, nil
 		}
-		return messages, nil
 	}
-	preparer := ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
-		request := invocation.Request()
-		messages, err := edit(request)
-		return PreparedContext{Messages: messages}, err
-	})
-	temporary := ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
-		request := invocation.Request()
-		messages, err := edit(request)
-		return PreparedContext{Request: &Input{Messages: messages}}, err
-	})
-	for _, test := range []struct {
-		name   string
-		config Config
-		want   run.FailureClassification
+	for _, place := range []struct {
+		name    string
+		config  func(ContextPolicy) Config
+		refusal run.FailureClassification
 	}{
-		{"preparer", Config{ContextPreparer: preparer}, FailureDispatchRejected},
-		{"temporary", Config{ContextPreparer: temporary}, FailureDispatchRejected},
-		{"policy", Config{Revision: "edit", ContextPolicy: edit}, FailureContextPolicyFailed},
+		{"retained by a preparer", func(edit ContextPolicy) Config {
+			return Config{ContextPreparer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+				messages, err := edit(invocation.Request())
+				return PreparedContext{Messages: messages}, err
+			})}
+		}, FailureDispatchRejected},
+		{"sent once by a preparer", func(edit ContextPolicy) Config {
+			return Config{ContextPreparer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+				messages, err := edit(invocation.Request())
+				return PreparedContext{Request: &Input{Messages: messages}}, err
+			})}
+		}, FailureDispatchRejected},
+		{"retained by a policy", func(edit ContextPolicy) Config { return Config{Revision: "edit", ContextPolicy: edit} }, FailureContextPolicyFailed},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			runtime := conformancetest.Runtime(t, run.Config{})
-			config := test.config
-			config.Tools = contextDiscoveryTools()
-			calls := 0
-			config.Model = CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-				calls++
-				if calls > 1 {
-					return finalResponse("accepted edited search evidence"), nil
-				}
-				return callResponse(requested("lookup", "lookup-1")), nil
-			}))
-			handle := startInteraction(t, runtime, compileTest(t, runtime, config))
-			result := must(handle.Await(t.Context()))
-			failure, _ := result.Termination().Failure()
-			if failure.Classification() != test.want {
-				t.Fatalf("unexpected failure classification: %v", failure)
+		t.Run(place.name, func(t *testing.T) {
+			var offered int
+			var read string
+			begin := func(edit func(*chat.ToolResult)) (*run.Runtime, run.Program[Input, Output], *run.Handle[Output]) {
+				runtime := conformancetest.Runtime(t, run.Config{Store: run.NewMemoryStore()})
+				config := place.config(editing(edit))
+				config.Tools = contextDiscoveryTools()
+				config.Model = CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+					last := request.Messages[len(request.Messages)-1]
+					if last.Role != chat.RoleTool {
+						return callResponse(requested("lookup", "lookup-1")), nil
+					}
+					offered = len(request.Tools)
+					read, _ = last.Parts[0].ToolResult.Output.Text()
+					return finalResponse("done"), nil
+				}))
+				program := compileTest(t, runtime, config)
+				return runtime, program, startInteraction(t, runtime, program)
+			}
+			runtime, program, handle := begin(func(result *chat.ToolResult) { result.Output = tool.NewTextOutput("one tool found") })
+			awaitOutput(t, handle)
+			if offered != 2 || read != "one tool found" {
+				t.Fatalf("the model read %q and was offered %d tools", read, offered)
+			}
+			if err := runtime.VerifyRecovery(t.Context(), program, must(runtime.History(t.Context(), handle.ID()))); err != nil {
+				t.Fatal(err)
+			}
+			_, _, handle = begin(func(result *chat.ToolResult) { result.Discovery = &chat.ToolDiscoveryResult{} })
+			failure, _ := must(handle.Await(t.Context())).Termination().Failure()
+			if failure.Classification() != place.refusal {
+				t.Fatalf("a changed disclosure ended with %v", failure)
 			}
 		})
 	}
@@ -233,7 +249,7 @@ func TestBudgetedPreparerCountsTheSameToolOfferingBeforeAndAfterReduction(t *tes
 		Options: chat.Options{MaxOutputTokens: new(int64(20)), OutputFormat: &chat.OutputFormat{Type: chat.OutputFormatJSON}},
 	}
 	definition := must(newDefinition(Config{Name: "test.budget", Description: "Measure the prepared request.", Tools: contextDiscoveryTools()}))
-	call := modelRequest{sequence: 1, context: workingContext{Input: input}}
+	call := modelRequest{sequence: 1, context: input}
 	invocation := ContextInvocation{offered: &call, definition: definition}
 	preparer := must(NewBudgetedPreparer(BudgetedPreparerConfig{
 		Budget: budget,
@@ -291,7 +307,7 @@ func TestOnlyMeasuredOverflowCanTriggerReduction(t *testing.T) {
 			preparer := must(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
 			config := Config{Name: "test.count", Description: "Require a completed measurement.", ContextPreparer: preparer}
 			bound := dispatcher{definition: must(newDefinition(config)), contextPreparer: preparer}
-			call := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
+			call := modelRequest{sequence: 1, context: testInput()}
 			outcome, err := bound.prepareContext(t.Context(), run.EffectRequest{}, call)
 			if !errors.Is(err, tc.cause) || outcome.Valid() {
 				t.Fatalf("counter failure became a definite rejection: %v %v", err, outcome)

@@ -7,7 +7,6 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -123,14 +122,15 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	return &execution{definition: d, input: input}, nil
 }
 
-func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
-		return decoded.restore(ctx, d, point)
-	})
+func (d *definition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	state, err := point.State.Decode[executionState](executionStateKind)
 	if err != nil {
 		return nil, err
 	}
-	return &execution{definition: d, input: point.Input, state: decoded}, nil
+	if err := state.restore(point.Process); err != nil {
+		return nil, err
+	}
+	return &execution{definition: d, input: point.Input, state: state}, nil
 }
 
 func (d *definition) action(name string) (ActionBinding, bool) {

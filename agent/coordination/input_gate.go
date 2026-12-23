@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
-	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -75,13 +73,11 @@ func (i *inputGateDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &inputGateExecution{definition: i, question: input}, nil
 }
 
-func (i *inputGateDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	if _, err := restore.Decode(ctx, point.State, inputGateStateKind, ErrInvalidExecutionState, func(context.Context, *inputGateState) error {
-		return awaited.None(point, ErrInvalidExecutionState)
-	}); err != nil {
+func (i *inputGateDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	if _, err := point.State.Decode[inputGateState](inputGateStateKind); err != nil {
 		return nil, err
 	}
-	return &inputGateExecution{definition: i, question: point.Input}, nil
+	return i.Start(point.Input)
 }
 
 type inputGateState struct{}

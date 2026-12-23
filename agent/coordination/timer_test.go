@@ -84,7 +84,7 @@ func timerPoint(definition run.Definition, held string) run.RestorePoint {
 	input := must(run.EncodePayload(held))
 	execution := must(definition.Start(input))
 	must(execution.Step(context.Background(), turn(1)))
-	return runtest.RestorePoint(input, must(execution.Snapshot()), turn(1).Process)
+	return run.RestorePoint{Process: turn(1).Process, Input: input, State: must(execution.Snapshot())}
 }
 
 func TestTimerResumesFromItsState(t *testing.T) {
@@ -112,16 +112,8 @@ func TestTimerResumesFromItsState(t *testing.T) {
 	for _, raw := range []string{`null`, `{}`, `{"until":"2026-01-01T00:00:00Z","held":"2s"}`} {
 		point := waiting
 		point.State = must(run.NewExecutionState(timerStateKind, must(run.ParsePayload([]byte(raw)))))
-		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, run.ErrInvalidExecutionState) {
 			t.Errorf("state %s: %v", raw, err)
 		}
 	}
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(waiting.Input, waiting.State, turn(1).Process, turn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Errorf("a timer awaits an Effect: %v", err)
-	}
-}
-
-func FuzzTimerRestoreRoundTrip(f *testing.F) {
-	definition := pauseTimer(conformancetest.Build).Definition()
-	conformancetest.FuzzRestoreRoundTrip(f, definition, timerStateKind, timerPoint(definition, "2s"))
 }

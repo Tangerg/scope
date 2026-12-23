@@ -26,11 +26,11 @@ func FuzzInteractionEffectProtocol(f *testing.F) {
 		{
 			Preparation: &preparationDispatch{Sequence: 2, Context: contextChange{messageChange: messageChange{Keep: 1, Messages: testInput().Messages}}},
 		},
-		{ToolCall: &toolDispatch{Call: call}},
+		{ToolCall: &toolDispatch{ToolCallIntent: ToolCallIntent{ModelCallSequence: 1, Call: call}}},
 		{
 			ToolCall: &toolDispatch{
-				Call:   call,
-				Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: fuzzToolInputRequest(f), InputResponse: json.RawMessage(`"Ada"`)},
+				ToolCallIntent: ToolCallIntent{ModelCallSequence: 1, ToolCallIndex: 1, Call: call, ContinuationOf: testTurn(1).EffectID(0)},
+				Resume:         &toolResume{InputRequest: fuzzToolInputRequest(f), InputResponse: json.RawMessage(`"Ada"`)},
 			},
 		},
 	} {

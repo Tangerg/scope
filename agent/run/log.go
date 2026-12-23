@@ -76,11 +76,11 @@ func (l Log) rootStarted() (Started, error) {
 }
 
 func (l Log) confirmStart(intent Digest) error {
-	state, err := l.fold(nil)
+	started, err := l.rootStarted()
 	if err != nil {
 		return err
 	}
-	accepted, err := state.rootProcess.started.IntentDigest()
+	accepted, err := started.IntentDigest()
 	if err != nil {
 		return err
 	}
@@ -101,11 +101,8 @@ func (l Log) base() (*treeState, []Entry, error) {
 		if err := entry.admitAt(l.Root, first.LSN+LSN(index)); err != nil {
 			return nil, nil, err
 		}
-		if err := entry.admitAfter(epoch, started.Limits); err != nil {
+		if err := entry.admitAfter(epoch); err != nil {
 			return nil, nil, err
-		}
-		if index == 0 {
-			first = entry
 		}
 		epoch = entry.Epoch
 	}

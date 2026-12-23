@@ -129,33 +129,14 @@ func assertUsageAtEveryCheckpoint(t *testing.T, log Log) {
 		if entry.Epoch == 0 {
 			continue
 		}
-		prefix := Log{Root: log.Root, Entries: log.Entries[:i+1]}
-		state := must(prefix.fold(nil))
-		var checkpoint Checkpoint
-		for _, p := range state.rootProcess.orderedSubtree() {
-			id := p.started.Process
-			if got := p.usage(); got != charges[id] {
+		prefix := must((Log{Root: log.Root, Entries: log.Entries[:i+1]}).fold(nil))
+		for p := range prefix.rootProcess.subtree {
+			if got, id := p.usage(), p.started.Process; got != charges[id] {
 				t.Fatalf("record %d, process %v: live %+v, history %+v", entry.LSN, id, got, charges[id])
-			}
-			var snapshot ExecutionState
-			if p.progress.restorable(p.terminal) {
-				snapshot = must(NewExecutionState("fixture", p.started.Input))
-			}
-			checkpoint.Processes = append(checkpoint.Processes, p.materialize(snapshot))
-		}
-		kind, body, err := EncodeRecord(checkpoint)
-		if err != nil {
-			t.Fatalf("record %d: %v", entry.LSN, err)
-		}
-		cut := Log{Root: log.Root, Entries: []Entry{{LSN: entry.LSN + 1, Epoch: entry.Epoch, Record: must(DecodeRecord(kind, body))}}}
-		view := must(cut.Inspect())
-		for _, process := range checkpoint.Processes {
-			id := process.Started.Process
-			if got, found := view.Process(id); !found || got.Usage != charges[id] {
-				t.Fatalf("record %d, process %v: restored %+v, history %+v", entry.LSN, id, got.Usage, charges[id])
 			}
 		}
 	}
+	checkCheckpoints(t, log)
 }
 
 func TestUsageRejectsAggregateOverflow(t *testing.T) {

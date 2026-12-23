@@ -132,6 +132,16 @@ func (p Part) Content() (corecontent.Block, bool) {
 	return corecontent.Block{Kind: corecontent.Kind(p.Kind), Text: p.Text, Media: p.Media, Citations: p.Citations, Metadata: p.Metadata}, true
 }
 
+func (p *Part) sameToolPart(other *Part) bool {
+	if p.Kind != other.Kind || !p.Metadata.Equal(other.Metadata) {
+		return false
+	}
+	if p.Kind == PartToolCall {
+		return *p.ToolCall == *other.ToolCall
+	}
+	return p.ToolResult.sameOutcome(other.ToolResult)
+}
+
 func (p *Part) correlationID() string {
 	switch {
 	case p.Kind == PartToolCall && p.ToolCall != nil:

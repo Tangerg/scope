@@ -71,8 +71,8 @@ func Map[I, O any](config MapConfig[I, O]) (Stage, error) {
 
 func splitItems(array run.Payload, limit uint32) ([]run.Payload, error) {
 	decoder := jsontext.NewDecoder(bytes.NewReader(array.JSON()))
-	if opening, err := decoder.ReadToken(); err != nil || opening.Kind() != jsontext.KindBeginArray {
-		return nil, errors.Join(ErrInvalidExecutionState, err)
+	if _, err := decoder.ReadToken(); err != nil {
+		return nil, err
 	}
 	var items []run.Payload
 	for decoder.PeekKind() != jsontext.KindEndArray {

@@ -20,7 +20,7 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	messages := append([]chat.Message{action}, testInput().Messages...)
-	m := modelRequest{sequence: 1, context: workingContext{Input: Input{Messages: messages}}}
+	m := modelRequest{sequence: 1, context: Input{Messages: messages}}
 	for _, row := range []struct {
 		name string
 		sent []chat.Message
@@ -38,7 +38,7 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 				if _, err := (ContextInvocation{offered: &m, definition: d}).RequestFor(candidate); !errors.Is(err, chat.ErrContextReplay) {
 					t.Errorf("projected an incompatible request: %v", err)
 				}
-				effect := must((effectEnvelope{Preparation: &preparationDispatch{Sequence: 1, Context: wholeContext(m.context.Input)}}).effect(unrepeatable))
+				effect := must((effectEnvelope{Preparation: &preparationDispatch{Sequence: 1, Context: wholeContext(m.context)}}).effect(unrepeatable))
 				forged := must(d.settlePreparedContext(messages, candidate, nil))
 				if err := d.ValidateResolution(effect, m, run.Settlement{}, forged); !errors.Is(err, chat.ErrContextReplay) {
 					t.Errorf("admitted an incompatible settlement: %v", err)
@@ -125,24 +125,16 @@ func TestPreparationResolvesOnlyBoundTools(t *testing.T) {
 		}
 		return PreparedContext{}, nil
 	})}
-	for _, name := range []string{"unbound", "hidden"} {
-		input := testInput()
-		input.Messages = append(input.Messages, chat.NewAssistantMessage(chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{
-			Provider: "fixture", Kind: chat.ToolDiscoveryOutput, Wire: []byte(`{}`),
-			ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{name}},
-		})))
-		current, err := d.Start(must(run.EncodePayload(input)))
-		if name == "unbound" {
-			if !errors.Is(err, ErrInvalidProtocol) {
-				t.Fatalf("a conversation disclosed an unbound tool: %v", err)
-			}
-			continue
-		}
-		request := must(current.(*execution).state.nextModelRequest())
-		outcome := must(bound.prepareContext(t.Context(), run.EffectRequest{}, request))
-		if outcome.Status() != run.SettlementStatusSucceeded || calls != 1 {
-			t.Fatalf("bound tool lost during preparation: %d calls, %v", calls, outcome)
-		}
+	input := testInput()
+	input.Messages = append(input.Messages, chat.NewAssistantMessage(chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{
+		Provider: "fixture", Kind: chat.ToolDiscoveryOutput, Wire: []byte(`{}`),
+		ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{"unbound", "hidden"}},
+	})))
+	current := must(d.Start(must(run.EncodePayload(input))))
+	request := must(current.(*execution).state.nextModelRequest())
+	outcome := must(bound.prepareContext(t.Context(), run.EffectRequest{}, request))
+	if outcome.Status() != run.SettlementStatusSucceeded || calls != 1 {
+		t.Fatalf("bound tool lost during preparation: %d calls, %v", calls, outcome)
 	}
 }
 
@@ -154,7 +146,7 @@ func BenchmarkContextPreparation(b *testing.B) {
 		}
 		d := must(newDefinition(Config{Name: "test.preparation", Description: "Settle the prepared context.", Tools: toolSetTest(b, tools...)}))
 		input := testInput()
-		m := modelRequest{sequence: 1, context: workingContext{Input: input}}
+		m := modelRequest{sequence: 1, context: input}
 		for _, replacement := range []bool{false, true} {
 			b.Run(fmt.Sprintf("tools=%d/request=%t", n, replacement), func(b *testing.B) {
 				p := PreparedContext{Messages: input.Messages}

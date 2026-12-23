@@ -28,7 +28,7 @@ func BenchmarkReadySiblings(b *testing.B) {
 				if sample.barrier && i%2 != 0 {
 					child.terminal = Termination{cause: TerminationCauseHostCancellation, reason: "stop"}
 				}
-				parent.retain(key, child)
+				parent.retain(child)
 				children[i] = child
 			}
 			b.ReportAllocs()

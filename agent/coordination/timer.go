@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
-	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -65,13 +63,8 @@ func (t *timerDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &timerExecution{definition: t, held: input}, nil
 }
 
-func (t *timerDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	state, err := restore.Decode(ctx, point.State, timerStateKind, ErrInvalidExecutionState, func(_ context.Context, state *timerState) error {
-		if state.Until.IsZero() {
-			return ErrInvalidExecutionState
-		}
-		return awaited.None(point, ErrInvalidExecutionState)
-	})
+func (t *timerDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	state, err := point.State.Decode[timerState](timerStateKind)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +72,7 @@ func (t *timerDefinition) Restore(ctx context.Context, point run.RestorePoint) (
 }
 
 type timerState struct {
-	Until time.Time `json:"until"`
+	Until time.Time `json:"until" jsonwire:"required"`
 }
 
 type timerExecution struct {

@@ -39,7 +39,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 	}
 	checked = 0
 	snapshot := must(e.Snapshot())
-	restored := must(d.Restore(t.Context(), statePoint(snapshot, turn.EffectID(0).Position(), turn.EffectID(1).Position())))
+	restored := must(d.Restore(t.Context(), statePoint(snapshot)))
 	if checked != 2 {
 		t.Fatalf("restoring an active window ran %d validations, want 2", checked)
 	}
@@ -50,8 +50,8 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 
 func admittedRound(t testing.TB, d *definition, response *chat.Response) *toolRound {
 	t.Helper()
-	calls := must(d.tools.propose(response.Message, nil))
-	if rejection := must(calls.admit(t.Context(), d.tools, 1)); rejection != "" {
+	calls := newProposal(1, response.Message)
+	if rejection := must(calls.admit(t.Context(), d.tools, nil)); rejection != "" {
 		t.Fatal(rejection)
 	}
 	return newToolRound(response, calls)

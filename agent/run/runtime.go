@@ -227,10 +227,7 @@ func (r *Runtime) attach(writer *treeWriter) error {
 // the previous writer. Of several Runtimes that take over at once one succeeds
 // and the others get [ErrEpochConflict]. It returns [ErrTreeActive] while this
 // Runtime still writes the tree and [ErrTreeNotFound] when the Store holds no
-// log for it.
-// Every retained input, output and unaddressed Signal must satisfy its
-// Program's Descriptor before the writer changes; [Runtime.VerifyRecovery]
-// checks that without taking over.
+// log for it. [Runtime.VerifyRecovery] checks a log without taking over.
 func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], root ProcessID) (*Handle[O], error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

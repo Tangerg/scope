@@ -96,14 +96,14 @@ func (p PreparedContext) validate(d *definition) error {
 
 func (p PreparedContext) admit(d *definition, offered modelRequest) (modelRequest, error) {
 	if p.Messages != nil {
-		replaced, err := offered.context.replace(d.tools, p.Messages)
+		retained, err := offered.replace(d, p.Messages)
 		if err != nil {
 			return modelRequest{}, err
 		}
-		offered.context = replaced
+		offered = retained
 	}
 	if p.Request != nil {
-		if err := chat.ValidateContextReplacement(offered.context.Messages, p.Request.Messages, d.tools.discovery != nil); err != nil {
+		if _, err := offered.replace(d, p.Request.Messages); err != nil {
 			return modelRequest{}, err
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 var (
@@ -73,18 +72,12 @@ func TestSnapshotNeedsOnlyTheStrategyKeyToNameAnOpenChild(t *testing.T) {
 	if err := jsonv2.Unmarshal(wire, &restored); err != nil || string(wire) != `"open"` {
 		t.Fatalf("snapshot repeats what the kernel owns: %s, %v", wire, err)
 	}
-	point := runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, parent)
-	if err := restored.Restore(point, workerKey); err != nil || restored != Open(worker) {
+	if err := restored.Bind(parent, workerKey); err != nil || restored != Open(worker) {
 		t.Fatalf("restored = %+v, %v", restored, err)
 	}
-	restored = Unbound()
-	outstanding := runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, parent, run.EffectPosition{Step: 1})
-	if err := restored.Restore(outstanding, workerKey); err == nil {
-		t.Fatal("a lone child was restored beside another outstanding Effect")
-	}
-	for _, answered := range []Invocation{{}, Exited(finished), Rejected(refusal)} {
-		if err := answered.Restore(point, workerKey); err == nil {
-			t.Fatal("an answered child was restored as the awaited one")
+	for _, answered := range []Invocation{Exited(finished), Rejected(refusal)} {
+		if bound := answered; bound.Bind(parent, workerKey) != nil || bound != answered {
+			t.Fatalf("binding reopened an answered child: %+v", bound)
 		}
 	}
 }

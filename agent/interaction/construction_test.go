@@ -214,15 +214,13 @@ func TestDelegateConstructionAndOutputAdmissionUseTheBoundContract(t *testing.T)
 			t.Fatal("invalid delegate admitted", value, err)
 		}
 	}
-	d := must(newDefinition(Config{Name: "test.artifact", Description: "Check delegated artifacts.", Tools: delegateSetTest(t, delegate)}))
-	for _, output := range []run.Payload{{}, must(run.EncodePayload("wrong shape"))} {
-		record := artifactRecord{ModelCallSequence: 1, ToolCallID: "answer", DelegateName: "worker", Output: output}
-		if err := record.validate(d, 1); err == nil {
-			t.Fatal("delegate output contract was bypassed")
+	for name, output := range map[string]tool.Output{
+		"text":        tool.NewTextOutput("untyped"),
+		"wrong shape": must(tool.NewJSONOutput([]byte(`"wrong shape"`))),
+	} {
+		if err := delegate.validateResultOutput(output); err == nil {
+			t.Fatalf("%s satisfied the delegate output contract", name)
 		}
-	}
-	if err := delegate.validateResultOutput(tool.NewTextOutput("untyped")); err == nil {
-		t.Fatal("unstructured delegate output admitted")
 	}
 	if _, err := delegate.childSpec(1, chat.ToolCall{ID: "bad", Name: "worker", Arguments: `{`}); err == nil {
 		t.Fatal("malformed delegate arguments admitted")
@@ -235,7 +233,13 @@ func TestMalformedDispatcherProtocolsFailAtTheCommittedBoundary(t *testing.T) {
 		t.Error("malformed request invoked a model")
 		return nil, errors.New("must not run")
 	}))}))
-	for _, payload := range []string{`{}`, `{"model_call":{}}`, `{"tool_call":{"call":{"id":"call","name":"absent","arguments":"{}"}}}`, `{"prepare_context":{"model_call_sequence":1,"request":{"messages":[{"role":"user","parts":[{"kind":"text","text":"question"}]}]}}}`} {
+	for _, payload := range []string{
+		`{}`,
+		`{"model_call":{}}`,
+		`{"tool_call":{"call":{"id":"call","name":"absent","arguments":"{}"}}}`,
+		`{"tool_call":{"model_call_sequence":1,"tool_call_index":0,"call":{"id":"call","name":"absent","arguments":"{}"}}}`,
+		`{"prepare_context":{"model_call_sequence":1,"request":{"messages":[{"role":"user","parts":[{"kind":"text","text":"question"}]}]}}}`,
+	} {
 		effect := must(run.NewDispatcherEffect(must(run.ParsePayload([]byte(payload))), unrepeatable))
 		conformancetest.CheckDispatcherRejection(t, dispatcher, effect)
 	}
@@ -257,8 +261,8 @@ func TestDispatcherRejectsToolContinuationFromAnotherProcess(t *testing.T) {
 	bound := must(newDispatcher(must(newDefinition(config)), config))
 	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	call := toolDispatch{
-		Call:   requested("bound", "call"),
-		Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: question, InputResponse: []byte(`true`)},
+		ToolCallIntent: ToolCallIntent{ModelCallSequence: 1, Call: requested("bound", "call"), ContinuationOf: testTurn(1).EffectID(0)},
+		Resume:         &toolResume{InputRequest: question, InputResponse: []byte(`true`)},
 	}
 	conformancetest.CheckDispatcherRejection(t, bound, must(call.effect(tools.manifest())))
 }

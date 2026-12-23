@@ -550,7 +550,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 	}
 	third := testTurn(3)
 	third.Inbox = must(run.NewInbox(run.Completion{Effect: second.EffectID(0), Outcome: settlement}))
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", Point: runtest.RestorePoint(input, state, testTurn(1).Process, second.EffectID(0).Position()), Turn: third}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", Point: run.RestorePoint{Process: testTurn(1).Process, Input: input, State: state}, Turn: third}}})
 }
 
 func TestCompileOwnsConfigurationIdentityAndExactModelRequest(t *testing.T) {

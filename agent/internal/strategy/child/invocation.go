@@ -3,9 +3,9 @@ package child
 import (
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
@@ -140,7 +140,7 @@ func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 
 func (i *Invocation) Bind(parent run.ProcessID, key run.ChildKey) error {
 	if !i.Valid() {
-		return errInvalidObligation
+		return fmt.Errorf("%w: a child has no invocation", run.ErrInvalidExecutionState)
 	}
 	if i.Done() {
 		return nil
@@ -151,16 +151,6 @@ func (i *Invocation) Bind(parent run.ProcessID, key run.ChildKey) error {
 	}
 	*i = Open(id)
 	return nil
-}
-
-func (i *Invocation) Restore(point run.RestorePoint, key run.ChildKey) error {
-	if i.Done() {
-		return errInvalidObligation
-	}
-	if err := awaited.None(point, errInvalidObligation); err != nil {
-		return err
-	}
-	return i.Bind(point.Process(), key)
 }
 
 func (i Invocation) Done() bool {

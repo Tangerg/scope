@@ -194,10 +194,7 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 			if err := handle.ResolveUnknownEffect(t.Context(), id, outcome); !errors.Is(err, ErrModelResponseTooLarge) || calls.Load() != before {
 				t.Fatalf("oversized %s: error=%v calls=%d, want %d", op, err, calls.Load(), before)
 			}
-			history := must(runtime.History(t.Context(), handle.ID()))
-			if err := runtime.VerifyRecovery(t.Context(), program, historyWithOutcome(t, history, id, outcome)); !errors.Is(err, ErrModelResponseTooLarge) {
-				t.Fatalf("history admitted oversized %s: %v", op, err)
-			}
+
 			correct := must((resultEnvelope{ModelResult: finalResponse("finished")}).settlement())
 			if op == operationPrepare {
 				correct = must((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: testInput().Messages}}}).settlement())
@@ -210,28 +207,6 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 			}
 
 		})
-	}
-}
-
-func TestRestoreAdmitsTheRecordedModelEnvelopeAtItsExactSize(t *testing.T) {
-	tools := toolSetTest(t, scriptTool{name: "echo"})
-	response := callResponse(requested("echo", "call"))
-	response.Message.Parts = append(response.Message.Parts, chat.NewTextPart(strings.Repeat("x", 512)))
-	size := must((resultEnvelope{ModelResult: response}).settlement()).Payload().Size()
-	call := testTurn(2).EffectID(0).Position()
-	record := recordedProgress(executionProgress{ModelCallCount: 1, ToolRound: &toolRound{
-		Response: response, Calls: []callState{{Reference: call}},
-	}})
-	for _, limit := range []int{size - 1, size} {
-		definition := must(newDefinition(Config{Name: "test.restore_budget", Description: "Restore a recorded model round.", MaxResponseBytes: limit, Tools: tools}))
-		_, err := definition.Restore(t.Context(), recordPoint(record, call))
-		if limit < size {
-			if !errors.Is(err, ErrModelResponseTooLarge) || !errors.Is(err, ErrInvalidExecutionState) {
-				t.Errorf("restored %d-byte model envelope with limit %d: %v", size, limit, err)
-			}
-		} else if err != nil {
-			t.Fatalf("exact-size restored response rejected: %v", err)
-		}
 	}
 }
 
@@ -259,7 +234,7 @@ func TestPreparationKeepsOnlyEvidenceForTheWholeAttempt(t *testing.T) {
 					return PreparedContext{}, tc.cause
 				})}
 				bound := dispatcher{definition: must(newDefinition(config)), contextPreparer: config.ContextPreparer}
-				request := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
+				request := modelRequest{sequence: 1, context: testInput()}
 				return bound.prepareContext(t.Context(), run.EffectRequest{}, request)
 			}
 			outcome := must(send(0))
@@ -308,7 +283,7 @@ func TestBudgetedPreparationScopesNonExecutionToTheDeclinedOperation(t *testing.
 			preparer := must(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
 			config := Config{Name: "test.prerequisite", Description: "Preserve completed work.", ContextPreparer: preparer}
 			bound := dispatcher{definition: must(newDefinition(config)), contextPreparer: preparer}
-			request := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
+			request := modelRequest{sequence: 1, context: testInput()}
 			outcome := must(bound.prepareContext(t.Context(), run.EffectRequest{}, request))
 			got := must(DecodePreparationReceipts(outcome))
 			if outcome.Status() != run.SettlementStatusFailed || len(got) != 1 || got[0] != receipt {

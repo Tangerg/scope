@@ -334,24 +334,6 @@ func knownRecord(record Record) bool {
 	}
 }
 
-func admitRecord(record Record) (Record, error) {
-	if checkpoint, ok := record.(Checkpoint); ok {
-		processes, err := checkpoint.admitProcesses()
-		if err != nil {
-			return nil, err
-		}
-		if processes != nil {
-			checkpoint.Processes = processes
-			return checkpoint, nil
-		}
-		return record, nil
-	}
-	if err := validateRecord(record); err != nil {
-		return nil, err
-	}
-	return record, nil
-}
-
 func detachRecord(record Record) Record {
 	if checkpoint, ok := record.(Checkpoint); ok {
 		return checkpoint.clone()
@@ -383,10 +365,13 @@ func encodeAdmittedRecord(record Record) (RecordKind, []byte, error) {
 
 func DecodeRecord(kind RecordKind, data []byte) (Record, error) {
 	record, err := decodeRecord(kind, data)
+	if err == nil {
+		err = validateRecord(record)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return admitRecord(record)
+	return record, nil
 }
 
 func decodeRecord(kind RecordKind, data []byte) (Record, error) {

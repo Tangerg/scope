@@ -152,8 +152,16 @@ func TestTheLogRebuildsEveryRequestTheModelReceived(t *testing.T) {
 				if err := second.VerifyRecovery(t.Context(), program, log); err != nil {
 					t.Fatal(err)
 				}
-				if settled := must(ProjectHistory(log, program.Ref())).SettledResults(); len(settled) != rounds-1 {
+				history := must(ProjectHistory(log, program.Ref()))
+				if settled := history.SettledResults(); len(settled) != rounds-1 {
 					t.Fatalf("projected %d tool rounds", len(settled))
+				}
+				if got, want := outline(history.Conversation(handle.ID())), []string{
+					"assistant calls call-1", "tool answers call-1", "assistant calls call-2", "tool answers call-2",
+					"assistant calls recovered", "tool answers recovered", "user: steered",
+					"assistant calls call-4", "tool answers call-4", "assistant: done",
+				}; !slices.Equal(got, want) {
+					t.Fatalf("conversation = %q, want %q", got, want)
 				}
 			})
 		}

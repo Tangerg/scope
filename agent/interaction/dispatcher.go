@@ -80,7 +80,7 @@ func (d *dispatcher) Dispatch(ctx context.Context, request run.EffectRequest, em
 		if !d.tools.Valid() {
 			return failedSettlement(ErrInvalidToolSet)
 		}
-		invocation, err := newToolInvocation(request, *envelope.ToolCall)
+		invocation, err := newToolInvocation(request, envelope.ToolCall.ToolCallIntent)
 		if err != nil {
 			return failedSettlement(err)
 		}

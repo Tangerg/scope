@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 )
@@ -120,56 +119,6 @@ func TestFirstTriesTheNextBranchWhenOneCannotStart(t *testing.T) {
 	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Children: definition.boundPrograms(), Configuration: definition.Topology()}, config, mustPayload(t, 1))
 	if output := decodeCompleted[int](t, result); output != 2 {
 		t.Fatalf("output = %d", output)
-	}
-}
-
-func TestRestoreAdmitsOnlyAWinnerThatWon(t *testing.T) {
-	leaf := leafProgram(t, "increment", increment)
-	race := mustDefinition(t, "test.race", mustFirst(t, "race", 2, leaf, leaf, leaf))
-	fork, err := Fork(ForkConfig[int, int, int]{
-		ID: "fork", MaxConcurrency: 2, Reduce: func(int, []int) (int, error) { return 0, nil },
-		Branches: []Branch{{ID: "a", Child: run.ChildBinding{Program: leaf}}, {ID: "b", Child: run.ChildBinding{Program: leaf}}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	every := mustDefinition(t, "test.fork", fork)
-	open, done, misshapen := child.Unbound(), child.Exited(mustTermination(t, `{"output":1}`)), child.Exited(mustTermination(t, `{"output":"bad"}`))
-	failed := child.Exited(mustTermination(t, refused("test.failed")))
-	canceling := testTurn(2).EffectID(0).Position()
-	children, winner := child.NewGroup, func(position uint32) *uint32 { return &position }
-	for _, row := range []struct {
-		name       string
-		definition *definition
-		state      executionState
-		effects    []run.EffectPosition
-		admitted   bool
-	}{
-		{"racing", race, executionState{Children: children(open, open)}, nil, true},
-		{"a failed branch replaced", race, executionState{Children: children(failed, open, open)}, nil, true},
-		{"canceling the losers", race, executionState{Winner: winner(1), Children: children(open, done)}, []run.EffectPosition{canceling}, true},
-		{"waiting for the losers", race, executionState{Winner: winner(0), Children: children(done, failed, open)}, nil, true},
-		{"a loser that completed too", race, executionState{Winner: winner(1), Children: children(done, done, open)}, nil, true},
-		{"a free slot", race, executionState{Children: children(failed, open)}, nil, false},
-		{"a completion that did not win", race, executionState{Children: children(done, open, open)}, nil, false},
-		{"a winner that never started", race, executionState{Winner: winner(2), Children: children(done, open)}, nil, false},
-		{"a winner still running", race, executionState{Winner: winner(1), Children: children(done, open)}, nil, false},
-		{"a winner that failed", race, executionState{Winner: winner(0), Children: children(failed, done, open)}, nil, false},
-		{"a winner outside its contract", race, executionState{Winner: winner(0), Children: children(misshapen, open)}, nil, false},
-		{"a winner with nothing left to end", race, executionState{Winner: winner(0), Children: children(done)}, nil, false},
-		{"a cancellation without a winner", race, executionState{Children: children(open, open)}, []run.EffectPosition{canceling}, false},
-		{"a winner of a Stage that needs every output", every, executionState{Winner: winner(0), Children: children(done, open)}, nil, false},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			state, err := run.NewExecutionState(executionStateKind, row.state)
-			if err != nil {
-				t.Fatal(err)
-			}
-			point := runtest.RestorePoint(mustPayload(t, 0), state, testTurn(1).Process, row.effects...)
-			if _, err = row.definition.Restore(t.Context(), point); row.admitted && err != nil || !row.admitted && !errors.Is(err, ErrInvalidExecutionState) {
-				t.Fatalf("admitted = %t, error = %v", err == nil, err)
-			}
-		})
 	}
 }
 

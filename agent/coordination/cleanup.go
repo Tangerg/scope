@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
-	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -87,46 +85,33 @@ func (c *cleanupDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &cleanupExecution{definition: c, input: input}, nil
 }
 
-func (c *cleanupDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	state, err := restore.Decode(ctx, point.State, cleanupStateKind, ErrInvalidExecutionState, func(_ context.Context, state *cleanupState) error {
-		return state.restore(point)
-	})
+func (c *cleanupDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	state, err := point.State.Decode[cleanupState](cleanupStateKind)
 	if err != nil {
+		return nil, err
+	}
+	if err := state.bind(point.Process); err != nil {
 		return nil, err
 	}
 	return &cleanupExecution{definition: c, input: point.Input, state: state}, nil
 }
 
 type cleanupState struct {
-	Body     child.Invocation  `json:"body"`
+	Body     child.Invocation  `json:"body" jsonwire:"required"`
 	Cleanup  *child.Invocation `json:"cleanup,omitzero"`
 	Canceled bool              `json:"canceled,omitzero"`
 }
 
-func (c *cleanupState) restore(point run.RestorePoint) error {
-	if !c.Canceled {
-		if err := awaited.None(point, ErrInvalidExecutionState); err != nil {
-			return err
-		}
-	}
+func (c *cleanupState) bind(process run.ProcessID) error {
 	current, name := &c.Body, bodyKey
 	if c.Cleanup != nil {
-		if !c.Body.Termination().Valid() {
-			return ErrInvalidExecutionState
-		}
 		current, name = c.Cleanup, cleanupKey
 	}
 	key, err := run.ParseChildKey(name)
 	if err != nil {
 		return err
 	}
-	if current.Done() {
-		return ErrInvalidExecutionState
-	}
-	if err := current.Bind(point.Process(), key); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
-	}
-	return nil
+	return current.Bind(process, key)
 }
 
 type cleanupExecution struct {

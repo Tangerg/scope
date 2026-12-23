@@ -34,6 +34,7 @@ func duplicateRequest() *chat.Request {
 
 func TestDuplicateOutputReductionPreservesEvidenceAndPairing(t *testing.T) {
 	request := duplicateRequest()
+	request.Messages[7].Parts[0].ToolResult.Discovery = &chat.ToolDiscoveryResult{Loaded: []string{"report"}}
 	effective := request.Clone()
 	prepared, err := reduceDuplicateOutputs(effective)
 	if err != nil {
@@ -102,9 +103,7 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 		{"native proposal", func(r *chat.Request) {
 			r.Messages[4].Metadata = modeltest.Metadata(t, map[string]bool{"native": true})
 		}},
-		{"search evidence", func(r *chat.Request) {
-			r.Messages[5].Parts[0].ToolResult.Discovery = &chat.ToolDiscoveryResult{Loaded: []string{"report"}}
-		}},
+
 		{"small output", func(r *chat.Request) {
 			for _, index := range []int{3, 5} {
 				r.Messages[index].Parts[0].ToolResult.Output = toolcontract.NewTextOutput("short")

@@ -2,12 +2,9 @@ package interaction
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
-	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -36,6 +33,36 @@ type executionRecord struct {
 	executionProgress
 }
 
+func (e executionRecord) restore(ctx context.Context, d *definition, input Input) (executionState, error) {
+	messages, err := e.Conversation.apply(input.Messages)
+	if err != nil {
+		return executionState{}, err
+	}
+	state := executionState{
+		executionProgress: e.executionProgress,
+		initial:           input.Messages,
+		WorkingContext:    Input{Messages: messages, Options: input.Options},
+	}
+	declared := state.WorkingContext
+	switch state.phase() {
+	case phaseAwaitingContext:
+		next, err := state.nextModelRequest()
+		if err != nil {
+			return executionState{}, err
+		}
+		if state.Preparation.offer, err = next.applyPolicy(d); err != nil {
+			return executionState{}, err
+		}
+		declared = state.Preparation.offer.context
+	case phaseAwaitingCalls:
+		if err := state.ToolRound.restore(ctx, d.tools, state.ModelCallCount, messages); err != nil {
+			return executionState{}, err
+		}
+	}
+	state.recorded = declaredContext(d, declared)
+	return state, nil
+}
+
 type executionProgress struct {
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
@@ -46,12 +73,9 @@ type executionProgress struct {
 type executionState struct {
 	executionProgress
 	initial        []chat.Message
-	WorkingContext workingContext
-
-	pending run.EffectID
-	sent    modelOperand
-
-	recorded recordedContext
+	WorkingContext Input
+	sent           modelOperand
+	recorded       recordedContext
 }
 
 func (e executionState) phase() phase {
@@ -74,21 +98,6 @@ type artifactRecord struct {
 	Output            run.Payload `json:"output"`
 }
 
-func (a artifactRecord) validate(definition *definition, settledModelCalls uint64) error {
-	delegate, found := definition.tools.delegate(a.DelegateName)
-	if a.ModelCallSequence == 0 || a.ModelCallSequence > settledModelCalls || a.ToolCallID == "" || !found {
-		return errors.New("invalid identity")
-	}
-	if _, err := delegate.child.Program.Descriptor().AdmitOutput(a.Output); err != nil {
-		return fmt.Errorf("violates Delegate output contract: %w", err)
-	}
-	return nil
-}
-
-func (a artifactRecord) follows(previous artifactRecord) bool {
-	return a.ModelCallSequence >= previous.ModelCallSequence
-}
-
 func (e *executionState) nextModelRequest() (modelRequest, error) {
 	if e.ModelCallCount == math.MaxUint64 {
 		return modelRequest{}, run.ErrCounterExhausted
@@ -96,58 +105,14 @@ func (e *executionState) nextModelRequest() (modelRequest, error) {
 	return modelRequest{sequence: e.ModelCallCount + 1, context: e.WorkingContext}, nil
 }
 
-func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
-	if !definition.maxModelCalls.Allows(e.ModelCallCount) {
-		return fmt.Errorf("%w: model call count exceeds configured limit", ErrInvalidExecutionState)
-	}
-	if err := e.WorkingContext.admit(definition); err != nil {
-		return fmt.Errorf("%w: WorkingContext: %w", ErrInvalidExecutionState, err)
-	}
-	if err := e.validateArtifacts(ctx, definition); err != nil {
-		return err
-	}
-	e.recorded = recordedContext{messages: e.WorkingContext.Messages, visible: e.WorkingContext.visible, offered: true}
-	switch e.phase() {
-	case phaseAwaitingContext:
-		if !definition.preparesContext || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
-			return ErrInvalidExecutionState
-		}
-		if slices.ContainsFunc(e.Preparation.Steers, func(id run.SignalID) bool { return !id.Valid() }) {
-			return fmt.Errorf("%w: a pending steer has no ID", ErrInvalidExecutionState)
-		}
-		call, err := e.nextModelRequest()
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
-		}
-		e.Preparation.offer, err = call.applyPolicy(definition)
-		if err != nil {
-			return fmt.Errorf("%w: pending context: %w", ErrInvalidExecutionState, err)
-		}
-		offered := e.Preparation.offer.context
-		e.recorded = recordedContext{messages: offered.Messages, visible: offered.visible, offered: true}
-		fallthrough
-	case phaseAwaitingModel:
-		id, err := awaited.Single(point, ErrInvalidExecutionState)
-		e.pending = id
-		return err
-	case phaseAwaitingCalls:
-		if e.ModelCallCount == 0 {
-			return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
-		}
-		return e.ToolRound.restore(ctx, definition, e.ModelCallCount, e.WorkingContext.visible, point)
-	default:
-		return fmt.Errorf("%w: no operation is in flight", ErrInvalidExecutionState)
-	}
-}
-
-func (e *executionState) appendRecorded(messages ...chat.Message) {
-	e.WorkingContext.append(messages...)
+func (e *executionState) append(messages ...chat.Message) {
+	e.WorkingContext.Messages = append(e.WorkingContext.Messages, messages...)
 	e.recorded.messages = append(e.recorded.messages, messages...)
 }
 
-func (e *executionState) appendDeclared(messages ...chat.Message) {
-	e.WorkingContext.Messages = slices.Clip(e.WorkingContext.Messages)
-	e.WorkingContext.append(messages...)
+func (e *executionState) correct(correction string, message chat.Message) {
+	e.append(message)
+	e.recorded.correction = correction
 }
 
 func (e *executionState) steer(inbox run.Inbox) ([]run.SignalID, error) {
@@ -157,49 +122,10 @@ func (e *executionState) steer(inbox run.Inbox) ([]run.SignalID, error) {
 		if err != nil {
 			return nil, err
 		}
-		e.appendRecorded(messages...)
+		e.append(messages...)
 		ids = append(ids, signal.ID())
 	}
 	return ids, nil
-}
-
-func (e executionState) settledModelCalls() uint64 {
-	if e.ModelCallCount == 0 || e.Preparation != nil {
-		return e.ModelCallCount
-	}
-	return e.ModelCallCount - 1
-}
-
-func (e executionState) validateArtifacts(ctx context.Context, definition *definition) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if definition.completionValidator == nil && len(e.ArtifactRecords) > 0 {
-		return fmt.Errorf("%w: artifacts require a completion validator", ErrInvalidExecutionState)
-	}
-	type artifactIdentity struct {
-		modelCallSequence uint64
-		toolCallID        string
-	}
-	seen := make(map[artifactIdentity]struct{}, len(e.ArtifactRecords))
-	settled := e.settledModelCalls()
-	for index, artifact := range e.ArtifactRecords {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := artifact.validate(definition, settled); err != nil {
-			return fmt.Errorf("%w: artifact %d %w", ErrInvalidExecutionState, index, err)
-		}
-		if index > 0 && !artifact.follows(e.ArtifactRecords[index-1]) {
-			return fmt.Errorf("%w: artifacts are not in model-call order", ErrInvalidExecutionState)
-		}
-		identity := artifactIdentity{modelCallSequence: artifact.ModelCallSequence, toolCallID: artifact.ToolCallID}
-		if _, duplicate := seen[identity]; duplicate {
-			return fmt.Errorf("%w: duplicate artifact ToolCall identity", ErrInvalidExecutionState)
-		}
-		seen[identity] = struct{}{}
-	}
-	return ctx.Err()
 }
 
 func (e *executionState) recordArtifacts(definition *definition, round *toolRound) error {
@@ -213,10 +139,10 @@ func (e *executionState) recordArtifacts(definition *definition, round *toolRoun
 		}
 		output, err := run.ParsePayload(result.Output.Details)
 		if err != nil {
-			return fmt.Errorf("%w: Delegate result output: %w", ErrInvalidExecutionState, err)
+			return fmt.Errorf("%w: Delegate result output: %w", ErrInvalidProtocol, err)
 		}
 		e.ArtifactRecords = append(e.ArtifactRecords, artifactRecord{
-			ModelCallSequence: e.ModelCallCount, ToolCallID: call.ID, DelegateName: call.Name, Output: output,
+			ModelCallSequence: call.ModelCallSequence, ToolCallID: call.Call.ID, DelegateName: call.Call.Name, Output: output,
 		})
 	}
 	return nil

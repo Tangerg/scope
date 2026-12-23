@@ -25,14 +25,16 @@ func TestPublicIntentDecodersPreserveTheirVariant(t *testing.T) {
 	}
 	call := requested("echo", "one")
 	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":true}`)))
-	reference := testTurn(1).EffectID(1)
-	for _, resume := range []*toolResume{nil, {InputRequest: question, Reference: reference, InputResponse: []byte(`true`)}} {
-		effect := must(toolDispatch{Call: call, Resume: resume}.effect(toolManifest{}))
-		value, decodeErr := DecodeDispatchIntent(effect)
-		observed, present := value.(ToolCallIntent)
-		origin := observed.ContinuationOf
-		if decodeErr != nil || !present || observed.Call != call || (resume != nil) != origin.Valid() || resume != nil && origin != reference {
-			t.Fatal("tool intent lost its exact call or continuation", observed, decodeErr)
+	for _, dispatch := range []toolDispatch{
+		{ToolCallIntent: ToolCallIntent{ModelCallSequence: 41, ToolCallIndex: 2, Call: call}},
+		{
+			ToolCallIntent: ToolCallIntent{ModelCallSequence: 41, ToolCallIndex: 2, Call: call, ContinuationOf: testTurn(1).EffectID(1)},
+			Resume:         &toolResume{InputRequest: question, InputResponse: []byte(`true`)},
+		},
+	} {
+		observed, decodeErr := DecodeDispatchIntent(must(dispatch.effect(toolManifest{})))
+		if decodeErr != nil || observed != DispatchIntent(dispatch.ToolCallIntent) {
+			t.Fatalf("tool intent = %+v %v, want %+v", observed, decodeErr, dispatch.ToolCallIntent)
 		}
 	}
 	child := must(testTurn(1).Process.Child(must(run.ParseChildKey("child"))))

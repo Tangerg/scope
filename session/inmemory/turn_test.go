@@ -173,9 +173,9 @@ func TestTurnAndDirectAppendHaveIndependentIdentities(t *testing.T) {
 	if _, err = store.BeginTurn(ctx, key, intent); err != nil {
 		t.Fatal(err)
 	}
-	completion := session.TurnCompletion{RunRef: intent.RunRef(), Messages: []chat.Message{intent.Config().User}}
-	if err = store.CompleteTurn(ctx, key, completion); err == nil {
-		t.Fatal("completion replaced admitted input")
+	completion := session.TurnCompletion{RunRef: intent.RunRef(), Messages: []chat.Message{chat.NewSystemMessage("a new policy")}}
+	if err = store.CompleteTurn(ctx, key, completion); !errors.Is(err, session.ErrSystemMessage) {
+		t.Fatalf("a completed turn changed the system prompt: %v", err)
 	}
 	completion.Messages = nil
 	if err = store.CompleteTurn(ctx, key, completion); err != nil {

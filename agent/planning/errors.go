@@ -18,15 +18,8 @@ var (
 	ErrInvalidConfig     = errors.New("planning: invalid configuration")
 )
 
-var (
-	ErrInvalidExecutionState = run.NewClassifiedError(
-		run.FailureKindContract,
-		"planning.state.invalid",
-		"planning: invalid execution state",
-	)
-	ErrInvalidProtocol = run.NewClassifiedError(
-		run.FailureKindContract,
-		"planning.protocol.invalid",
-		"planning: invalid protocol",
-	)
+var ErrInvalidProtocol = run.NewClassifiedError(
+	run.FailureKindContract,
+	"planning.protocol.invalid",
+	"planning: invalid protocol",
 )

@@ -346,7 +346,7 @@ func TestDefinitionReplaysItsOnlyCall(t *testing.T) {
 	execution := must(definition.Start(input))
 	must(execution.Step(t.Context(), first))
 	state := must(execution.Snapshot())
-	waiting := runtest.RestorePoint(input, state, process, first.EffectID(0).Position())
+	waiting := run.RestorePoint{Process: process, Input: input, State: state}
 	conformancetest.CheckRestoreCancellation(t, definition, waiting)
 	external := must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("external")), Payload: input}))
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{
@@ -358,16 +358,9 @@ func TestDefinitionReplaysItsOnlyCall(t *testing.T) {
 			{Name: "another effect", Point: waiting, Turn: second(completion(first.EffectID(1))), FailureKind: run.FailureKindContract, FailureCode: "operation.protocol.invalid"},
 		},
 	})
-	for _, effects := range [][]run.EffectPosition{nil, {second().EffectID(0).Position()}, {first.EffectID(1).Position()}, {first.EffectID(0).Position(), first.EffectID(1).Position()}} {
-		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, state, process, effects...)); !errors.Is(err, operation.ErrInvalidExecutionState) {
-			t.Errorf("restored effects %v: %v", effects, err)
-		}
-	}
-	for _, raw := range []string{`null`, `{"call":"operation-test/1/0"}`} {
-		point := waiting
-		point.State = must(run.NewExecutionState(state.Kind(), must(run.ParsePayload([]byte(raw)))))
-		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, operation.ErrInvalidExecutionState) {
-			t.Errorf("restored state %s: %v", raw, err)
-		}
+	unknown := waiting
+	unknown.State = must(run.NewExecutionState(state.Kind(), must(run.ParsePayload([]byte(`{"call":"operation-test/1/0"}`)))))
+	if _, err := definition.Restore(t.Context(), unknown); !errors.Is(err, run.ErrInvalidExecutionState) {
+		t.Errorf("restored a state of another shape: %v", err)
 	}
 }

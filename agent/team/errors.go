@@ -14,11 +14,6 @@ var (
 		"team.decision.invalid",
 		"team: invalid decision",
 	)
-	ErrInvalidExecutionState = run.NewClassifiedError(
-		run.FailureKindContract,
-		"team.state.invalid",
-		"team: invalid execution state",
-	)
 	ErrInvalidProtocol = run.NewClassifiedError(
 		run.FailureKindContract,
 		"team.protocol.invalid",

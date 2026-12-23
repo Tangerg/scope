@@ -7,7 +7,6 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
@@ -121,13 +120,15 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	if err != nil {
 		return nil, err
 	}
-	current := workingContext{Input: decoded}
-	if err := current.admit(d); err != nil {
+	if err := d.output.admit(decoded); err != nil {
+		return nil, err
+	}
+	if err := decoded.Validate(); err != nil {
 		return nil, err
 	}
 	return &execution{
 		definition: d,
-		state:      executionState{initial: decoded.Messages, WorkingContext: current, recorded: recordedContext{messages: decoded.Messages}},
+		state:      executionState{initial: decoded.Messages, WorkingContext: decoded, recorded: recordedContext{messages: decoded.Messages}},
 	}, nil
 }
 
@@ -136,16 +137,12 @@ func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.E
 	if err != nil {
 		return nil, err
 	}
-	state := executionState{initial: input.Messages}
-	if _, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, record *executionRecord) error {
-		messages, err := record.Conversation.apply(input.Messages)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
-		}
-		state.executionProgress = record.executionProgress
-		state.WorkingContext = workingContext{Input: Input{Messages: messages, Options: input.Options}}
-		return state.restore(ctx, d, point)
-	}); err != nil {
+	record, err := point.State.Decode[executionRecord](executionStateKind)
+	if err != nil {
+		return nil, err
+	}
+	state, err := record.restore(ctx, d, input)
+	if err != nil {
 		return nil, err
 	}
 	return &execution{definition: d, state: state}, nil
@@ -165,10 +162,10 @@ func (d *definition) prepares(sequence uint64, request *chat.Request) bool {
 	return d.preparesContext && (d.preparationTrigger == nil || d.preparationTrigger(sequence, request.Clone()))
 }
 
-func (d *definition) offering(current workingContext) offering {
+func (d *definition) offering(current Input) offering {
 	return offering{
-		Options:   d.output.project(current.Input).Options,
-		Tools:     d.tools.offered(current.visible),
+		Options:   d.output.project(current).Options,
+		Tools:     d.tools.offered(current.Messages),
 		Discovery: d.tools.discovery,
 	}
 }
@@ -262,7 +259,15 @@ func (d *definition) ValidateResolution(effect run.Effect, operand any, unknown,
 		}
 		return err
 	case result.ToolResult != nil && result.ToolResult.Completion != nil:
-		return d.validateCallResult(intent.ToolCall.Call.Name, *result.ToolResult.Completion, result.ToolResult.AdvertisementFailure)
+		name, given := intent.ToolCall.Call.Name, *result.ToolResult
+		derived, err := d.completeCall(name, *given.Completion)
+		if err != nil {
+			return err
+		}
+		if derived.AdvertisementFailure != given.AdvertisementFailure || !derived.Completion.Discovery.SameDisclosure(given.Completion.Discovery) {
+			return fmt.Errorf("%w: tool %q output disagrees with its disclosure", ErrInvalidProtocol, name)
+		}
+		return nil
 	default:
 		return nil
 	}
@@ -272,14 +277,14 @@ func (d *definition) settlePreparedContext(offered []chat.Message, prepared Prep
 	return d.settle(resultEnvelope{Prepared: new(d.recordPrepared(offered, prepared)), Receipts: receipts})
 }
 
-func (d *definition) validateCallResult(name string, result toolCallResult, advertisementFailure string) error {
+func (d *definition) completeCall(name string, result toolCallResult) (toolDispatchResult, error) {
 	if err := d.validateResultOutput(name, result); err != nil {
-		return err
+		return toolDispatchResult{}, err
 	}
-	if result.Disposition == ResultSucceeded {
-		return d.tools.validateProjection(name, result.Output, result.Discovery, advertisementFailure)
-	}
-	return nil
+	result.Discovery = nil
+	outcome := toolDispatchResult{Completion: &result}
+	d.tools.projectResult(name, &outcome)
+	return outcome, nil
 }
 
 func (d *definition) validateResultOutput(name string, result toolCallResult) error {

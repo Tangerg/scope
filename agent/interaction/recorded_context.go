@@ -58,7 +58,12 @@ func (o offering) request(messages []chat.Message) *chat.Request {
 
 type contextChange struct {
 	messageChange
-	Offering *offering `json:"offering,omitzero"`
+	Correction string    `json:"correction,omitzero"`
+	Offering   *offering `json:"offering,omitzero"`
+}
+
+func correctionMessage(correction string) chat.Message {
+	return chat.NewUserMessage(chat.NewTextPart(correction))
 }
 
 type preparedRecord struct {
@@ -92,16 +97,22 @@ func (p preparedRecord) resolve(offered []chat.Message) (PreparedContext, error)
 }
 
 type recordedContext struct {
-	messages []chat.Message
-	visible  toolNames
-	offered  bool
+	messages   []chat.Message
+	correction string
+	disclosed  toolNames
+	offered    bool
 }
 
-func (r *recordedContext) declare(d *definition, next workingContext) contextChange {
-	change := contextChange{messageChange: changeMessages(r.messages, next.Messages)}
-	if !r.offered || d.tools.discovery == nil && !maps.Equal(r.visible, next.visible) {
+func declaredContext(d *definition, declared Input) recordedContext {
+	return recordedContext{messages: declared.Messages, disclosed: d.tools.disclosed(declared.Messages), offered: true}
+}
+
+func (r *recordedContext) declare(d *definition, next Input) contextChange {
+	change := contextChange{messageChange: changeMessages(r.messages, next.Messages), Correction: r.correction}
+	declared := declaredContext(d, next)
+	if !r.offered || d.tools.discovery == nil && !maps.Equal(r.disclosed, declared.disclosed) {
 		change.Offering = new(d.offering(next))
 	}
-	*r = recordedContext{messages: next.Messages, visible: next.visible, offered: true}
+	*r = declared
 	return change
 }

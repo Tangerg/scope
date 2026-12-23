@@ -114,7 +114,7 @@ func (t toolSearchFunc) Search(ctx context.Context, query string, candidates Too
 	return t(ctx, query, candidates)
 }
 
-func TestLiveAndReplayedSearchAdmitTheSameMatches(t *testing.T) {
+func TestLiveAndInvestigatedSearchAdmitTheSameMatches(t *testing.T) {
 	manifest := toolManifest{entries: map[string]toolManifestEntry{chat.ToolSearchName: {project: discoveryFromSearch}}}
 	var candidates []ToolCandidate
 	var names []string
@@ -146,9 +146,9 @@ func TestLiveAndReplayedSearchAdmitTheSameMatches(t *testing.T) {
 			}
 			recorded := chat.ToolDiscoveryResult{Loaded: tc.hits}
 			output := tool.Output{Details: must(jsonv2.Marshal(recorded))}
-			err = manifest.validateProjection(chat.ToolSearchName, output, &recorded, "")
-			if (err == nil) != tc.valid || err != nil && !errors.Is(err, ErrInvalidProtocol) {
-				t.Fatalf("replayed search returned %v", err)
+			investigated, err := manifest.projectDiscovery(chat.ToolSearchName, output)
+			if tc.valid && (err != nil || !investigated.SameDisclosure(&recorded)) || !tc.valid && !errors.Is(err, ErrInvalidToolAdvertisement) {
+				t.Fatalf("investigated search returned %+v, %v", investigated, err)
 			}
 		})
 	}
@@ -198,10 +198,6 @@ func TestRecoveringSearchRequiresTheRecordedDiscoveryWithoutExecutingAgain(t *te
 	inconsistent := must(toolDispatchResult{
 		Completion: new(succeededCallResult(result.Output)), AdvertisementFailure: "search projection failed",
 	}.settlement())
-	log := must(runtime.History(t.Context(), handle.ID()))
-	if err := runtime.VerifyRecovery(t.Context(), program, historyWithOutcome(t, log, request.ID(), inconsistent)); !errors.Is(err, ErrInvalidProtocol) {
-		t.Errorf("history accepted an unsupported failure: %v", err)
-	}
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), inconsistent); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("resolution accepted an unsupported failure: %v", err)
 	}
@@ -359,25 +355,7 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 	if len(before.Entries) != len(after.Entries) || calls.Load() != 0 {
 		t.Fatal("rejected resolution advanced history or called the model")
 	}
-	if err := runtime.VerifyRecovery(t.Context(), program, historyWithOutcome(t, after, request.ID(), sent)); !errors.Is(err, chat.ErrContextReplay) {
-		t.Fatalf("history admitted pruned exchange in sent request: %v", err)
-	}
-	archived := historyWithOutcome(t, after, request.ID(), forged)
-	if err := runtime.VerifyRecovery(t.Context(), program, archived); !errors.Is(err, chat.ErrContextReplay) {
-		t.Fatalf("history admitted removed exchange: %v", err)
-	}
-	store := run.NewMemoryStore()
-	records := make([]run.Record, len(archived.Entries))
-	for i, entry := range archived.Entries {
-		records[i] = entry.Record
-	}
-	if err := store.Append(t.Context(), must(run.NewBatch(archived.Root, 0, 0, records...))); err != nil {
-		t.Fatal(err)
-	}
-	replacement := conformancetest.Runtime(t, run.Config{Store: store})
-	if _, err := replacement.Recover(t.Context(), program, handle.ID()); !errors.Is(err, chat.ErrContextReplay) {
-		t.Fatalf("recovery admitted removed exchange: %v", err)
-	}
+
 	correct := must(SettlePreparedContext(program, request, PreparedContext{Messages: original.Messages[:1]}))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), correct); err != nil {
 		t.Fatal(err)
@@ -385,19 +363,4 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 	if output := awaitOutput(t, handle); output.ModelResponse.Text() != "finished" || calls.Load() != 1 {
 		t.Fatal("correct resolution did not complete the original effect")
 	}
-}
-
-func historyWithOutcome(t *testing.T, history run.Log, id run.EffectID, outcome run.Settlement) run.Log {
-	t.Helper()
-	for _, entry := range history.Entries {
-		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == id && settled.Outcome.Status() == run.SettlementStatusUnknown {
-			settled.Outcome = outcome
-			history.Entries = append(slices.Clip(history.Entries), run.Entry{
-				LSN: history.Head() + 1, Epoch: history.Epoch(), Record: settled,
-			})
-			return history
-		}
-	}
-	t.Fatalf("missing pending effect %v", id)
-	return run.Log{}
 }

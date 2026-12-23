@@ -36,7 +36,7 @@ func (e ExecutionState) Kind() string { return e.kind }
 func (e ExecutionState) Payload() Payload { return e.payload }
 
 // Decode checks the Strategy kind before decoding its payload into T. Unknown
-// object members are rejected; the Strategy still validates its domain state.
+// object members are rejected.
 func (e ExecutionState) Decode[T any](kind string) (T, error) {
 	if !e.Valid() || e.kind != kind {
 		var value T

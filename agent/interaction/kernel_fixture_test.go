@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
@@ -23,12 +22,12 @@ func recordedProgress(progress executionProgress) executionRecord {
 	return executionRecord{Conversation: messageChange{Keep: uint64(len(testInput().Messages))}, executionProgress: progress}
 }
 
-func recordPoint(record executionRecord, effects ...run.EffectPosition) run.RestorePoint {
-	return statePoint(must(run.NewExecutionState(executionStateKind, record)), effects...)
+func recordPoint(record executionRecord) run.RestorePoint {
+	return statePoint(must(run.NewExecutionState(executionStateKind, record)))
 }
 
-func statePoint(state run.ExecutionState, effects ...run.EffectPosition) run.RestorePoint {
-	return runtest.RestorePoint(testPayload(), state, testTurn(1).Process, effects...)
+func statePoint(state run.ExecutionState) run.RestorePoint {
+	return run.RestorePoint{Process: testTurn(1).Process, Input: testPayload(), State: state}
 }
 
 func sentRequest(t testing.TB, current run.Execution, effect run.EffectID) *chat.Request {

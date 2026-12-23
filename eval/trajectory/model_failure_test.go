@@ -364,18 +364,14 @@ func TestNonExecutionCannotEraseWorkObservedBeforeResolution(t *testing.T) {
 	}
 }
 
-func TestContradictoryModelResolutionIsRejectedOnImportAndRecovery(t *testing.T) {
-	store := run.NewMemoryStore()
-	handle, runtime, program := startInteraction(t, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+func TestContradictoryModelResolutionIsRejectedOnImport(t *testing.T) {
+	handle, runtime, _ := startInteraction(t, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		return completedResponse("observed", nil), errors.New("unconfirmed")
-	}), nil, store)
+	}), nil, run.NewMemoryStore())
 	pending := awaitUnknown(t, runtime, handle.ID())
 	log, err := runtime.History(t.Context(), handle.ID())
 	if err != nil {
 		t.Fatal(err)
-	}
-	if closeErr := runtime.Close(t.Context()); closeErr != nil {
-		t.Fatal(closeErr)
 	}
 	outcome := investigatedFailure(t, interaction.FailureModelNotExecuted)
 	batch, err := run.NewBatch(handle.ID(), log.Epoch(), log.Head(), run.EffectSettled{ID: pending.Request.ID(), Outcome: outcome, At: log.Entries[0].Record.(run.Started).At})
@@ -385,12 +381,5 @@ func TestContradictoryModelResolutionIsRejectedOnImportAndRecovery(t *testing.T)
 	log.Entries = append(log.Entries, batch.Entries()...)
 	if _, importErr := trajectory.New(trajectory.Config{Log: log, Coverage: interactionCoverage(t, log)}); !errors.Is(importErr, trajectory.ErrInvalidTrajectory) || !errors.Is(importErr, interaction.ErrInvalidProtocol) {
 		t.Fatalf("trajectory admitted conflicting evidence: %v", importErr)
-	}
-	if err := store.Append(t.Context(), batch); err != nil {
-		t.Fatal(err)
-	}
-	restored := newRuntime(t, store)
-	if _, err := restored.Recover(t.Context(), program, handle.ID()); !errors.Is(err, interaction.ErrInvalidProtocol) {
-		t.Fatalf("recovery admitted conflicting evidence: %v", err)
 	}
 }

@@ -11,11 +11,11 @@ import (
 var ErrContextReplay = errors.New("chat: invalid context replay")
 
 // ValidateContextReplacement protects replay records from text reduction.
-// A replacement may drop ordinary call/result pairs and shorten ordinary
-// output. Retained pairs must keep their issuing proposal, order, and the
-// evidence for any disclosure. Messages with opaque provider state must stay
-// intact with their tool results. The enclosing request's encoder enforces
-// its own size and nesting limits.
+// A replacement may drop ordinary call/result pairs and shorten their output.
+// Retained pairs must keep their issuing proposal, order, and outcome, which
+// includes the tools a search disclosed. Messages with opaque provider state
+// must stay intact with their tool results. The enclosing request's encoder
+// enforces its own size and nesting limits.
 func ValidateContextReplacement(original, replacement []Message, nativeDiscovery bool) error {
 	source := replayCursor{messages: original, nativeDiscovery: nativeDiscovery}
 	target := replayCursor{messages: replacement, nativeDiscovery: nativeDiscovery}
@@ -51,20 +51,18 @@ func (r replayExchange) match(next replayExchange) (bool, error) {
 	var consumed int
 	matchedNative := false
 	for _, record := range r {
-		if consumed < len(next) && record.sameOutcome(next[consumed]) {
-			equal, err := record.sameEvidence(next[consumed])
+		if consumed < len(next) {
+			same, err := record.matches(next[consumed])
 			if err != nil {
 				return false, err
 			}
-			if equal {
-				matchedNative = matchedNative || record.portable == nil
+			if same {
+				matchedNative = matchedNative || record.native != nil
 				consumed++
 				continue
 			}
-		} else if err := record.validateEvidence(); err != nil {
-			return false, err
 		}
-		if record.portable == nil {
+		if record.native != nil {
 			return false, errChangedReplay
 		}
 	}
@@ -80,59 +78,39 @@ func (r *replayExchange) addPortable(p *Part) error {
 	if err := p.validatePayload(); err != nil {
 		return err
 	}
-	record := replayRecord{portable: p}
 	if p.ToolResult != nil {
 		if err := p.ToolResult.validateOutcome(); err != nil {
 			return err
 		}
-		if p.ToolResult.Discovery != nil {
-			record.evidence = &p.ToolResult.Output
-		}
 	}
-	*r = append(*r, record)
+	*r = append(*r, replayRecord{portable: p})
 	return nil
 }
 
-type replayEvidence interface {
+type nativeRecord interface {
 	jsonv2.MarshalerTo
 	Validate() error
 }
 
 type replayRecord struct {
 	portable *Part
-	evidence replayEvidence
+	native   nativeRecord
 }
 
-func (r replayRecord) sameOutcome(other replayRecord) bool {
-	p, q := r.portable, other.portable
-	if p == nil || q == nil {
-		return p == q
-	}
-	if p.Kind != q.Kind || !p.Metadata.Equal(q.Metadata) {
-		return false
-	}
-	if p.Kind == PartToolCall {
-		return *p.ToolCall == *q.ToolCall
-	}
-	return p.ToolResult.sameOutcome(q.ToolResult)
-}
-
-func (r replayRecord) validateEvidence() error {
-	if r.evidence == nil {
-		return nil
-	}
-	return r.evidence.Validate()
-}
-
-func (r replayRecord) sameEvidence(other replayRecord) (bool, error) {
-	if reflect.DeepEqual(r.evidence, other.evidence) {
+func (r replayRecord) matches(other replayRecord) (bool, error) {
+	switch {
+	case (r.native == nil) != (other.native == nil):
+		return false, nil
+	case r.native == nil:
+		return r.portable.sameToolPart(other.portable), nil
+	case reflect.DeepEqual(r.native, other.native):
 		return true, nil
 	}
-	left, err := jsonv2.Marshal(r.evidence)
+	left, err := jsonv2.Marshal(r.native)
 	if err != nil {
 		return false, err
 	}
-	right, err := jsonv2.Marshal(other.evidence)
+	right, err := jsonv2.Marshal(other.native)
 	if err != nil {
 		return false, err
 	}
@@ -151,7 +129,10 @@ func (r *replayCursor) next() (replayExchange, error) {
 		return nil, err
 	}
 	for _, record := range records {
-		if err := record.validateEvidence(); err != nil {
+		if record.native == nil {
+			continue
+		}
+		if err := record.native.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrContextReplay, err)
 		}
 	}
@@ -177,7 +158,7 @@ func (r *replayCursor) scan() (replayExchange, error) {
 			nativeProposal = native
 		}
 		if native {
-			r.records = append(r.records, replayRecord{evidence: message})
+			r.records = append(r.records, replayRecord{native: message})
 		}
 		for i := range message.Parts {
 			part := &message.Parts[i]
@@ -190,8 +171,8 @@ func (r *replayCursor) scan() (replayExchange, error) {
 			if native {
 				continue
 			}
-			if result := part.ToolResult; result != nil && (nativeProposal || r.nativeDiscovery && result.Discovery != nil) {
-				r.records = append(r.records, replayRecord{evidence: part})
+			if part.ToolResult != nil && nativeProposal {
+				r.records = append(r.records, replayRecord{native: part})
 			} else if err := r.records.addPortable(part); err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrContextReplay, err)
 			}

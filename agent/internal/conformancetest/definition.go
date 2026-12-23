@@ -82,11 +82,7 @@ func (r *recordingDefinition) Restore(ctx context.Context, point run.RestorePoin
 	if err != nil {
 		return nil, err
 	}
-	recorded := &recordingExecution{input: point.Input, execution: execution, recorder: r}
-	for id := range point.Effects {
-		recorded.effects = append(recorded.effects, id.Position())
-	}
-	return recorded, nil
+	return &recordingExecution{input: point.Input, execution: execution, recorder: r}, nil
 }
 
 func (r *recordingDefinition) record(point run.RestorePoint, turn run.Turn) {
@@ -107,7 +103,6 @@ func (r *recordingDefinition) recorded() (run.Turn, []runtest.ExecutionConforman
 
 type recordingExecution struct {
 	input     run.Payload
-	effects   []run.EffectPosition
 	execution run.Execution
 	recorder  *recordingDefinition
 }
@@ -134,8 +129,6 @@ func (r *recordingExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 	if err != nil {
 		return run.Transition{}, err
 	}
-	point := runtest.RestorePoint(r.input, state, turn.Process, r.effects...)
-	r.recorder.record(point, turn)
-	r.effects = runtest.OutstandingEffects(point, turn, transition)
+	r.recorder.record(run.RestorePoint{Process: turn.Process, Input: r.input, State: state}, turn)
 	return transition, nil
 }

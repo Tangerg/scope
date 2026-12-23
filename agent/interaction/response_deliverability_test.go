@@ -16,7 +16,7 @@ func TestCompleteFailsDefinitelyWhenFinalOutputExceedsDeliverableSize(t *testing
 		t.Fatal(err)
 	}
 	execution := &execution{definition: definition, state: executionState{
-		WorkingContext:    workingContext{Input: testInput()},
+		WorkingContext:    testInput(),
 		executionProgress: executionProgress{ModelCallCount: 1},
 	}}
 

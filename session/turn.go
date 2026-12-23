@@ -208,8 +208,9 @@ func (t Turn) Clone() Turn {
 	return t
 }
 
-// TurnCompletion projects a terminal run after the admitted user input. Only
-// assistant and tool messages may appear, with every proposed call answered.
+// TurnCompletion holds everything a terminal run added after the admitted user
+// message, whatever its outcome. That may include messages the user sent while
+// the run was open. Every proposed call is answered.
 type TurnCompletion struct {
 	RunRef   string
 	Messages []chat.Message
@@ -224,9 +225,6 @@ func (t TurnCompletion) TranscriptFor(intent TurnIntent) (Transcript, error) {
 	if t.RunRef != intent.RunRef() {
 		return Transcript{}, ErrTurnConflict
 	}
-	if err := t.validateRoles(); err != nil {
-		return Transcript{}, err
-	}
 	messages := make([]chat.Message, 1, 1+len(t.Messages))
 	messages[0] = intent.config.User
 	return freezeTranscript(append(messages, t.Messages...))
@@ -236,20 +234,7 @@ func (t TurnCompletion) Validate() error {
 	if err := validateIdentifier(t.RunRef); err != nil {
 		return err
 	}
-	if err := t.validateRoles(); err != nil {
-		return err
-	}
-	return chat.ValidateTranscript(t.Messages)
-}
-
-func (t TurnCompletion) validateRoles() error {
-	for i := range t.Messages {
-		message := &t.Messages[i]
-		if message.Role != chat.RoleAssistant && message.Role != chat.RoleTool {
-			return fmt.Errorf("session: turn completion only accepts assistant and tool messages")
-		}
-	}
-	return nil
+	return historyMessages(t.Messages).validate()
 }
 
 type TurnStore interface {

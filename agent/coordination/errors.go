@@ -8,15 +8,8 @@ import (
 
 var ErrInvalidConfig = errors.New("coordination: invalid configuration")
 
-var (
-	ErrInvalidExecutionState = run.NewClassifiedError(
-		run.FailureKindContract,
-		"coordination.state.invalid",
-		"coordination: invalid execution state",
-	)
-	ErrInvalidProtocol = run.NewClassifiedError(
-		run.FailureKindContract,
-		"coordination.protocol.invalid",
-		"coordination: invalid protocol",
-	)
+var ErrInvalidProtocol = run.NewClassifiedError(
+	run.FailureKindContract,
+	"coordination.protocol.invalid",
+	"coordination: invalid protocol",
 )

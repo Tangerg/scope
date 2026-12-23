@@ -60,7 +60,7 @@ type modelDispatch struct {
 
 type modelRequest struct {
 	sequence uint64
-	context  workingContext
+	context  Input
 }
 
 func (m modelRequest) offer(d *definition, once *Input) *chat.Request {
@@ -83,11 +83,14 @@ func (m modelRequest) applyPolicy(d *definition) (modelRequest, error) {
 	if err = (Input{Messages: messages}).Validate(); err != nil {
 		return modelRequest{}, err
 	}
-	current, err := m.context.replace(d.tools, cloneMessages(messages))
-	if err != nil {
+	return m.replace(d, cloneMessages(messages))
+}
+
+func (m modelRequest) replace(d *definition, messages []chat.Message) (modelRequest, error) {
+	if err := chat.ValidateContextReplacement(m.context.Messages, messages, d.tools.discovery != nil); err != nil {
 		return modelRequest{}, err
 	}
-	m.context = current
+	m.context.Messages = messages
 	return m, nil
 }
 
@@ -101,19 +104,19 @@ func (m modelRequest) accept(d *definition, record preparedRecord) (modelRequest
 }
 
 type toolDispatch struct {
-	Call   chat.ToolCall `json:"call"`
-	Resume *toolResume   `json:"resume,omitzero"`
+	ToolCallIntent
+	Resume *toolResume `json:"resume,omitzero"`
 }
 
 func (t toolDispatch) admit() (*tool.Continuation, error) {
-	if err := t.Call.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: tool_call: %w", ErrInvalidProtocol, err)
+	if err := t.validate(); err != nil {
+		return nil, err
+	}
+	if t.ContinuationOf.Valid() != (t.Resume != nil) {
+		return nil, fmt.Errorf("%w: a continuation requires the answered input of its original call", ErrInvalidProtocol)
 	}
 	if t.Resume == nil {
 		return nil, nil
-	}
-	if !t.Resume.Reference.Valid() {
-		return nil, fmt.Errorf("%w: tool resume input: %w", ErrInvalidProtocol, tool.ErrInvalidInputRequest)
 	}
 	answer, err := t.Resume.InputRequest.Continuation(t.Resume.InputResponse)
 	if err != nil {
@@ -122,21 +125,12 @@ func (t toolDispatch) admit() (*tool.Continuation, error) {
 	return &answer, nil
 }
 
-func (t toolDispatch) intent() ToolCallIntent {
-	intent := ToolCallIntent{Call: t.Call}
-	if t.Resume != nil {
-		intent.ContinuationOf = t.Resume.Reference
-	}
-	return intent
-}
-
 func (t toolDispatch) effect(tools toolManifest) (run.Effect, error) {
 	return effectEnvelope{ToolCall: &t}.effect(tools.effectPolicy(t.Call.Name))
 }
 
 type toolResume struct {
 	InputRequest  tool.InputRequest `json:"input_request"`
-	Reference     run.EffectID      `json:"reference"`
 	InputResponse json.RawMessage   `json:"input_response"`
 }
 

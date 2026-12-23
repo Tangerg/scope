@@ -1,49 +1,51 @@
 package team
 
 import (
+	"bytes"
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
 
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
-func openTaskRecord(t testing.TB) (run.Definition, run.ExecutionState) {
-	t.Helper()
+func TestTeamRestoreRejectsAnUnreadableState(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	definition := must(Compile[string, string](runtime.Build(), config)).Definition()
-	worker := config.Workers[0].Program.Descriptor().Name()
-	state := executionState{
-		WorkingState: input("working"), TurnNumber: 1, ReportedEnds: new(uint64(0)),
-		Tasks: []taskState{{Request: request("first", worker, "a"), Invocation: child.Unbound()}},
+	restore := func(ctx context.Context, state []byte) error {
+		_, err := definition.Restore(ctx, run.RestorePoint{
+			Process: testTurn(1).Process, Input: input("initial"),
+			State: must(run.NewExecutionState(executionStateKind, must(run.ParsePayload(state)))),
+		})
+		return err
 	}
-	return definition, must(run.NewExecutionState(executionStateKind, state))
-}
-
-func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.ExecutionState {
-	t.Helper()
-	var record map[string]any
-	if err := jsonv2.Unmarshal(encoded.Payload().JSON(), &record); err != nil {
-		t.Fatal(err)
+	task := taskState{Request: request("first", config.Workers[0].Program.Descriptor().Name(), "a"), Invocation: child.Unbound()}
+	readable := must(jsonv2.Marshal(executionState{WorkingState: input("working"), TurnNumber: 1, ReportedEnds: new(uint64(0)), Tasks: []taskState{task}}))
+	if err := restore(t.Context(), readable); err != nil {
+		t.Fatalf("a state some Step yields was refused: %v", err)
 	}
-	delete(record["tasks"].([]any)[0].(map[string]any), "invocation")
-	return must(run.NewExecutionState(executionStateKind, record))
-}
-
-func TestTeamRestoreRejectsATaskWithoutItsInvocation(t *testing.T) {
-	definition, encoded := openTaskRecord(t)
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), encoded, testTurn(1).Process)); err != nil {
-		t.Fatalf("valid task rejected: %v", err)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := restore(canceled, readable); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a canceled restoration: %v", err)
 	}
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), withoutTaskInvocation(t, encoded), testTurn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Fatalf("task without invocation admitted: %v", err)
+	open := []byte(`"invocation":"open"`)
+	invocation := func(wire string) []byte { return bytes.Replace(readable, open, []byte(`"invocation":`+wire), 1) }
+	for name, state := range map[string][]byte{
+		"unknown member":                    []byte(`{"working_state":"initial","turn_number":1,"unknown":true}`),
+		"no turn number":                    []byte(`{"working_state":"initial"}`),
+		"coordinator without an obligation": []byte(`{"turn_number":1,"coordinator":{}}`),
+		"task without its invocation":       bytes.Replace(readable, append([]byte(`,`), open...), nil, 1),
+		"task with a null invocation":       invocation(`null`),
+		"task naming its own process":       invocation(`{"process":"root/first"}`),
+	} {
+		if bytes.Equal(state, readable) {
+			t.Fatalf("%s: the sample still holds the readable state", name)
+		}
+		if err := restore(t.Context(), state); !errors.Is(err, run.ErrInvalidExecutionState) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
-}
-
-func FuzzTeamRestoreRoundTrip(f *testing.F) {
-	definition, encoded := openTaskRecord(f)
-	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind, runtest.RestorePoint(input("initial"), encoded, testTurn(1).Process), runtest.RestorePoint(input("initial"), withoutTaskInvocation(f, encoded), testTurn(1).Process))
 }

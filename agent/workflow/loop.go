@@ -59,9 +59,6 @@ func Loop[T any](config LoopConfig[T]) (Stage, error) {
 		runsHostCode: true,
 		begin:        func(run.Payload) (cursor, error) { return cursor{Iteration: 1}, nil },
 		open: func(at cursor, input run.Payload) (batch, error) {
-			if at.Branch != "" || at.Iteration == 0 || !limit.Allows(at.Iteration) {
-				return batch{}, fmt.Errorf("%w: iteration %d is not one the loop runs", ErrInvalidExecutionState, at.Iteration)
-			}
 			iteration := member{id: strconv.FormatUint(at.Iteration, 10), child: &body, input: input}
 			return lone(iteration, func(output run.Payload) (outcome, error) {
 				value, err := output.Decode[T]()

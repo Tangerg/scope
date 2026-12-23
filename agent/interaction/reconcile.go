@@ -58,8 +58,8 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	call, manifest := envelope.ToolCall.Call, definition.tools
-	entry, found := manifest.tool(call.Name)
+	call := envelope.ToolCall.Call
+	entry, found := definition.tools.tool(call.Name)
 	if !found {
 		return run.Settlement{}, fmt.Errorf("%w: no bound Tool for %q", ErrInvalidProtocol, call.Name)
 	}
@@ -74,10 +74,9 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 		return run.Settlement{}, err
 	}
 	if outcome.Completion != nil {
-		if err := definition.validateResultOutput(call.Name, *outcome.Completion); err != nil {
+		if outcome, err = definition.completeCall(call.Name, *outcome.Completion); err != nil {
 			return run.Settlement{}, err
 		}
-		manifest.projectResult(call.Name, &outcome)
 	}
 	return outcome.settlement()
 }

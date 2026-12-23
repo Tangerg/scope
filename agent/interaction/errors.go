@@ -33,11 +33,7 @@ var (
 		"interaction.steer.invalid",
 		"interaction: invalid steer",
 	)
-	ErrInvalidExecutionState = run.NewClassifiedError(
-		run.FailureKindContract,
-		"interaction.state.invalid",
-		"interaction: invalid execution state",
-	)
+
 	ErrInvalidProtocol = run.NewClassifiedError(
 		run.FailureKindContract,
 		"interaction.protocol.invalid",

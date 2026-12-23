@@ -22,6 +22,5 @@
 //
 // Transform, Switch, Fork, and Loop callbacks run in replayed Steps, so I/O
 // belongs in a child Program such as an operation. Persisted state holds only
-// progress the graph does not already own, and Restore validates it against the
-// compiled graph.
+// progress the graph does not already own.
 package workflow

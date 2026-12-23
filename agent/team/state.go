@@ -20,26 +20,13 @@ type taskState struct {
 	Invocation child.Invocation `json:"invocation"`
 }
 
-func (t taskState) validate(definition *definition) error {
-	worker := definition.worker(t.Request.Worker)
-	if _, err := t.Request.spec(worker); err != nil {
-		return err
-	}
-	output, completed := t.Invocation.Termination().Output()
-	if !completed {
-		return nil
-	}
-	_, err := worker.Program.Descriptor().AdmitOutput(output)
-	return err
-}
-
 func (t taskState) project() Task {
 	return Task{Request: t.Request, Process: t.Invocation.Process(), Outcome: t.Invocation.Termination(), Rejection: t.Invocation.Rejection()}
 }
 
 type executionState struct {
 	WorkingState run.Payload      `json:"working_state,omitzero"`
-	TurnNumber   uint64           `json:"turn_number"`
+	TurnNumber   uint64           `json:"turn_number" jsonwire:"required"`
 	Coordinator  child.Invocation `json:"coordinator,omitzero"`
 	Tasks        []taskState      `json:"tasks,omitempty"`
 	Controls     []ControlReceipt `json:"controls,omitempty"`
@@ -107,87 +94,23 @@ func (e executionState) awaitsControls() bool {
 	return slices.ContainsFunc(e.Controls, func(receipt ControlReceipt) bool { return !receipt.Result.Valid() })
 }
 
-func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
-	if e.TurnNumber == 0 || !definition.maxTurns.Allows(e.TurnNumber) || !definition.maxTasks.Allows(uint64(len(e.Tasks))) ||
-		uint64(len(e.Controls)) > uint64(definition.maxControlsPerTurn) {
-		return ErrInvalidExecutionState
-	}
-	if err := e.restoreTasks(ctx, definition, point.Process()); err != nil {
-		return err
-	}
-	progress := e.progress()
-	if progress.outstanding > uint64(definition.maxConcurrentTasks) || e.ReportedEnds != nil && *e.ReportedEnds > progress.ended {
-		return ErrInvalidExecutionState
-	}
-	if e.Coordinator.Valid() {
-		return e.restoreCoordinator(point)
-	}
-	checked, err := definition.descriptor.AdmitInput(e.WorkingState)
-	if err != nil {
-		return fmt.Errorf("%w: working state: %w", ErrInvalidExecutionState, err)
-	}
-	e.WorkingState = checked
-	if err := e.restoreControls(ctx, point); err != nil {
-		return err
-	}
-	if !e.awaitsControls() && !e.awaitsTasks(progress) {
-		return ErrInvalidExecutionState
-	}
-	return nil
-}
-
-func (e *executionState) restoreTasks(ctx context.Context, definition *definition, process run.ProcessID) error {
+func (e *executionState) restore(ctx context.Context, process run.ProcessID) error {
 	for index := range e.Tasks {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		task := &e.Tasks[index]
-		if err := task.validate(definition); err != nil {
-			return fmt.Errorf("%w: task %q: %w", ErrInvalidExecutionState, task.Request.Key, err)
-		}
-		if !e.indexTask(task.Request.Key, index) {
-			return ErrInvalidExecutionState
-		}
+		e.indexTask(task.Request.Key, index)
 		if err := task.Invocation.Bind(process, task.Request.Key); err != nil {
-			return fmt.Errorf("%w: task: %w", ErrInvalidExecutionState, err)
+			return err
 		}
 	}
-	return nil
-}
-
-func (e *executionState) restoreCoordinator(point run.RestorePoint) error {
-	if e.WorkingState.Valid() || len(e.Controls) != 0 || e.ReportedEnds == nil || e.TurnNumber == 1 && len(e.Tasks) != 0 {
-		return ErrInvalidExecutionState
+	if !e.Coordinator.Valid() {
+		return nil
 	}
 	key, err := turnKey(e.TurnNumber)
 	if err != nil {
-		return fmt.Errorf("%w: coordinator key: %w", ErrInvalidExecutionState, err)
+		return err
 	}
-	if err := e.Coordinator.Restore(point, key); err != nil {
-		return fmt.Errorf("%w: coordinator: %w", ErrInvalidExecutionState, err)
-	}
-	return nil
-}
-
-func (e *executionState) restoreControls(ctx context.Context, point run.RestorePoint) error {
-	outstanding := make([]bool, len(e.Controls))
-	for id := range point.Effects {
-		if uint64(id.Index) >= uint64(len(outstanding)) || outstanding[id.Index] {
-			return ErrInvalidExecutionState
-		}
-		outstanding[id.Index] = true
-	}
-	for index, receipt := range e.Controls {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		_, known := e.positions[receipt.Control.Task]
-		if !known || receipt.Control.validate() != nil || outstanding[index] == receipt.Result.Valid() {
-			return ErrInvalidExecutionState
-		}
-		if receipt.Result.Status() == run.SettlementStatusUnknown {
-			return ErrInvalidExecutionState
-		}
-	}
-	return nil
+	return e.Coordinator.Bind(process, key)
 }

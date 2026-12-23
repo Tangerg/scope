@@ -25,7 +25,7 @@ func TestInputGateDeclaresLocalWaitWithoutHandshake(t *testing.T) {
 	state := must(execution.Snapshot())
 	key := transition.Waits()[0].Key
 	signal := must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("answer")), Wait: key, Payload: must(run.EncodePayload("yes"))}))
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{turn(2, signal)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "local wait", Point: runtest.RestorePoint(input, state, turn(1).Process), Turn: turn(2, signal)}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{turn(2, signal)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "local wait", Point: run.RestorePoint{Process: turn(1).Process, Input: input, State: state}, Turn: turn(2, signal)}}})
 }
 
 func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
@@ -75,7 +75,7 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	if waits := must(execution.Step(t.Context(), turn(1))).Waits(); len(waits) != 1 || !waits[0].Question.Equal(question) {
 		t.Fatal("rejected initial turn changed the request", waits)
 	}
-	waiting := runtest.RestorePoint(question, must(execution.Snapshot()), turn(1).Process)
+	waiting := run.RestorePoint{Process: turn(1).Process, Input: question, State: must(execution.Snapshot())}
 	wrong := must(run.NewSignal(run.SignalConfig{ID: answer.ID(), Wait: must(run.ParseWaitKey("other")), Payload: answer.Payload()}))
 	for _, messages := range [][]run.Message{nil, {wrong}, {answer, answer}, {run.Completion{Effect: turn(1).EffectID(0), Outcome: settled("yes")}}} {
 		restored := must(definition.Restore(t.Context(), waiting))
@@ -89,10 +89,10 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 		t.Fatal("completion changed the admitted answer")
 	}
 	conformancetest.CheckRestoreCancellation(t, definition, waiting)
-	for _, raw := range []string{`null`, `"waiting"`, `{"request":"question"}`} {
+	for _, raw := range []string{`"waiting"`, `{"request":"question"}`} {
 		point := waiting
 		point.State = must(run.NewExecutionState(inputGateStateKind, must(run.ParsePayload([]byte(raw)))))
-		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, run.ErrInvalidExecutionState) {
 			t.Fatalf("invalid gate state lost its owning classification: %s, %v", raw, err)
 		}
 	}
@@ -106,10 +106,6 @@ func TestInputGatePublishesAnExplicitNullQuestion(t *testing.T) {
 	waits := must(execution.Step(t.Context(), turn(1))).Waits()
 	if len(waits) != 1 || !waits[0].Question.Equal(question) {
 		t.Fatal("explicit null question was treated as a missing one")
-	}
-	state := must(execution.Snapshot())
-	if _, err := gate.Definition().Restore(t.Context(), runtest.RestorePoint(question, state, turn(1).Process, turn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Error("a wait-only input gate acquired an effect", err)
 	}
 }
 

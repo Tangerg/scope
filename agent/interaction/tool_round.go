@@ -38,7 +38,7 @@ func (t *toolRound) start(ctx context.Context, turn run.Turn, effects []run.Effe
 		if !active.admits(call, tools) {
 			break
 		}
-		effect, err := call.effect(tools)
+		effect, err := call.start(tools)
 		if err != nil {
 			return nil, err
 		}
@@ -60,7 +60,7 @@ func (t *toolRound) waits() ([]run.Wait, error) {
 		}
 		wait, err := call.wait()
 		if err != nil {
-			return nil, fmt.Errorf("%w: tool input: %w", ErrInvalidExecutionState, err)
+			return nil, fmt.Errorf("%w: tool input: %w", ErrInvalidProtocol, err)
 		}
 		waits = append(waits, wait)
 	}
@@ -82,7 +82,7 @@ func (t *toolRound) settle(completion run.Completion, d *definition) (run.Failur
 		t.Calls[index].Input = outcome.InputRequest
 		return run.Failure{}, nil
 	}
-	if err := d.validateCallResult(t.proposed[index].Name, *outcome.Completion, outcome.AdvertisementFailure); err != nil {
+	if err := d.validateResultOutput(t.proposed[index].Call.Name, *outcome.Completion); err != nil {
 		return run.Failure{}, err
 	}
 	t.Calls[index] = callState{Result: outcome.Completion}
@@ -105,9 +105,9 @@ func (t *toolRound) resume(signal run.Signal, next run.EffectID, tools toolManif
 		if signal.Wait() != key {
 			continue
 		}
-		effect, err := toolDispatch{Call: *t.proposed[index].ToolCall, Resume: &toolResume{
-			Reference: call.Reference.ID(next.Process), InputRequest: *call.Input, InputResponse: signal.Payload().JSON(),
-		}}.effect(tools)
+		effect, err := t.proposed[index].resume(tools, call.Reference.ID(next.Process), toolResume{
+			InputRequest: *call.Input, InputResponse: signal.Payload().JSON(),
+		})
 		if err != nil {
 			return run.Effect{}, err
 		}
@@ -137,81 +137,13 @@ func (t *toolRound) answer(parent, worker run.ProcessID, ending child.Invocation
 	return ErrInvalidProtocol
 }
 
-func (t *toolRound) restore(ctx context.Context, d *definition, sequence uint64, visible toolNames, point run.RestorePoint) error {
-	if _, err := d.settle(resultEnvelope{ModelResult: t.Response}); err != nil {
-		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
+func (t *toolRound) restore(ctx context.Context, tools toolManifest, sequence uint64, messages []chat.Message) error {
+	t.proposed = newProposal(sequence, t.Response.Message)
+	rejection, err := t.proposed.admit(ctx, tools, messages)
+	if err == nil && rejection != "" {
+		err = fmt.Errorf("%w: %s", ErrInvalidProtocol, rejection)
 	}
-	if t.Response.FinishReason != chat.FinishReasonToolCalls {
-		return fmt.Errorf("%w: finish reason %q does not execute tool calls", ErrInvalidExecutionState, t.Response.FinishReason)
-	}
-	proposed, err := d.tools.propose(t.Response.Message, visible)
-	if err != nil {
-		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
-	}
-	rejection, err := proposed.admit(ctx, d.tools, sequence)
-	if err != nil {
-		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
-	}
-	if rejection != "" {
-		return fmt.Errorf("%w: %s", ErrInvalidExecutionState, rejection)
-	}
-	if len(t.Calls) > len(proposed) {
-		return fmt.Errorf("%w: more calls started than the model proposed", ErrInvalidExecutionState)
-	}
-	t.proposed = proposed
-	return t.validate(ctx, d, point)
-}
-
-func (t *toolRound) validate(ctx context.Context, d *definition, point run.RestorePoint) error {
-	var active activeCalls
-	var last run.EffectPosition
-	awaited := make(map[run.EffectPosition]bool, len(t.Calls))
-	for index, call := range t.Calls {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		proposed := t.proposed[index]
-		if err := call.validate(proposed, d); err != nil {
-			return fmt.Errorf("%w: call %d: %w", ErrInvalidExecutionState, index, err)
-		}
-		if call.Result != nil {
-			continue
-		}
-		if !active.admits(proposed, d.tools) {
-			return fmt.Errorf("%w: call %d started beside a call it cannot overlap", ErrInvalidExecutionState, index)
-		}
-		active.add(proposed)
-		if proposed.child != nil {
-			continue
-		}
-		if call.Reference.Compare(last) <= 0 {
-			return fmt.Errorf("%w: call %d was not dispatched after the calls before it", ErrInvalidExecutionState, index)
-		}
-		last = call.Reference
-		for _, position := range [...]run.EffectPosition{call.Reference, call.Continuation} {
-			if _, taken := awaited[position]; taken {
-				return fmt.Errorf("%w: call %d claims another call's Effect", ErrInvalidExecutionState, index)
-			}
-			if position.Valid() {
-				awaited[position] = call.running() && position == call.latest()
-			}
-		}
-	}
-	if active.none() || len(t.Calls) < len(t.proposed) && active.admits(t.proposed[len(t.Calls)], d.tools) {
-		return fmt.Errorf("%w: the round has a call to start or a result to report", ErrInvalidExecutionState)
-	}
-	for id := range point.Effects {
-		if !awaited[id.Position()] {
-			return fmt.Errorf("%w: no call awaits Effect %v", ErrInvalidExecutionState, id)
-		}
-		delete(awaited, id.Position())
-	}
-	for position, missing := range awaited {
-		if missing {
-			return fmt.Errorf("%w: missing outstanding Effect %v", ErrInvalidExecutionState, position)
-		}
-	}
-	return nil
+	return err
 }
 
 type activeCalls struct {
@@ -219,8 +151,6 @@ type activeCalls struct {
 	exclusive        bool
 	resources        map[string]bool
 }
-
-func (a *activeCalls) none() bool { return a.tools+a.delegates == 0 }
 
 func (a *activeCalls) add(call proposedCall) {
 	if call.child != nil {
@@ -239,7 +169,7 @@ func (a *activeCalls) add(call proposedCall) {
 
 func (a *activeCalls) admits(call proposedCall, tools toolManifest) bool {
 	switch {
-	case a.none():
+	case a.tools+a.delegates == 0:
 		return true
 	case a.exclusive || !call.concurrent || a.resources[call.resource]:
 		return false

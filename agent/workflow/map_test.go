@@ -176,8 +176,8 @@ func TestSplitItemsAdmitsOnlyABoundedArray(t *testing.T) {
 		t.Fatalf("items = %v", got)
 	}
 	for _, raw := range []string{`null`, `{}`, `3`} {
-		if _, err := splitItems(mustParse(t, raw), 4); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatalf("split %s: %v", raw, err)
+		if items, err := splitItems(mustParse(t, raw), 4); err == nil {
+			t.Fatalf("%s was split into %v", raw, items)
 		}
 	}
 	if items, err := splitItems(mustParse(t, `[1,2,3]`), 2); !errors.Is(err, ErrItemLimitExceeded) || items != nil {

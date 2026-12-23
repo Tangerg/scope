@@ -92,7 +92,7 @@ func (e *execution) enter(index uint32, input run.Payload) error {
 
 func (e *execution) visit(at cursor, input run.Payload) error {
 	stage := e.stage()
-	opened, err := stage.visit(at, input)
+	opened, err := stage.open(at, input)
 	if err != nil {
 		return err
 	}

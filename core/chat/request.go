@@ -113,7 +113,7 @@ func (r *Request) ReducibleToolResults() iter.Seq2[*ToolResult, error] {
 				return
 			}
 			for _, record := range records {
-				if record.evidence == nil && record.portable.Kind == PartToolResult && !yield(record.portable.ToolResult, nil) {
+				if record.native == nil && record.portable.Kind == PartToolResult && !yield(record.portable.ToolResult, nil) {
 					return
 				}
 			}

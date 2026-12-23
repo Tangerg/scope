@@ -76,6 +76,28 @@ func (p *processState) start() error {
 	return nil
 }
 
+func (p *processState) restore(ctx context.Context, state ExecutionState) error {
+	if p.terminal.Valid() {
+		return nil
+	}
+	if !p.stateful() {
+		return p.start()
+	}
+	execution, err := restoreExecution(ctx, p.program.definition, RestorePoint{Process: p.started.Process, Input: p.started.Input, State: state})
+	if err != nil {
+		return err
+	}
+	operands, err := operandsOf(execution, p.intents)
+	if err != nil {
+		return err
+	}
+	p.execution = execution
+	p.supply(operands)
+	return nil
+}
+
+func (p *processState) stateful() bool { return !p.terminal.Valid() && p.progress.CommittedSteps != 0 }
+
 func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
 
 func (p *processState) status() Status {
@@ -177,25 +199,6 @@ func (p *processState) conformSignal(signal Signal) (Signal, error) {
 	}
 	signal.payload = payload
 	return signal, nil
-}
-
-func (p *processState) conform() error {
-	input, err := p.program.descriptor.AdmitInput(p.started.Input)
-	if err != nil {
-		return err
-	}
-	p.started.Input = input
-	if output, completed := p.terminal.Output(); completed {
-		if p.terminal.output, err = p.program.descriptor.AdmitOutput(output); err != nil {
-			return err
-		}
-	}
-	inbox, err := p.inbox.conform(p.conformSignal)
-	if err != nil {
-		return err
-	}
-	p.inbox = inbox
-	return nil
 }
 
 func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
@@ -337,7 +340,7 @@ func (p *processState) defers(termination Termination) bool {
 }
 
 func (p *processState) graceful() bool {
-	return p.started.Program.declaration.Graceful && !p.terminal.Valid() && p.progress.CommittedSteps != 0
+	return p.started.Program.declaration.Graceful && p.stateful()
 }
 
 func (p *processState) withdrawn(pos EffectPosition) bool {
@@ -574,15 +577,29 @@ func (p *processState) exit(at time.Time) {
 	close(p.done)
 }
 
-func (p *processState) retain(key ChildKey, child *processState) {
+func (p *processState) retain(child *processState) {
 	if p.children == nil {
 		p.children = make(map[ChildKey]*processState)
 	}
+	key, _ := child.started.Process.Key()
 	p.children[key] = child
 	child.parent = p
+	p.grant(child.started.Budget)
 	if !child.exited() {
 		p.activeChildren++
 	}
+}
+
+func (p *processState) grant(budget Budget) {
+	p.allocated, _ = p.started.Budget.allocate(p.allocated, budget)
+}
+
+func (p *processState) reapedProcesses() uint64 {
+	count := uint64(len(p.reaped))
+	for _, child := range p.reaped {
+		count += child.Descendants
+	}
+	return count
 }
 
 func (p *processState) acceptExit(child *processState) {
@@ -621,11 +638,12 @@ func (p *processState) orderedSubtree() []*processState {
 }
 
 func (p *processState) reapChild(key ChildKey) {
-	child := p.children[key]
-	descendants := uint64(len(child.reaped))
+	child, retained := p.children[key]
+	if !retained {
+		return
+	}
 	var unknown []UnknownEffects
 	for _, reaped := range child.reaped {
-		descendants += reaped.Descendants
 		unknown = append(unknown, reaped.Unknown...)
 	}
 	if len(child.pending) > 0 {
@@ -635,13 +653,13 @@ func (p *processState) reapChild(key ChildKey) {
 	if p.reaped == nil {
 		p.reaped = make(map[ChildKey]ReapedChild)
 	}
-	p.reaped[key] = ReapedChild{Key: key, SpawnLSN: child.spawnLSN, Budget: child.started.Budget, Descendants: descendants, Unknown: unknown}
+	p.reaped[key] = ReapedChild{Key: key, SpawnLSN: child.spawnLSN, Budget: child.started.Budget, Descendants: child.reapedProcesses(), Unknown: unknown}
 	delete(p.children, key)
 }
 
 func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 	var state ExecutionState
-	if p.progress.restorable(p.terminal) {
+	if p.stateful() {
 		var err error
 		state, err = snapshotExecution(p.execution)
 		if err != nil {
@@ -728,6 +746,14 @@ func (p *processState) effectCheckpoints(yield func(EffectCheckpoint) bool) {
 	slices.SortFunc(positions, EffectPosition.Compare)
 	for _, pos := range positions {
 		if !yield(p.pending[pos].checkpoint(pos)) {
+			return
+		}
+	}
+}
+
+func (p *processState) intents(yield func(EffectIntent) bool) {
+	for pending := range p.effectCheckpoints {
+		if !yield(EffectIntent{ID: pending.Position.ID(p.started.Process), Effect: pending.Effect}) {
 			return
 		}
 	}

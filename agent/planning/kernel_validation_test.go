@@ -14,7 +14,6 @@ import (
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -91,72 +90,22 @@ func rejects(awaiting run.Execution, failure run.Failure) run.Message {
 	return run.StartRejection{Child: awaiting.(*execution).state.Child.Process(), Failure: failure}
 }
 
-func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
+func TestPlanningRestoresTheChildItAwaits(t *testing.T) {
 	config := validationConfig(t)
 	definition := must(validationDefinition(config))
-	input := must(run.EncodePayload("task"))
-	name := config.Actions[0].Action.Name()
-	acting := func() executionState {
-		return executionState{WorldState: validationWorld(t), Action: name, Child: child.Unbound()}
-	}
-	process := validationTurn(2).Process
-	for _, awaiting := range []executionState{acting(), {WorldState: validationWorld(t), Sensing: true, Child: child.Unbound()}} {
+	input, process := must(run.EncodePayload("task")), validationTurn(2).Process
+	for _, awaiting := range []executionState{
+		{WorldState: validationWorld(t), Action: config.Actions[0].Action.Name(), Child: child.Unbound()},
+		{WorldState: validationWorld(t), Sensing: true, Child: child.Unbound()},
+	} {
 		snapshot := must(awaiting.snapshot())
-		restored := must(definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, process)))
+		restored := must(definition.Restore(t.Context(), run.RestorePoint{Process: process, Input: input, State: snapshot}))
 		if owned := restored.(*execution).state.Child.Process(); owned != must(process.Child(must(awaiting.childKey()))) {
 			t.Fatalf("restored child %v", owned)
 		}
 		if strings.Contains(string(snapshot.Payload().JSON()), process.String()) {
 			t.Fatal("snapshot retained a kernel identity")
 		}
-		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, process, run.EffectPosition{Step: 1})); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatalf("restored an open child beside another Effect: %v", err)
-		}
-	}
-	attempt := func(status AttemptStatus) Attempt {
-		return Attempt{ActionName: run.QualifiedName(name), Status: status}
-	}
-	reached := func(s *executionState) {
-		s.WorldState = must(s.WorldState.Apply(slices.Collect(config.Goal.Conditions())...))
-	}
-	for _, test := range []struct {
-		name   string
-		change func(*executionState)
-	}{
-		{"no action to perform", func(s *executionState) { s.Action = "" }},
-		{"unknown action", func(s *executionState) { s.Action = "action.unknown" }},
-		{"unknown confirmed action", func(s *executionState) { s.Action, s.Sensing = "action.unknown", true }},
-		{"action after reaching the goal", reached},
-		{"confirmation of an action started after reaching the goal", func(s *executionState) {
-			reached(s)
-			s.Sensing = true
-		}},
-		{"inapplicable action", func(s *executionState) { s.WorldState = WorldState{} }},
-		{"excluded current action", func(s *executionState) {
-			s.Attempts = []Attempt{{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: "refused"}}
-		}},
-		{"attempt unknown action", func(s *executionState) {
-			s.Attempts = []Attempt{{ActionName: "action.unknown", Status: AttemptSucceeded}}
-		}},
-		{"attempt missing diagnostic", func(s *executionState) { s.Attempts = []Attempt{attempt(AttemptFailed)} }},
-		{"attempt after exclusion", func(s *executionState) {
-			s.Attempts = []Attempt{attempt(AttemptUnconfirmed), attempt(AttemptSucceeded)}
-		}},
-		{"attempt bound includes pending", func(s *executionState) {
-			s.Attempts = []Attempt{attempt(AttemptSucceeded), attempt(AttemptSucceeded), attempt(AttemptSucceeded)}
-		}},
-		{"rejected child", func(s *executionState) {
-			s.Child = child.Rejected(run.NewFailureClassification(run.FailureKindExternal, "test.admission.rejected").Failure("child refused"))
-		}},
-		{"finished child", func(s *executionState) { s.Child = child.Exited(completedWith("done")) }},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			state := acting()
-			test.change(&state)
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, must(state.snapshot()), process)); !errors.Is(err, ErrInvalidExecutionState) {
-				t.Fatalf("restored contradictory progress: %v", err)
-			}
-		})
 	}
 }
 
@@ -170,7 +119,7 @@ func TestPlanningAcceptsOnlyTheChildItAwaits(t *testing.T) {
 	for _, sensing := range []bool{false, true} {
 		state := executionState{WorldState: validationWorld(t), Action: "action.finish", Sensing: sensing, Child: child.Unbound()}
 		parent := validationTurn(2).Process
-		point := runtest.RestorePoint(input, must(state.snapshot()), parent)
+		point := run.RestorePoint{Process: parent, Input: input, State: must(state.snapshot())}
 		later := state
 		later.Attempts = []Attempt{{ActionName: "action.finish", Status: AttemptSucceeded}}
 		for _, key := range []run.ChildKey{must(later.childKey()), must(run.ParseChildKey("planning.unrelated"))} {
@@ -200,8 +149,7 @@ func TestPlanningRestoresQueuedMessagesAndKeepsFailedActionsExcluded(t *testing.
 		}
 		started[start.Key] = true
 		turn := validationTurn(uint64(index+2), ends(current, outcome))
-		checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process, Input: input}, State: must(current.Snapshot()), Inbox: turn.Inbox}
-		current = must(d.Restore(t.Context(), checkpoint.RestorePoint()))
+		current = must(d.Restore(t.Context(), run.RestorePoint{Process: turn.Process, Input: input, State: must(current.Snapshot())}))
 		next = must(current.Step(t.Context(), turn))
 	}
 	payload, done := next.Output()
@@ -240,7 +188,7 @@ func TestPlanningCompletionUsesTheObservationThatEndedSearch(t *testing.T) {
 				state.WorldState = observed
 				observed = must(observed.Apply(slices.Collect(config.Goal.Conditions())...))
 			}
-			execution := must(definition.Restore(t.Context(), runtest.RestorePoint(must(run.EncodePayload("work")), must(state.snapshot()), validationTurn(3).Process)))
+			execution := must(definition.Restore(t.Context(), run.RestorePoint{Process: validationTurn(3).Process, Input: must(run.EncodePayload("work")), State: must(state.snapshot())}))
 			next := must(execution.Step(t.Context(), validationTurn(4, ends(execution, completedWith(observed)))))
 			payload, completed := next.Output()
 			if !completed {

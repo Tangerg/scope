@@ -16,7 +16,7 @@ func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 		start := state.rootProcess.started
 		start.Process = must(start.Process.Child(key))
 		p := newProcessState(start)
-		state.rootProcess.retain(key, p)
+		state.rootProcess.retain(p)
 		writer.enqueue(p)
 		writer.enqueue(p)
 		return p

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -115,13 +114,14 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 }
 
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
-		return decoded.restore(ctx, d, point)
-	})
+	state, err := point.State.Decode[executionState](executionStateKind)
 	if err != nil {
 		return nil, err
 	}
-	return &execution{definition: d, state: decoded}, nil
+	if err := state.restore(ctx, point.Process); err != nil {
+		return nil, err
+	}
+	return &execution{definition: d, state: state}, nil
 }
 
 func (d *definition) worker(name string) run.ChildBinding {

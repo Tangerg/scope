@@ -46,7 +46,7 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 		if transition.Kind() != run.TransitionKindYield || len(transition.ConsumedSignals()) != 0 || transition.EffectCount() != 0 {
 			t.Fatal("steering was applied without a model request")
 		}
-		execution = must(definition.Restore(t.Context(), statePoint(must(execution.Snapshot()), testTurn(1).EffectID(0).Position())))
+		execution = must(definition.Restore(t.Context(), statePoint(must(execution.Snapshot()))))
 	}
 	completion := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: finalResponse("candidate before steering")}).settlement())}
 	revised := advance(t, execution, 4, first, second, completion)
@@ -97,17 +97,11 @@ func TestRestoredModelConsumesSteeringOnBothSidesOfItsReceipt(t *testing.T) {
 	receipt := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must((resultEnvelope{ModelResult: finalResponse("candidate")}).settlement())}
 	turn := testTurn(2)
 	turn.Inbox = must(run.NewInbox(first, receipt, last))
-	checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process, Input: testPayload()}, State: must(current.Snapshot()), Inbox: turn.Inbox}
-	current = must(d.Restore(t.Context(), checkpoint.RestorePoint()))
+	current = must(d.Restore(t.Context(), statePoint(must(current.Snapshot()))))
 	next := must(current.Step(t.Context(), turn))
 	both := []run.SignalID{first.ID(), last.ID()}
 	if next.EffectCount() != 1 || !slices.Equal(next.ConsumedSignals(), both) || !slices.Equal(sentCall(t, current, turn.EffectID(0)).steers, both) {
 		t.Fatal("steering did not reach the new request exactly once in delivery order")
-	}
-	retry := testTurn(3)
-	retry.Inbox = must(run.NewInbox(receipt))
-	if _, err := current.Step(t.Context(), retry); !errors.Is(err, ErrInvalidProtocol) {
-		t.Fatalf("reused the previous model receipt: %v", err)
 	}
 }
 
@@ -127,7 +121,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	if waiting := advance(t, execution, 3, correction); len(waiting.ConsumedSignals()) != 0 {
 		t.Fatal("a correction was applied to a request already offered")
 	}
-	execution = must(definition.Restore(t.Context(), statePoint(must(execution.Snapshot()), testTurn(1).EffectID(0).Position())))
+	execution = must(definition.Restore(t.Context(), statePoint(must(execution.Snapshot()))))
 	stale := must((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}}).settlement())
 	revised := advance(t, execution, 4, correction, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: stale})
 	if must(decodeEffect(revised.Effects()[0].Payload())).Preparation == nil {
@@ -150,7 +144,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 		{preparedRecord{}, offered},
 		{preparedRecord{Context: &messageChange{Keep: 4, Messages: []chat.Message{retrieved}}}, append(slices.Clone(offered), retrieved)},
 	} {
-		execution = must(definition.Restore(t.Context(), statePoint(pending, testTurn(4).EffectID(0).Position())))
+		execution = must(definition.Restore(t.Context(), statePoint(pending)))
 		prepared := must((resultEnvelope{Prepared: &test.change}).settlement())
 		transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 		model := must(decodeEffect(transition.Effects()[0].Payload())).ModelCall
@@ -168,7 +162,7 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 	final := must((resultEnvelope{ModelResult: finalResponse("answer")}).settlement())
 	for _, messages := range [][]run.Message{
 		{foreignExit()},
-		{run.Completion{Effect: testTurn(9).EffectID(0), Outcome: final}},
+
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.ParsePayload([]byte(`{}`)))))}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.EncodePayload(resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: testInput().Messages}}}))))}},

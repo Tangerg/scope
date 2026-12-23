@@ -21,44 +21,21 @@ type Definition interface {
 }
 
 // RestorePoint joins Strategy state to the facts the log already owns: the
-// Input its process started with, which Start has admitted, and the Effects
-// awaiting consumption. State records only what the committed Steps changed.
+// process that is restored and the Input it started with, which Start has
+// admitted. State is what Snapshot returned after a committed Step of the same
+// Program, so Restore decodes it and rebuilds what follows from it.
 type RestorePoint struct {
+	Process ProcessID
 	Input   Payload
 	State   ExecutionState
-	process ProcessID
-	pending []EffectCheckpoint
-	inbox   Inbox
-}
-
-// Process identifies the owner of a checkpoint, including one with no pending
-// Effects.
-func (r RestorePoint) Process() ProcessID { return r.process }
-
-// Effects visits the operations answered by a Completion: those pending
-// (including Unknown) in declaration order, then the Completions still queued
-// in delivery order. Each identity occurs once, so a Strategy can bind a single
-// outstanding request without persisting another copy of its identity. A child
-// start is absent: its answer names the child, which the Strategy's key fixes.
-func (r RestorePoint) Effects(yield func(EffectID) bool) {
-	for _, pending := range r.pending {
-		if !pending.Effect.startsChild() && !yield(pending.Position.ID(r.process)) {
-			return
-		}
-	}
-	for _, message := range r.inbox.messages {
-		if completion, ok := message.(Completion); ok && !yield(completion.Effect) {
-			return
-		}
-	}
 }
 
 // ResolutionValidator checks a definite outcome that replaces an Unknown
 // against the original dispatcher Effect and its last unknown result.
 // The Runtime checks both host and redispatched resolutions before committing
-// them and again on log replay. operand is the value an [OperandSource] gave
-// the Effect, or nil once its process has terminated.
-// Validation must be deterministic, bounded, and free of I/O and side effects.
+// them. operand is the value an [OperandSource] gave the Effect, or nil once its
+// process has terminated.
+// Validation must be bounded and free of I/O and side effects.
 type ResolutionValidator interface {
 	ValidateResolution(effect Effect, operand any, unknown, resolution Settlement) error
 }

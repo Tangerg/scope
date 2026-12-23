@@ -36,27 +36,9 @@ func (r restoration) resume(ctx context.Context, checkpoint Checkpoint) error {
 		if err := r.bind(process); err != nil {
 			return err
 		}
-		if process.terminal.Valid() {
-			continue
-		}
-		if !captured.State.Valid() {
-			if err := process.start(); err != nil {
-				return err
-			}
-			continue
-		}
-		point := captured.RestorePoint()
-		point.Input = process.started.Input
-		execution, err := restoreExecution(ctx, process.program.definition, point)
-		if err != nil {
+		if err := process.restore(ctx, captured.State); err != nil {
 			return err
 		}
-		process.execution = execution
-		operands, err := operandsOf(execution, captured.intents)
-		if err != nil {
-			return err
-		}
-		process.supply(operands)
 	}
 	return nil
 }
@@ -65,23 +47,23 @@ func (r restoration) replay(ctx context.Context, entry Entry) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	entry, err := r.state.conform(entry)
-	if err == nil {
-		err = r.state.admit(entry)
-	}
-	if err != nil {
+	if err := r.state.admit(entry); err != nil {
 		return entry.rejected(err)
 	}
-	operands, err := r.state.verify(ctx, entry)
-	if err != nil {
-		return err
+	if step, ok := entry.Record.(Stepped); ok {
+		p := r.state.lookup(step.Process)
+		operands, err := p.verifyStep(ctx, step)
+		if err != nil {
+			return err
+		}
+		r.state.apply(entry)
+		p.supply(operands)
+		return nil
 	}
 	r.state.apply(entry)
-	switch record := entry.Record.(type) {
-	case Stepped:
-		r.state.lookup(record.Process).supply(operands)
+	switch entry.Record.(type) {
 	case Started, Spawned:
-		p := r.state.lookup(record.process())
+		p := r.state.lookup(entry.Record.process())
 		if err := r.bind(p); err != nil {
 			return err
 		}
@@ -90,26 +72,17 @@ func (r restoration) replay(ctx context.Context, entry Entry) error {
 	return nil
 }
 
-func (r restoration) bind(process *processState) error {
-	program, err := r.programOf(process)
-	if err != nil {
-		return err
-	}
-	process.program = program
-	return process.conform()
+func (r restoration) bind(process *processState) (err error) {
+	process.program, err = r.programOf(process)
+	return err
 }
 
 func (r restoration) programOf(process *processState) (Program[Payload, Payload], error) {
-	parent, child := process.started.Process.Parent()
-	if !child {
-		if process.started.Program != r.root.Ref() {
-			return Program[Payload, Payload]{}, ErrInvalidProgram
-		}
-		return r.root, nil
+	if process.parent != nil {
+		return process.parent.program.resolveChild(process.started.Program, r.resolver)
 	}
-	owner := r.state.lookup(parent)
-	if owner == nil {
-		return Program[Payload, Payload]{}, ErrInvalidLog
+	if process.started.Program != r.root.Ref() {
+		return Program[Payload, Payload]{}, ErrInvalidProgram
 	}
-	return owner.program.resolveChild(process.started.Program, r.resolver)
+	return r.root, nil
 }

@@ -1,8 +1,12 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	jsonv2 "encoding/json/v2"
+	"maps"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -31,8 +35,106 @@ func kernelRuntime(t testing.TB, config Config) *Runtime {
 		if closeErr := runtime.Close(ctx); closeErr != nil {
 			t.Error(closeErr)
 		}
+		if store, ok := config.Store.(*MemoryStore); ok {
+			if _, benchmark := t.(*testing.B); !benchmark {
+				checkStoredLogs(t, store)
+			}
+		}
 	})
 	return runtime
+}
+
+func checkStoredLogs(t testing.TB, store *MemoryStore) {
+	t.Helper()
+	store.mu.Lock()
+	logs := maps.Clone(store.logs)
+	store.mu.Unlock()
+	for root, log := range logs {
+		checkCheckpoints(t, Log{Root: root, Entries: log.after(0)})
+	}
+}
+
+// checkCheckpoints proves that a Checkpoint can stand for the records before it:
+// a recorded one equals its prefix folded, and a log cut wherever a Checkpoint
+// may stand continues to the same tree.
+func checkCheckpoints(t testing.TB, log Log) {
+	t.Helper()
+	whole := treeFacts(t, must(log.fold(nil)))
+	prefix := newTreeState(log.Entries[0].Record.(Started))
+	stride := 1 + len(log.Entries)/64
+	for index, entry := range log.Entries {
+		if recorded, ok := entry.Record.(Checkpoint); ok {
+			for position, process := range materialized(t, prefix).Processes {
+				if process.State.Valid() != recorded.Processes[position].State.Valid() {
+					t.Fatalf("record %d of %s holds state for the wrong processes", entry.LSN, log.Root)
+				}
+				process.State = recorded.Processes[position].State
+				if !bytes.Equal(wireOf(t, process), wireOf(t, recorded.Processes[position])) {
+					t.Fatalf("record %d of %s:\n%s\nis not its prefix:\n%s", entry.LSN, log.Root, wireOf(t, recorded.Processes[position]), wireOf(t, process))
+				}
+			}
+		}
+		if _, err := prefix.fold(entry); err != nil {
+			t.Fatal(err)
+		}
+		stand := Entry{LSN: entry.LSN, Epoch: entry.Epoch, Record: Checkpoint{}}
+		if index%stride != 0 || !stand.belongsTo(log.Root) {
+			continue
+		}
+		stand.Record = materialized(t, prefix)
+		cut := Log{Root: log.Root, Entries: slices.Concat([]Entry{stand}, log.Entries[index+1:])}
+		if resumed := treeFacts(t, must(cut.fold(nil))); !slices.EqualFunc(whole, resumed, bytes.Equal) {
+			t.Fatalf("%s cut at record %d continues to\n%s\nnot to\n%s", log.Root, entry.LSN, bytes.Join(resumed, []byte("\n")), bytes.Join(whole, []byte("\n")))
+		}
+	}
+}
+
+func treeFacts(t testing.TB, state *treeState) [][]byte {
+	t.Helper()
+	facts := [][]byte{strconv.AppendUint(nil, state.startedProcesses, 10)}
+	recorded := materialized(t, state)
+	for index, p := range state.rootProcess.orderedSubtree() {
+		facts = append(facts, wireOf(t, recorded.Processes[index]), wireOf(t, struct {
+			Status    string
+			Usage     Usage
+			Allocated allocation
+		}{p.status().String(), p.usage(), p.allocated}))
+	}
+	return facts
+}
+
+func wireOf(t testing.TB, value any) []byte {
+	t.Helper()
+	encoded, err := jsonv2.Marshal(value, jsonv2.Deterministic(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+// materialized is the Checkpoint a writer records at state, read back from its
+// wire form, with a stand-in for each opaque ExecutionState.
+func materialized(t testing.TB, state *treeState) Checkpoint {
+	t.Helper()
+	var checkpoint Checkpoint
+	for _, p := range state.rootProcess.orderedSubtree() {
+		var opaque ExecutionState
+		if p.stateful() {
+			opaque = must(NewExecutionState("fixture", p.started.Input))
+		}
+		checkpoint.Processes = append(checkpoint.Processes, p.materialize(opaque))
+	}
+	kind, body, err := EncodeRecord(checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return must(DecodeRecord(kind, body)).(Checkpoint)
+}
+
+// compacted replaces log by the Checkpoint that stands for it.
+func compacted(t testing.TB, log Log) Log {
+	t.Helper()
+	return Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: materialized(t, must(log.fold(nil)))}}}
 }
 
 func kernelDescriptor(t testing.TB, name string) Descriptor {

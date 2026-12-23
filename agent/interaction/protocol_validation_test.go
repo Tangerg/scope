@@ -17,7 +17,7 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 		other    *toolDispatch
 	}{
 		{"missing sequence", 0, nil},
-		{"second operation", 1, &toolDispatch{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
+		{"second operation", 1, &toolDispatch{ToolCallIntent: ToolCallIntent{ModelCallSequence: 1, Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, envelope := range []effectEnvelope{
@@ -42,26 +42,36 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 
 func TestToolEffectConstructionRequiresItsExactContinuationContract(t *testing.T) {
 	call := chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}
-	request, err := newInputRequest([]byte(`"approve"`), []byte(`{"type":"boolean"}`), []byte(`null`))
-	if err != nil {
-		t.Fatal(err)
+	original := ToolCallIntent{ModelCallSequence: 1, Call: call}
+	continued := original
+	continued.ContinuationOf = testTurn(1).EffectID(0)
+	question := must(newInputRequest([]byte(`"approve"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
+	answered := &toolResume{InputRequest: question, InputResponse: []byte(`true`)}
+	for _, valid := range []toolDispatch{{ToolCallIntent: original}, {ToolCallIntent: continued, Resume: answered}} {
+		if _, err := valid.effect(toolManifest{}); err != nil {
+			t.Fatalf("%+v: %v", valid, err)
+		}
 	}
-	for _, invocation := range []toolDispatch{
-		{},
-		{Call: call, Resume: &toolResume{InputResponse: []byte(`true`)}},
-		{Call: call, Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputResponse: []byte(`true`)}},
-		{Call: call, Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: request, InputResponse: []byte(`"yes"`)}},
+	for name, dispatch := range map[string]toolDispatch{
+		"no call":                        {},
+		"no model call":                  {ToolCallIntent: ToolCallIntent{Call: call}},
+		"an answer to no original call":  {ToolCallIntent: original, Resume: answered},
+		"a continuation without answer":  {ToolCallIntent: continued},
+		"an answer to no question":       {ToolCallIntent: continued, Resume: &toolResume{InputResponse: []byte(`true`)}},
+		"an answer outside its contract": {ToolCallIntent: continued, Resume: &toolResume{InputRequest: question, InputResponse: []byte(`"yes"`)}},
 	} {
-		if _, err := invocation.effect(toolManifest{}); !errors.Is(err, ErrInvalidProtocol) {
-			t.Fatalf("invalid continuation admitted: %+v", invocation)
+		if _, err := dispatch.effect(toolManifest{}); !errors.Is(err, ErrInvalidProtocol) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
 
 func TestDispatchAndObservationRejectTheSameInvalidAnswer(t *testing.T) {
 	question := must(newInputRequest([]byte(`"confirm"`), []byte(`{"type":"boolean"}`), []byte(`{"step":2}`)))
-	resume := &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: question, InputResponse: []byte(`"yes"`)}
-	envelope := effectEnvelope{ToolCall: &toolDispatch{Call: requested("inspect", "one"), Resume: resume}}
+	resume := &toolResume{InputRequest: question, InputResponse: []byte(`"yes"`)}
+	envelope := effectEnvelope{ToolCall: &toolDispatch{
+		ToolCallIntent: ToolCallIntent{ModelCallSequence: 1, Call: requested("inspect", "one"), ContinuationOf: testTurn(1).EffectID(0)}, Resume: resume,
+	}}
 	invalid := must(run.EncodePayload(envelope))
 	if _, answer, err := decodeDispatch(invalid); answer != nil || !errors.Is(err, tool.ErrInvalidInputRequest) {
 		t.Fatalf("invalid answer reached dispatch: %v", err)
