@@ -182,7 +182,7 @@ func TestInvalidModelGenerationKeepsIndependentUsage(t *testing.T) {
 			if evidence.Outcome != ModelOutcomeUnknown || evidence.Response != nil || evidence.Diagnostic == "" || len(evidence.Receipts) != 1 || evidence.Receipts[0] != receipt {
 				t.Fatalf("invalid generation changed the observed work: %+v", evidence)
 			}
-			if err := evidence.ValidateResolution(ModelOutcomeNotExecuted); !errors.Is(err, ErrInvalidProtocol) {
+			if err := operationModelCall.admit(FailureModelNotExecuted, evidence.observed()); !errors.Is(err, ErrInvalidProtocol) {
 				t.Fatal("reclassified recorded usage as no execution", err)
 			}
 

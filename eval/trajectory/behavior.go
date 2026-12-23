@@ -9,11 +9,10 @@ import (
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/core/chat"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/eval"
 )
-
-const rootProcessPath = "root"
 
 type behaviorProjection struct {
 	Termination behaviorTermination `json:"termination"`
@@ -80,10 +79,15 @@ type behaviorToolDecision struct {
 	Arguments json.RawMessage `json:"arguments,omitzero"`
 }
 
-func behaviorModelOf(call *ModelCall, path string) behaviorModel {
-	value := behaviorModel{Process: path, Step: call.EffectID.Step, Index: call.EffectID.Index, Outcome: call.Settlement.Outcome}
-	decisions := call.toolDecisions()
-	value.ToolCalls = make([]behaviorToolDecision, len(decisions))
+func behaviorModelOf(call interaction.ModelCall, path string) behaviorModel {
+	var decisions []chat.ToolCall
+	if response := call.Settlement.Response; response != nil && response.Message != nil {
+		decisions = response.Message.ToolCalls()
+	}
+	value := behaviorModel{
+		Process: path, Step: call.EffectID.Step, Index: call.EffectID.Index, Outcome: call.Settlement.Outcome,
+		ToolCalls: make([]behaviorToolDecision, len(decisions)),
+	}
 	for i, decision := range decisions {
 		value.ToolCalls[i] = behaviorToolDecision{Name: decision.Name, Arguments: json.RawMessage(decision.Request().Input())}
 	}
@@ -106,22 +110,15 @@ type behaviorToolResult struct {
 	IsError bool                `json:"is_error,omitzero"`
 }
 
-func behaviorToolOf(call ToolCall, path string) (behaviorTool, error) {
+func behaviorToolOf(call interaction.ToolCall, path string) behaviorTool {
 	value := behaviorTool{
-		Process: path, Step: call.EffectID.Step, Index: call.EffectID.Index,
-		Name: call.Call.Name, Arguments: json.RawMessage(call.Call.Request().Input()), Outcome: call.Outcome(),
+		Process: path, Step: call.EffectID.Step, Index: call.EffectID.Index, ContinuationOf: call.ContinuationOf.Position(),
+		Name: call.Call.Name, Arguments: json.RawMessage(call.Call.Request().Input()), Outcome: call.Settlement.Outcome,
 	}
-	if call.ContinuationOf.Valid() {
-		if call.ContinuationOf.Process != call.EffectID.Process {
-			return behaviorTool{}, fmt.Errorf("%w: tool continuation belongs to another process", ErrInvalidTrajectory)
-		}
-		value.ContinuationOf = call.ContinuationOf.Position()
-	}
-	if call.Settlement != nil && call.Settlement.Result != nil {
-		result := call.Settlement.Result
+	if result := call.Settlement.Result; result != nil {
 		value.Result = &behaviorToolResult{Output: result.Output, IsError: result.IsError}
 	}
-	return value, nil
+	return value
 }
 
 func projectBehavior(trajectory Trajectory, project eval.Projection[run.Payload, json.RawMessage]) (behaviorProjection, error) {
@@ -146,11 +143,7 @@ func projectBehavior(trajectory Trajectory, project eval.Projection[run.Payload,
 		projection.Models[i] = behaviorModelOf(call, paths[call.EffectID.Process])
 	}
 	for i, call := range trajectory.calls.tools {
-		value, projectionErr := behaviorToolOf(*call, paths[call.EffectID.Process])
-		if projectionErr != nil {
-			return behaviorProjection{}, projectionErr
-		}
-		projection.Tools[i] = value
+		projection.Tools[i] = behaviorToolOf(call, paths[call.EffectID.Process])
 	}
 	return projection, nil
 }

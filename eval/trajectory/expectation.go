@@ -31,14 +31,14 @@ type ToolSequence struct {
 	Calls []ToolExpectation `json:"calls"`
 }
 
-func (t ToolSequence) report(actual []*ToolCall) (eval.Report, error) {
+func (t ToolSequence) report(actual []interaction.ToolCall) (eval.Report, error) {
 	passed := len(actual) == len(t.Calls)
 	feedback := fmt.Sprintf("observed the expected %d Tool calls", len(t.Calls))
 	if !passed {
 		feedback = fmt.Sprintf("observed %d Tool calls, expected %d", len(actual), len(t.Calls))
 	}
 	for index := 0; passed && index < len(t.Calls); index++ {
-		matches, err := t.Calls[index].matches(*actual[index])
+		matches, err := t.Calls[index].matches(actual[index])
 		if err != nil {
 			return eval.Report{}, err
 		}
@@ -96,7 +96,7 @@ func (t ToolExpectation) Validate() error {
 	return nil
 }
 
-func (t ToolExpectation) matches(actual ToolCall) (bool, error) {
+func (t ToolExpectation) matches(actual interaction.ToolCall) (bool, error) {
 	if actual.Call.Name != t.Name {
 		return false, nil
 	}

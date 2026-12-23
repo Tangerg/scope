@@ -21,7 +21,7 @@ func (PreparationIntent) dispatchIntent() {}
 // preserves child identity even in a filtered history. PreparedBy identifies
 // the preparation within the same process, or is zero if none was applied.
 // Annotation is the context preparer's committed note for the host.
-// [HistoryProjection.ModelRequest] rebuilds the request from the history.
+// [HistoryProjection.ModelCalls] rebuilds the request from the history.
 type ModelCallIntent struct {
 	Sequence   uint64             `json:"model_call_sequence"`
 	PreparedBy run.EffectPosition `json:"prepared_by,omitzero"`
@@ -44,8 +44,8 @@ func (m ModelCallIntent) validate() error {
 // ContinuationOf is the Effect of the original call when this Effect resumes it
 // with requested input, and zero for the original dispatch.
 type ToolCallIntent struct {
-	Call           chat.ToolCall
-	ContinuationOf run.EffectID
+	Call           chat.ToolCall `json:"call"`
+	ContinuationOf run.EffectID  `json:"continuation_of,omitzero"`
 }
 
 func (ToolCallIntent) dispatchIntent() {}
@@ -64,12 +64,7 @@ func DecodeDispatchIntent(effect run.Effect) (DispatchIntent, error) {
 	case envelope.ModelCall != nil:
 		return envelope.ModelCall.ModelCallIntent, nil
 	case envelope.ToolCall != nil:
-		call := envelope.ToolCall
-		intent := ToolCallIntent{Call: call.Call}
-		if call.Resume != nil {
-			intent.ContinuationOf = call.Resume.Reference
-		}
-		return intent, nil
+		return envelope.ToolCall.intent(), nil
 	default:
 		return PreparationIntent{Sequence: envelope.Preparation.Sequence}, nil
 	}

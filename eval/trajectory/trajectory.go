@@ -7,10 +7,10 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"math"
 	"slices"
 	"time"
 
+	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/eval"
@@ -125,19 +125,19 @@ func (t Trajectory) Elapsed() (time.Duration, bool) {
 func (t Trajectory) RootUsage() run.Usage { return t.root.Usage }
 
 // ModelCalls returns independent snapshots in structural process and Effect order.
-func (t Trajectory) ModelCalls() []ModelCall {
-	calls := make([]ModelCall, 0, len(t.calls.models))
-	for _, call := range t.calls.models {
-		calls = append(calls, call.Clone())
+func (t Trajectory) ModelCalls() []interaction.ModelCall {
+	calls := make([]interaction.ModelCall, len(t.calls.models))
+	for index, call := range t.calls.models {
+		calls[index] = call.Clone()
 	}
 	return calls
 }
 
 // ToolCalls returns independent snapshots in structural process and Effect order.
-func (t Trajectory) ToolCalls() []ToolCall {
-	calls := make([]ToolCall, 0, len(t.calls.tools))
-	for _, call := range t.calls.tools {
-		calls = append(calls, call.Clone())
+func (t Trajectory) ToolCalls() []interaction.ToolCall {
+	calls := make([]interaction.ToolCall, len(t.calls.tools))
+	for index, call := range t.calls.tools {
+		calls[index] = call.Clone()
 	}
 	return calls
 }
@@ -177,40 +177,17 @@ func (t Trajectory) CheckCoverage() error {
 	return nil
 }
 
-func (t Trajectory) usageSummary() (UsageReport, error) {
-	if err := t.CheckCoverage(); err != nil {
-		return UsageReport{}, err
-	}
-	var report UsageReport
-	for _, entry := range t.calls.usage {
-		tokens, complete := entry.Receipt.Counts.Total()
-		if !complete {
-			report.Missing++
-		}
-		if tokens > math.MaxInt64-report.KnownTokens {
-			return UsageReport{}, fmt.Errorf("%w: total model tokens overflow int64", ErrInvalidTrajectory)
-		}
-		report.KnownTokens += tokens
-	}
-	return report, nil
-}
-
 // UsageReport retains known costs even when some calls lack counts. It
 // includes auxiliary receipts observed before reconciliation.
 func (t Trajectory) UsageReport() (UsageReport, error) {
-	report, err := t.usageSummary()
-	if err != nil {
+	if err := t.CheckCoverage(); err != nil {
 		return UsageReport{}, err
 	}
-	report.Entries = slices.Grow(report.Entries, len(t.calls.usage))
-	for _, entry := range t.calls.usage {
-		report.Entries = append(report.Entries, *entry)
-	}
-	return report, nil
+	return newUsageReport(slices.Clone(t.calls.usage))
 }
 
 func (t Trajectory) TotalTokens() (int64, error) {
-	usage, err := t.usageSummary()
+	usage, err := t.UsageReport()
 	if err != nil {
 		return 0, err
 	}

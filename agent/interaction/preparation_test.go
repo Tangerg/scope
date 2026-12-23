@@ -213,9 +213,11 @@ func TestModelEffectFitsWhenRetainedAndTemporaryRequestsEachFit(t *testing.T) {
 	if len(intents) != 2 {
 		t.Fatalf("got %d effects", len(intents))
 	}
-	call := must(DecodeDispatchIntent(intents[1].Effect)).(ModelCallIntent)
-	sent, _ := must(ProjectHistory(log, program.Ref())).ModelRequest(intents[1].ID)
-	if call.PreparedBy != intents[0].ID.Position() || len(sent.Messages) != 1 || sent.Messages[0].Text() != temporary {
+	calls := must(ProjectHistory(log, program.Ref())).ModelCalls()
+	if len(calls) != 1 || calls[0].EffectID != intents[1].ID || calls[0].PreparedBy != intents[0].ID.Position() {
+		t.Fatalf("the log did not identify the applied preparation: %+v", calls)
+	}
+	if sent := calls[0].Request; len(sent.Messages) != 1 || sent.Messages[0].Text() != temporary {
 		t.Fatal("the log did not identify the applied request")
 	}
 }

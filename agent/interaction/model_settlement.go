@@ -40,7 +40,7 @@ func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 	if err != nil {
 		return ModelSettlement{}, err
 	}
-	return ModelSettlement{Outcome: model.modelOutcome(), Response: model.Response, Diagnostic: model.diagnostic, Receipts: model.Receipts}, nil
+	return model.modelSettlement(), nil
 }
 
 // ModelSettlement is a detached projection of the committed Effect settlement.
@@ -63,21 +63,6 @@ func (m ModelSettlement) Clone() ModelSettlement {
 
 func (m ModelSettlement) observed() observedWork {
 	return observedWork{Response: m.Response, Receipts: m.Receipts}
-}
-
-// ValidateResolution checks a proposed classification against the work
-// already observed for this call. Only an unknown can be resolved.
-func (m ModelSettlement) ValidateResolution(next ModelOutcome) error {
-	if m.Outcome != ModelOutcomeUnknown {
-		return fmt.Errorf("%w: a %s model call is already resolved", ErrInvalidProtocol, m.Outcome)
-	}
-	if !next.Valid() || next == ModelOutcomeUnknown {
-		return fmt.Errorf("%w: a resolution must be a definite outcome", ErrInvalidProtocol)
-	}
-	if next == ModelOutcomeNotExecuted && m.observed().confirmsExecution() {
-		return fmt.Errorf("%w: observed work proves the model call ran", ErrInvalidProtocol)
-	}
-	return nil
 }
 
 func (m ModelSettlement) Validate() error {

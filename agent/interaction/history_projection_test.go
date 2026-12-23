@@ -2,8 +2,11 @@ package interaction
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -120,6 +123,148 @@ func TestHistoryProjectionAttributesEachToolEffectToItsProposal(t *testing.T) {
 	}
 	if want := []string{"1:call-1", "2:call-2"}; !reflect.DeepEqual(attributed, want) {
 		t.Fatalf("attributions = %v, want %v", attributed, want)
+	}
+}
+
+type approvedCallHistory struct {
+	program    run.ProgramRef
+	researcher run.ProgramRef
+	log        run.Log
+}
+
+func recordApprovedCall(t *testing.T) approvedCallHistory {
+	t.Helper()
+	runtime := conformancetest.Runtime(t, run.Config{Store: run.NewMemoryStore()})
+	echo := scriptTool{name: "echo", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		return tool.Result{Output: tool.NewTextOutput("found")}, nil
+	}}
+	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
+	ask := scriptTool{name: "ask", invoke: func(_ context.Context, invocation tool.Invocation) (tool.Result, error) {
+		if _, resumed := invocation.Continuation(); !resumed {
+			return tool.Result{InputRequest: &question}, nil
+		}
+		return tool.Result{Output: tool.NewTextOutput("approved")}, nil
+	}}
+	calling := func(first *chat.Response, err error) ModelSource {
+		return CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
+			if current, _ := ModelInvocationFromContext(ctx); current.Intent().Sequence == 1 {
+				return first, err
+			}
+			return finalResponse("done"), nil
+		}))
+	}
+	researcher := compileTest(t, runtime, Config{Tools: toolSetTest(t, echo), Model: calling(callResponse(requested("echo", "lookup")), nil)})
+	research := must(NewDelegate(DelegateConfig{Name: "research", Description: "Research the question.", Child: run.ChildBinding{Program: researcher.Erase()}}))
+	program := compileTest(t, runtime, Config{
+		Tools: must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: ask}, {Delegate: research}}})),
+		Model: calling(nil, errors.New("acknowledgment lost")),
+	})
+	handle := startInteraction(t, runtime, program)
+	lost := awaitUnknownModel(t, runtime, handle.ID())
+	proposal := callResponse(chat.ToolCall{ID: "research", Name: "research", Arguments: string(testPayload().JSON())}, requested("ask", "approval"))
+	if err := handle.ResolveUnknownEffect(t.Context(), lost.ID(), must(SettleModelResult(program, lost, proposal))); err != nil {
+		t.Fatal(err)
+	}
+	var pending PendingToolInput
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
+		inputs := PendingToolInputs(program, view)
+		if len(inputs) != 1 {
+			return false
+		}
+		pending = inputs[0]
+		return true
+	})
+	if err := handle.Answer(t.Context(), pending.WaitKey(), true); err != nil {
+		t.Fatal(err)
+	}
+	awaitOutput(t, handle)
+	return approvedCallHistory{program: program.Ref(), researcher: researcher.Ref(), log: must(runtime.History(t.Context(), handle.ID()))}
+}
+
+func TestHistoryProjectionReportsEveryCallWithItsLastOutcome(t *testing.T) {
+	recorded := recordApprovedCall(t)
+	var history *HistoryProjection
+	var progress []string
+	for index, entry := range recorded.log.Entries {
+		switch entry.Record.(type) {
+		case run.Stepped, run.EffectSettled:
+		default:
+			continue
+		}
+		history = must(ProjectHistory(run.Log{Root: recorded.log.Root, Entries: recorded.log.Entries[:index+1]}, recorded.program))
+		var calls []string
+		settled := 0
+		for _, call := range history.ModelCalls() {
+			var outcome ModelOutcome
+			if call.Settlement != nil {
+				outcome = call.Settlement.Outcome
+				settled++
+			}
+			calls = append(calls, fmt.Sprintf("model %d %s", call.Sequence, outcome))
+		}
+		for _, call := range history.ToolCalls() {
+			calls = append(calls, fmt.Sprintf("%s %s", call.Call.Name, call.Outcome()))
+		}
+		progress = append(progress, strings.Join(calls, ", "))
+		if usage := must(history.UsageEntries()); len(usage) != settled {
+			t.Fatalf("%d settled model calls reported %+v", settled, usage)
+		}
+	}
+	want := []string{
+		"model 1 invalid",
+		"model 1 unknown",
+		"model 1 succeeded",
+		"model 1 succeeded, ask invalid",
+		"model 1 succeeded, ask input_required",
+		"model 1 succeeded, ask input_required, ask invalid",
+		"model 1 succeeded, ask input_required, ask succeeded",
+		"model 1 succeeded, model 2 invalid, ask input_required, ask succeeded",
+		"model 1 succeeded, model 2 succeeded, ask input_required, ask succeeded",
+	}
+	if got := slices.Compact(progress); !slices.Equal(got, want) {
+		t.Fatalf("calls over the committed history = %q, want %q", got, want)
+	}
+	if calls := history.ToolCalls(); calls[0].ContinuationOf.Valid() || calls[1].ContinuationOf != calls[0].EffectID {
+		t.Fatalf("continuation = %+v", calls)
+	}
+}
+
+func TestHistoryProjectionRefusesAContinuationOfNoRecordedCall(t *testing.T) {
+	recorded := recordApprovedCall(t)
+	programs := []run.ProgramRef{recorded.program, recorded.researcher}
+	history := must(ProjectHistory(recorded.log, programs...))
+	var foreign, continuation ToolCall
+	for _, call := range history.ToolCalls() {
+		if call.EffectID.Process != recorded.log.Root {
+			foreign = call
+		} else if call.ContinuationOf.Valid() {
+			continuation = call
+		}
+	}
+	for _, row := range []struct {
+		name      string
+		reference run.EffectID
+	}{
+		{"a model call", history.ModelCalls()[0].EffectID},
+		{"a delegated child", history.DelegateAttributions()[0].Reference()},
+		{"a call of another process", foreign.EffectID},
+		{"itself", continuation.EffectID},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			resumed := toolDispatch{Call: continuation.Call, Resume: &toolResume{
+				Reference: row.reference, InputResponse: []byte(`true`),
+				InputRequest: must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`))),
+			}}
+			broken := replaceLoggedEffect(t, recorded.log, continuation.EffectID, must(resumed.effect(toolManifest{})))
+			dispatched := slices.IndexFunc(broken.Entries, func(entry run.Entry) bool {
+				step, ok := entry.Record.(run.Stepped)
+				return ok && step.Process == continuation.EffectID.Process && step.Step == continuation.EffectID.Step
+			})
+			broken.Entries = broken.Entries[:dispatched+1]
+			if _, err := ProjectHistory(broken, programs...); !errors.Is(err, ErrInvalidProtocol) {
+				t.Fatalf("the continuation was attributed to %s: %v", row.reference, err)
+			}
+		})
 	}
 }
 

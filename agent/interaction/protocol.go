@@ -122,6 +122,14 @@ func (t toolDispatch) admit() (*tool.Continuation, error) {
 	return &answer, nil
 }
 
+func (t toolDispatch) intent() ToolCallIntent {
+	intent := ToolCallIntent{Call: t.Call}
+	if t.Resume != nil {
+		intent.ContinuationOf = t.Resume.Reference
+	}
+	return intent
+}
+
 func (t toolDispatch) effect(tools toolManifest) (run.Effect, error) {
 	return effectEnvelope{ToolCall: &t}.effect(tools.effectPolicy(t.Call.Name))
 }

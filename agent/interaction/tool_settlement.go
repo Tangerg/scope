@@ -48,11 +48,7 @@ func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettl
 	if err != nil {
 		return ToolSettlement{}, err
 	}
-	settlement := ToolSettlement{Outcome: executed.toolOutcome(), Diagnostic: executed.diagnostic, Evidence: executed.Evidence, Receipts: executed.Receipts}
-	if result := executed.result.ToolResult; result != nil && result.Completion != nil {
-		settlement.Result = new(result.Completion.toolResult(call))
-	}
-	return settlement, nil
+	return executed.toolSettlement(call), nil
 }
 
 // ToolSettlement is a detached projection of a committed tool Effect.

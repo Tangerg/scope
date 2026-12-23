@@ -25,32 +25,41 @@ func (c *Coverage) clone() *Coverage {
 }
 
 func (c Coverage) Validate() error {
-	_, err := c.protocols()
+	_, err := c.programs()
 	return err
 }
 
-func (c Coverage) protocols() (map[run.ProgramRef]protocol, error) {
-	protocols := make(map[run.ProgramRef]protocol, len(c.Interactions)+len(c.Opaque))
-	for _, group := range [...]struct {
-		protocol protocol
-		programs []run.ProgramRef
-	}{
-		{protocolInteraction, c.Interactions}, {protocolOpaque, c.Opaque},
-	} {
-		for _, program := range group.programs {
-			if !program.Valid() || protocols[program] != protocolUndeclared {
-				return nil, fmt.Errorf("%w: coverage requires unique valid Program references", ErrInvalidTrajectory)
-			}
-			protocols[program] = group.protocol
+func (c Coverage) programs() (map[run.ProgramRef]bool, error) {
+	declared := make(map[run.ProgramRef]bool, len(c.Interactions)+len(c.Opaque))
+	for _, program := range slices.Concat(c.Interactions, c.Opaque) {
+		if !program.Valid() || declared[program] {
+			return nil, fmt.Errorf("%w: coverage requires unique valid Program references", ErrInvalidTrajectory)
 		}
+		declared[program] = true
 	}
-	return protocols, nil
+	return declared, nil
 }
 
-type protocol uint8
-
-const (
-	protocolUndeclared protocol = iota
-	protocolInteraction
-	protocolOpaque
-)
+func (c Coverage) undeclaredEffect(log run.Log) (run.EffectID, error) {
+	declared, err := c.programs()
+	if err != nil {
+		return run.EffectID{}, err
+	}
+	covered := make(map[run.ProcessID]bool)
+	for _, entry := range log.Entries {
+		if start, ok := entry.Start(); ok {
+			covered[start.Process] = declared[start.Program]
+			continue
+		}
+		step, ok := entry.Record.(run.Stepped)
+		if !ok || covered[step.Process] {
+			continue
+		}
+		for intent := range step.Intents() {
+			if intent.Effect.Target() == run.EffectTargetDispatcher {
+				return intent.ID, nil
+			}
+		}
+	}
+	return run.EffectID{}, nil
+}

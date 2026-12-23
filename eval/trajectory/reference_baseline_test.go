@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -277,11 +278,23 @@ func TestCallOrderMatchesToolAssertionsAcrossDelegateIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	berlinChecked := make(chan struct{}, 1)
 	worker := chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
-		if len(request.Messages) > 1 {
+		city, checked := request.Messages[0].Text(), len(request.Messages) > 1
+		if city == "Berlin" && checked {
+			berlinChecked <- struct{}{}
+		}
+		if checked {
 			return completedResponse("sunny", nil), nil
 		}
-		model := fixtureInteractionClient{city: request.Messages[0].Text()}
+		if city == "Paris" {
+			select {
+			case <-berlinChecked:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		model := fixtureInteractionClient{city: city}
 		return model.Call(ctx, request)
 	})
 	leaf, err := interaction.Compile(runtime.Build(), interaction.Config{
@@ -349,8 +362,8 @@ func TestCallOrderMatchesToolAssertionsAcrossDelegateIdentities(t *testing.T) {
 		}
 		var sequence trajectory.ToolSequence
 		for i, city := range cities {
-			args := trajectory.ToolArguments(calls[i].Call.Arguments)
-			sequence.Calls = append(sequence.Calls, trajectory.ToolExpectation{Name: calls[i].Call.Name, Arguments: &args})
+			args := trajectory.ToolArguments(fmt.Sprintf(`{"city":%q}`, city))
+			sequence.Calls = append(sequence.Calls, trajectory.ToolExpectation{Name: "weather", Arguments: &args})
 			if got := models[2+2*i].Request.Messages[0].Text(); got != city {
 				t.Errorf("provider IDs %v moved %s to position %d, want %s", ids, got, i, city)
 			}
@@ -359,7 +372,7 @@ func TestCallOrderMatchesToolAssertionsAcrossDelegateIdentities(t *testing.T) {
 			Actual: actual, Expected: trajectory.Expectation{Status: run.StatusCompleted, Tools: &sequence},
 		})
 		if evalErr != nil || report.Verdict() != eval.VerdictPass {
-			t.Errorf("public tool order failed its own assertion for %v: %v", ids, evalErr)
+			t.Errorf("provider IDs %v moved the tool calls: %+v, %v", ids, calls, evalErr)
 		}
 	}
 }

@@ -3,48 +3,36 @@ package trajectory
 import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestBehaviorProjectionPreservesContinuationBindingWithoutRootIdentity(t *testing.T) {
-	root := run.StartID{Scope: "test", Key: "first"}.Root()
-	call := ToolCall{EffectID: run.EffectID{Process: root, Step: 5}, Call: chat.ToolCall{ID: "provider-call", Name: "weather", Arguments: `{}`}}
-	independent, err := behaviorToolOf(call, rootProcessPath)
-	if err != nil {
-		t.Fatal(err)
+	encode := func(root string, original run.EffectPosition) []byte {
+		t.Helper()
+		process := run.StartID{Scope: "test", Key: root}.Root()
+		intent := interaction.ToolCallIntent{Call: chat.ToolCall{ID: "provider-call", Name: "weather", Arguments: `{}`}}
+		if original.Valid() {
+			intent.ContinuationOf = original.ID(process)
+		}
+		encoded, err := jsonv2.Marshal(behaviorToolOf(interaction.ToolCall{
+			EffectID: run.EffectID{Process: process, Step: 5}, ToolCallIntent: intent,
+			Settlement: &interaction.ToolSettlement{Outcome: interaction.ToolOutcomeSucceeded},
+		}, rootProcessPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
 	}
-	call.ContinuationOf = run.EffectID{Process: root, Step: 2, Index: 1}
-	continued, err := behaviorToolOf(call, rootProcessPath)
-	if err != nil {
-		t.Fatal(err)
+	original := run.EffectPosition{Step: 2, Index: 1}
+	continued := encode("first", original)
+	if bytes.Equal(continued, encode("first", run.EffectPosition{})) {
+		t.Fatal("an independent call and a continuation acquired the same semantic behavior")
 	}
-	first, err := jsonv2.Marshal(independent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := jsonv2.Marshal(continued)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Equal(first, second) {
-		t.Fatal("an independent call and continuation acquired the same semantic behavior")
-	}
-	replacement := run.StartID{Scope: "test", Key: "second"}.Root()
-	call.EffectID.Process, call.ContinuationOf.Process = replacement, replacement
-	projected, err := behaviorToolOf(call, rootProcessPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	third, err := jsonv2.Marshal(projected)
-	if err != nil || !bytes.Equal(second, third) {
-		t.Fatal("an independent runtime root changed the same continuation behavior", err)
-	}
-	call.ContinuationOf.Process = root
-	if _, projectionErr := behaviorToolOf(call, rootProcessPath); !errors.Is(projectionErr, ErrInvalidTrajectory) {
-		t.Fatal("foreign continuation acquired a local semantic identity", projectionErr)
+	if !bytes.Equal(continued, encode("second", original)) {
+		t.Fatal("the runtime root changed the behavior of the same continuation")
 	}
 }

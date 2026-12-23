@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -11,46 +12,46 @@ import (
 	"github.com/Tangerg/scope/core/metering"
 )
 
+// UsageEntry attributes one usage receipt to the Effect that first reported it.
+type UsageEntry struct {
+	EffectID run.EffectID     `json:"effect_id"`
+	Receipt  metering.Receipt `json:"receipt"`
+}
+
+type receiptSet map[string]metering.Receipt
+
+func (r receiptSet) add(receipt metering.Receipt) (bool, error) {
+	previous, found := r[receipt.ID]
+	if found && previous != receipt {
+		return false, fmt.Errorf("%w: conflicting usage receipt", ErrInvalidProtocol)
+	}
+	r[receipt.ID] = receipt
+	return !found, nil
+}
+
 type auxiliaryUsage struct {
-	mu      sync.Mutex
-	records map[string]metering.Receipt
+	mu       sync.Mutex
+	reported receiptSet
 }
 
 func recordAuxiliary(ctx context.Context) (context.Context, *auxiliaryUsage) {
-	usage := new(auxiliaryUsage)
+	usage := &auxiliaryUsage{reported: make(receiptSet)}
 	return metering.NewRecorder(usage.record).WithContext(ctx), usage
 }
 
 func (a *auxiliaryUsage) record(receipt metering.Receipt) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if previous, found := a.records[receipt.ID]; found {
-		if previous != receipt {
-			return fmt.Errorf("%w: conflicting usage receipt", ErrInvalidProtocol)
-		}
-		return nil
-	}
-	if a.records == nil {
-		a.records = make(map[string]metering.Receipt)
-	}
-	a.records[receipt.ID] = receipt
-	return nil
+	_, err := a.reported.add(receipt)
+	return err
 }
 
 func (a *auxiliaryUsage) receipts() []metering.Receipt {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.records) == 0 {
-		return nil
-	}
-	receipts := make([]metering.Receipt, 0, len(a.records))
-	for _, receipt := range a.records {
-		receipts = append(receipts, receipt)
-	}
-	slices.SortFunc(receipts, func(a, b metering.Receipt) int {
+	return slices.SortedFunc(maps.Values(a.reported), func(a, b metering.Receipt) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
-	return receipts
 }
 
 func validateReceiptOrder(receipts []metering.Receipt) error {

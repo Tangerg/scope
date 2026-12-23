@@ -33,21 +33,15 @@ func (r *receivedRequests) record(ctx context.Context, request *chat.Request) ui
 
 func (r *receivedRequests) check(t *testing.T, program run.ProgramRef, log run.Log) {
 	t.Helper()
-	history := must(ProjectHistory(log, program))
-	calls := 0
-	for _, intent := range loggedIntents(log) {
-		request, isModel := history.ModelRequest(intent.ID)
-		if !isModel {
-			continue
-		}
-		calls++
-		sent := r.requests[intent.ID]
-		if got := must(run.EncodePayload(request)); !got.Equal(sent) {
-			t.Errorf("%s\nmodel received %s\nlog rebuilds   %s", intent.ID, sent.JSON(), got.JSON())
+	calls := must(ProjectHistory(log, program)).ModelCalls()
+	for _, call := range calls {
+		sent := r.requests[call.EffectID]
+		if got := must(run.EncodePayload(call.Request)); !got.Equal(sent) {
+			t.Errorf("%s\nmodel received %s\nlog rebuilds   %s", call.EffectID, sent.JSON(), got.JSON())
 		}
 	}
-	if calls != len(r.requests) {
-		t.Fatalf("the log holds %d model requests, the model received %d", calls, len(r.requests))
+	if len(calls) != len(r.requests) {
+		t.Fatalf("the log holds %d model requests, the model received %d", len(calls), len(r.requests))
 	}
 }
 
@@ -121,7 +115,7 @@ func TestTheLogRebuildsEveryRequestTheModelReceived(t *testing.T) {
 					Model: CallModel(chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 						switch sequence := received.record(ctx, request); sequence {
 						case 3:
-							return nil, errors.New("connection lost")
+							return callResponse(requested("lookup", "undelivered")), errors.New("connection lost")
 						case rounds:
 							return finalResponse("done"), nil
 						default:
@@ -180,16 +174,15 @@ func TestTheLogHoldsEachMessageOnce(t *testing.T) {
 			t.Errorf("%s was recorded %d times", once, got)
 		}
 	}
-	history := must(ProjectHistory(log, program.Ref()))
-	if len(history.requests) != rounds+1 {
-		t.Fatalf("rebuilt %d requests", len(history.requests))
+	if calls := must(ProjectHistory(log, program.Ref())).ModelCalls(); len(calls) != rounds+1 {
+		t.Fatalf("rebuilt %d requests", len(calls))
 	}
 	partial := log
 	partial.Entries = partial.Entries[1:]
 	if _, err := ProjectHistory(partial, program.Ref()); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("projected a history without its start: %v", err)
 	}
-	if undeclared := must(ProjectHistory(log)); len(undeclared.requests) != 0 || len(undeclared.SettledResults()) != 0 {
+	if undeclared := must(ProjectHistory(log)); len(undeclared.ModelCalls()) != 0 || len(undeclared.ToolCalls()) != 0 || len(undeclared.SettledResults()) != 0 {
 		t.Fatal("read a program the caller did not declare")
 	}
 }

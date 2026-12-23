@@ -95,6 +95,10 @@ func (a attempt) modelOutcome() ModelOutcome {
 	}
 }
 
+func (a attempt) modelSettlement() ModelSettlement {
+	return ModelSettlement{Outcome: a.modelOutcome(), Response: a.Response, Diagnostic: a.diagnostic, Receipts: a.Receipts}
+}
+
 func (a attempt) toolOutcome() ToolOutcome {
 	switch result := a.result.ToolResult; {
 	case a.failure.Valid():
@@ -106,6 +110,21 @@ func (a attempt) toolOutcome() ToolOutcome {
 	default:
 		return ToolOutcome(result.Completion.Disposition)
 	}
+}
+
+func (a attempt) completion() *toolCallResult {
+	if a.result.ToolResult == nil {
+		return nil
+	}
+	return a.result.ToolResult.Completion
+}
+
+func (a attempt) toolSettlement(call chat.ToolCall) ToolSettlement {
+	settlement := ToolSettlement{Outcome: a.toolOutcome(), Diagnostic: a.diagnostic, Evidence: a.Evidence, Receipts: a.Receipts}
+	if completion := a.completion(); completion != nil {
+		settlement.Result = new(completion.toolResult(call))
+	}
+	return settlement
 }
 
 func (o operation) admit(class run.FailureClassification, observed observedWork) error {

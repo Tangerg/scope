@@ -3,6 +3,7 @@ package trajectory
 import (
 	"testing"
 
+	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/core/chat"
 )
 
@@ -31,7 +32,7 @@ func TestToolExpectationTreatsBlankArgumentsAsTheEmptyObject(t *testing.T) {
 	for _, expected := range []ToolArguments{"", "{}"} {
 		expectation := ToolExpectation{Name: "clock", Arguments: &expected}
 		for _, actual := range []string{"", "{}"} {
-			matched, err := expectation.matches(ToolCall{Call: chat.ToolCall{ID: "call", Name: "clock", Arguments: actual}})
+			matched, err := expectation.matches(interaction.ToolCall{ToolCallIntent: interaction.ToolCallIntent{Call: chat.ToolCall{ID: "call", Name: "clock", Arguments: actual}}})
 			if err != nil || !matched {
 				t.Fatalf("expected %q against actual %q: matched=%v err=%v", expected, actual, matched, err)
 			}

@@ -1,22 +1,29 @@
 package interaction
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
+
+	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metering"
 )
 
 // HistoryProjection is a concurrent, read-only view of what the Interactions
-// of one history committed: each model request, the settled tool exchanges and
-// the delegated children. It retains no execution or acknowledgment authority.
+// of one history committed: each model and tool call with its outcome, the
+// settled tool exchanges, the delegated children and the reported usage. It
+// retains no execution or acknowledgment authority.
 type HistoryProjection struct {
-	requests  map[run.EffectID]*chat.Request
+	models    []*recordedModelCall
+	tools     []*ToolCall
 	rounds    []*RoundResults
 	delegates []DelegateAttribution
 	calls     map[run.EffectID]projectedCall
+	reported  []UsageEntry
 }
 
 // ProjectHistory reads the complete history of one tree and projects the
@@ -30,7 +37,7 @@ func ProjectHistory(log run.Log, interactions ...run.ProgramRef) (*HistoryProjec
 	}
 	fold := historyFold{
 		interactions: interactions,
-		view:         &HistoryProjection{requests: make(map[run.EffectID]*chat.Request), calls: make(map[run.EffectID]projectedCall)},
+		view:         &HistoryProjection{calls: make(map[run.EffectID]projectedCall)},
 		processes:    make(map[run.ProcessID]*recordedProcess),
 		starts:       make(map[run.EffectID]run.Payload),
 		delegates:    make(map[run.ProcessID]projectedCall),
@@ -41,11 +48,47 @@ func ProjectHistory(log run.Log, interactions ...run.ProgramRef) (*HistoryProjec
 	return fold.view, nil
 }
 
-// ModelRequest returns the request a committed model call Effect sent. The
-// requests of one projection share their values; clone one before changing it.
-func (h *HistoryProjection) ModelRequest(effect run.EffectID) (*chat.Request, bool) {
-	request, found := h.requests[effect]
-	return request, found
+// ModelCalls returns every model call in the order the history commits them.
+// The calls of one projection share their values; clone one before changing it.
+func (h *HistoryProjection) ModelCalls() []ModelCall {
+	return lo.Map(h.models, func(call *recordedModelCall, _ int) ModelCall { return call.ModelCall })
+}
+
+// ToolCalls returns every Tool Effect in the order the history commits them.
+// The calls of one projection share their values; clone one before changing it.
+func (h *HistoryProjection) ToolCalls() []ToolCall { return lo.FromSlicePtr(h.tools) }
+
+// UsageEntries returns the usage the history proves, ordered by Effect and
+// receipt identity: each auxiliary receipt once, however many attempts
+// reported it, and one generation for every settled model call that may have
+// run. A generation keeps the counts an unknown outcome observed when its
+// resolution reports none. Evidence that contradicts itself is an error.
+func (h *HistoryProjection) UsageEntries() ([]UsageEntry, error) {
+	reported := slices.Clone(h.reported)
+	for _, call := range h.models {
+		receipt, ran, err := call.generation()
+		if err != nil {
+			return nil, fmt.Errorf("resolution of %s: %w", call.EffectID, err)
+		}
+		if ran {
+			reported = append(reported, UsageEntry{EffectID: call.EffectID, Receipt: receipt})
+		}
+	}
+	var entries []UsageEntry
+	receipts := make(receiptSet, len(reported))
+	for _, entry := range reported {
+		added, err := receipts.add(entry.Receipt)
+		if err != nil {
+			return nil, fmt.Errorf("usage of %s: %w", entry.EffectID, err)
+		}
+		if added {
+			entries = append(entries, entry)
+		}
+	}
+	slices.SortFunc(entries, func(a, b UsageEntry) int {
+		return cmp.Or(a.EffectID.Compare(b.EffectID), cmp.Compare(a.Receipt.ID, b.Receipt.ID))
+	})
+	return entries, nil
 }
 
 // SettledResults returns the rounds with at least one settled call. Only
@@ -89,8 +132,9 @@ func (h *HistoryProjection) ToolAttribution(effect run.EffectID) (ToolAttributio
 }
 
 type projectedCall struct {
-	round *RoundResults
-	index uint32
+	round    *RoundResults
+	index    uint32
+	dispatch *ToolCall
 }
 
 func (p projectedCall) settle(result *toolCallResult) { p.round.calls[p.index].result = result }
@@ -176,7 +220,7 @@ func (h *historyFold) stepped(record run.Stepped, consumed run.Inbox) error {
 		}
 		var err error
 		if start {
-			err = h.claim(process, intent.ID, func(call chat.ToolCall) bool {
+			err = h.claim(process, intent.ID, nil, func(call chat.ToolCall) bool {
 				key, keyErr := DelegateChildKey(process.round.sequence, call)
 				return keyErr == nil && key == spec.Key
 			})
@@ -199,22 +243,33 @@ func (h *historyFold) dispatched(process *recordedProcess, intent run.EffectInte
 	case envelope.Preparation != nil:
 		return process.prepare(intent.ID, *envelope.Preparation)
 	case envelope.ModelCall != nil:
-		request, requestErr := process.request(*envelope.ModelCall)
-		h.view.requests[intent.ID] = request
-		return requestErr
-	case envelope.ToolCall.Resume != nil:
-		call, found := h.view.calls[envelope.ToolCall.Resume.Reference]
-		if !found {
-			return fmt.Errorf("%w: a continuation of no recorded call", ErrInvalidProtocol)
+		call, callErr := process.call(intent.ID, *envelope.ModelCall)
+		if callErr != nil {
+			return callErr
 		}
-		h.view.calls[intent.ID] = call
+		h.view.models = append(h.view.models, call)
 		return nil
 	default:
-		return h.claim(process, intent.ID, func(call chat.ToolCall) bool { return call == envelope.ToolCall.Call })
+		return h.dispatchedTool(process, intent.ID, envelope.ToolCall.intent())
 	}
 }
 
-func (h *historyFold) claim(process *recordedProcess, effect run.EffectID, executes func(chat.ToolCall) bool) error {
+func (h *historyFold) dispatchedTool(process *recordedProcess, effect run.EffectID, intent ToolCallIntent) error {
+	call := &ToolCall{EffectID: effect, ToolCallIntent: intent}
+	h.view.tools = append(h.view.tools, call)
+	if !intent.ContinuationOf.Valid() {
+		return h.claim(process, effect, call, func(proposed chat.ToolCall) bool { return proposed == intent.Call })
+	}
+	resumed := h.view.calls[intent.ContinuationOf]
+	if resumed.dispatch == nil || !intent.ContinuationOf.Precedes(effect) {
+		return fmt.Errorf("%w: a continuation of no recorded call", ErrInvalidProtocol)
+	}
+	resumed.dispatch = call
+	h.view.calls[effect] = resumed
+	return nil
+}
+
+func (h *historyFold) claim(process *recordedProcess, effect run.EffectID, dispatch *ToolCall, executes func(chat.ToolCall) bool) error {
 	if process.round == nil {
 		return fmt.Errorf("%w: a call without a proposal", ErrInvalidProtocol)
 	}
@@ -224,7 +279,7 @@ func (h *historyFold) claim(process *recordedProcess, effect run.EffectID, execu
 		return fmt.Errorf("%w: a call its model response did not propose", ErrInvalidProtocol)
 	}
 	calls[index].reference = effect
-	h.view.calls[effect] = projectedCall{round: process.round, index: uint32(index)}
+	h.view.calls[effect] = projectedCall{round: process.round, index: uint32(index), dispatch: dispatch}
 	return nil
 }
 
@@ -238,29 +293,37 @@ func (h *historyFold) settled(settled run.EffectSettled) error {
 		return nil
 	}
 	process := h.processes[settled.ID.Process]
-	if process == nil || settled.Outcome.Status() != run.SettlementStatusSucceeded {
+	if process == nil {
 		return nil
 	}
 	op := operationPrepare
-	if called {
+	switch {
+	case called:
 		op = operationToolCall
-	} else if h.view.requests[settled.ID] != nil {
+	case process.calling != nil && process.calling.EffectID == settled.ID:
 		op = operationModelCall
 	}
-	result, err := op.readResult(settled.Outcome.Payload())
+	recorded, err := op.read(settled.Outcome)
 	if err != nil {
 		return fmt.Errorf("settlement of %s: %w", settled.ID, err)
 	}
+	for _, receipt := range recorded.Receipts {
+		h.view.reported = append(h.view.reported, UsageEntry{EffectID: settled.ID, Receipt: receipt})
+	}
 	switch op {
 	case operationPrepare:
-		return process.accept(*result.Prepared)
+		if record := recorded.result.Prepared; record != nil {
+			return process.accept(*record)
+		}
 	case operationModelCall:
-		if round := process.respond(settled.ID, result.ModelResult); round != nil {
+		process.calling.settle(recorded.modelSettlement())
+		if round := process.respond(recorded.result.ModelResult); round != nil {
 			h.view.rounds = append(h.view.rounds, round)
 		}
 	case operationToolCall:
-		if result.ToolResult.Completion != nil {
-			call.settle(result.ToolResult.Completion)
+		call.dispatch.Settlement = new(recorded.toolSettlement(call.dispatch.Call))
+		if completion := recorded.completion(); completion != nil {
+			call.settle(completion)
 		}
 	}
 	return nil
@@ -275,11 +338,40 @@ func (h *historyFold) exited(exited run.Exited) error {
 	return call.answer(child.Exited(exited.Termination))
 }
 
+type recordedModelCall struct {
+	ModelCall
+	observed observedWork
+}
+
+func (r *recordedModelCall) settle(outcome ModelSettlement) {
+	if r.Settlement != nil {
+		r.observed = r.Settlement.observed()
+	}
+	r.Settlement = &outcome
+}
+
+func (r *recordedModelCall) generation() (metering.Receipt, bool, error) {
+	switch {
+	case r.Settlement == nil:
+		return metering.Receipt{}, false, nil
+	case r.Settlement.Outcome == ModelOutcomeNotExecuted:
+		return metering.Receipt{}, false, operationModelCall.admit(FailureModelNotExecuted, r.observed)
+	}
+	receipt := metering.GenerationReceipt(r.EffectID.String(), r.Settlement.Response)
+	observed := metering.GenerationReceipt(r.EffectID.String(), r.observed.Response)
+	receipt.Model = cmp.Or(receipt.Model, observed.Model)
+	if receipt.Counts == (metering.Counts{}) {
+		receipt.Counts = observed.Counts
+	}
+	return receipt, true, nil
+}
+
 type recordedProcess struct {
 	messages  []chat.Message
 	offering  *offering
 	sequence  uint64
 	steers    []chat.Message
+	calling   *recordedModelCall
 	round     *RoundResults
 	preparing run.EffectID
 	prepared  *PreparedContext
@@ -326,26 +418,27 @@ func (r *recordedProcess) accept(record preparedRecord) error {
 	return nil
 }
 
-func (r *recordedProcess) request(call modelDispatch) (*chat.Request, error) {
+func (r *recordedProcess) call(effect run.EffectID, dispatch modelDispatch) (*recordedModelCall, error) {
 	var accepted *PreparedContext
-	if call.PreparedBy.Valid() {
+	if dispatch.PreparedBy.Valid() {
 		accepted = r.prepared
-		if accepted == nil || call.PreparedBy != r.preparing.Position() || call.Sequence != r.sequence || len(r.steers) != 0 {
+		if accepted == nil || dispatch.PreparedBy != r.preparing.Position() || dispatch.Sequence != r.sequence || len(r.steers) != 0 {
 			return nil, fmt.Errorf("%w: model call does not consume its preparation", ErrInvalidProtocol)
 		}
 	}
-	if err := r.advance(call.Sequence, call.Context, accepted); err != nil {
+	if err := r.advance(dispatch.Sequence, dispatch.Context, accepted); err != nil {
 		return nil, err
 	}
 	sent := r.offering.request(r.messages)
 	if accepted != nil && accepted.Request != nil {
 		sent.Messages, sent.Options = accepted.Request.Messages, accepted.Request.Options
 	}
-	return sent, nil
+	r.calling = &recordedModelCall{ModelCall: ModelCall{EffectID: effect, ModelCallIntent: dispatch.ModelCallIntent, Request: sent}}
+	return r.calling, nil
 }
 
-func (r *recordedProcess) respond(effect run.EffectID, response *chat.Response) *RoundResults {
-	if response.Message == nil {
+func (r *recordedProcess) respond(response *chat.Response) *RoundResults {
+	if response == nil || response.Message == nil {
 		return nil
 	}
 	r.messages = append(r.messages, *response.Message)
@@ -353,7 +446,7 @@ func (r *recordedProcess) respond(effect run.EffectID, response *chat.Response) 
 	if len(proposed) == 0 || response.FinishReason != chat.FinishReasonToolCalls {
 		return nil
 	}
-	r.round = &RoundResults{model: effect, sequence: r.sequence, proposal: response.Message, calls: make([]roundCall, len(proposed))}
+	r.round = &RoundResults{model: r.calling.EffectID, sequence: r.sequence, proposal: response.Message, calls: make([]roundCall, len(proposed))}
 	for index, call := range proposed {
 		r.round.calls[index].ToolCall = call
 	}

@@ -8,22 +8,11 @@ import (
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/eval"
 	"github.com/Tangerg/scope/eval/trajectory"
 	"github.com/Tangerg/scope/jsonschema"
 )
-
-func TestToolOutcomeReadsTheCommittedSettlement(t *testing.T) {
-	if got := (trajectory.ToolCall{}).Outcome(); got != interaction.ToolOutcomeInvalid {
-		t.Fatalf("pending outcome=%q", got)
-	}
-	settled := trajectory.ToolCall{Settlement: &interaction.ToolSettlement{Outcome: interaction.ToolOutcomeFailed, Result: &chat.ToolResult{IsError: true}}}
-	if got := settled.Outcome(); got != interaction.ToolOutcomeFailed {
-		t.Fatalf("settled outcome=%q", got)
-	}
-}
 
 type approvalWeatherTool struct{}
 
