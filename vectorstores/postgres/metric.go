@@ -21,7 +21,8 @@ func (d DistanceMetric) Valid() bool {
 
 func (d DistanceMetric) String() string { return string(d) }
 
-// Operator returns the pgwire distance operator and panics for an invalid metric.
+// Operator returns the distance operator of pgvector. It panics if the metric
+// is invalid.
 func (d DistanceMetric) Operator() string {
 	operator, _ := d.nativeProjection()
 	if operator == "" {
@@ -30,9 +31,6 @@ func (d DistanceMetric) Operator() string {
 	return operator
 }
 
-// score maps a native distance totally; Core rejects the invalid ones it
-// yields. Construction admits only the three metrics, so cosine is the
-// remaining case.
 func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	switch d {
 	case DistanceL2:
@@ -44,8 +42,6 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
-// vector narrows coordinates to the native width; pgvector has no cosine
-// distance from a zero vector.
 func (d DistanceMetric) vector(values []float64, width int) (pgvec.Vector, error) {
 	narrowed, err := vectorstore.Narrow(values, width)
 	if err != nil {
@@ -59,7 +55,8 @@ func (d DistanceMetric) vector(values []float64, width int) (pgvec.Vector, error
 	return pgvec.NewVector(narrowed), nil
 }
 
-// IndexOpClass returns the native vector index class and panics for an invalid metric.
+// IndexOpClass returns the operator class of pgvector for an index. It panics
+// if the metric is invalid.
 func (d DistanceMetric) IndexOpClass() string {
 	_, opclass := d.nativeProjection()
 	if opclass == "" {

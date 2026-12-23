@@ -19,7 +19,6 @@ func ExampleNewStore() {
 		panic(err)
 	}
 	defer client.Close()
-	// The host already set scope.vector_space and fixed the native dimension.
 	collection, err := client.GetCollection(ctx, "documents")
 	if err != nil {
 		panic(err)

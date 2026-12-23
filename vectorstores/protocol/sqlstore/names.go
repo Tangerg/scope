@@ -8,8 +8,8 @@ import (
 
 var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// Names are the native identifiers of a store's table. An empty Schema leaves
-// the database's current one in charge.
+// Names are the identifiers of a table. An empty Schema selects the current one
+// of the connection.
 type Names struct {
 	Schema    string
 	Table     string
@@ -19,8 +19,8 @@ type Names struct {
 	Embedding string
 }
 
-// Validate requires plain identifiers and a column of its own for each document
-// field. The supported databases ignore case in column identity, even quoted.
+// Validate requires plain identifiers and distinct column names. The supported
+// databases ignore the case of a column name, even of a quoted one.
 func (n Names) Validate() error {
 	if n.Schema != "" {
 		if err := validateIdentifier("SchemaName", n.Schema); err != nil {
@@ -48,7 +48,7 @@ func (n Names) Validate() error {
 	return nil
 }
 
-// Map rewrites every present name, for a database's quoting or case identity.
+// Map applies rewrite to every name that is not empty.
 func (n Names) Map(rewrite func(string) string) Names {
 	if n.Schema != "" {
 		n.Schema = rewrite(n.Schema)
@@ -59,7 +59,8 @@ func (n Names) Map(rewrite func(string) string) Names {
 	return n
 }
 
-// QualifiedTable is the table with its schema when one is named.
+// QualifiedTable returns the name of the table, after that of the schema if
+// there is one.
 func (n Names) QualifiedTable() string {
 	if n.Schema == "" {
 		return n.Table

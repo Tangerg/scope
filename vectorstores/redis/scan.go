@@ -23,8 +23,7 @@ type scanGrant struct {
 	grant vectorstore.ScanBudget
 }
 
-// SCAN COUNT is only a hint. Reject an oversized page on the master before
-// returning key names to the caller. Cursor/control bytes are protocol overhead.
+// SCAN can return more keys than COUNT.
 const scanKeyPage = `
 local r = redis.call('SCAN',ARGV[1],'MATCH',ARGV[2],'COUNT',ARGV[3])
 if #r[2] > tonumber(ARGV[4]) then return {-1} end
@@ -34,16 +33,12 @@ if n > tonumber(ARGV[5]) then return {-1} end
 return {r[1],r[2]}
 `
 
-// A key without metadata was not written by this store; a missing key was
-// deleted since SCAN named it.
 const measureMetadata = `
 local bytes=redis.call('HSTRLEN',KEYS[1],ARGV[1])
 if bytes==0 and redis.call('EXISTS',KEYS[1])==1 then return -1 end
 return bytes
 `
 
-// A concurrent size change invalidates admission; equal-size replacements are
-// legal (this is not a snapshot).
 const readMeasuredMetadata = `
 if redis.call('HSTRLEN',KEYS[1],ARGV[1])~=tonumber(ARGV[2]) then return -1 end
 return redis.call('HGET',KEYS[1],ARGV[1])
@@ -57,8 +52,6 @@ func (s *scanGrant) selectRecords(ctx context.Context, store *Store, p filter.Pr
 	return scan.selected, nil
 }
 
-// keyScan selects the namespace's documents that satisfy a predicate across
-// every node. Nodes run concurrently, so seen and selected are guarded by mu.
 type keyScan struct {
 	grant     *scanGrant
 	store     *Store
@@ -68,7 +61,6 @@ type keyScan struct {
 	selected  map[string]string
 }
 
-// node walks one node's keyspace; SCAN starts and ends at cursor zero.
 func (k *keyScan) node(ctx context.Context, c *goredis.Client) error {
 	pattern := strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?", "[", "\\[", "]", "\\]").Replace(k.store.schema.prefix) + "*"
 	cursor := scanCursorStart
@@ -124,7 +116,7 @@ func (k *keyScan) page(ctx context.Context, c *goredis.Client, cursor, pattern s
 	return next, keys, nil
 }
 
-// claim returns the keys no page has named yet; SCAN may repeat a key.
+// SCAN can return a key more than once.
 func (k *keyScan) claim(keys []string) []string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -135,8 +127,6 @@ func (k *keyScan) claim(keys []string) []string {
 	})
 }
 
-// consider charges the grant for one page's keys and metadata before reading
-// that metadata, then selects the keys that satisfy the predicate.
 func (k *keyScan) consider(ctx context.Context, c *goredis.Client, keys []string) error {
 	present, sizes, err := k.admit(ctx, c, keys)
 	if err != nil {
@@ -172,8 +162,6 @@ func (k *keyScan) consider(ctx context.Context, c *goredis.Client, keys []string
 	return nil
 }
 
-// admit charges every key, and returns those that still exist with the
-// metadata size each was charged for.
 func (k *keyScan) admit(ctx context.Context, c *goredis.Client, keys []string) ([]string, []int64, error) {
 	pipe := c.Pipeline()
 	replies := make([]*goredis.Cmd, len(keys))

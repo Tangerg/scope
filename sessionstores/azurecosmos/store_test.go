@@ -49,8 +49,6 @@ type projectedItem struct {
 	TTL            int    `json:"ttl"`
 }
 
-// The fixture implements Cosmos item and conditional-transaction primitives;
-// append identities, digests, ordering, and closure decisions remain in Store.
 type cosmosPeer struct {
 	t                      *testing.T
 	mutex                  sync.Mutex

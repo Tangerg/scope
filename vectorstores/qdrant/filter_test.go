@@ -117,8 +117,6 @@ func (f *filterPoints) Delete(_ context.Context, request *qdrantclient.DeletePoi
 	return &qdrantclient.PointsOperationResponse{Result: &qdrantclient.UpdateResult{Status: qdrantclient.UpdateStatus_Completed}}, nil
 }
 
-// The native fixture knows only exact string membership and scripted scores.
-// Core predicates and vector similarity are never evaluated here.
 func nativeMetadataSelected(point *qdrantclient.PointStruct, selection *qdrantclient.Filter) bool {
 	if selection == nil {
 		return true

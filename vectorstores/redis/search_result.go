@@ -7,8 +7,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// RESP2 has no warning channel. Reading the complete RESP3 envelope also avoids
-// the SDK's permissive decoder dropping malformed warnings or result members.
+// The decoder of go-redis skips a malformed hit or warning without an error.
 func parseSearchResult(raw any) (goredis.FTSearchResult, error) {
 	const searchResultFormatString = "STRING"
 	var result goredis.FTSearchResult

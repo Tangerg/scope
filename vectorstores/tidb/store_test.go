@@ -33,8 +33,6 @@ func fixtureBudget() vectorstore.ScanBudget {
 	return vectorstore.ScanBudget{MaxRecords: 10000, MaxBytes: 32 << 20, Timeout: time.Minute}
 }
 
-// The fixture names its table and columns after SQL keywords, so any
-// unquoted name breaks a statement.
 var fixtureNames = sqlstore.Names{Schema: "schema", Table: "table", ID: "primary", Content: "from", Metadata: "select", Embedding: "where"}
 
 func fixtureCatalog() *sqlstoretest.MySQLCatalog {

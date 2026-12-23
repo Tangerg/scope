@@ -1,16 +1,14 @@
-// Package weaviate stores prepared vectors in a Weaviate collection: search and
-// batch writes use gRPC, and schema, metadata, and deletion use one HTTP origin
-// that refuses redirects. The Host closes the client.
+// Package weaviate implements a vector store over a Weaviate collection.
 //
-// The collection has exactly one self-provided dense vector named "embedding",
-// indexed by HNSW, flat, or dynamic with an explicit distance, and its
-// description must equal SpaceID.StorageKey(). Multi-tenancy, references, and
-// multivectors are unsupported. Each object holds searchable content, the exact
-// metadata JSON, and filterable metadataTerms derived from business fields;
-// filters outside that equivalent subset fail before search.
+// The description of the collection is [vectorstore.SpaceID.StorageKey], and
+// multi-tenancy is off. The collection has one vector, named embedding, without
+// a vectorizer and with an HNSW, flat, or dynamic index that sets its distance.
+// Its properties are content, a text with the tokenization word, metadata, a
+// text with the tokenization field, and metadataTerms, a text[] with the
+// tokenization field.
 //
-// A gRPC batch reply names rejections by position, and the other IDs count as
-// acknowledged only once the reply completes. NearVector and Hybrid each issue
-// one native search; Hybrid fuses LexicalText and coordinates by relative score.
-// DeleteIDs removes named UUIDs and treats 404 as success.
+// A collection does not declare the width of its vectors, so only Weaviate
+// checks it. A document ID is a UUID in lower case with hyphens. Query takes
+// only a filter that [keyword.EqualString] accepts, and a hybrid search uses
+// relativeScoreFusion.
 package weaviate

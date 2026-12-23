@@ -7,9 +7,8 @@ import (
 	"github.com/qdrant/go-client/qdrant"
 )
 
-// Qdrant acknowledges an update once it reaches the write-ahead log, so a
-// request that does not wait lets a following Search observe stale points.
-// Every write the store builds must ask to wait.
+// Qdrant acknowledges an update once it is in the write-ahead log, unless the
+// request waits.
 func TestWriteRequestsWaitForApplication(t *testing.T) {
 	t.Parallel()
 
@@ -25,19 +24,13 @@ func TestWriteRequestsWaitForApplication(t *testing.T) {
 
 }
 
-// A write succeeds only when Qdrant reports the update applied; an expired
-// wait or a rejected update is a failure.
 func TestWriteRequiresTheUpdateToBeApplied(t *testing.T) {
 	t.Parallel()
 
 	accepted := map[qdrant.UpdateStatus]bool{
-		// "Update is applied and ready for search".
-		qdrant.UpdateStatus_Completed: true,
-		// "Update is received, but not processed yet".
-		qdrant.UpdateStatus_Acknowledged: false,
-		// "Timeout of awaited operations" -- the wait this store asks for.
-		qdrant.UpdateStatus_WaitTimeout: false,
-		// "update is rejected due to an outdated clock".
+		qdrant.UpdateStatus_Completed:           true,
+		qdrant.UpdateStatus_Acknowledged:        false,
+		qdrant.UpdateStatus_WaitTimeout:         false,
 		qdrant.UpdateStatus_ClockRejected:       false,
 		qdrant.UpdateStatus_UnknownUpdateStatus: false,
 	}
@@ -62,7 +55,6 @@ func TestWriteRequiresTheUpdateToBeApplied(t *testing.T) {
 		})
 	}
 
-	// A missing result establishes nothing either.
 	if err := requireAppliedUpdate(nil, "upsert"); err == nil {
 		t.Fatal("requireAppliedUpdate(nil) = nil, want the absent result reported")
 	}

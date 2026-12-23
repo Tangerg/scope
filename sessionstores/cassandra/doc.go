@@ -1,9 +1,7 @@
-// Package cassandra stores history through a caller-owned gocql session.
-// InitializeSchema creates the table in an existing keyspace.
+// Package cassandra implements a session store over a Cassandra table.
 //
-// Each conversation is one partition holding a permanent gate and immutable
-// append rows, so a conditional batch advances the gate and publishes a message
-// batch with its receipt together. Writes use SERIAL Paxos and QUORUM commits
-// regardless of session defaults and disable TTL, so a table default cannot
-// expire append identity or closure.
+// [StoreConfig.InitializeSchema] creates the table, but not its keyspace. A
+// conversation is one partition. Whatever the defaults of the [Session] and the
+// table are, the store uses the consistencies QUORUM and SERIAL, and its rows
+// never expire.
 package cassandra

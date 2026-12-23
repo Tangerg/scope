@@ -131,8 +131,6 @@ func (n *nativeFixture) ids(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// These are native capability tests: exact Core predicates on opaque bytes
-// must be refused rather than widened or evaluated over a truncated result.
 func TestLiveMetadataFilters(t *testing.T) {
 	for _, backend := range []string{"pgvector", "cockroachdb"} {
 		t.Run(backend, func(t *testing.T) {

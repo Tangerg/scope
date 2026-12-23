@@ -41,8 +41,6 @@ type Store struct {
 	maxResponseBytes int64
 }
 
-// NewStore performs no I/O. The application package owns its schema and ranking
-// profile; Vespa exposes no standard schema API on the Document API endpoint.
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	config.applyDefaults()
 	if err := config.Validate(); err != nil {
@@ -121,8 +119,6 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	return ranking.Response()
 }
 
-// rankGroup ranks one group of selected documents exactly and requires every
-// selected identity back.
 func (s *Store) rankGroup(ranking *vectorstore.Ranking, meter *vectorstore.ScanMeter, group []member, query []float32) error {
 	ids := make([]string, len(group))
 	for index, selected := range group {
@@ -211,8 +207,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	return nil
 }
 
-// matching visits the whole namespace and returns the documents that satisfy the
-// predicate, or all of them when it is zero.
 func (s *Store) matching(meter *vectorstore.ScanMeter, predicate filter.Predicate) ([]member, error) {
 	var selected []member
 	parameters := url.Values{"fieldSet": {s.schemaName + ":" + metadataField}, "wantedDocumentCount": {strconv.Itoa(visitPageSize)}}
@@ -259,8 +253,6 @@ func (s *Store) matching(meter *vectorstore.ScanMeter, predicate filter.Predicat
 	}
 }
 
-// searchRequest is the Vespa Query API body. Each query tensor travels as its
-// own input.query(<name>) member beside the fixed members.
 type searchRequest struct {
 	YQL     string                 `json:"yql"`
 	Hits    int                    `json:"hits"`

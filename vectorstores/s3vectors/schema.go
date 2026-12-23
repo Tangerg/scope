@@ -15,8 +15,8 @@ type indexSchema struct {
 	metric     types.DistanceMetric
 }
 
-// NonFilterableKeys returns the exact immutable metadata schema to provision
-// when creating an index in this space. The marker binds a table even while empty.
+// NonFilterableKeys returns the non-filterable metadata keys to create an index
+// for space with.
 func NonFilterableKeys(space vectorstore.SpaceID) []string {
 	return []string{contentMetaKey, metadataMetaKey, space.StorageKey()}
 }
@@ -48,8 +48,6 @@ func (i indexSchema) narrow(values []float64) ([]float32, error) {
 	return narrowed, nil
 }
 
-// score maps a native distance totally; Core rejects the invalid ones it
-// yields. Construction admits only the two metrics, so cosine is the other case.
 func (i indexSchema) score(distance float64) vectorstore.Score {
 	if i.metric == types.DistanceMetricEuclidean {
 		return vectorstore.ScoreFromDistance(distance)

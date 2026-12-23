@@ -67,8 +67,6 @@ func (s *scriptedTransport) perform(request *http.Request) (*http.Response, erro
 	return &http.Response{StatusCode: reply.status, Body: responseBody}, reply.callErr
 }
 
-// protocolStore is a Store past admission, so each test scripts only the
-// exchanges it is about.
 func protocolStore(transport *scriptedTransport, maxResponseBytes int64) *Store {
 	config := StoreConfig{IndexName: "documents", MaxResponseBytes: maxResponseBytes}
 	config.applyDefaults()

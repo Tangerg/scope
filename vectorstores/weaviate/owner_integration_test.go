@@ -85,8 +85,6 @@ func awaitWeaviateDocuments(ctx context.Context, collection *collections.Handle,
 	defer ticker.Stop()
 	visibleCount := 0
 	for {
-		// Approximate nearest-neighbor search is not a complete inventory. Use
-		// a bounded non-ranking read of this disposable collection for visibility.
 		response, err := collection.Query.OverAll(ctx, query.OverAll{Limit: len(docs), ReturnProperties: []string{fieldContent, fieldMetadata, fieldTerms}})
 		if err != nil {
 			return fmt.Errorf("fixture visibility: %d of %d hits: %w", visibleCount, len(docs), err)

@@ -13,14 +13,11 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// nativeRecord is one document as written.
 type nativeRecord struct {
 	id, content, metadata string
 	vector                []float32
 }
 
-// member is what a visit reads of one document: its identity and the metadata
-// its predicate and its conditional deletion depend on.
 type member struct{ id, metadata string }
 
 func encodeRecord(record vectorstore.Record, width int) (nativeRecord, error) {
@@ -42,9 +39,8 @@ func encodeRecord(record vectorstore.Record, width int) (nativeRecord, error) {
 	return nativeRecord{id: doc.ID, content: doc.Text, metadata: escapeMetadataJSON(facts), vector: values}, nil
 }
 
-// Valid JSON syntax is ASCII, so every forbidden text character is inside a
-// string. Escaping that inner JSON preserves metadata facts while preventing
-// Vespa's string field validator from interpreting their raw code points.
+// Vespa rejects these characters in a string field. In JSON text they occur
+// only in a string, where an escape means the same.
 func escapeMetadataJSON(raw []byte) string {
 	var escaped strings.Builder
 	start := 0
@@ -87,7 +83,8 @@ func requiredString(fields metadata.Map, name string) (string, error) {
 	return value, nil
 }
 
-// Vespa's document IDs and string fields use com.yahoo.text.Text.isTextCharacter.
+// Vespa applies com.yahoo.text.Text.isTextCharacter to document IDs and string
+// fields.
 func validateText(value string) error {
 	if !utf8.ValidString(value) {
 		return errors.New("vespa: text is not UTF-8")

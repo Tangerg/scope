@@ -1,16 +1,11 @@
-// Package chroma adapts a Host-owned Chroma collection to vectorstore.Upserter,
-// vectorstore.Querier, and vectorstore.IDDeleter. It never creates collections,
-// writes schema metadata, or closes the borrowed SDK handle.
+// Package chroma implements a vector store over a Chroma collection.
 //
-// The Host records the encoder space in collection metadata under
-// SpaceMetadataKey and inserts a first vector, since Chroma reports width zero
-// until then, before handing over a freshly resolved collection. The handle's
-// metadata is not a live schema lock, so reopen after administrative changes.
-// Each document keeps its ID, text, and exact metadata JSON in one
-// scope_metadata string.
+// The metadata of the collection holds the [vectorstore.SpaceID] under
+// [SpaceMetadataKey]. Chroma fixes the width of a collection with its first
+// vector, and a [Collection] does not follow later changes, so NewStore needs
+// one that was fetched after that vector.
 //
-// Query is native ANN only and supports no metadata filter. Scan pages through Get
-// and is not consistent with concurrent writes, so quiesce writers when
-// membership must be repeatable. Chroma cannot delete atomically by an arbitrary
-// predicate, so Store does not implement vectorstore.FilterDeleter.
+// Query takes no metadata filter. Scan reads pages by offset, without a
+// snapshot, and counts the bytes of the ID, the text, and the metadata of each
+// document after the SDK has read a whole page.
 package chroma

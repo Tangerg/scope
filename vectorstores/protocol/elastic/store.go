@@ -30,11 +30,10 @@ const (
 	maxResultWindowSetting = "index.max_result_window"
 	defaultPipelineSetting = "index.default_pipeline"
 	finalPipelineSetting   = "index.final_pipeline"
-	// PipelineNone is the value of a pipeline setting that runs no pipeline.
+	// PipelineNone is the value of a pipeline setting without a pipeline.
 	PipelineNone = "_none"
-	// Both engines cap native nearest-neighbor k at this value.
-	nativeMaximumK = 10000
-	// filterBatchSize bounds the candidate IDs of one filtered search.
+	// Both engines limit the k of a search for neighbors to this value.
+	nativeMaximumK  = 10000
 	filterBatchSize = 512
 )
 
@@ -47,10 +46,12 @@ var (
 type StoreConfig struct {
 	Engine  Engine
 	Perform func(*http.Request) (*http.Response, error)
-	// IndexName names one concrete index, never an alias.
+	// IndexName is the name of an index, not an alias. Empty selects
+	// [DefaultIndexName].
 	IndexName string
 	Space     vectorstore.SpaceID
-	// MaxBulkBytes limits the encoded action/document lines per native write.
+	// MaxBulkBytes limits the body of a bulk request, and MaxResponseBytes that
+	// of a response. Zero selects a default.
 	MaxBulkBytes     int
 	MaxResponseBytes int64
 }
@@ -86,9 +87,6 @@ func (s *StoreConfig) applyDefaults() {
 
 func (s StoreConfig) index() indexName { return indexName(s.IndexName) }
 
-// Store implements the Core vector-store capabilities over one Host-provisioned
-// index. Construction binds the mapping and settings for the lifetime of the
-// Store. Reprovisioning the index requires a new Store.
 type Store struct {
 	client *client
 	config StoreConfig
@@ -100,12 +98,10 @@ type admittedIndex struct {
 	resultWindow int
 }
 
-// indexedVector admits coordinates the index can store.
 func (a admittedIndex) indexedVector(values []float64) ([]float32, error) {
 	return a.admitVector(values, a.schema.ValidateIndexedVector)
 }
 
-// queryVector admits coordinates the index can be searched with.
 func (a admittedIndex) queryVector(values []float64) ([]float32, error) {
 	return a.admitVector(values, a.schema.ValidateQueryVector)
 }
@@ -229,7 +225,6 @@ func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
 	return s.admitOptions(options)
 }
 
-// admitOptions holds validated options to what one native kNN search can answer.
 func (s *Store) admitOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
@@ -237,8 +232,6 @@ func (s *Store) admitOptions(opts vectorstore.SearchOptions) error {
 	return opts.RequireResultLimit(s.index.resultWindow)
 }
 
-// Query only sends native nearest-neighbor searches; the mapping keeps metadata
-// opaque, so a filtered Query is unsupported rather than silently scanned.
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if err := q.ValidateFor(s.config.Space); err != nil {
 		return nil, err
@@ -257,8 +250,6 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	return ranking.Response()
 }
 
-// QueryByScan interprets the filter over a budgeted scroll of the whole index,
-// then ranks only the selected records.
 func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
 	if err = q.ValidateFor(s.config.Space); err != nil {
 		return nil, err
@@ -294,9 +285,6 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	return ranking.Response()
 }
 
-// searchMembers are the members of every search body: what its response checks
-// rely on, and the record fields it returns. No read returns the vector, which
-// no result carries and which would dominate every response.
 type searchMembers struct {
 	Size           int      `json:"size"`
 	TrackTotalHits bool     `json:"track_total_hits"`
@@ -375,8 +363,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	return plan.publish(ctx, s.client)
 }
 
-// DeleteMatching completes selection first and deletes each selected record
-// only at the version it was selected at; a conflict is an error.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
 	if err = predicate.Validate(); err != nil {
 		return err

@@ -1,13 +1,16 @@
-// Package couchbase stores precomputed vectors in an exclusively bound Couchbase
-// collection whose name StoreConfig.CollectionName derives from the encoder space
-// and width. The Host provisions it; InitializeSchema creates only its primary
-// index, and construction checks SQL++ VECTOR_DISTANCE.
+// Package couchbase implements a vector store over a Couchbase collection that
+// no other writer uses.
 //
-// Coordinates must lie in the float32 range, and cosine needs a positive squared
-// norm, because VECTOR_DISTANCE otherwise returns NULL. Each JSON value must fit
-// 20 MiB and each ID 246 bytes. A primary index is not a vector index, so
-// QueryByScan and DeleteMatching read every document of the collection, charging
-// each native result row before decoding it. A query row carries the distance the
-// server measured, and no row carries a vector. Request-plus reads give no
-// collection-wide snapshot, and conditional deletion verifies each captured CAS.
+// The caller creates the collection with the name that
+// [StoreConfig.CollectionName] returns. It needs a primary index, which
+// [StoreConfig.InitializeSchema] creates, and a server with VECTOR_DISTANCE.
+//
+// A document ID has at most 246 bytes, and an encoded document at most 20 MiB.
+// A coordinate must be in the range of float32, and a cosine vector needs a
+// positive squared norm.
+//
+// QueryByScan and DeleteMatching read every document of the collection, without
+// a snapshot, and count the bytes of each row of the result. DeleteMatching
+// deletes a document only in the version that it read, and fails at a newer
+// one.
 package couchbase

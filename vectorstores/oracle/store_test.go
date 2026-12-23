@@ -33,8 +33,6 @@ func fixtureBudget() vectorstore.ScanBudget {
 	return vectorstore.ScanBudget{MaxRecords: 10000, MaxBytes: 32 << 20, Timeout: time.Minute}
 }
 
-// catalog answers the dictionary views for one table, whose names are SQL
-// keywords, so any unquoted name breaks a statement.
 type catalog struct {
 	characterSet driver.Value
 	columns      map[string][]driver.Value

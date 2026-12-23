@@ -12,7 +12,7 @@ import (
 
 const (
 	MaxVectorsPerUpsert = 1000
-	// Decimal bytes keep the adapter within Pinecone's published 2 MB limit.
+	// Pinecone limits a request to 2 MB.
 	upsertRequestByteBudget = 2_000_000
 
 	upsertVectorsFieldNumber   protowire.Number = 1
@@ -22,9 +22,6 @@ const (
 	vectorMetadataFieldNumber  protowire.Number = 3
 )
 
-// Planning finishes before the first RPC, so an oversized later record cannot
-// leave an earlier group committed. Every group retains input order for write
-// acknowledgment classification.
 type upsertBatchPlan [][]*pineconesdk.Vector
 
 func newUpsertBatchPlan(namespace string, points []*pineconesdk.Vector) (upsertBatchPlan, error) {
@@ -65,9 +62,7 @@ func (u upsertBatchPlan) ids() []string {
 	return ids
 }
 
-// The SDK hides its protobuf request types. These sizes include every field
-// its dense-vector conversion emits, including packed values and envelopes;
-// SDK request tests compare them with the actual protobuf message size.
+// The SDK does not export the protobuf types of its requests.
 func denseVectorWireSize(point *pineconesdk.Vector) (int, error) {
 	if point == nil || point.SparseValues != nil {
 		return 0, fmt.Errorf("%w: pinecone upsert requires a dense vector", vectorstore.ErrInvalidRequest)

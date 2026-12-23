@@ -5,8 +5,9 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// EqualString returns the term for a top-level scalar string equality.
-// Predicates without this exact representation return vectorstore.ErrUnsupportedFilter.
+// EqualString returns the term of a predicate that compares a top-level key
+// with a string for equality. Any other valid predicate is
+// [vectorstore.ErrUnsupportedFilter].
 func EqualString(p filter.Predicate) (string, error) {
 	if err := p.Validate(); err != nil {
 		return "", err
@@ -24,16 +25,16 @@ func EqualString(p filter.Predicate) (string, error) {
 	return condition.Term, nil
 }
 
-// Condition is a membership test over the terms [Project] derives: a document
-// satisfies it when its terms contain Term, or lack it when Negated.
+// Condition is true of a document whose terms contain Term or, if Negated, do
+// not contain it.
 type Condition struct {
 	Term    string
 	Negated bool
 }
 
-// Lower returns the Condition exactly equivalent to a comparison of one
-// top-level member: equality or inequality with a string, or IS NULL. It
-// reports false for a comparison without such a Condition.
+// Lower returns the condition that is equivalent to a comparison of a top-level
+// key: = or != with a string, or IS NULL. It reports false for any other
+// predicate.
 func Lower(b filter.Predicate) (Condition, bool, error) {
 	path, err := b.Path()
 	if err != nil || len(path) != 1 {

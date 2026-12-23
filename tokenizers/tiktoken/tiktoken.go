@@ -16,8 +16,8 @@ var (
 	ErrUninitialized   = errors.New("tiktoken: tokenizer is not initialized")
 )
 
-// Encoding identifies a tiktoken vocabulary. Callers choose explicitly because
-// token counts are vocabulary-specific; there is no model-independent default.
+// Encoding names a vocabulary. A count is right only with the vocabulary of the
+// model.
 type Encoding string
 
 const (
@@ -28,7 +28,6 @@ const (
 	R50KBase   = Encoding(tiktokenlib.R50kBase)
 )
 
-// Validate checks only vocabulary identity; it performs no I/O or initialization.
 func (e Encoding) Validate() error {
 	switch e {
 	case O200KBase, CL100KBase, P50KBase, P50KEdit, R50KBase:
@@ -46,9 +45,7 @@ const (
 	reservedFIMSuffix   = "<|fim_suffix|>"
 )
 
-// The offline codec does not expose reserved-token decoding. These are the
-// vocabulary's published IDs, not text-matching rules; ordinary input still
-// passes through the codec without interpreting reserved marker strings.
+// The library does not decode the reserved tokens of a vocabulary.
 func (e Encoding) reservedTokens() map[int]string {
 	switch e {
 	case O200KBase:
@@ -73,15 +70,13 @@ type codec interface {
 	Decode([]uint) (string, error)
 }
 
-// Tokenizer encodes, decodes, and counts text with one tiktoken vocabulary.
-// It is safe for concurrent use.
+// Tokenizer treats a marker such as <|endoftext|> in a text as ordinary text.
+// Decode returns the marker for its reserved ID. It is safe for concurrent use.
 type Tokenizer struct {
 	encoding codec
 	reserved map[int]string
 }
 
-// New initializes one explicitly selected, embedded vocabulary. Construction
-// never downloads dictionaries or reads or writes a cache.
 func New(ctx context.Context, encoding Encoding) (Tokenizer, error) {
 	if err := ctx.Err(); err != nil {
 		return Tokenizer{}, err
@@ -93,8 +88,6 @@ func New(ctx context.Context, encoding Encoding) (Tokenizer, error) {
 	if err != nil {
 		return Tokenizer{}, fmt.Errorf("tiktoken: initialize %q: %w", encoding, err)
 	}
-	// Individual tokens can split a UTF-8 sequence; decoding must preserve their
-	// bytes until the complete sequence is assembled.
 	native.SetErrorMode(tiktokenlib.ErrorModeNone)
 	if err := ctx.Err(); err != nil {
 		return Tokenizer{}, err

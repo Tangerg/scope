@@ -57,8 +57,6 @@ type nativeTensor struct {
 	Values []float64 `json:"values"`
 }
 
-// project returns the named fields of one stored row, as a field set or a
-// select list does.
 func project(row metadata.Map, names []string) metadata.Map {
 	projected := row.Clone()
 	for name := range row.Keys() {

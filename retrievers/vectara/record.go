@@ -14,7 +14,10 @@ import (
 	"github.com/Tangerg/scope/rag"
 )
 
-// Source metadata keys distinguish native document and passage provenance.
+// SourceDocumentIDMetadataKey holds the ID of the document that a passage comes
+// from, SourceCorpusMetadataKey the key of its corpus, and PartMetadataKey the
+// metadata that Vectara keeps for the passage. A document that uses one of
+// these keys itself is an error.
 const (
 	SourceDocumentIDMetadataKey = "vectara_document_id"
 	SourceCorpusMetadataKey     = "vectara_corpus_key"
@@ -40,7 +43,7 @@ func bindScope(ids []string) (*boundScope, error) {
 		if _, ok := scope.ids[id]; ok {
 			continue
 		}
-		// Vectara uses ANSI SQL string literals: an embedded single quote is doubled.
+		// A string in a Vectara filter doubles each single quote.
 		literal := "'" + strings.ReplaceAll(id, "'", "''") + "'"
 		if len(literals) > 0 {
 			size += 2
@@ -101,8 +104,7 @@ func (p passage) candidate(corpus string) (rag.Candidate, error) {
 	if err := sourceMetadata(doc.Metadata); err != nil {
 		return rag.Candidate{}, err
 	}
-	// The managed service segments the submitted document. Its returned passage
-	// cannot establish the submitted text's byte interval in the original.
+	// Vectara splits a document itself and does not say where a passage starts.
 	doc.Provenance = doc.Provenance.Excerpt()
 	facts := doc.Metadata
 	if err := facts.Set(SourceDocumentIDMetadataKey, p.DocumentID); err != nil {
@@ -116,8 +118,6 @@ func (p passage) candidate(corpus string) (rag.Candidate, error) {
 			return rag.Candidate{}, err
 		}
 	}
-	// Part metadata and text identify evidence inside its source without admitting
-	// query-relative scores or the arbitrary iteration order of JSON object keys.
 	raw, err := jsonv2.Marshal([]any{corpus, p.DocumentID, doc.Provenance, p.Text, p.Part})
 	if err != nil {
 		return rag.Candidate{}, err

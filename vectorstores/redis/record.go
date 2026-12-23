@@ -14,9 +14,6 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
 
-// nativeMetric is the Redis vector distance metric parsed from FT.INFO; score
-// selects its formula from it, so the accepted set and the scoring branches must
-// name the same values.
 type nativeMetric string
 
 const (
@@ -36,9 +33,6 @@ func (n nativeMetric) valid() bool {
 	return n == metricCosine || n == metricL2 || n == metricIP
 }
 
-// readAttributes admits exactly the fields this store writes: an optional
-// terms TAG, the content TEXT, and one FLOAT32 embedding, which sets the
-// dimension and metric.
 func (n *nativeSchema) readAttributes(attributes []goredis.FTAttribute) error {
 	vectorFound := false
 	for _, attribute := range attributes {
@@ -90,8 +84,6 @@ func (n nativeSchema) decodeHit(hit goredis.Document) (*document.Document, vecto
 	return doc, n.score(distance), nil
 }
 
-// score maps a native distance totally; Core rejects the invalid ones it
-// yields. Construction admits only the three metrics, so cosine is the other case.
 func (n nativeSchema) score(distance float64) vectorstore.Score {
 	switch n.metric {
 	case metricL2:
@@ -108,8 +100,8 @@ type hashRecord struct {
 	vector                        []byte
 }
 
-// Hex confines each term to lowercase ASCII independent of TAG case handling
-// and escaping. The comma separates whole tokens and cannot occur in a token.
+// A TAG ignores the case of its values, and a query must escape punctuation in
+// them.
 func tagValues(m metadata.Map) (string, error) {
 	terms, err := keyword.Project(m)
 	if err != nil {

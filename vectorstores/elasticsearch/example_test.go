@@ -34,7 +34,6 @@ func ExampleNewStore() {
 			panic(closeErr)
 		}
 	}()
-	// Provision once through the native host API before constructing Store.
 	created, err := client.Indices.Create("documents", client.Indices.Create.WithContext(ctx), client.Indices.Create.WithBody(strings.NewReader(`{"mappings":{"_meta":{"scope_vector_space":"paired-v1"},"dynamic":"strict","properties":{"content":{"type":"text"},"embedding":{"type":"dense_vector","dims":2,"similarity":"cosine"},"metadata_json":{"type":"keyword","index":false,"doc_values":false}}}}`)))
 	if err != nil {
 		panic(err)

@@ -12,28 +12,26 @@ import (
 )
 
 const (
-	// MySQLDocumentIDBytes is the longest index key the MySQL-compatible engines
-	// admit, and so the longest document ID.
+	// MySQLDocumentIDBytes is the longest index key of MySQL-compatible
+	// databases, and so the longest document ID.
 	MySQLDocumentIDBytes = 3072
 
 	mysqlDocumentIDType = "VARBINARY"
 	mysqlTextCharset    = "utf8mb4"
-	// mysqlCurrentSchema resolves an unnamed schema to the connection's database.
-	mysqlCurrentSchema = "COALESCE(NULLIF(?, ''), DATABASE())"
+	mysqlCurrentSchema  = "COALESCE(NULLIF(?, ''), DATABASE())"
 )
 
-// MySQLTable is the table the MySQL-compatible adapters create alike and admit
-// through information_schema. A document's binary ID is its sole key, and the
-// table comment carries the durable space marker.
+// MySQLTable creates and checks the table of a MySQL-compatible database. The
+// document ID is its only key, and its comment holds the [vectorstore.SpaceID].
 type MySQLTable struct {
 	DB    *sql.DB
 	Names Names
 	Space vectorstore.SpaceID
-	// MetadataType is the native type Create gives the metadata column.
+	// MetadataType is the column type that Create gives the metadata.
 	MetadataType string
 }
 
-// Quoted returns the names as MySQL statements write them.
+// Quoted returns the names in backquotes.
 func (m MySQLTable) Quoted() Names {
 	return m.Names.Map(func(name string) string { return "`" + name + "`" })
 }
@@ -63,8 +61,8 @@ func (m MySQLTable) Create(ctx context.Context, dimensions int) error {
 	return nil
 }
 
-// Upsert replaces a row by its ID, with the expression that decodes the vector
-// parameter.
+// Upsert returns the statement that writes a row. vector is the expression that
+// decodes the vector parameter.
 func (m MySQLTable) Upsert(vector string) string {
 	quoted := m.Quoted()
 	return fmt.Sprintf("INSERT INTO %[1]s (%[2]s, %[3]s, %[4]s, %[5]s) VALUES (?, ?, ?, %[6]s) "+
@@ -72,7 +70,8 @@ func (m MySQLTable) Upsert(vector string) string {
 		quoted.QualifiedTable(), quoted.ID, quoted.Content, quoted.Metadata, quoted.Embedding, vector)
 }
 
-// MySQLSchema is what an admitted table declares beyond the shared contract.
+// MySQLSchema is what differs between the tables that [MySQLTable.Admit]
+// accepts.
 type MySQLSchema struct {
 	Engine       string
 	Dimensions   int
@@ -80,7 +79,7 @@ type MySQLSchema struct {
 	Metadata     MySQLColumn
 }
 
-// Admit requires the shared contract of the native table and reports the rest.
+// Admit checks the table and returns what the adapter still has to check.
 func (m MySQLTable) Admit(ctx context.Context) (MySQLSchema, error) {
 	var schema MySQLSchema
 	var marker string
@@ -132,8 +131,6 @@ func (m MySQLTable) column(ctx context.Context, name string) (MySQLColumn, error
 	return column, nil
 }
 
-// requireIdentityKeys admits only unique keys on the full document ID, and
-// requires the primary key among them.
 func (m MySQLTable) requireIdentityKeys(ctx context.Context) (err error) {
 	const primaryKeyName = "PRIMARY"
 	rows, err := m.DB.QueryContext(ctx,
@@ -169,7 +166,7 @@ func (m MySQLTable) requireIdentityKeys(ctx context.Context) (err error) {
 	return nil
 }
 
-// MySQLColumn is one column as information_schema reports it.
+// MySQLColumn is a column as information_schema describes it.
 type MySQLColumn struct {
 	DataType string
 	Nullable bool
@@ -180,9 +177,9 @@ type MySQLColumn struct {
 	charset    sql.NullString
 }
 
-// TextBytes requires a TEXT-family column that holds any Unicode text and
-// returns its capacity. The native type owns that limit: TiDB reports it
-// multiplied by the charset width in CHARACTER_OCTET_LENGTH.
+// TextBytes returns the capacity of a utf8mb4 column of a TEXT type, and an
+// error for any other column. It goes by the type alone, because TiDB reports a
+// larger CHARACTER_OCTET_LENGTH.
 func (m MySQLColumn) TextBytes() (int64, error) {
 	if m.charset.String != mysqlTextCharset {
 		return 0, fmt.Errorf("column %q must store %s text; rebuild the table", m.name, mysqlTextCharset)

@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	bulkPath = "/_bulk"
-	// Small delete actions otherwise amplify a bounded request into an unbounded receipt.
+	bulkPath                   = "/_bulk"
 	bulkPublicationActionLimit = 512
 )
 
@@ -27,16 +26,10 @@ const (
 	operationDelete operation = "delete"
 )
 
-// bulkPlan admits every complete action before publication, so a late oversized
-// record cannot leave an earlier mutation prefix applied. The caller supplies
-// each ID once.
 type bulkPlan struct {
-	index     indexName
-	maxBytes  int
-	operation operation
-	// absenceCompletes reports that a missing document completes the action: an
-	// unconditional delete has nothing left to remove, while a conditional one
-	// requires the exact version it selected.
+	index            indexName
+	maxBytes         int
+	operation        operation
 	absenceCompletes bool
 	publications     []*bulkPublication
 }
@@ -53,8 +46,6 @@ type bulkTarget struct {
 	PrimaryTerm *int64    `json:"if_primary_term,omitzero"`
 }
 
-// add encodes one action, with the record an index action writes, onto the
-// publication being filled. A complete action that does not fit opens the next.
 func (b *bulkPlan) add(id string, held *version, record *StoredDocument) error {
 	if err := requireNativeID(id); err != nil {
 		return err

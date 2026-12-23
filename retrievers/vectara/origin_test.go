@@ -36,7 +36,6 @@ func TestCorpusBindingCannotRedirectTheAPIKey(t *testing.T) {
 	}
 }
 
-// A redirect within the service origin could still change corpus membership.
 func TestCorpusBindingRejectsSameOriginRedirect(t *testing.T) {
 	var paths []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

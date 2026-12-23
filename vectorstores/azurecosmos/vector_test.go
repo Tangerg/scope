@@ -47,8 +47,6 @@ func TestSpaceRoutesReadsWritesAndDeletes(t *testing.T) {
 	if err := first.DeleteIDs(t.Context(), []string{"one", "one", "absent"}); err != nil || !slices.Equal(f.deletes, []string{"one"}) {
 		t.Fatalf("delete %v: %v", f.deletes, err)
 	}
-	// The fixture rejects any request that does not carry the current partition,
-	// so the second space reads only through its own routing key.
 	f.mu.Lock()
 	f.partition = other.partitionKey
 	clear(f.records)

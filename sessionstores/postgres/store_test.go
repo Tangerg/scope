@@ -12,7 +12,6 @@ import (
 	"github.com/Tangerg/scope/sessionstores/postgres"
 )
 
-// Invalid configurations must fail before the pool is used.
 func stubPool() *pgxpool.Pool { return new(pgxpool.Pool) }
 
 func TestNewStoreRequiresPool(t *testing.T) {

@@ -14,7 +14,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "cockroachdb"
 
 const (
@@ -30,11 +29,10 @@ type StoreConfig struct {
 	TableName      string
 	IndexName      string
 	MetadataColumn string
-	// Space is the Host-owned immutable binding for this physical collection.
 	Space          vectorstore.SpaceID
 	DistanceMetric postgres.DistanceMetric
 
-	// CreateDimensions also provisions a missing schema.
+	// CreateDimensions also creates a missing schema.
 	CreateDimensions vectorstore.CreateDimensions
 }
 

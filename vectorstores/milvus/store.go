@@ -81,7 +81,6 @@ func (s *Store) readPolicy(ctx context.Context) (nativePolicy, error) {
 	return policy, nil
 }
 
-// matchingIDs reads the whole collection in ID order.
 func (s *Store) matchingIDs(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([]string, error) {
 	var selected []string
 	cursor := ""
@@ -146,7 +145,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return nil
 }
 
-// The SDK decodes the receipt without comparing it to the submitted records.
+// The SDK does not compare the answer with the records that it sent.
 func checkUpsertReceipt(receipt milvusclient.UpsertResult, ids []string) error {
 	if receipt.UpsertCount != int64(len(ids)) || receipt.IDs.Len() != len(ids) {
 		return errors.New("milvus: inconsistent upsert acknowledgment")
@@ -175,7 +174,6 @@ func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
 	return admitOptions(options)
 }
 
-// admitOptions holds validated options to what one native search can answer.
 func admitOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
@@ -232,8 +230,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 	return ranking.Response()
 }
 
-// identityGroups bounds each native search: one unrestricted group without a
-// filter, otherwise the selected identities in groups the filter template admits.
 func (s *Store) identityGroups(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([][]string, error) {
 	if predicate.IsZero() {
 		return [][]string{nil}, nil
@@ -245,7 +241,6 @@ func (s *Store) identityGroups(ctx context.Context, predicate filter.Predicate, 
 	return slices.Collect(slices.Chunk(ids, identityGroupSize)), nil
 }
 
-// searchGroup ranks one identity group natively.
 func (s *Store) searchGroup(ctx context.Context, ranking *vectorstore.Ranking, query []float32, ids []string, limit int) error {
 	if ids != nil {
 		limit = min(limit, len(ids))

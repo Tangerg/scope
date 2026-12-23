@@ -21,7 +21,6 @@ func ExampleNewStore() {
 	if err != nil {
 		panic(err)
 	}
-	// The host provisions a ready 2-dimensional dense serverless index once.
 	store, err := pinecone.NewStore(ctx, pinecone.StoreConfig{Client: client, IndexName: os.Getenv("PINECONE_INDEX_NAME"), Namespace: "documents", Space: "example-v1"})
 	if err != nil {
 		panic(err)

@@ -17,8 +17,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// SDK serialization owns escaping and envelope size. Planning every request
-// before I/O also prevents an invalid late record from partially committing.
 type putBatchPlan []*awss3.PutVectorsInput
 
 func newPutBatchPlan(ctx context.Context, bucket, index string, records []types.PutInputVector) (putBatchPlan, error) {
@@ -56,8 +54,6 @@ func (p *putBatchPlan) admit(ctx context.Context, input *awss3.PutVectorsInput) 
 	if len(input.Vectors) == 1 {
 		return fmt.Errorf("s3vectors: document %q exceeds the request budget: %w", *input.Vectors[0].Key, vectorstore.ErrInvalidDocument)
 	}
-	// Halving limits re-encoding to logarithmic depth within each 500-record
-	// group instead of serializing a growing request after every append.
 	middle := len(input.Vectors) / 2
 	left, right := *input, *input
 	left.Vectors, right.Vectors = input.Vectors[:middle], input.Vectors[middle:]

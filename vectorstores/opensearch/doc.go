@@ -1,19 +1,12 @@
-// Package opensearch supplies the OpenSearch engine for [elastic.Store]:
-// knn_vector admission, space and encoding constraints, score projection, and
-// query DSL over a borrowed OpenSearch SDK client. [NewStore] reads the mapping
-// and settings and returns the shared store.
+// Package opensearch opens an [elastic.Store] over an OpenSearch index.
 //
-// The index declares content, a FLOAT32 knn_vector embedding with explicit
-// dimensions and method engine, and metadata_json as [elastic.Store] requires,
-// with native KNN enabled and index.derived_source.enabled false;
-// index.knn.derived_source.enabled is free, because no read returns the vector.
-// Default ingest or search pipelines and trained model_id fields are
-// incompatible. Lucene and Faiss support l2,
-// cosinesimil, and innerproduct; existing NMSLib mappings also support l1 and
-// linf but cannot filter KNN, so filtered NMSLib queries return
-// errors.ErrUnsupported. An omitted space follows OpenSearch's l2 default.
+// The embedding is a knn_vector of floats with an explicit dimension, a method
+// that names its engine, and no model_id. The index sets index.knn to true and
+// index.derived_source.enabled to false, and has no default search pipeline.
 //
-// Coordinates are checked against the native contract and never clipped: cosine
-// rejects zero vectors, and Faiss SQ FP16 and automatic 2x encoding require
-// indexed coordinates within [-65504, 65504] unless native clipping is enabled.
+// Lucene and Faiss take the spaces l2, cosinesimil, and innerproduct. NMSLIB
+// also takes l1 and linf, but QueryByScan fails with [errors.ErrUnsupported] on
+// it. A mapping without a space means l2. Cosine rejects a zero vector. Faiss
+// rejects a coordinate outside [-65504, 65504] when it encodes FP16 without
+// clipping, which it also does for the compression level 2x.
 package opensearch

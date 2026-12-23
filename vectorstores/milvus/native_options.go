@@ -8,18 +8,17 @@ import (
 	"github.com/milvus-io/milvus/client/v3/milvusclient"
 )
 
-// Template parameters keep caller identities out of expression text.
 const (
 	identitiesParam = "ids"
 	cursorParam     = "after"
 	identityFilter  = fieldID + " in {" + identitiesParam + "}"
 	cursorFilter    = fieldID + " > {" + cursorParam + "}"
-	// reduceStopForBestKey is the iterator flag the SDK sets as a literal.
+	// The SDK does not export this key of its iterator.
 	reduceStopForBestKey = "reduce_stop_for_best"
 )
 
-// The SDK iterator interpolates VARCHAR cursors without escaping. Native
-// iterator ordering with a typed template cursor preserves literal identities.
+// The iterator of the SDK puts a VARCHAR cursor into its expression without
+// escaping it.
 type sourcePage struct {
 	collection string
 	after      string

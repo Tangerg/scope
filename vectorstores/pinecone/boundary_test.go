@@ -98,9 +98,6 @@ func TestVectorQueryAndEmptyResultContracts(t *testing.T) {
 	if response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: MaxTopK + 1}}); response != nil || !errors.Is(err, vectorstore.ErrInvalidOptions) {
 		t.Fatalf("TopK: %v, %v", response, err)
 	}
-	// An unfiltered Search issues the native query directly instead of listing the
-	// namespace first, so it runs exactly one query and returns no results when the
-	// namespace is empty.
 	native.query = func(*pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error) {
 		return &pineconesdk.QueryVectorsResponse{Namespace: native.Namespace()}, nil
 	}
@@ -114,7 +111,6 @@ func TestVectorQueryAndEmptyResultContracts(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	// A filtered Search reaches the selection path that observes cancellation.
 	if response, err = store.Query(canceled, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: filter.EQ("value", "a")}}); response != nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled: %v, %v", response, err)
 	}

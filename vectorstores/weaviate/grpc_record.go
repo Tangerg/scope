@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Weaviate's named SINGLE_FP32 vectors contain little-endian IEEE 754 values.
+// Weaviate takes the coordinates of a vector as little-endian float32 values.
 func packVector(values []float32) *pb.Vectors {
 	b := make([]byte, 0, len(values)*4)
 	for _, v := range values {

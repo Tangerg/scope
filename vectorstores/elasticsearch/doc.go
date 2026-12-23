@@ -1,12 +1,8 @@
-// Package elasticsearch supplies the Elasticsearch engine for [elastic.Store]:
-// dense_vector admission, similarity constraints, score projection, and query DSL
-// over a borrowed Elasticsearch SDK client. [NewStore] reads the mapping and
-// settings and returns the shared store.
+// Package elasticsearch opens an [elastic.Store] over an Elasticsearch index.
 //
-// The index declares content, an indexed FLOAT32 dense_vector embedding with
-// explicit dimensions, and metadata_json as [elastic.Store] requires; ingest
-// pipelines and per-document routing are incompatible. cosine, l2_norm,
-// dot_product, and max_inner_product similarities are supported, with their
-// native magnitude and unit-vector constraints checked before publication.
-// Native KNN keeps its own candidate defaults.
+// The embedding is an indexed dense_vector of floats with explicit dims, and
+// its similarity is cosine, l2_norm, dot_product, or max_inner_product. The
+// source mode must be stored. A vector needs a finite magnitude, a nonzero one
+// for cosine, and a magnitude of one for dot_product. A search uses the default
+// num_candidates of Elasticsearch.
 package elasticsearch

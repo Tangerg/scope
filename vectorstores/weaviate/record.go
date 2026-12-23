@@ -77,8 +77,6 @@ func (n *nativeSchema) read(c *collectionWire, name string, space vectorstore.Sp
 	return nil
 }
 
-// metric admits a self-provided dense vector under a supported index and
-// returns its native distance.
 func (v vectorWire) metric() (string, error) {
 	module, explicit := v.Vectorizer[selfprovided.Vectorizer.Name()]
 	if len(v.Vectorizer) != 1 || !explicit || len(module) == 0 || module[0] != '{' {
@@ -124,8 +122,6 @@ func admitProperties(properties []propertyWire) error {
 	return nil
 }
 
-// admit checks one property against its role: content is searchable word
-// text, while metadata and terms are filterable whole-field values.
 func (p propertyWire) admit() error {
 	switch p.Name {
 	case fieldContent:
@@ -146,8 +142,6 @@ func (p propertyWire) admit() error {
 	return nil
 }
 
-// score maps a native value totally; Core rejects the invalid ones it yields.
-// Construction admits only the five metrics, so cosine is the remaining case.
 func (n nativeSchema) score(raw float64, mode vectorstore.SearchMode) vectorstore.Score {
 	if mode == vectorstore.SearchModeHybrid {
 		return vectorstore.Score(raw)
@@ -162,8 +156,7 @@ func (n nativeSchema) score(raw float64, mode vectorstore.SearchMode) vectorstor
 	}
 }
 
-// nativeVector narrows request coordinates. The collection declares no width, so
-// Weaviate alone rejects coordinates of another one.
+// A collection of Weaviate declares no width.
 func nativeVector(values []float64) ([]float32, error) {
 	return vectorstore.Narrow(values, len(values))
 }

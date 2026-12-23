@@ -25,7 +25,6 @@ func ExampleNewStore() {
 			panic(closeErr)
 		}
 	}()
-	// The host has provisioned this collection and a READY native vector index.
 	store, err := mongodb.NewStore(ctx, mongodb.StoreConfig{Collection: client.Database("scope").Collection("documents"), VectorIndexName: "vector_index", Space: "example-v1"})
 	if err != nil {
 		panic(err)

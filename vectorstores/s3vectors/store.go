@@ -19,7 +19,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider               = "s3vectors"
 	MaxTopK                = 10_000
 	MaxResultsPerQueryPage = 100
@@ -137,8 +136,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return nil
 }
 
-// Scan evaluates predicate over pages the caller is authorized to enumerate.
-// MaxBytes counts each vector's key, content and metadata JSON; service pagination provides no snapshot isolation. No partial result is returned.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []*document.Document, err error) {
 	if err = request.Validate(); err != nil {
 		return nil, err
@@ -183,8 +180,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []
 	return docs, nil
 }
 
-// CheckOptions holds validated options to what one native QueryVectors call
-// can answer; it carries no metadata predicate.
 func (s *Store) CheckOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err

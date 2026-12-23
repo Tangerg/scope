@@ -1,7 +1,5 @@
-// Package elastictest serves one Elastic-protocol index from memory. Store
-// behavior and every engine adapter are tested against the same native
-// exchange; an engine contributes only what differs between engines: its
-// embedding mapping, setting defaults and nearest-neighbor clause.
+// Package elastictest serves an index of the Elastic protocol from memory, for
+// the tests of an [elastic.Engine].
 package elastictest
 
 import (
@@ -22,7 +20,6 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 )
 
-// IndexName names the one index an Index serves.
 const IndexName = "documents"
 
 const (
@@ -32,25 +29,21 @@ const (
 	primaryTerm     = 1
 )
 
-// Engine is the part of the native exchange that differs between engines.
+// Engine supplies what differs between Elasticsearch and OpenSearch.
 type Engine struct {
 	// Embedding is the mapping of the embedding field.
 	Embedding any
-	// Defaults are the index setting defaults the engine reads.
+	// Defaults holds default index settings.
 	Defaults map[string]string
-	// Neighbors reads the nearest-neighbor clause of a search body. A body
-	// without one is a scan, and a clause without an ID filter restricts
-	// nothing, so it returns nil IDs.
+	// Neighbors parses a search body. It reports whether the body searches for
+	// neighbors, and the IDs that the search is limited to, nil for all.
 	Neighbors func(body []byte) (ids []string, nearest bool, err error)
-	// Respond answers a request outside the protocol, such as the probes a
-	// native client sends before its first operation.
+	// Respond answers a request that is not part of the protocol.
 	Respond func(*http.Request) (response any, handled bool)
-	// Header holds response headers the engine's client verifies.
+	// Header is added to every response.
 	Header http.Header
 }
 
-// Mapping is the native mapping an Index reports. Tests change it to model an
-// index Store must refuse.
 type Mapping struct {
 	Meta struct {
 		Space string `json:"scope_vector_space"`
@@ -66,7 +59,6 @@ type Mapping struct {
 	DynamicTemplates []any          `json:"dynamic_templates"`
 }
 
-// Field maps a record field other than the embedding.
 type Field struct {
 	Type      string `json:"type"`
 	Index     *bool  `json:"index,omitzero"`
@@ -80,29 +72,28 @@ type Source struct {
 	Excludes []string `json:"excludes,omitzero"`
 }
 
-// Index is one in-memory index. Its exported fields are the native state a
-// test observes and the faults it injects. It serves one request at a time.
+// Index is an index in memory. It is not safe for concurrent use.
 type Index struct {
 	Mapping  Mapping
 	Settings elastic.IndexSettings
 	Rows     map[string]elastic.StoredDocument
-	// Scores override the native score of a row, which is otherwise 0.8.
+	// Scores holds the native score of a document by its ID. The default is
+	// 0.8.
 	Scores map[string]float64
-	// PageSize bounds every scan page, so a scan crosses its cursor.
+	// PageSize limits a page of a scan.
 	PageSize int
-	// Writes counts indexed records and Cleared counts released cursors.
+	// Writes counts the documents written, and Cleared the scrolls released.
 	Writes, Cleared int
-	// Groups holds the candidate count of each nearest-neighbor search; an
-	// unrestricted search records zero.
-	Groups []int
-	// SearchBodies and BulkBodies hold every search and bulk request body.
+	// Groups holds the number of IDs that each search for neighbors is limited
+	// to, zero for all.
+	Groups                   []int
 	SearchBodies, BulkBodies [][]byte
-	// BulkFailureAt fails the bulk request with this one-based ordinal.
+	// BulkFailureAt is the number, from one, of the bulk request that fails.
 	BulkFailureAt int
-	// Reply answers every nearest-neighbor search in place of the rows.
+	// Reply, if set, answers every search for neighbors.
 	Reply any
-	// BeforeSearch runs once before the next nearest-neighbor search, and
-	// BeforeDelete once before the next delete, which then conflicts.
+	// BeforeSearch runs once, before the next search for neighbors, and
+	// BeforeDelete once, before the next deletion, which then conflicts.
 	BeforeSearch, BeforeDelete func()
 
 	t        testing.TB
@@ -111,7 +102,7 @@ type Index struct {
 	position int
 }
 
-// NewIndex serves an empty index in space whose record layout Store admits.
+// NewIndex returns an empty index that an [elastic.Store] accepts.
 func NewIndex(t testing.TB, space vectorstore.SpaceID, engine Engine) *Index {
 	t.Helper()
 	settings := elastic.IndexSettings{Settings: map[string]string{}, Defaults: map[string]string{
@@ -136,14 +127,13 @@ func NewIndex(t testing.TB, space vectorstore.SpaceID, engine Engine) *Index {
 	return index
 }
 
-// Perform answers request in process, for a Store built over a Perform port.
+// Perform is an [elastic.StoreConfig].Perform.
 func (i *Index) Perform(request *http.Request) (*http.Response, error) {
 	recorder := httptest.NewRecorder()
 	i.ServeHTTP(recorder, request)
 	return recorder.Result(), nil
 }
 
-// Hit is the native hit of the row with id.
 func (i *Index) Hit(id string) elastic.Hit {
 	source, err := jsonv2.Marshal(i.Rows[id])
 	if err != nil {
@@ -156,7 +146,6 @@ func (i *Index) Hit(id string) elastic.Hit {
 	return elastic.Hit{Index: IndexName, ID: id, SeqNo: new(int64(seqNo)), PrimaryTerm: new(int64(primaryTerm)), Score: &score, Source: source}
 }
 
-// Page is one complete search page of hits out of total.
 func (i *Index) Page(hits []elastic.Hit, total int, cursor string) elastic.SearchResponse {
 	if hits == nil {
 		hits = []elastic.Hit{}
@@ -214,8 +203,6 @@ func (i *Index) respond(r *http.Request) (response any, handled bool, status int
 	}
 }
 
-// bulkAction is one action line of a bulk request; an index action is
-// followed by its record line.
 type bulkAction struct {
 	Index  *bulkTarget `json:"index,omitzero"`
 	Delete *bulkTarget `json:"delete,omitzero"`
@@ -340,8 +327,6 @@ func (i *Index) search(r *http.Request) (any, bool, int) {
 	return i.Page(hits, len(hits), ""), true, http.StatusOK
 }
 
-// project keeps the _source members a search asks for. Without a projection a
-// record would carry its vector back, which no Store read needs.
 func (i *Index) project(hits []elastic.Hit, fields []string) {
 	for index := range hits {
 		var source map[string]jsontext.Value
@@ -357,7 +342,6 @@ func (i *Index) project(hits []elastic.Hit, fields []string) {
 	}
 }
 
-// scan starts a scroll over a sorted snapshot of the rows.
 func (i *Index) scan(fields []string) any {
 	i.snapshot = nil
 	for _, id := range slices.Sorted(maps.Keys(i.Rows)) {

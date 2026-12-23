@@ -14,7 +14,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "cassandra"
 
 const (
@@ -26,17 +25,16 @@ const (
 	DefaultEmbeddingColumn  = "embedding"
 	DefaultSimilarity       = SimilarityCosine
 	paxosTableBindingPrefix = "scope_cassandra_paxos:"
-	// scanPageRows bounds how far one native page reads past the scan budget.
-	scanPageRows = 128
+	scanPageRows            = 128
 )
 
-// Session supplies native queries. The host owns the Apache driver's session.
+// Session is implemented by [gocql.Session].
 type Session interface {
 	Query(string, ...any) *gocql.Query
 }
 
-// SimilarityFunction selects a native Cassandra scalar function. No vector
-// index participates in selecting or ranking Core matches.
+// SimilarityFunction names a similarity function of Cassandra, without the
+// prefix similarity_.
 type SimilarityFunction string
 
 const (
@@ -51,9 +49,7 @@ func (s SimilarityFunction) Valid() bool {
 
 func (s SimilarityFunction) String() string { return string(s) }
 
-// score maps a native similarity totally; Core rejects the invalid ones it
-// yields. Cassandra reports a dot product as (1+dot)/2, so the product is
-// recovered before Core maps it.
+// Cassandra returns a dot product as (1+dot)/2.
 func (s SimilarityFunction) score(raw float64) vectorstore.Score {
 	if s == SimilarityDotProduct {
 		return vectorstore.ScoreFromInnerProduct(2*raw - 1)
@@ -61,10 +57,6 @@ func (s SimilarityFunction) score(raw float64) vectorstore.Score {
 	return vectorstore.Score(raw)
 }
 
-// StoreConfig selects an exclusively owned table whose document mutations all
-// use this adapter's Paxos protocol, because client timestamps from ordinary
-// writes can override conditional mutations.
-// Empty names use exported defaults. Session and Space are required.
 type StoreConfig struct {
 	Session         Session
 	KeyspaceName    string
@@ -75,11 +67,11 @@ type StoreConfig struct {
 	MetadataColumn  string
 	Space           vectorstore.SpaceID
 	Similarity      SimilarityFunction
-	// CreateDimensions also provisions a missing keyspace. Every constructor
-	// verifies the actual native column types and primary key.
+	// CreateDimensions also creates a missing keyspace.
 	CreateDimensions vectorstore.CreateDimensions
-	// KeyspaceReplication is the trusted CQL replication clause for creation.
-	// Empty creates a single-replica SimpleStrategy keyspace.
+	// KeyspaceReplication is the CQL map of the replication option for a
+	// keyspace that is created. It enters the statement as it is. Empty selects
+	// the SimpleStrategy with one replica.
 	KeyspaceReplication string
 }
 
@@ -137,9 +129,6 @@ var (
 	_ vectorstore.IDDeleter = (*Store)(nil)
 )
 
-// Store uses Core JSON and filter semantics, native vector codecs and scalar
-// similarities, and one Paxos protocol for every document mutation. Conditional
-// deletion removes a row only while it holds the metadata a scan evaluated.
 type Store struct {
 	session         Session
 	fullTable       string
@@ -248,7 +237,6 @@ func (s *Store) verifyPrimaryKey(ctx context.Context, keyspace, table string) (e
 	return nil
 }
 
-// storedRecord is one row as Upsert writes it.
 type storedRecord struct {
 	id       string
 	content  string
@@ -264,13 +252,9 @@ func encodeStoredRecord(doc *document.Document, vector []float32) (storedRecord,
 	return storedRecord{id: doc.ID, content: doc.Text, metadata: string(encoded), vector: vector}, nil
 }
 
-// scannedRow is one row as a scan reads it. Deletion compares metadata with the
-// stored column, so it stays the exact string and is never re-encoded.
 type scannedRow struct {
-	id       string
-	metadata string
-	// Only a query selects the content and the similarity, which is null for a
-	// row that has no embedding.
+	id         string
+	metadata   string
 	content    string
 	similarity *float32
 }
@@ -293,8 +277,8 @@ func (s *Store) nativeSimilarity(ctx context.Context, left, right []float32) (fl
 }
 
 func (s *Store) validateNativeVector(ctx context.Context, vector []float32) error {
-	// Cosine rejects zero vectors. For dot product, self-similarity can overflow
-	// despite finite components, so a zero operand validates the vector instead.
+	// similarity_cosine rejects a zero vector. The dot product of a finite
+	// vector with itself can overflow.
 	right := make([]float32, s.dimensions)
 	if s.similarity == SimilarityCosine {
 		right = vector
@@ -351,21 +335,15 @@ func (s *Store) upsertRecord(ctx context.Context, record storedRecord) (bool, er
 	if err != nil || applied {
 		return applied, err
 	}
-	// A concurrent deletion between these two proposals is a known rejection,
-	// not permission to retry and recreate a row the caller did not observe.
 	update := fmt.Sprintf("UPDATE %s SET %s=?,%s=?,%s=? WHERE %s=? IF EXISTS", s.fullTable, quoteIdentifier(s.contentColumn), quoteIdentifier(s.metadataColumn), quoteIdentifier(s.embeddingColumn), quoteIdentifier(s.idColumn))
 	return s.applyConditional(ctx, update, record.content, record.metadata, record.vector, record.id)
 }
 
 func (s *Store) applyConditional(ctx context.Context, statement string, values ...any) (bool, error) {
-	// Mixing ordinary timestamps with Paxos can acknowledge a deletion that
-	// loses to an older write. All row mutations use the same quorum and clock.
+	// The driver sends a timestamp of its own by default.
 	return s.session.Query(statement, values...).Consistency(gocql.Quorum).SerialConsistency(gocql.Serial).DefaultTimestamp(false).MapScanCASContext(ctx, map[string]any{})
 }
 
-// scan visits every row the predicate matches. A query has Cassandra measure
-// each row against it in the same statement, so no vector is ever read back and
-// every returned fact belongs to one version of its row.
 func (s *Store) scan(meter *vectorstore.ScanMeter, predicate filter.Predicate, query []float32, visit func(scannedRow, *document.Document) error) (err error) {
 	var row scannedRow
 	columns := quoteIdentifier(s.idColumn) + "," + quoteIdentifier(s.metadataColumn)
@@ -442,7 +420,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
-	// The whole table must pass the predicate's evaluation before any deletion.
 	var matches []scannedRow
 	err = s.scan(meter, predicate, nil, func(row scannedRow, _ *document.Document) error {
 		matches = append(matches, row)

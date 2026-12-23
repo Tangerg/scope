@@ -8,10 +8,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Milvus returns the raw inner product for IP with no normalization, so it is
-// unbounded unless the caller supplies unit vectors. Sharing the cosine mapping
-// clamps every product outside [-1, 1] and collapses distinct results onto the
-// same score.
 func TestInnerProductScoresStayDistinctBeyondTheCosineRange(t *testing.T) {
 	t.Parallel()
 
@@ -34,7 +30,6 @@ func TestInnerProductScoresStayDistinctBeyondTheCosineRange(t *testing.T) {
 	}
 }
 
-// COSINE is a similarity in [-1, 1] and keeps the mapping built for that range.
 func TestCosineScoresSpanTheWholeRange(t *testing.T) {
 	t.Parallel()
 
@@ -53,7 +48,6 @@ func TestCosineScoresSpanTheWholeRange(t *testing.T) {
 	}
 }
 
-// L2 is the squared distance, and ranking has to survive that.
 func TestL2ScoresDecreaseWithDistance(t *testing.T) {
 	t.Parallel()
 

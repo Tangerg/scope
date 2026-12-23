@@ -36,8 +36,6 @@ var (
 	_ session.Lister = (*Store)(nil)
 )
 
-// The server's gate ETag owns admission. Neither process-local sequence numbers
-// nor a successful transport call can acknowledge a conditional transaction.
 type Store struct{ container *azcosmos.ContainerClient }
 
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
@@ -185,11 +183,6 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	}
 }
 
-// appendAttempt commits one optimistic append: it fences the conversation at
-// the ETag it read and creates the append document unless that identity is
-// already stored. applied is false when another writer moved the conversation
-// first, so the caller reads again. A stored append with another digest is
-// reported only once the fence confirms the read it came from.
 func (s *Store) appendAttempt(ctx context.Context, receipt session.Receipt, payload appendDocument) (applied bool, err error) {
 	conversation, etag, exists, err := s.readConversation(ctx, receipt.ConversationID)
 	if err != nil {
@@ -342,8 +335,8 @@ func (s *Store) removeClosedPayloads(ctx context.Context, id session.Conversatio
 	partition := azcosmos.NewPartitionKeyString(id.String())
 	consistency := requiredConsistency
 	options := &azcosmos.QueryOptions{ConsistencyLevel: &consistency, QueryParameters: []azcosmos.QueryParameter{{Name: "@kind", Value: appendKind}}}
-	// Restart after deletion: reusing a continuation over a changing result set
-	// can skip payloads. Empty intermediate pages still require their continuation.
+	// After a deletion a continuation can skip items, and a page before the
+	// last can be empty.
 	for {
 		pager := s.container.NewQueryItemsPager("SELECT VALUE c.id FROM c WHERE c.kind = @kind", partition, options)
 		var items [][]byte

@@ -60,7 +60,6 @@ func liveStore(t *testing.T, metric entity.MetricType, vectorFor func(string) []
 			t.Error(dropErr)
 		}
 	})
-	// Native FLAT makes corpus membership and ranking deterministic.
 	task, err := client.CreateIndex(t.Context(), milvusclient.NewCreateIndexOption(name, fieldVector, index.NewFlatIndex(metric)))
 	if err != nil {
 		t.Fatal(err)

@@ -17,7 +17,6 @@ func TestClosedSessionErrorsArePreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Closing establishes the SDK's terminal error path without server I/O.
 	native.Close()
 
 	t.Run("schema initialization", func(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"regexp"
 )
 
-// PostgreSQL silently truncates longer identifiers on standard builds.
+// PostgreSQL truncates a longer identifier without an error.
 const maxIdentifierBytes = 63
 
 var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

@@ -12,17 +12,16 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider      = "qdrant"
 	contentField  = "content"
 	metadataField = "metadata_json"
 	termsField    = "metadata_terms"
-	// SpaceMetadataKey binds the physical collection to an immutable encoder space.
+	// SpaceMetadataKey is the key of the collection metadata that holds the
+	// [vectorstore.SpaceID].
 	SpaceMetadataKey = "scope.vector_space"
 )
 
-// APIClient exposes the native operations Store consumes. The host owns the
-// client, authentication, transport and collection provisioning.
+// APIClient is implemented by the client of the Qdrant SDK.
 type APIClient interface {
 	ListCollections(context.Context) ([]string, error)
 	GetCollectionInfo(context.Context, string) (*qdrantclient.CollectionInfo, error)

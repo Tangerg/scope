@@ -35,8 +35,6 @@ func (n *nativeSchema) read(info *qdrantclient.CollectionInfo) error {
 	return nil
 }
 
-// score maps a native score totally; Core rejects the invalid ones it yields.
-// Construction admits only the four metrics, so cosine is the remaining case.
 func (n nativeSchema) score(raw float64) vectorstore.Score {
 	switch n.metric {
 	case qdrantclient.Distance_Dot:

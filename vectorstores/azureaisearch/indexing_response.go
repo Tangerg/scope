@@ -50,8 +50,6 @@ func (i indexingResponse) evidence(actions []indexingAction) (vectorstore.WriteO
 		}
 		keyed[acknowledgment.Key] = acknowledgment
 	}
-	// Establish a complete identity correspondence before classifying any row;
-	// outcome slices never reuse or rewrite the requested identities' backing array.
 	for _, action := range actions {
 		if _, present := keyed[action.id]; !present {
 			return uncertain(fmt.Errorf("azureaisearch: missing acknowledgment %q", action.id))

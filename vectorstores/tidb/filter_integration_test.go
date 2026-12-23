@@ -34,7 +34,6 @@ type nativeFixture struct {
 	schema string
 }
 
-// creationWidth is the fixture width when a test provisions its table.
 func creationWidth(create bool) vectorstore.CreateDimensions {
 	if create {
 		return 2
@@ -82,8 +81,6 @@ func TestLiveMetadataFilters(t *testing.T) {
 	newNativeFixture(t).CheckFilters(t)
 }
 
-// interrupted opens a store that runs before once, ahead of its first statement
-// carrying the given text.
 func (n *nativeFixture) interrupted(t *testing.T, params map[string]string, statement string, before func() error) (*sqlstore.Store, *sql.DB) {
 	t.Helper()
 	driverConfig, err := mysql.ParseDSN(os.Getenv("SCOPE_TIDB_DSN"))

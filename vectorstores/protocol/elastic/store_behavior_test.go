@@ -27,9 +27,6 @@ import (
 
 const behaviorSpace vectorstore.SpaceID = "paired-v1"
 
-// behaviorEngine is the smallest engine Store can drive: a declared dimension,
-// raw scores already in Core's range and a fake nearest-neighbor clause. Every
-// Store behavior below is engine-neutral, so it is proven once against it.
 type behaviorEngine struct {
 	sliceBacked bool
 }
@@ -80,8 +77,6 @@ type behaviorClause struct {
 	KNN *behaviorKNN `json:"behavior_knn"`
 }
 
-// behaviorKNN omits an unrestricted candidate set, as real engines omit their
-// ID filter, so an empty set still restricts the search to nothing.
 type behaviorKNN struct {
 	Vector []float32         `json:"vector"`
 	K      int               `json:"k"`
@@ -708,8 +703,6 @@ func TestStoreConfigRequiresEveryCollaborator(t *testing.T) {
 	}
 }
 
-// rewritten answers through perform, letting change edit the decoded body of
-// every response to a path with suffix.
 func rewritten(t *testing.T, perform func(*http.Request) (*http.Response, error), suffix string, change func(map[string]jsontext.Value)) func(*http.Request) (*http.Response, error) {
 	return func(request *http.Request) (*http.Response, error) {
 		response, err := perform(request)

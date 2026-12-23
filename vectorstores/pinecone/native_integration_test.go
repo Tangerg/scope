@@ -26,8 +26,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
 )
 
-// The fixture must implement the SDK's current control and data protocol.
-// An older Local control response cannot establish the current native policy.
 func localStore(t *testing.T, metric pineconesdk.IndexMetric) (*Store, *pineconesdk.IndexConnection) {
 	t.Helper()
 	endpoint := os.Getenv("SCOPE_PINECONE_LOCAL_ENDPOINT")

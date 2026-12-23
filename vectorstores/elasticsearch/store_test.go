@@ -45,7 +45,6 @@ func fixtureQuery(ctx context.Context, s *elastic.Store, q *vectorstore.Query) (
 	return s.Query(ctx, q)
 }
 
-// fixtureField is the dense_vector mapping the native index reports.
 type fixtureField struct {
 	Type        string `json:"type"`
 	Dimensions  int    `json:"dims"`
@@ -54,8 +53,6 @@ type fixtureField struct {
 	Index       *bool  `json:"index"`
 }
 
-// nativeIndex serves the shared Elastic-protocol index with Elasticsearch's
-// mapping, settings and kNN clause through the native SDK client.
 type nativeIndex struct {
 	*elastictest.Index
 	t      *testing.T
@@ -208,8 +205,6 @@ func TestInnerProductScoresRankAcrossCandidateGroups(t *testing.T) {
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
-	// The nearest document falls in the second candidate group, one unit of an
-	// unnormalized product ahead of the best of the first.
 	for i, doc := range docs {
 		index.Scores[doc.ID] = 1000 + float64(i)
 	}

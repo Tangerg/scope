@@ -11,9 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Native rank counts every admitted hit, including hits below MinScore. Using
-// the ranked result count as a cursor would change both pagination and fusion
-// scores. The seen identities are the single source of the consumed rank.
 type searchSession struct {
 	options vectorstore.SearchOptions
 	query   searchQuery
@@ -84,7 +81,7 @@ func (s *searchSession) admitHit(hit searchHit) error {
 	if err != nil {
 		return err
 	}
-	// Page-numbered pagination over a live collection can repeat a hit.
+	// If the collection changes between two pages, the second can repeat a hit.
 	if _, duplicate := s.seen[hit.Document.ID]; duplicate {
 		return errors.New("typesense: search repeated a native key")
 	}
@@ -119,8 +116,6 @@ type searchHit struct {
 	VectorDistance *float64     `json:"vector_distance"`
 }
 
-// score uses the native cosine distance for a semantic search and the native
-// rank for a hybrid one, whose fused text and vector ranking has no distance.
 func (s searchHit) score(mode vectorstore.SearchMode, rank int) (vectorstore.Score, error) {
 	if mode != vectorstore.SearchModeSemantic {
 		return vectorstore.Score(1 / float64(rank)), nil

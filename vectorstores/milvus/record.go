@@ -11,7 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// storedRecord is one row as read; a scan leaves content empty.
 type storedRecord struct{ id, metadata, content string }
 
 func (s storedRecord) document() (*document.Document, error) {
@@ -62,7 +61,6 @@ func encodeColumns(records []vectorstore.Record, policy nativePolicy) ([]column.
 	}, ids, nil
 }
 
-// decodeRows reads the named VARCHAR columns of one native result.
 func decodeRows(rows milvusclient.ResultSet, names []string) ([]storedRecord, error) {
 	if rows.Err != nil || rows.Len() == 0 {
 		return nil, rows.Err

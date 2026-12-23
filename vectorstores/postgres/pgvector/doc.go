@@ -1,3 +1,3 @@
-// Package pgvector provisions the PostgreSQL pgvector schema and returns the
-// shared [postgres.Store].
+// Package pgvector opens a [postgres.Store] over a PostgreSQL table with the
+// extension pgvector.
 package pgvector

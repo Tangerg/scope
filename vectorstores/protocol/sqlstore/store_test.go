@@ -27,7 +27,6 @@ const fixtureSpace vectorstore.SpaceID = "fixture"
 
 var fixtureNames = sqlstore.Names{Table: "documents", ID: "id", Content: "content", Metadata: "metadata", Embedding: "embedding"}
 
-// table binds a two-dimensional table without a catalog.
 type table struct {
 	binding   sqlstore.Binding
 	bindError error
@@ -315,7 +314,6 @@ func TestQueryOmitsRowsBelowMinScore(t *testing.T) {
 	}
 }
 
-// source answers a scan over a full first page and a one-row tail.
 type source struct {
 	database sqlstoretest.Database
 	first    [][]driver.Value
@@ -355,7 +353,6 @@ func (s *source) answer(statement sqlstoretest.Statement) ([][]driver.Value, err
 	}
 }
 
-// bytes is what one complete read of the source charges.
 func (s *source) bytes() (total int64) {
 	for _, row := range slices.Concat(s.first, s.tail) {
 		total += int64(len(row[0].([]byte)) + len(row[1].([]byte)))

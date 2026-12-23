@@ -8,7 +8,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider          = "weaviate"
 	fieldContent      = "content"
 	fieldMetadata     = "metadata"
@@ -21,15 +20,14 @@ const (
 	distanceManhattan = "manhattan"
 )
 
-// documentProperties are the properties of one stored document; a collection
-// declaring any other property set was not created for this store.
 var documentProperties = []string{fieldContent, fieldMetadata, fieldTerms}
 
 type StoreConfig struct {
 	Client     *Client
 	Collection string
 	Space      vectorstore.SpaceID
-	// HybridAlpha selects native query fusion; nil preserves the native default.
+	// HybridAlpha is the alpha of a hybrid search, from 0 to 1. Nil selects the
+	// default of Weaviate.
 	HybridAlpha *float32
 }
 

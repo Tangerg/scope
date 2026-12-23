@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider              = "redis"
 	DefaultIndexName      = "scope-vector-index"
 	contentField          = "content"
@@ -24,8 +23,7 @@ const (
 	vectorParamName       = "scope_query_vec"
 )
 
-// Client supplies host-owned native commands. StoreConfig.ScanNodes owns
-// complete keyspace traversal independently of command-client decorators.
+// Client is implemented by the clients of go-redis, which must use RESP3.
 type Client interface {
 	Eval(context.Context, string, []string, ...any) *goredis.Cmd
 	Do(context.Context, ...any) *goredis.Cmd
@@ -36,12 +34,13 @@ type StoreConfig struct {
 	Client    Client
 	IndexName string
 	Space     vectorstore.SpaceID
-	// ScanNodes visits every authoritative node in Client's keyspace and fails
-	// if any node is unavailable. ClusterClient.ForEachMaster satisfies this
-	// contract; Ring.ForEachShard does not, because it can skip failed shards.
-	// The host binds commands and traversal to the same logical Redis store.
+	// ScanNodes calls its function with every master that holds keys of Client,
+	// and fails if one is unavailable. For a cluster use
+	// [goredis.ClusterClient.ForEachMaster]. [goredis.Ring.ForEachShard] does
+	// not suit, because it skips a shard that is down.
 	ScanNodes func(context.Context, func(context.Context, *goredis.Client) error) error
-	// WriteBatchSize bounds commands submitted in one nontransactional pipeline.
+	// WriteBatchSize is the number of documents that Upsert writes in one
+	// pipeline. Zero selects [DefaultWriteBatchSize].
 	WriteBatchSize int
 }
 

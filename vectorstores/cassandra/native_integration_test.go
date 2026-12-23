@@ -583,8 +583,6 @@ func TestNativeLegacyMixedWritesCanAcknowledgeAnIneffectiveDelete(t *testing.T) 
 	f := newNativeFixture(t)
 	f.store(t, SimilarityCosine)
 	future := time.Now().Add(5 * time.Minute).UnixMicro()
-	// A legacy ordinary write can outrank the timestamp chosen by Paxos even
-	// when its conditional delete reports applied. Fresh tables avoid this history.
 	if err := f.session.Query("INSERT INTO "+f.table()+" (id,content,metadata,embedding) VALUES (?,?,?,?)", "legacy", "query", `{}`, []float32{1, 0}).WithTimestamp(future).ExecContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}

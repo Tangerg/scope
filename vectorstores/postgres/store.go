@@ -19,7 +19,7 @@ import (
 
 const transactionCleanupTimeout = 5 * time.Second
 
-// StoreConfig binds an existing table in the strict schema.
+// StoreConfig describes an existing table.
 type StoreConfig struct {
 	Pool           *pgxpool.Pool
 	SchemaName     string
@@ -27,13 +27,10 @@ type StoreConfig struct {
 	MetadataColumn string
 	Space          vectorstore.SpaceID
 	DistanceMetric DistanceMetric
-	// CreateDimensions is the facade's provisioning request; the facade creates
-	// the table, and the engine admits the width it declares.
+	// CreateDimensions, if set, must equal the width of the embedding column.
 	CreateDimensions vectorstore.CreateDimensions
 }
 
-// Store executes the Core vector store contracts against one pgwire table; the
-// pgvector and cockroachdb constructors provision its engine-specific schema.
 type Store struct {
 	pool           *pgxpool.Pool
 	fullTable      string
@@ -80,8 +77,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 		return err
 	}
 	prepared := &pgx.Batch{}
-	// pgwire infers untyped parameters from the target column. Bind the binary
-	// representation explicitly so a JSONB column cannot normalize Core facts.
+	// PostgreSQL infers the type of an untyped parameter from its column.
 	statement := fmt.Sprintf("INSERT INTO %s (id,content,%s,embedding) VALUES ($1::bytea,$2,$3::bytea,$4) ON CONFLICT(id) DO UPDATE SET content=EXCLUDED.content,%s=EXCLUDED.%s,embedding=EXCLUDED.embedding", s.fullTable, s.metadataColumn, s.metadataColumn, s.metadataColumn)
 	for _, record := range batch.Records {
 		doc := record.Document
@@ -122,8 +118,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 	return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Unconfirmed: ids})
 }
 
-// CheckOptions holds validated options to what one native nearest-neighbor
-// statement can answer; it carries no metadata predicate.
 func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
 	if err := options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
@@ -228,8 +222,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) (err error) {
 	return transaction.Commit(ctx)
 }
 
-// readSchema admits the four-column table, its binary primary key and
-// its single space binding, returning the native vector width.
 func (s *Store) readSchema(ctx context.Context, query rowQuerier) (int, error) {
 	width, idNumber, err := s.readColumns(ctx, query)
 	if err != nil {
@@ -316,8 +308,6 @@ func (s *Store) requirePrimaryKey(ctx context.Context, query rowQuerier, idNumbe
 	return primary.Err()
 }
 
-// requireSpaceBinding reads every space marker: multiple bindings cannot
-// authorize mixed spaces.
 func (s *Store) requireSpaceBinding(ctx context.Context, query rowQuerier) error {
 	binding, err := query.Query(ctx, `SELECT conname FROM pg_constraint WHERE conrelid=to_regclass($1) AND contype='c' AND left(conname,length($2::text))=$2`, s.fullTable, vectorstore.SpaceStorageKeyPrefix)
 	if err != nil {
@@ -340,8 +330,6 @@ func (s *Store) requireSpaceBinding(ctx context.Context, query rowQuerier) error
 	return binding.Err()
 }
 
-// Scan never returns partial membership. Preflight is performed in the same
-// snapshot as the read, before the client receives any document payload.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (result []*document.Document, err error) {
 	if err = request.Validate(); err != nil {
 		return nil, err
@@ -379,8 +367,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (resu
 	return result, nil
 }
 
-// selectRecords reads every document in ID order and keeps those the predicate
-// accepts.
 func (s *Store) selectRecords(ctx context.Context, transaction pgx.Tx, predicate filter.Predicate) ([]*document.Document, error) {
 	statement := fmt.Sprintf("SELECT id,content,%s FROM %s ORDER BY id", s.metadataColumn, s.fullTable)
 	rows, err := transaction.Query(ctx, statement)

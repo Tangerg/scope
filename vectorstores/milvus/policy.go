@@ -13,8 +13,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// A policy is an operation-local projection of the native collection and index.
-// It cannot create, override or advance either native fact.
 type nativePolicy struct {
 	dimensions    int
 	metric        entity.MetricType
@@ -46,8 +44,6 @@ func decodePolicy(collection *entity.Collection, name string) (nativePolicy, err
 	return policy, nil
 }
 
-// documentFields admits exactly the fields a document is stored in, with
-// caller-supplied IDs and vectors, keyed by name.
 func documentFields(collection *entity.Collection, name string) (map[string]*entity.Field, error) {
 	if collection == nil || collection.Schema == nil {
 		return nil, fmt.Errorf("%w: missing collection", ErrSchemaMismatch)
@@ -66,8 +62,6 @@ func documentFields(collection *entity.Collection, name string) (map[string]*ent
 	return fields, nil
 }
 
-// plainField rejects every native field behavior that would let Milvus
-// originate or reinterpret a value Core supplies.
 func plainField(field *entity.Field) bool {
 	return !field.Nullable && !field.AutoID && !field.IsDynamic && !field.IsPartitionKey && !field.IsClusteringKey &&
 		field.DefaultValue == nil && field.StructSchema == nil && field.PrimaryKey == (field.Name == fieldID)
@@ -106,8 +100,6 @@ func (n nativePolicy) vector(values []float64) ([]float32, error) {
 	return narrowed, vectorstore.RequireDirection(narrowed)
 }
 
-// score maps a native score totally; Core rejects the invalid ones it yields.
-// Construction admits only the three metrics, so cosine is the remaining case.
 func (n nativePolicy) score(raw float64) vectorstore.Score {
 	switch n.metric {
 	case entity.IP:

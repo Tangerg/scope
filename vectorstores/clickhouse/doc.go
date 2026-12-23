@@ -1,20 +1,17 @@
-// Package clickhouse stores and ranks precomputed vectors with clickhouse-go v2
-// over native TCP; the Host owns the database/sql pool. The physical table is
-// Space.StorageKey() + "_" + TableName, so spaces of equal width never share a
-// table.
+// Package clickhouse implements a vector store over a ClickHouse table.
 //
-// The table is an unpartitioned ReplacingMergeTree ordered only by ID, with three
-// String columns, an Array(Float32) embedding, and vec_len and vec_finite
-// constraints; vec_len owns the width. Metadata is one exact Core JSON string.
-// The adapter relies on native experimental transactions, which require Keeper,
-// and every concurrent reader and writer must use transactions to share its
-// snapshot guarantees.
+// The server must support transactions, which are experimental in ClickHouse
+// and need Keeper. The table is a ReplacingMergeTree without a version argument
+// or a partition key, and is ordered by the ID. The ID, the content, and the
+// metadata are String and the embedding is Array(Float32), all without a
+// default. Two constraints are required, vec_len CHECK length(embedding) = N,
+// which declares the width, and vec_finite CHECK arrayAll(x -> isFinite(x),
+// embedding).
 //
-// Upsert sends one synchronous INSERT with implicit_transaction, so a rejected
-// batch publishes no rows and a lost acknowledgment leaves every ID unconfirmed;
-// FINAL reads choose the current version. Query runs one exact ORDER BY distance
-// statement without an approximate index and supports no metadata filter. Scan
-// charges every ID, text, and metadata byte it reads. DeleteMatching reads no
-// text and validates its whole
-// bounded selection before the first delete, inside one transaction.
+// Upsert writes a batch with one statement. If the answer is lost, every ID of
+// the batch is unconfirmed. Query takes no metadata filter and ranks every row.
+// Scan and DeleteMatching read the table in one transaction, which does not
+// isolate them from a writer that uses none, and count the bytes of the ID and
+// the metadata of each row. Scan also counts the content. DeleteMatching
+// deletes every match or none.
 package clickhouse

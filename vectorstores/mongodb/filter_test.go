@@ -121,7 +121,6 @@ func (f *filterCollection) Aggregate(_ context.Context, value any, _ ...options.
 	return mongo.NewCursorFromDocuments(rows, nil, nil)
 }
 
-// projected keeps the identity and the included fields of one record.
 func projected(record bson.Raw, projection bson.M) bson.Raw {
 	elements, err := record.Elements()
 	if err != nil {

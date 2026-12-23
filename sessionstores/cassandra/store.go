@@ -24,8 +24,7 @@ const (
 	permanentTTLSeconds       = 0
 )
 
-// Session remains caller-owned. Store sets SERIAL and QUORUM on its own
-// operations because append identity must not depend on mutable client defaults.
+// Session is implemented by [gocql.Session].
 type Session interface {
 	Query(string, ...any) *gocql.Query
 	Batch(gocql.BatchType) *gocql.Batch
@@ -33,7 +32,7 @@ type Session interface {
 
 type StoreConfig struct {
 	Session Session
-	// Replication policy belongs to the host; this keyspace must already exist.
+	// Keyspace must exist. Empty selects [DefaultKeyspace].
 	Keyspace         string
 	TableName        string
 	InitializeSchema bool
@@ -52,8 +51,6 @@ func (s StoreConfig) Validate() error {
 	return nil
 }
 
-// Gate and append rows share one table and partition: Cassandra conditional
-// batches require both, and the gate serializes appends with permanent closure.
 type Store struct {
 	session       Session
 	createCQL     string
@@ -88,8 +85,6 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		config.TableName = DefaultTableName
 	}
 	qualified := config.Keyspace + "." + config.TableName
-	// Every write overrides table TTL so host defaults cannot expire append
-	// identity or reopen a permanently closed conversation.
 	store := &Store{
 		session: config.Session,
 		createCQL: fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
@@ -136,6 +131,7 @@ func (s *Store) gate(ctx context.Context, id session.ConversationID) (conversati
 	return gate, err
 }
 
+// Cassandra applies a conditional batch only within one partition of one table.
 func (s *Store) conditionalAppend(batch session.Batch, sequence int64) *gocql.Batch {
 	receipt := batch.Receipt()
 	transaction := s.session.Batch(gocql.LoggedBatch).Consistency(gocql.Quorum).SerialConsistency(gocql.Serial).DefaultTimestamp(false)
@@ -223,8 +219,6 @@ func (s *Store) Read(ctx context.Context, id session.ConversationID) ([]chat.Mes
 	if after.closed {
 		return []chat.Message{}, nil
 	}
-	// A sequence bound excludes later appends across paged reads; the final gate
-	// check prevents a concurrent cleanup from exposing a partial old session.
 	return decodeRecords(records, before.sequence)
 }
 
@@ -260,9 +254,8 @@ func (s *Store) cleanupQuery(id session.ConversationID, gate conversationGate) (
 	if !gate.closed || gate.closedWriteTimestamp <= 0 {
 		return nil, errors.New("cassandra: cleanup requires a committed closure timestamp")
 	}
-	// Paxos timestamps follow ballot order within this partition. Reusing the
-	// closure timestamp deletes every earlier append even when client or
-	// coordinator clocks lag; the permanent gate itself is outside this range.
+	// Cassandra derives the timestamp of a conditional write from its Paxos
+	// ballot, which can be ahead of every clock.
 	return s.session.Query(s.clearCQL, gate.closedWriteTimestamp, id.String(), recordAppend).Consistency(gocql.Quorum).DefaultTimestamp(false), nil
 }
 

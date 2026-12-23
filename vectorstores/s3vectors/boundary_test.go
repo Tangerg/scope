@@ -133,8 +133,6 @@ func TestNativeQueryPagesValidateToCompletionAndOwnRank(t *testing.T) {
 
 func TestNativeKeyGroupsAcrossFreshConnections(t *testing.T) {
 	fixture := newProtocolFixture(t)
-	// This test verifies continuation tokens across independent requests. Each page
-	// must remain correct when the peer closes its connection after the response.
 	fixture.server.Config.SetKeepAlivesEnabled(false)
 	fixture.pageSize = 1000
 	for i := range 1201 {

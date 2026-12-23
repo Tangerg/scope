@@ -402,8 +402,7 @@ func TestNativeStrictRecordsAndCancellation(t *testing.T) {
 	}
 }
 
-// The SDK invokes the tracer before dispatching remove. The fixture changes the
-// real KV record at that boundary; the production CAS must reject its old version.
+// gocb starts the span of an operation before it sends the request.
 type removalTracer struct {
 	gocb.NoopTracer
 	mutex        sync.Mutex

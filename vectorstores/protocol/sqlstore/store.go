@@ -15,41 +15,41 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Table is the native table one configuration names.
+// Table creates and checks a table.
 type Table interface {
-	// Create provisions the table, and any schema it needs, when absent.
+	// Create creates the table, and its schema, if they do not exist.
 	Create(ctx context.Context, dimensions int) error
-	// Bind reads the native catalog and describes the table it admits.
+	// Bind checks the table in the catalog of the database.
 	Bind(ctx context.Context) (Binding, error)
 }
 
-// Binding is what an admitted table offers for the lifetime of its Store.
+// Binding describes a table that [Table].Bind accepted.
 type Binding struct {
 	Dialect    Dialect
 	Dimensions int
 
 	IDBytes int
-	// A zero ContentBytes or MetadataBytes leaves that column unbounded.
+	// ContentBytes and MetadataBytes limit a column, and zero is no limit.
 	ContentBytes  int64
 	MetadataBytes int64
 
-	// CheckVector rejects coordinates the native metric cannot measure.
+	// CheckVector returns an error for a vector that the metric of the table
+	// cannot measure.
 	CheckVector func(vector.Coordinates[float32]) error
-	// Score normalizes the native distance.
+	// Score converts a native distance.
 	Score func(distance float64) vectorstore.Score
-	// EncodeRow converts content and metadata to the driver values their
-	// columns take. Without one they are sent as they are.
+	// EncodeRow converts content and metadata to the values that the driver
+	// expects. Nil sends them as they are.
 	EncodeRow func(ctx context.Context, content string, metadata []byte) (contentValue, metadataValue any, err error)
 }
 
 type StoreConfig struct {
-	// Provider names the adapter in errors.
+	// Provider is the prefix of an error.
 	Provider string
-	// DB is borrowed; the host closes it.
-	DB    *sql.DB
-	Names Names
-	Table Table
-	Space vectorstore.SpaceID
+	DB       *sql.DB
+	Names    Names
+	Table    Table
+	Space    vectorstore.SpaceID
 
 	CreateDimensions vectorstore.CreateDimensions
 }
@@ -79,8 +79,6 @@ var (
 	_ vectorstore.IDDeleter = (*Store)(nil)
 )
 
-// Store implements the Core vector-store capabilities over one native table,
-// whose contract it binds at construction.
 type Store struct {
 	provider string
 	db       *sql.DB
@@ -88,8 +86,6 @@ type Store struct {
 	binding  Binding
 }
 
-// NewStore creates the table when requested and admits what the native catalog
-// declares.
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
@@ -116,8 +112,6 @@ func (s *Store) CheckDocument(doc *document.Document) error {
 	return err
 }
 
-// encodeMetadata holds a document to the native limits. The metadata limit
-// applies to the stored encoding, so checking it yields the bytes to write.
 func (s *Store) encodeMetadata(doc *document.Document) ([]byte, error) {
 	if len(doc.ID) > s.binding.IDBytes {
 		return nil, fmt.Errorf("%w: document ID exceeds %d bytes", vectorstore.ErrInvalidDocument, s.binding.IDBytes)
@@ -147,7 +141,6 @@ func (s *Store) encodeVector(values vector.Coordinates[float64]) (string, error)
 	return string(encoded), err
 }
 
-// row holds one record's driver values in the parameter order of Dialect.Upsert.
 type row [4]any
 
 func (s *Store) encodeRow(ctx context.Context, record vectorstore.Record) (row, error) {
@@ -168,7 +161,6 @@ func (s *Store) encodeRow(ctx context.Context, record vectorstore.Record) (row, 
 	return row{[]byte(record.Document.ID), contentValue, metadataValue, encoded}, nil
 }
 
-// Upsert admits and encodes the complete batch before submitting any row.
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error) {
 	if err = batch.ValidateFor(s.space); err != nil {
 		return err
@@ -242,8 +234,6 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	return ranking.Response()
 }
 
-// QueryByScan ranks the matches of each page before reading the next one, so
-// only the running result and one page of matches are held.
 func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
 	if err := q.ValidateFor(s.space); err != nil {
 		return nil, err
@@ -280,7 +270,6 @@ type rowReader interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// rank adds the nearest rows of the whole table, or of only the given matches.
 func (s *Store) rank(ctx context.Context, ranking *vectorstore.Ranking, reader rowReader, encoded string, limit int, matches []match) (err error) {
 	args := make([]any, 0, len(matches)+2)
 	args = append(args, encoded)
@@ -318,7 +307,6 @@ func (s *Store) rank(ctx context.Context, ranking *vectorstore.Ranking, reader r
 	return nil
 }
 
-// DeleteMatching deletes either every document the predicate selects or none.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
 	if err := predicate.Validate(); err != nil {
 		return fmt.Errorf("%s: delete matching: %w", s.provider, err)
@@ -355,9 +343,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// scan runs work over one snapshot within the budget. It commits only after
-// work returns successfully; failure and panic both release the transaction,
-// and an independent rollback error stays observable beside the cause.
 func (s *Store) scan(ctx context.Context, budget vectorstore.ScanBudget, isolation Isolation, work func(*scan) error) (err error) {
 	meter, err := budget.Begin(ctx)
 	if err != nil {

@@ -17,9 +17,6 @@ type storedDocument struct {
 	Embedding corevector.Coordinates[float64] `json:"embedding"`
 }
 
-// scannedRow is one row of a scan. Only a query selects the content and the
-// distance, which is NULL when a document holds no comparable embedding; only a
-// deletion selects the CAS.
 type scannedRow struct {
 	ID       string   `json:"id"`
 	Metadata string   `json:"metadata"`
@@ -56,8 +53,7 @@ func encodeStoredDocument(doc *document.Document, vector corevector.Coordinates[
 	if err != nil {
 		return nil, err
 	}
-	// Couchbase applies its value limit after decompression. JSON framing,
-	// escaped text, metadata and coordinates all consume that same budget.
+	// The limit of Couchbase applies to the uncompressed value.
 	if len(payload) > maximumDocumentBytes {
 		return nil, fmt.Errorf("couchbase: %w: encoded document requires %d bytes; native value limit is %d", vectorstore.ErrInvalidDocument, len(payload), maximumDocumentBytes)
 	}

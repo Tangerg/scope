@@ -11,19 +11,14 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// pageSize bounds the rows of one metadata read, and with them the IDs of one
-// ranking or deletion statement.
 const pageSize = 512
 
-// scan is one budgeted read of the whole table on a single snapshot.
 type scan struct {
 	store *Store
 	tx    *sql.Tx
 	meter *vectorstore.ScanMeter
 }
 
-// match is a selected document: its binary ID and the stored metadata the
-// predicate read.
 type match struct {
 	id       []byte
 	metadata []byte
@@ -35,8 +30,6 @@ type page struct {
 	rows    int
 }
 
-// pages selects the predicate's matches in binary ID order. Each page's cursor
-// is closed before it is yielded, so the caller can use the transaction.
 func (s *scan) pages(predicate filter.Predicate) iter.Seq2[[]match, error] {
 	return func(yield func([]match, error) bool) {
 		var lastID []byte
@@ -98,8 +91,6 @@ func (s *scan) read(predicate filter.Predicate, lastID []byte) (result page, err
 	return result, nil
 }
 
-// delete removes one page of matches and requires the database to confirm all
-// of them.
 func (s *scan) delete(matches []match) error {
 	dialect := s.store.binding.Dialect
 	args := make([]any, 0, 2*len(matches))

@@ -28,7 +28,6 @@ const (
 	methodIVF                 = "ivf"
 )
 
-// Admission, scoring and vector validation must use the same native space types.
 type nativeSimilarity string
 
 const (
@@ -99,8 +98,6 @@ type mappedVector struct {
 	Method           *nativeMethod `json:"method,omitzero"`
 }
 
-// requiresFP16Range reports whether Faiss stores the vector as unclipped FP16,
-// which rejects coordinates outside the FP16 range instead of saturating them.
 func (m mappedVector) requiresFP16Range() bool {
 	if m.Method.Engine != engineFaiss {
 		return false
@@ -188,8 +185,7 @@ func (n nativeSchema) Score(raw float64) (vectorstore.Score, error) {
 	if n.similarity != simCosine && raw > 1 {
 		return 0, errors.New("opensearch: native distance score exceeds its metric range")
 	}
-	// Native cosine scoring clamps only the lower bound; Core owns normalization
-	// of FLOAT32 rounding above one.
+	// Rounding can put a cosine score slightly above one.
 	return vectorstore.ScoreFromValue(raw), nil
 }
 

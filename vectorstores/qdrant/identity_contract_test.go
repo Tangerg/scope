@@ -95,8 +95,6 @@ func (i *identityPoints) Delete(_ context.Context, request *qdrantclient.DeleteP
 	return &qdrantclient.PointsOperationResponse{Result: &qdrantclient.UpdateResult{Status: qdrantclient.UpdateStatus_Completed}}, nil
 }
 
-// Qdrant's gRPC conversions parse UUID input and stringify the native UUID on
-// output, so different spellings address one point rather than distinct IDs.
 func nativeIdentityKey(id *qdrantclient.PointId) (string, error) {
 	switch value := id.GetPointIdOptions().(type) {
 	case *qdrantclient.PointId_Num:

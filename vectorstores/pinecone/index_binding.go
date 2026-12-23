@@ -24,8 +24,6 @@ func readIndex(ctx context.Context, control APIClient, name string, space vector
 	return native.Host, schema, nil
 }
 
-// admitQuery holds validated options to what one native query can answer and
-// translates their filter.
 func admitQuery(options vectorstore.SearchOptions) (*pineconesdk.MetadataFilter, error) {
 	if err := options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err

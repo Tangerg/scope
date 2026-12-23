@@ -6,8 +6,6 @@ import (
 )
 
 func TestNativeDocumentIdentityDoesNotCollapseDistinctChunks(t *testing.T) {
-	// Retrieve's documentId belongs to the source file; each content.text is a
-	// chunk. These two results must survive consumers that fuse by Document.ID.
 	page := `{"retrievalResults":[{"documentId":"source","content":{"type":"TEXT","text":"first chunk"},"score":0.9},{"documentId":"source","content":{"type":"TEXT","text":"second chunk"},"score":0.8}]}`
 	response, err := newProtocolFixture(t, page).store().Retrieve(t.Context(), testQuery(t))
 	if err != nil {

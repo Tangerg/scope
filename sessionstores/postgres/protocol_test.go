@@ -28,8 +28,6 @@ type protocolStep struct {
 	status  byte
 }
 
-// The real pgx pool consumes protocol replies. The fixture neither implements
-// a production store interface nor encodes messages on behalf of Core.
 type protocolPeer struct {
 	steps []protocolStep
 }
@@ -98,8 +96,6 @@ func protocolPool(t *testing.T, steps ...protocolStep) *pgxpool.Pool {
 			done <- acceptErr
 			return
 		}
-		// This fixture serves one connection. A failed exchange must not leave
-		// a reconnect waiting on a listener with no remaining acceptor.
 		listener.Close()
 		done <- (protocolPeer{steps: steps}).serve(conn)
 	}()

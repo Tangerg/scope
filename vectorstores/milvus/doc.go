@@ -1,9 +1,13 @@
-// Package milvus stores and ranks precomputed vectors in a Milvus collection
-// whose schema description is SpaceID.StorageKey(); NewStore verifies the field
-// policy and the active index metric.
+// Package milvus implements a vector store over a Milvus collection.
 //
-// Query ranks natively and supports no metadata filter. QueryByScan re-checks the
-// membership of every returned record, but its pages and the native ranking do
-// not form a snapshot. A lost or inconsistent mutation receipt is never taken
-// as success.
+// The description of the collection is [vectorstore.SpaceID.StorageKey]. Its
+// fields are exactly id, the VARCHAR primary key, content and metadata, both
+// VARCHAR, and vector, a FLOAT_VECTOR with one finished index and the metric
+// COSINE, IP, or L2. The collection has no automatic ID, dynamic field, or
+// function, and no field is nullable, has a default, or is a partition or
+// clustering key. A value that is longer than its VARCHAR is an error.
+//
+// Query takes no metadata filter. QueryByScan reads the ID and the metadata of
+// every document without a snapshot, counts their bytes, and then ranks the
+// matches.
 package milvus

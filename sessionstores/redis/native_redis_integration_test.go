@@ -59,7 +59,6 @@ func newRedisProcess(t *testing.T) *redisProcess {
 		if err := process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			t.Error(err)
 		}
-		// The test owns this child and deliberately terminates it without persistence.
 		_ = process.Wait()
 	})
 	admin := goredis.NewClient(&goredis.Options{Addr: address, Protocol: 2, DisableIdentity: true, MaxRetries: -1, DialTimeout: 100 * time.Millisecond, ReadTimeout: 100 * time.Millisecond, WriteTimeout: 100 * time.Millisecond})

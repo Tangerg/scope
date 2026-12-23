@@ -105,9 +105,8 @@ func newNativeFixture(t *testing.T, space v2.Space) *nativeFixture {
 			t.Error(cleanupErr)
 		}
 	})
-	// Chroma fixes and reports the dimension only after the first vector.
-	// Provision it in this isolated collection, then capture the native schema
-	// through a fresh SDK handle. No adapter call is allowed to guess the width.
+	// Chroma reports the dimension only after the first vector, and only to a
+	// new handle.
 	if err = collection.Upsert(t.Context(), v2.WithIDs("dimension_seed"), v2.WithTexts("seed"), v2.WithEmbeddings(ce.NewEmbeddingFromFloat32([]float32{1, 0})), v2.WithMetadatas(v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, "null")))); err != nil {
 		t.Fatal(err)
 	}

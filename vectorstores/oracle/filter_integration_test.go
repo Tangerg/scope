@@ -33,7 +33,6 @@ type nativeFixture struct {
 	sqlstoretest.Fixture
 }
 
-// creationWidth is the fixture width when a test provisions its table.
 func creationWidth(create bool) vectorstore.CreateDimensions {
 	if create {
 		return 2
@@ -81,8 +80,6 @@ func TestLiveMetadataFilters(t *testing.T) {
 	newNativeFixture(t).CheckFilters(t)
 }
 
-// interruptingDialer opens connections that run before once, ahead of their
-// first statement carrying the given text.
 type interruptingDialer struct {
 	statement string
 	before    func() error

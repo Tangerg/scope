@@ -1,3 +1,2 @@
-// Package cockroachdb provisions the CockroachDB vector schema and returns the
-// shared [postgres.Store].
+// Package cockroachdb opens a [postgres.Store] over a CockroachDB table.
 package cockroachdb

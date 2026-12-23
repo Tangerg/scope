@@ -15,7 +15,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "pgvector"
 
 const (
@@ -50,12 +49,12 @@ type StoreConfig struct {
 	TableName      string
 	IndexName      string
 	MetadataColumn string
-	// Space is the Host-owned immutable binding for this physical collection.
 	Space          vectorstore.SpaceID
 	DistanceMetric postgres.DistanceMetric
 	IndexType      IndexType
 
-	// CreateDimensions also provisions a missing schema.
+	// CreateDimensions also creates the extension and the schema if they do not
+	// exist.
 	CreateDimensions vectorstore.CreateDimensions
 }
 

@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider            = "pinecone"
 	vectorField         = "_values"
 	MaxTopK             = 10000
@@ -22,13 +21,11 @@ const (
 	maximumIDsPerDelete = 1000
 
 	termsField = "metadata_terms"
-	// SpaceTag is the native index tag provisioning must bind to the encoder space.
+	// SpaceTag is the tag of the index that holds its [vectorstore.SpaceID].
 	SpaceTag = "scope_vector_space"
 )
 
-// APIClient reads authoritative native index policy and opens a native data
-// connection. The host owns credentials, transport policy and client lifetime;
-// Store owns and closes the connection it opens.
+// APIClient is implemented by the client of the Pinecone SDK.
 type APIClient interface {
 	DescribeIndex(context.Context, string) (*pineconesdk.Index, error)
 	Index(pineconesdk.NewIndexConnParams, ...grpc.DialOption) (*pineconesdk.IndexConnection, error)

@@ -31,8 +31,8 @@ const (
 	restAPIVersion     = "v1"
 )
 
-// Client binds all REST operations to one origin and gRPC calls to one configured server.
-// Multiple stores can borrow the connection. The Host closes it after use.
+// Client is a connection to one Weaviate server. Several stores can share it,
+// and the caller closes it.
 type Client struct {
 	rpc    pb.WeaviateClient
 	conn   *grpc.ClientConn
@@ -43,7 +43,9 @@ type Client struct {
 }
 
 type ClientConfig struct {
-	BaseURL     string
+	BaseURL string
+	// GRPCAddress is a host and a port. The connection uses TLS if BaseURL is
+	// HTTPS.
 	GRPCAddress string
 	APIKey      string
 }
@@ -76,7 +78,6 @@ func NewClient(ctx context.Context, c ClientConfig) (*Client, error) {
 	if err = client.readJSON(ctx, u.JoinPath(restAPIVersion, "meta"), &meta); err != nil {
 		return nil, fmt.Errorf("weaviate: read server metadata: %w", err)
 	}
-	// The REST endpoint's scheme also selects TLS for the gRPC connection.
 	secure := insecure.NewCredentials()
 	if endpoint.Secure() {
 		secure = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
@@ -94,8 +95,8 @@ func NewClient(ctx context.Context, c ClientConfig) (*Client, error) {
 	return client, nil
 }
 
-// Close revokes future requests and closes the gRPC connection. HTTP requests
-// admitted before Close remain governed by the calling context.
+// Close closes the gRPC connection and rejects new requests. It does not cancel
+// an HTTP request in progress.
 func (c *Client) Close() error {
 	if err := c.validate(); err != nil && !errors.Is(err, net.ErrClosed) {
 		return err
@@ -129,8 +130,7 @@ func (c *Client) callContext(ctx context.Context) context.Context {
 
 const maxSchemaBytes = 4 << 20
 
-// SDK v6 drops multivector.enabled when decoding HNSW. Read the collection
-// contract once from the native schema, which distinguishes false from true.
+// The SDK v6 drops multivector.enabled of an HNSW index.
 func (c *Client) schema(ctx context.Context, name string) (collectionWire, error) {
 	var raw collectionWire
 	err := c.readJSON(ctx, c.base.JoinPath(restAPIVersion, "schema", name), &raw)
@@ -180,7 +180,6 @@ func (c *Client) delete(ctx context.Context, collection, id string) error {
 }
 
 func validCollectionName(name string) bool {
-	// A collection is a single path segment and a native identifier.
 	if name == "" || strings.TrimSpace(name) != name {
 		return false
 	}

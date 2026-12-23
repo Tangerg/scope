@@ -58,8 +58,6 @@ func encodeDocument(doc *document.Document, partition string) (itemRecord, error
 	return record, nil
 }
 
-// projectedItem holds the fields the store's statements project. A statement
-// that does not select a field leaves it empty.
 type projectedItem struct {
 	ID       string      `json:"id"`
 	Content  string      `json:"content"`

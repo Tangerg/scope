@@ -1,8 +1,4 @@
-// Package keyword derives exact, indexable string terms from canonical document
-// metadata for native indexes that support keyword membership. It never coerces
-// a list to a scalar or a number to a float.
-//
-// The terms are persisted by every store that indexes them, so this module is
-// the one owner of their spelling: the stores that write terms and the
-// predicates that query them share it instead of each deriving its own.
+// Package keyword turns the metadata of a document into terms, for a native
+// index that can only test whether a list of strings contains one. Stores
+// persist the terms.
 package keyword

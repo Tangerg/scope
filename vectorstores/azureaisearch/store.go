@@ -22,7 +22,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider                 = "azureaisearch"
 	DefaultAPIVersion        = "2024-07-01"
 	DefaultIDField           = "id"
@@ -34,8 +33,6 @@ const (
 	maximumRequestBytes      = 16 * 1024 * 1024
 )
 
-// StoreConfig binds an existing index. The host owns schema creation,
-// authentication, transport timeouts, retries and the HTTP client's lifecycle.
 type StoreConfig struct {
 	BaseURL       string
 	IndexName     string
@@ -44,8 +41,8 @@ type StoreConfig struct {
 	ContentField  string
 	MetadataField string
 	Space         vectorstore.SpaceID
-	// HTTPClient settings are captured; the host retains its transport and jar.
-	// Requests remain within BaseURL's origin even when redirects are followed.
+	// HTTPClient is that of [httpguard.Config]. It is required, because it
+	// authenticates the requests.
 	HTTPClient       *http.Client
 	MaxResponseBytes int64
 }
@@ -94,8 +91,6 @@ var (
 	_ vectorstore.IDDeleter = (*Store)(nil)
 )
 
-// Store projects native schema facts and uses Core's metadata codec and
-// predicate evaluator. It never owns a second metadata filter language.
 type Store struct {
 	endpoint         string
 	indexName        string
@@ -148,7 +143,6 @@ func (s *Store) binding(ctx context.Context) (nativeMetric, int, error) {
 	return metric, width, nil
 }
 
-// storedRecord is one native row with every field a document is restored from.
 type storedRecord struct {
 	id, text, metadata string
 }
@@ -178,7 +172,6 @@ func (s storedRecord) document() (*document.Document, error) {
 	return doc, nil
 }
 
-// requiredString reads a stored string field, which must be present and not null.
 func requiredString(row metadata.Map, field, label string) (string, error) {
 	value, present, err := row.Decode[*string](field)
 	if err != nil || !present || value == nil {
@@ -322,8 +315,6 @@ func (s *Store) searchDocuments(ctx context.Context, body any) ([]metadata.Map, 
 		if len(next) == 0 {
 			return rows, nil
 		}
-		// Server-provided POST parameters may advance paging, never the endpoint
-		// to which the host's credentials are sent.
 		body = next
 	}
 }
@@ -381,8 +372,6 @@ const (
 	indexDocumentsPath  = "/docs/index"
 )
 
-// indexPath addresses suffix under the bound index, escaping its name as one
-// path segment.
 func (s *Store) indexPath(suffix string) string {
 	return indexesPath + httpguard.PathSegment(s.indexName) + suffix
 }
@@ -421,8 +410,6 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 	return raw, nil
 }
 
-// Scan reads by increasing native key. MaxBytes counts the key, content and
-// metadata JSON of every row read, even of rows the predicate rejects. Index changes between requests are visible; this is not a snapshot.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []*document.Document, err error) {
 	if err = request.Validate(); err != nil {
 		return nil, err
@@ -458,7 +445,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []
 			if err = meter.ChargePage(0, record.size()); err != nil {
 				return nil, err
 			}
-			// The key becomes a literal in the next page's filter.
 			if err = validateID(record.id); err != nil {
 				return nil, err
 			}

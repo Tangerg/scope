@@ -74,8 +74,7 @@ type protocolFixture struct {
 func newProtocolFixture(t *testing.T) *protocolFixture {
 	t.Helper()
 	fixture := &protocolFixture{t: t, rows: make(map[string]map[string]string), distances: make(map[string]string), info: map[string]any{"index_name": "documents", "index_options": []any{}, "index_definition": map[string]any{"key_type": "HASH", "prefixes": []any{fixturePrefix}}, "attributes": []any{map[string]any{"identifier": embeddingField, "attribute": embeddingField, "type": "VECTOR", "data_type": "FLOAT32", "distance_metric": "COSINE", "dim": int64(2)}, map[string]any{"identifier": termsField, "attribute": termsField, "type": "TAG", "SEPARATOR": ","}}}}
-	// The SDK classifies hostnames with DNS before installing command hooks.
-	// A loopback literal keeps this protocol fixture independent of any resolver.
+	// go-redis looks up a host name when it creates a client.
 	fixture.client = goredis.NewClient(&goredis.Options{Addr: "127.0.0.1:0"})
 	fixture.client.AddHook(fixture)
 	t.Cleanup(func() {
@@ -279,7 +278,6 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 	return nil
 }
 
-// returnedFields reads the counted RETURN clause of one FT.SEARCH command.
 func returnedFields(args []any) []string {
 	at := slices.Index(args, any("RETURN"))
 	names := make([]string, args[at+1].(int))

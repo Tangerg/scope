@@ -43,7 +43,6 @@ func encodeDocument(doc *document.Document) (s3vdoc.Interface, error) {
 	return wire, nil
 }
 
-// storedRecord is one native vector's key and metadata, the whole document.
 type storedRecord struct {
 	key      string
 	Content  *string `document:"scope_content"`

@@ -7,8 +7,8 @@ var (
 
 	ErrMissingCollectionName = errors.New("milvus: CollectionName is required")
 
-	// ErrSchemaMismatch means the existing collection cannot preserve this
-	// store's document, vector, or score contract.
+	// ErrSchemaMismatch reports a collection or an index that differs from what
+	// this package requires.
 	ErrSchemaMismatch = errors.New("milvus: collection schema or vector index does not match the store policy")
 
 	ErrDocumentIDTooLong = errors.New("milvus: document ID exceeds the native VARCHAR capacity")

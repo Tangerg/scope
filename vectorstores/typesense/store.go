@@ -25,7 +25,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider                = "typesense"
 	DefaultCollectionName   = "scope_vector_store"
 	DefaultMaxResponseBytes = int64(16 * 1024 * 1024)
@@ -126,8 +125,6 @@ func (s *Store) checkBinding(ctx context.Context) error {
 	return nil
 }
 
-// readResponse returns what arrived beside its error, because an interrupted
-// import still acknowledges records. A nil meter reads outside any scan.
 func (s *Store) readResponse(response *http.Response, callErr error, meter *vectorstore.ScanMeter) (raw []byte, err error) {
 	if response == nil {
 		return nil, callErr
@@ -240,10 +237,6 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	return s.rank(ctx, q, nil)
 }
 
-// QueryByScan explicitly authorizes an export of the entire collection to compute
-// exact membership. MaxBytes bounds the exported JSONL, each line an ID and its
-// metadata, not ANN pages.
-// The collection can change between export and ranking; membership is rechecked.
 func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
 	if err = q.ValidateFor(s.space); err != nil {
 		return nil, err
@@ -262,12 +255,11 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	return s.rank(meter.Context(), q, meter)
 }
 
-// admitOptions holds validated options to what native ranking can answer.
-// Hybrid fusion changes between pages, so a hybrid result must fit one page.
 func admitOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic, vectorstore.SearchModeHybrid); err != nil {
 		return err
 	}
+	// Typesense fuses the two rankings anew for each page.
 	if opts.Mode == vectorstore.SearchModeHybrid {
 		return opts.RequireResultLimit(MaxResultsPerPage)
 	}

@@ -102,8 +102,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 
 func writeEvidence(ids []string, result *mongo.BulkWriteResult, cause error) error {
 	var w vectorstore.WriteOutcome
-	// Ordered writes stop at the first write error. A write concern or transport
-	// failure on its own proves neither rejection nor lack of delivery.
+	// An ordered bulk write stops at its first write error.
 	var failure mongo.BulkWriteException
 	stop := len(ids)
 	if errors.As(cause, &failure) && len(failure.WriteErrors) == 1 {
@@ -125,8 +124,8 @@ func writeEvidence(ids []string, result *mongo.BulkWriteResult, cause error) err
 			w.Unconfirmed = append(w.Unconfirmed, id)
 		}
 	}
-	// The driver finalizes aggregate counts on successful command completion;
-	// ordered error returns can expose pre-normalization counts.
+	// The driver counts an upserted document also as matched if an ordered
+	// write stops early.
 	if result.Acknowledged && stop == len(ids) {
 		total := result.MatchedCount + result.UpsertedCount
 		if result.MatchedCount >= 0 && result.UpsertedCount >= int64(len(w.Acknowledged)) && total >= int64(len(w.Acknowledged)) && total <= int64(len(ids)) {
@@ -189,7 +188,6 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	return s.rank(meter.Context(), q, &budget)
 }
 
-// rank expects a request its entry point already validated for this store.
 func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -224,8 +222,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	return ranking.Response()
 }
 
-// idGroups bounds each native search: one unrestricted group for a native
-// query, otherwise the scanned identities in groups one $in can carry.
 func (s *Store) idGroups(ctx context.Context, predicate filter.Predicate, budget *vectorstore.ScanBudget) ([][]string, error) {
 	if budget == nil {
 		return [][]string{nil}, nil
@@ -249,8 +245,6 @@ func (s *Store) searchPipeline(query []float32, candidates, limit int, where bso
 	return mongo.Pipeline{{{Key: "$vectorSearch", Value: search}}, {{Key: "$project", Value: bson.M{contentField: 1, metadataField: 1, scoreField: bson.M{"$meta": "vectorSearchScore"}}}}}
 }
 
-// binaryCollation compares identities and terms byte for byte, matching Core
-// string equality rather than a locale's collation.
 func binaryCollation() *options.Collation {
 	return &options.Collation{Locale: binaryCollationLocale}
 }
@@ -377,8 +371,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// admitOptions holds validated options to what one $vectorSearch can answer:
-// it never considers more than MaxNumCandidates candidates.
 func admitOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err

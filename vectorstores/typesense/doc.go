@@ -1,9 +1,12 @@
-// Package typesense ranks precomputed vectors in a Typesense collection that
-// declares SpaceField(space) beside its content, metadata, and cosine embedding
-// fields. Native automatic embedding is rejected.
+// Package typesense implements a vector store over a Typesense collection.
 //
-// Query uses native vector ranking or, with explicit LexicalText, native hybrid
-// fusion, and supports no metadata filter. QueryByScan exports the collection
-// under a grant; export and ranking share no snapshot. Upsert checks the native
-// IDs in each import acknowledgment against the submitted keys.
+// The collection declares exactly [SpaceField], the indexed string content, the
+// string metadata, and embedding, an indexed float[] with a number of
+// dimensions and the cosine distance. It can declare id as well. No field is
+// unstored or embedded automatically.
+//
+// Query takes no metadata filter, and a hybrid search returns at most
+// [MaxResultsPerPage] results. QueryByScan exports the ID and the metadata of
+// every document, counts the bytes of the export, and then ranks the matches,
+// without a snapshot.
 package typesense

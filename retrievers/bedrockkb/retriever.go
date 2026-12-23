@@ -24,14 +24,14 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider                 = "bedrockkb"
 	DefaultMaxResponseBytes  = int64(16 * 1024 * 1024)
 	nativeRequestIDHeader    = "X-Amzn-Requestid"
 	canonicalRequestIDHeader = "Request-Id"
 
-	// SourceDocumentIDMetadataKey and SourceLocationMetadataKey reserve the
-	// native provenance independently of the returned chunk identity.
+	// SourceDocumentIDMetadataKey holds the ID of the source file, and
+	// SourceLocationMetadataKey its location, as Bedrock returns them. A source
+	// that uses either key in its own metadata is an error.
 	SourceDocumentIDMetadataKey = "bedrockkb_document_id"
 	SourceLocationMetadataKey   = "bedrockkb_location"
 )
@@ -48,8 +48,6 @@ type Retriever struct {
 	configuration    nativeConfiguration
 }
 
-// New performs no I/O. The host provisions the knowledge base and owns
-// native retrieval policy; Retrieve is the only network operation.
 func New(ctx context.Context, config Config) (*Retriever, error) {
 	configuration, err := config.admit()
 	if err != nil {
@@ -103,8 +101,6 @@ func (r retrievalResult) match(knowledgeBase string) (rag.Candidate, error) {
 	if err != nil {
 		return rag.Candidate{}, err
 	}
-	// Native metadata is a source-file fact. Order its JSON keys recursively
-	// without rounding the exact numbers; query-relative scores never enter ID.
 	canonical := jsontext.Value(identity)
 	if err = canonical.Format(jsontext.ReorderRawObjects(true)); err != nil {
 		return rag.Candidate{}, err
@@ -126,11 +122,8 @@ func (r retrievalResult) match(knowledgeBase string) (rag.Candidate, error) {
 	return candidate, candidate.Validate()
 }
 
-// locationTypeMember names a location's type in the native location object.
 const locationTypeMember = "type"
 
-// locationIdentity names, for each native location type, the member holding
-// that location and the property that identifies its source.
 func locationIdentity(kind types.RetrievalResultLocationType) (member, property string, known bool) {
 	switch kind {
 	case types.RetrievalResultLocationTypeS3:

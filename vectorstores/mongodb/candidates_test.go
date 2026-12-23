@@ -8,8 +8,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Atlas rejects a numCandidates below limit, so the configured value can only
-// raise the candidate pool, never lower it below what the request needs.
 func TestSearchCandidatesNeverFallBelowResultLimit(t *testing.T) {
 	t.Parallel()
 
@@ -37,8 +35,6 @@ func TestSearchCandidatesNeverFallBelowResultLimit(t *testing.T) {
 	}
 }
 
-// A TopK past the ceiling cannot be served at all, so it fails locally instead
-// of as an opaque provider validation error.
 func TestAdmitOptionsRejectsUnservableResultLimit(t *testing.T) {
 	t.Parallel()
 
@@ -51,7 +47,6 @@ func TestAdmitOptionsRejectsUnservableResultLimit(t *testing.T) {
 	}
 }
 
-// The configured floor is itself bounded by what Atlas accepts.
 func TestConfigRejectsNumCandidatesAboveCeiling(t *testing.T) {
 	t.Parallel()
 

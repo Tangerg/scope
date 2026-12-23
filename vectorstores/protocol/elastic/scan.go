@@ -17,8 +17,7 @@ const (
 	scrollPath           = "/_search/scroll"
 	scrollKeepAlive      = "1m"
 	scrollCleanupTimeout = 5 * time.Second
-	// scrollPageSize bounds the records of one page, within the result window.
-	scrollPageSize = 1000
+	scrollPageSize       = 1000
 )
 
 type scanRequest struct {
@@ -27,8 +26,6 @@ type scanRequest struct {
 	Sort    []string `json:"sort"`
 }
 
-// selectMatches reads the metadata of every record in one scroll and returns
-// the version of each match by its ID.
 func (s *Store) selectMatches(meter *vectorstore.ScanMeter, predicate filter.Predicate) (selected map[string]version, err error) {
 	size := min(scrollPageSize, s.index.resultWindow)
 	body, err := jsonv2.Marshal(scanRequest{
@@ -63,7 +60,6 @@ func (s *Store) selectMatches(meter *vectorstore.ScanMeter, predicate filter.Pre
 			return nil, err
 		}
 		if total < 0 {
-			// The declared total is charged before any record is decoded.
 			total = int(*page.Hits.Total.Value)
 			if err = meter.ChargePage(total, 0); err != nil {
 				return nil, err
@@ -90,8 +86,6 @@ func (s *Store) selectMatches(meter *vectorstore.ScanMeter, predicate filter.Pre
 	return selected, nil
 }
 
-// matches reports whether a scanned record satisfies the predicate, with the
-// version it was read at.
 func (h Hit) matches(predicate filter.Predicate) (version, bool, error) {
 	if err := h.validate(); err != nil {
 		return version{}, false, err
@@ -114,8 +108,7 @@ func (h Hit) matches(predicate filter.Predicate) (version, bool, error) {
 	return held, matched, err
 }
 
-// A damaged page can still allocate a server cursor. Its latest complete ID
-// must outlive page admission and caller cancellation so cleanup can release it.
+// A page that does not decode may still have opened a scroll on the server.
 type scrollCursor struct {
 	client *client
 	id     string

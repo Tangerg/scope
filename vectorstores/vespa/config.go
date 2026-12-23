@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider                = "vespa"
 	DefaultContentField     = "content"
 	DefaultEmbeddingField   = "embedding"
@@ -20,7 +19,6 @@ const (
 	DefaultMaxResponseBytes = int64(16 * 1024 * 1024)
 )
 
-// StoreConfig selects an externally deployed application and host-owned transport.
 type StoreConfig struct {
 	BaseURL         string
 	SchemaName      string
@@ -28,12 +26,12 @@ type StoreConfig struct {
 	ContentField    string
 	EmbeddingField  string
 	QueryTensorName string
-	// RankingProfile must rank only by closeness(field, EmbeddingField).
+	// RankingProfile names a rank profile whose relevance is closeness(field,
+	// EmbeddingField) alone.
 	RankingProfile string
 	Space          vectorstore.SpaceID
 	Dimensions     int
-	// HTTPClient remains host-owned. Scope snapshots client settings and
-	// restricts requests to BaseURL's origin while sharing its transport and jar.
+	// HTTPClient is that of [httpguard.Config].
 	HTTPClient       *http.Client
 	MaxResponseBytes int64
 }
@@ -76,8 +74,8 @@ func (s *StoreConfig) applyDefaults() {
 	s.QueryTensorName = cmp.Or(s.QueryTensorName, DefaultQueryTensorName)
 }
 
-// DocumentNamespace binds a logical namespace to its coordinate space and
-// width; changing the binding cannot access the previous document IDs.
+// DocumentNamespace returns the namespace of the document IDs in Vespa. It is
+// derived from Namespace, Space, and Dimensions.
 func (s StoreConfig) DocumentNamespace() string {
 	s.applyDefaults()
 	return s.Namespace + "_" + s.Space.StorageKey() + "_" + strconv.Itoa(s.Dimensions)

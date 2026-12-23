@@ -35,8 +35,6 @@ func (b bulkResponse) validate(plan *bulkPlan, ids []string) error {
 	return nil
 }
 
-// Item evidence is usable only inside a coherent envelope. Contradictory
-// summaries invalidate attribution instead of arbitrating two sources of truth.
 func (b bulkResponse) writeFailure(index indexName, ids []string, cause error) error {
 	var w vectorstore.WriteOutcome
 	if b.Errors == nil || len(b.Items) > len(ids) {
@@ -91,8 +89,7 @@ type bulkItem struct {
 	Unknown jsontext.Value  `json:",embed"`
 }
 
-// UnmarshalJSON commits only a complete item, so a truncated object cannot
-// acknowledge a write merely because its status member arrived before EOF.
+// encoding/json/v2 keeps the members that it read before a syntax error.
 func (b *bulkItem) UnmarshalJSON(raw []byte) error {
 	type wire bulkItem
 	var decoded wire

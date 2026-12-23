@@ -11,7 +11,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider                = "vectara"
 	DefaultLimit            = 5
 	maximumResults          = 100
@@ -29,13 +28,12 @@ type Config struct {
 	BaseURL   string
 	APIKey    string
 	CorpusKey string
-	// AllowedDocumentIDs fixes the host-authorized scope. Nil allows the whole
-	// corpus; a non-nil empty slice denies every document. New freezes the list.
+	// AllowedDocumentIDs lists the documents that can be read, created, and
+	// deleted. Nil allows all of them, and an empty slice none.
 	AllowedDocumentIDs []string
-	// Limit bounds passages per query; zero uses DefaultLimit.
+	// Limit bounds the passages of a query. Zero selects [DefaultLimit].
 	Limit int
-	// HTTPClient remains host-owned. Scope snapshots client settings and
-	// restricts requests to BaseURL's origin while sharing its transport and jar.
+	// HTTPClient is that of [httpguard.Config].
 	HTTPClient       *http.Client
 	MaxResponseBytes int64
 }
@@ -48,7 +46,6 @@ func (c Config) Validate() error {
 	return err
 }
 
-// validCorpusKey admits Vectara's corpus key alphabet within its length bound.
 func validCorpusKey(key string) bool {
 	if key == "" || len(key) > nativeCorpusKeyMaxBytes {
 		return false

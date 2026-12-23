@@ -14,7 +14,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
 )
 
-// Explicitly running this test creates and removes an isolated Redis index.
 func TestLiveFilterConformance(t *testing.T) {
 	store, _, _ := liveStore(t, "COSINE")
 	var previous []string

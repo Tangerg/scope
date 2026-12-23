@@ -57,8 +57,6 @@ func TestDeleteIDsRejectsUUIDAliasesBeforeIO(t *testing.T) {
 	}
 }
 
-// gRPC UUIDs are binary: aliases cannot occur in responses. Missing,
-// malformed and zero identifiers must not become a document identity.
 func TestQueryRejectsMissingOrMalformedUUID(t *testing.T) {
 	for _, raw := range [][]byte{nil, {1, 2}, make([]byte, 16)} {
 		s, f := indexedNativeStore(t, []*document.Document{{ID: "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4", Text: "canonical"}})

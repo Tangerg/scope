@@ -25,7 +25,6 @@ func ExampleNewStore() {
 			panic(closeErr)
 		}
 	}()
-	// The host provisions one unnamed FLOAT32 vector through the native API.
 	if err = client.CreateCollection(ctx, &qdrantclient.CreateCollection{CollectionName: "documents", Metadata: map[string]*qdrantclient.Value{qdrant.SpaceMetadataKey: qdrantclient.NewValueString("example-v1")}, VectorsConfig: qdrantclient.NewVectorsConfig(&qdrantclient.VectorParams{Size: 2, Distance: qdrantclient.Distance_Cosine})}); err != nil {
 		panic(err)
 	}

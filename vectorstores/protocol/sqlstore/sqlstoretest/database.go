@@ -10,32 +10,30 @@ import (
 	"testing"
 )
 
-// Statement is one statement an adapter sent, with its whitespace collapsed.
+// Statement is a statement that an adapter sent, with its whitespace collapsed.
 type Statement struct {
 	SQL  string
 	Args []any
 }
 
-// Database is a scripted SQL driver over one connection. It records what an
-// adapter sends and answers from the test's script.
+// Database is a SQL driver that records what an adapter sends and answers with
+// the functions of a test.
 type Database struct {
-	// Query returns the rows a statement reads.
 	Query func(Statement) ([][]driver.Value, error)
-	// Exec returns the affected row count. Without it every statement affects
-	// one row.
-	Exec func(Statement) (int64, error)
-	// CommitError and RollbackError fail the end of a transaction.
+	// Exec returns the number of rows that a statement affects. If it is nil,
+	// every statement affects one row.
+	Exec                       func(Statement) (int64, error)
 	CommitError, RollbackError error
 
 	Sent         []Statement
 	Transactions []sql.TxOptions
 	Commits      int
 	Rollbacks    int
-	// OpenReads counts cursors and prepared statements not yet closed.
+	// OpenReads counts the cursors and prepared statements that are not closed.
 	OpenReads int
 }
 
-// Open returns a handle on the script that is closed with the test.
+// Open returns a handle that is closed with the test.
 func (d *Database) Open(t *testing.T) *sql.DB {
 	t.Helper()
 	db := sql.OpenDB(d)
@@ -47,7 +45,7 @@ func (d *Database) Open(t *testing.T) *sql.DB {
 	return db
 }
 
-// Take returns the SQL sent since the last call and forgets it.
+// Take returns the SQL sent since the last call.
 func (d *Database) Take() []string {
 	statements := make([]string, len(d.Sent))
 	for index, statement := range d.Sent {
@@ -59,7 +57,6 @@ func (d *Database) Take() []string {
 
 func (d *Database) Connect(context.Context) (driver.Conn, error) { return connection{d}, nil }
 
-// Driver is unused: the handle is opened from the connector itself.
 func (d *Database) Driver() driver.Driver { return nil }
 
 func (d *Database) send(query string, args []driver.NamedValue) Statement {
@@ -98,7 +95,6 @@ func (c connection) Prepare(query string) (driver.Stmt, error) {
 	return prepared{connection: c, query: query}, nil
 }
 
-// CheckNamedValue passes native parameter types through, as the real drivers do.
 func (c connection) CheckNamedValue(*driver.NamedValue) error { return nil }
 
 func (c connection) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {

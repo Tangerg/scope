@@ -110,8 +110,6 @@ func (n *nativeFixture) DeleteVectorsByFilter(_ context.Context, selection *pine
 	return nil
 }
 
-// The fixture implements only native string equality and scripted native scores.
-// It never interprets Core predicates or computes vector similarity.
 func rawMetadataSelected(point *pineconesdk.Vector, selection *pineconesdk.MetadataFilter) bool {
 	if selection == nil {
 		return true

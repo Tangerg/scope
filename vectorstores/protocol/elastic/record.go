@@ -11,8 +11,6 @@ import (
 	corevector "github.com/Tangerg/scope/core/vector"
 )
 
-// Record fields of the strict three-field mapping. A record's _source holds
-// exactly these members, and its native _id is its sole identity.
 const (
 	ContentField   = "content"
 	EmbeddingField = "embedding"
@@ -31,17 +29,14 @@ var (
 	ErrIncompatibleIndex = errors.New("elastic: native index is incompatible")
 )
 
-// StoredDocument is the exact _source of one record. Metadata is one Core JSON
-// string rather than native mapped terms, so every Core value keeps its meaning.
+// StoredDocument is the _source of a document. MetadataJSON is its metadata as
+// one JSON object.
 type StoredDocument struct {
 	Content      string                          `json:"content"`
 	Embedding    corevector.Coordinates[float32] `json:"embedding"`
 	MetadataJSON string                          `json:"metadata_json"`
 }
 
-// indexMapping is the engine-neutral part of an index mapping: the namespace
-// declaration and the strict record layout both engines require. Each engine
-// admits its own embedding field.
 type indexMapping struct {
 	Meta struct {
 		Space string `json:"scope_vector_space"`
@@ -70,14 +65,11 @@ type sourceMapping struct {
 	Excludes []string `json:"excludes"`
 }
 
-// complete reports a _source that stores every record field unchanged, which
-// reading a record back requires.
 func (s sourceMapping) complete() bool {
 	disabled := s.Enabled != nil && !*s.Enabled
 	return !disabled && len(s.Includes) == 0 && len(s.Excludes) == 0 && (s.Mode == "" || s.Mode == sourceModeStored)
 }
 
-// recordFields are the only properties a record index maps.
 var recordFields = [...]string{ContentField, MetadataField, EmbeddingField}
 
 func (i indexMapping) admitRecordLayout() error {
@@ -101,8 +93,6 @@ func (i indexMapping) admitRecordLayout() error {
 	return nil
 }
 
-// storedOnly reports a field of fieldType that is explicitly neither indexed
-// nor kept in doc values, so only _source carries it.
 func (m mappedField) storedOnly(fieldType string) bool {
 	return m.Type == fieldType && m.Index != nil && !*m.Index && m.DocValues != nil && !*m.DocValues
 }
@@ -116,7 +106,8 @@ func (i indexMapping) field(name string) (mappedField, error) {
 	return field, jsonv2.Unmarshal(raw, &field)
 }
 
-// IndexSettings holds flat explicit settings and the defaults they override.
+// IndexSettings holds the settings of an index and their defaults under flat
+// names, such as index.final_pipeline.
 type IndexSettings struct {
 	Settings map[string]string `json:"settings"`
 	Defaults map[string]string `json:"defaults"`
@@ -124,8 +115,6 @@ type IndexSettings struct {
 
 func (i IndexSettings) Value(name string) string { return cmp.Or(i.Settings[name], i.Defaults[name]) }
 
-// admitIngestPath refuses an ingest pipeline, which could rewrite a record
-// between the request and its stored _source.
 func (i IndexSettings) admitIngestPath() error {
 	for _, name := range []string{defaultPipelineSetting, finalPipelineSetting} {
 		if value := i.Value(name); value != PipelineNone {

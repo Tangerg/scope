@@ -74,7 +74,6 @@ func (h Hit) validate() error {
 	return vectorstore.ValidateDocumentID(h.ID)
 }
 
-// document decodes a ranked record; its search result admits it.
 func (h Hit) document() (*document.Document, error) {
 	if err := h.validate(); err != nil {
 		return nil, err
@@ -90,8 +89,6 @@ func (h Hit) document() (*document.Document, error) {
 	return doc, doc.UnmarshalStoredMetadata([]byte(record.MetadataJSON))
 }
 
-// version is the write a record was read at; a conditional delete holds the
-// record to it.
 type version struct {
 	seqNo       int64
 	primaryTerm int64

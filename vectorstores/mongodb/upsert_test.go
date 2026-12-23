@@ -15,8 +15,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// countingCollection answers a bulk write with a scripted result. The embedded
-// interface stays nil so a call to any other operation fails the test.
 type countingCollection struct {
 	DocumentCollection
 	result *mongo.BulkWriteResult
@@ -45,7 +43,6 @@ func upsertStore(t *testing.T, collection DocumentCollection) *Store {
 	return s
 }
 
-// An unacknowledged write concern cannot confirm any replacement.
 func TestUpsertRequiresAcknowledgedWrites(t *testing.T) {
 	t.Parallel()
 

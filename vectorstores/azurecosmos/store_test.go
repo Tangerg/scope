@@ -285,7 +285,6 @@ func (p *protocolFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	p.respond(w, map[string]any{"Documents": items, "_count": len(items)})
 }
 
-// project keeps the fields of a stored item the statement selects by name.
 func (p *protocolFixture) project(statement string, stored json.RawMessage) json.RawMessage {
 	selection, _, _ := strings.Cut(statement, " FROM c")
 	var item map[string]json.RawMessage
@@ -298,7 +297,6 @@ func (p *protocolFixture) project(statement string, stored json.RawMessage) json
 	return mustJSON(p.t, item)
 }
 
-// scored is the row a ranked statement returns for one projected item.
 func scored(t *testing.T, item json.RawMessage, score any) json.RawMessage {
 	t.Helper()
 	var row map[string]any

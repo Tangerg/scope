@@ -17,9 +17,6 @@ import (
 	"github.com/Tangerg/scope/session"
 )
 
-// DefaultKeyPrefix namespaces history keys so a shared Redis instance does not
-// collide with other applications. Callers that run several environments
-// against one instance should override it rather than rely on this value.
 const DefaultKeyPrefix = "chat:history:"
 
 //go:embed session.lua
@@ -51,17 +48,18 @@ type Client interface {
 type StoreConfig struct {
 	Client Client
 
-	// ScanNodes must visit every authoritative node in Client's keyspace and
-	// return an error if any node cannot be visited. ClusterClient.ForEachMaster
-	// satisfies this contract, including when exposed by a decorator. Ring's
-	// ForEachShard does not: unavailable shards can be silently skipped.
-	// The host must bind Client and ScanNodes to the same logical Redis store.
+	// ScanNodes calls its function with every master that holds keys of Client,
+	// and fails if one is unavailable. For a cluster use
+	// [goredis.ClusterClient.ForEachMaster]. [goredis.Ring.ForEachShard] does
+	// not suit, because it skips a shard that is down.
 	ScanNodes func(context.Context, func(context.Context, *goredis.Client) error) error
 
-	// Braces are reserved for the conversation hash tag that keeps script keys
-	// in one Redis Cluster slot.
+	// KeyPrefix starts every key and cannot contain a brace. Empty selects
+	// [DefaultKeyPrefix].
 	KeyPrefix string
 
+	// TTL is how long the messages of a conversation stay after its last
+	// append. Zero keeps them forever.
 	TTL time.Duration
 }
 
@@ -83,10 +81,6 @@ var (
 	_ session.Lister = (*Store)(nil)
 )
 
-// Store persists each conversation as an ordered Redis list through a
-// caller-owned client. It never closes the client; when TTL is configured,
-// append, durable receipt and message expiry share one script. Receipts and
-// closed conversation markers never inherit the message TTL.
 type Store struct {
 	client    Client
 	scanNodes func(context.Context, func(context.Context, *goredis.Client) error) error
@@ -94,7 +88,6 @@ type Store struct {
 	ttl       time.Duration
 }
 
-// A Redis list needs no provisioned schema, so construction performs no I/O.
 func NewStore(_ context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
@@ -185,8 +178,7 @@ type keyScanner interface {
 	Scan(ctx context.Context, cursor uint64, match string, count int64) *goredis.ScanCmd
 }
 
-// SCAN may observe concurrent mutations and repeat keys, so complete node
-// coverage does not imply a point-in-time snapshot. Results are de-duplicated.
+// Conversations scans the whole keyspace.
 func (s *Store) Conversations(ctx context.Context) ([]session.ConversationID, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -207,9 +199,6 @@ func (s *Store) Conversations(ctx context.Context) ([]session.ConversationID, er
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// A failed physical cleanup can leave messages behind after the ledger
-		// closes an identity. Route through Client so cluster slot moves retain
-		// the same lifecycle authority as Read and Append.
 		status, err := s.client.Eval(ctx, historyScript, s.scriptKeys(id), operationVisible).Int64()
 		if err != nil {
 			return nil, fmt.Errorf("redis: list conversations: check visibility: %w", err)
@@ -240,8 +229,6 @@ func (c *conversationCollector) scanNode(ctx context.Context, node *goredis.Clie
 	return c.scan(ctx, node)
 }
 
-// scan drives one node's cursor to completion. A cursor is only meaningful to
-// the node that issued it, so it never leaves this loop.
 func (c *conversationCollector) scan(ctx context.Context, scanner keyScanner) error {
 	var cursor uint64
 	for {
@@ -285,8 +272,6 @@ func (c *conversationCollector) sorted() []session.ConversationID {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// Non-nil even when no conversations exist — every backend's
-	// Conversations returns an empty slice, not nil.
 	ids := make([]session.ConversationID, 0, len(c.ids))
 	for id := range c.ids {
 		ids = append(ids, id)

@@ -19,12 +19,9 @@ import (
 
 const sourceModeSetting = "index.mapping.source.mode"
 
-// Elasticsearch 8.19 validates FLOAT32 squared magnitude with this tolerance.
+// Elasticsearch 8.19 accepts a squared magnitude within this distance of one.
 const nativeUnitMagnitudeTolerance = float32(1e-3)
 
-// nativeSimilarity is the dense_vector similarity parsed from the mapping;
-// score and vector validation select behavior from it, so the accepted set
-// and the branches must name the same values.
 type nativeSimilarity string
 
 const (

@@ -47,9 +47,6 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Construction verifies connectivity and schema compatibility; it does not
-	// audit every record. Full-source integrity is an explicit maintenance concern,
-	// not an implicit cost of opening the store.
 	return &Store{index: index, space: config.Space, schema: schema}, nil
 }
 
@@ -96,7 +93,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		}
 		if err == nil {
 			err = fmt.Errorf("pinecone: native upsert acknowledged %d of %d vectors", accepted, len(points))
-			// A malformed overcount cannot certify even an aggregate acknowledgment.
 			if uint64(accepted) < uint64(len(points)) {
 				outcome.AcknowledgedCount = new(int(accepted))
 			}

@@ -7,38 +7,38 @@ import (
 	"strings"
 )
 
-// Dialect is the SQL of one admitted table.
+// Dialect is the SQL of one table.
 type Dialect struct {
 	// Names are already quoted.
 	Names Names
 
-	// Source is the table as reads name it, with the alias and index hint that
-	// keep them on its primary rows. Hint follows SELECT.
+	// Source is the table expression of a read, with any alias or index hint.
+	// Hint follows SELECT.
 	Source string
 	Hint   string
-	// Distance measures a row against the encoded query vector, which is every
-	// ranking statement's first parameter. Smaller is nearer.
+	// Distance is the expression that measures a row against the query vector,
+	// the first parameter of the statement. Smaller is nearer.
 	Distance string
 	// Upsert takes the ID, content, metadata, and encoded vector in that order.
 	Upsert string
 
-	// ParameterPrefix numbers parameters from one behind it; without one every
-	// parameter is a question mark.
+	// ParameterPrefix precedes the number of a parameter, counted from one. If
+	// it is empty, every parameter is a question mark.
 	ParameterPrefix string
 	// Limit is the row-limiting clause, with %s in place of its parameter.
 	Limit string
 
-	// Ranking holds one snapshot for a filtered query, Deletion for a filtered
-	// delete.
+	// Ranking is the isolation of a filtered query, and Deletion that of a
+	// filtered delete.
 	Ranking  Isolation
 	Deletion Isolation
-	// ConditionalDelete repeats the metadata a match was selected by in its
-	// delete, for a database whose Deletion isolation admits concurrent writers.
+	// ConditionalDelete deletes a match only if its metadata is unchanged, for
+	// a database whose Deletion isolation allows concurrent writes.
 	ConditionalDelete bool
 }
 
-// Isolation is how a database is asked for one snapshot: the options its
-// driver understands, then the statements for what the driver cannot express.
+// Isolation gives a transaction one snapshot of the table. Statements run first
+// in it, for what Options cannot express.
 type Isolation struct {
 	Options    *sql.TxOptions
 	Statements []string
@@ -55,7 +55,6 @@ func (d Dialect) limit(position int) string {
 	return fmt.Sprintf(d.Limit, d.parameter(position))
 }
 
-// selected restricts a statement to count IDs whose parameters start at first.
 func (d Dialect) selected(first, count int) string {
 	var where strings.Builder
 	where.WriteString(" WHERE " + d.Names.ID + " IN (")
@@ -77,7 +76,6 @@ func (d Dialect) read(columns string) string {
 	return statement + columns + " FROM " + d.Source
 }
 
-// rank orders the whole table, or only the given number of IDs, by distance.
 func (d Dialect) rank(ids int) string {
 	statement := d.read(d.Names.ID + ", " + d.Names.Content + ", " + d.Names.Metadata + ", " + d.Distance + " AS distance")
 	if ids > 0 {
@@ -86,7 +84,6 @@ func (d Dialect) rank(ids int) string {
 	return statement + " ORDER BY distance ASC, " + d.Names.ID + " ASC " + d.limit(ids+2)
 }
 
-// page reads metadata in binary ID order, from the start or after one ID.
 func (d Dialect) page(resumed bool) string {
 	statement, position := d.read(d.Names.ID+", "+d.Names.Metadata), 1
 	if resumed {

@@ -14,7 +14,6 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
-// The table shape this store creates and later admits.
 const (
 	documentIDBytes    = 2000
 	documentIDType     = "RAW"
@@ -22,8 +21,6 @@ const (
 	metadataColumnType = "BLOB"
 )
 
-// table is the native table one configuration names. Its names carry the
-// upper-case identity the catalog reports.
 type table struct {
 	db     *sql.DB
 	names  sqlstore.Names
@@ -76,8 +73,7 @@ func (t table) Bind(ctx context.Context) (sqlstore.Binding, error) {
 	}, nil
 }
 
-// encodeRow binds content and metadata as LOBs, because the driver limits plain
-// string and byte parameters.
+// The driver limits the length of a plain string or byte parameter.
 func encodeRow(ctx context.Context, content string, metadata []byte) (contentValue, metadataValue any, err error) {
 	clob, err := oratypes.NewClob(nil, ctx, content, false)
 	if err != nil {
@@ -90,7 +86,6 @@ func encodeRow(ctx context.Context, content string, metadata []byte) (contentVal
 	return clob, blob, nil
 }
 
-// Oracle catalog vocabulary for the admitted table shape.
 const (
 	columnNotNullable       = "N"
 	constraintStatusEnabled = "ENABLED"
@@ -98,7 +93,6 @@ const (
 	constraintPrimaryKey    = "P"
 )
 
-// catalogColumn is one column as ALL_TAB_COLUMNS reports it.
 type catalogColumn struct {
 	dataType string
 	length   int
@@ -137,8 +131,6 @@ func (t table) validateColumns(ctx context.Context) error {
 	return nil
 }
 
-// requireIdentityConstraints admits only enabled, validated primary or unique
-// constraints on the full ID, and requires the primary key among them.
 func (t table) requireIdentityConstraints(ctx context.Context) (err error) {
 	rows, err := t.db.QueryContext(ctx,
 		"SELECT c.CONSTRAINT_TYPE, c.STATUS, c.VALIDATED, cc.COLUMN_NAME, cc.POSITION FROM ALL_CONSTRAINTS c JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = c.OWNER AND cc.CONSTRAINT_NAME = c.CONSTRAINT_NAME WHERE c.OWNER = :1 AND c.TABLE_NAME = :2 AND c.CONSTRAINT_TYPE IN ('P', 'U')", t.names.Schema, t.names.Table)
@@ -242,9 +234,9 @@ func (t table) dialect() sqlstore.Dialect {
 			quoted.QualifiedTable(), quoted.ID, quoted.Content, quoted.Metadata, quoted.Embedding),
 		ParameterPrefix: ":",
 		Limit:           "FETCH FIRST %s ROWS ONLY",
-		// go-ora cannot set isolation through TxOptions. A serializable query keeps
-		// ranking on its snapshot. Deletion locks the table under READ COMMITTED to
-		// avoid ORA-08177 conflicts on unchanged rows.
+		// go-ora takes no isolation level through [sql.TxOptions]. A deletion
+		// in a SERIALIZABLE transaction can fail with ORA-08177 even if no
+		// other transaction changed its rows.
 		Ranking: sqlstore.Isolation{Statements: []string{"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"}},
 		Deletion: sqlstore.Isolation{Statements: []string{
 			"SET TRANSACTION ISOLATION LEVEL READ COMMITTED",

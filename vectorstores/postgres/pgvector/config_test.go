@@ -7,9 +7,6 @@ import (
 	"github.com/Tangerg/scope/vectorstores/postgres"
 )
 
-// TestStoreConfigRejectsAnUnusableConfiguration keeps a store from being
-// constructed against a half-configured backend, where the failure would only
-// appear at the first query as an opaque driver error.
 func TestStoreConfigRejectsAnUnusableConfiguration(t *testing.T) {
 	cases := map[string]StoreConfig{
 		"missing pool":                 {},
@@ -26,9 +23,6 @@ func TestStoreConfigRejectsAnUnusableConfiguration(t *testing.T) {
 	}
 }
 
-// TestIdentifiersMustBeSQLSafe is the injection trust boundary: a table or
-// column name reaches the query text directly, so anything outside the
-// identifier grammar has to be refused at construction.
 func TestIdentifiersMustBeSQLSafe(t *testing.T) {
 	hostile := []string{
 		`users; DROP TABLE documents`,
@@ -51,8 +45,6 @@ func TestIdentifiersMustBeSQLSafe(t *testing.T) {
 	}
 }
 
-// TestDefaultsFillEveryIdentifier keeps a zero config from producing an empty
-// table or index name that would reach the query text.
 func TestDefaultsFillEveryIdentifier(t *testing.T) {
 	var config StoreConfig
 	config.applyDefaults()

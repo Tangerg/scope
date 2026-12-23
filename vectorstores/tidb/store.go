@@ -13,7 +13,6 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "tidb"
 
 const (
@@ -27,10 +26,6 @@ const (
 
 type DistanceMetric string
 
-// The metric is a closed vocabulary because score direction and threshold
-// semantics depend on it: the same raw number means "near" under one metric and
-// "far" under another, so an unrecognized value must be rejected rather than
-// guessed.
 const (
 	DistanceCosine     DistanceMetric = "COSINE"
 	DistanceL2         DistanceMetric = "L2"
@@ -78,8 +73,8 @@ func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) erro
 	if d != DistanceCosine {
 		return nil
 	}
-	// TiDB accumulates squared norms in float32. Finite, nonzero coordinates
-	// can still underflow or overflow into NULL distances.
+	// TiDB adds the squares in float32, and a sum that overflows or underflows
+	// gives a NULL distance.
 	var squaredNorm float32
 	for _, value := range vector {
 		squaredNorm += value * value
@@ -91,10 +86,11 @@ func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) erro
 }
 
 type StoreConfig struct {
-	// DB must be a *sql.DB built from github.com/go-sql-driver/mysql pointed
-	// at a TiDB v8.4+ cluster.
+	// DB uses the driver github.com/go-sql-driver/mysql. The server is TiDB 8.4
+	// or later.
 	DB *sql.DB
 
+	// An empty SchemaName selects the current database of the connection.
 	SchemaName      string
 	TableName       string
 	IDColumn        string
@@ -126,7 +122,6 @@ func (s *StoreConfig) applyDefaults() {
 	s.DistanceMetric = cmp.Or(s.DistanceMetric, DefaultDistanceMetric)
 }
 
-// store expects applied defaults.
 func (s StoreConfig) store() sqlstore.StoreConfig {
 	names := sqlstore.Names{
 		Schema: s.SchemaName, Table: s.TableName,
@@ -145,8 +140,6 @@ func (s StoreConfig) store() sqlstore.StoreConfig {
 	}
 }
 
-// NewStore creates the schema and table when requested and admits the table the
-// native catalog declares. The caller owns the database handle.
 func NewStore(ctx context.Context, config StoreConfig) (*sqlstore.Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err

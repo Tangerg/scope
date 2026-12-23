@@ -8,9 +8,8 @@ import (
 	"sync"
 )
 
-// Interruption is a driver connection that runs Before once, ahead of the first
-// packet that carries Statement, so another writer acts between two statements
-// of one operation.
+// Interruption is a connection that calls Before once, ahead of the first
+// packet that contains Statement.
 type Interruption struct {
 	net.Conn
 	Statement string

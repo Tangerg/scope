@@ -7,40 +7,35 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// Engine is what distinguishes one Elastic-protocol search engine: how it
-// declares an embedding field and which settings can change stored facts or
-// results. Store owns the record layout, namespace, ingest path and result
-// window.
+// Engine supplies what differs between Elasticsearch and OpenSearch.
 type Engine interface {
-	// Name prefixes errors that only this engine's index can produce.
+	// Name is the prefix of an error.
 	Name() string
-	// SettingNames lists the index settings Admit reads.
+	// SettingNames lists the index settings that Admit reads.
 	SettingNames() []string
-	// Admit derives the schema of an index whose record layout Store has
-	// already admitted.
+	// Admit checks the mapping of the embedding field and the settings. The
+	// other fields are already checked.
 	Admit(embedding jsontext.Value, settings IndexSettings) (Schema, error)
 }
 
-// Schema holds the rules the engine admitted for one concrete index. Store
-// uses it for the lifetime of that binding.
+// Schema describes an index that [Engine].Admit accepted.
 type Schema interface {
-	// Dimensions is the width of every vector the index holds.
 	Dimensions() int
-	// ValidateIndexedVector checks what the engine refuses in a finite vector of
-	// this width that the index stores.
+	// ValidateIndexedVector checks a finite vector of Dimensions to store.
 	ValidateIndexedVector(vector []float32) error
-	// ValidateQueryVector checks the same for a vector the index searches with.
+	// ValidateQueryVector checks a finite vector of Dimensions to search with.
 	ValidateQueryVector(vector []float32) error
-	// Score projects a nonnegative native score into Core's normalized score.
+	// Score converts a native score, which is not negative.
 	Score(raw float64) (vectorstore.Score, error)
-	// CheckFilteredSearch reports why the index cannot restrict nearest
-	// neighbors to a candidate set, before any native request.
+	// CheckFilteredSearch returns an error if the index cannot limit a search
+	// to given IDs.
 	CheckFilteredSearch() error
-	// NearestClause encodes the members of a search body that rank neighbors.
+	// NearestClause returns the members of a search body that search for
+	// neighbors.
 	NearestClause(neighbors Neighbors) (jsontext.Value, error)
 }
 
-// Neighbors asks for the K records nearest to Vector, restricted to Filter when
+// Neighbors selects the K documents nearest to Vector, among those of Filter if
 // it is set.
 type Neighbors struct {
 	Vector []float32
@@ -48,7 +43,8 @@ type Neighbors struct {
 	Filter *IDFilter
 }
 
-// IDFilter is the ids query both engines accept as a nearest-neighbor filter.
+// IDFilter is the ids query, which both engines accept as the filter of a
+// search for neighbors.
 type IDFilter struct {
 	IDs struct {
 		Values []string `json:"values"`
@@ -61,8 +57,8 @@ func newIDFilter(ids []string) *IDFilter {
 	return filter
 }
 
-// InnerProductScore inverts the scale Lucene applies to a maximum inner product
-// so that a native score is never negative.
+// InnerProductScore converts a score of maximum inner product. Lucene scales a
+// negative product so that its score stays positive.
 func InnerProductScore(raw float64) (vectorstore.Score, error) {
 	if raw == 0 {
 		return 0, errors.New("elastic: native inner product score is zero")

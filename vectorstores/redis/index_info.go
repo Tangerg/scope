@@ -22,8 +22,8 @@ type indexInfo struct {
 	attributes []goredis.FTAttribute
 }
 
-// FT.INFO response vocabulary. RESP3 reports a TAG separator under either
-// spelling depending on the server version.
+// FT.INFO spells SEPARATOR in upper or lower case, depending on the version of
+// the server.
 const (
 	infoIndexName       = "index_name"
 	infoIndexDefinition = "index_definition"
@@ -46,8 +46,7 @@ const (
 	termsSeparator      = ","
 )
 
-// FTInfoResult omits the index FILTER expression. Read the one raw response
-// rather than accepting a partially decoded definition as namespace evidence.
+// The FTInfoResult of go-redis lacks the FILTER of an index.
 func parseIndexInfo(raw any) (indexInfo, error) {
 	var info indexInfo
 	fields, err := responseFields(raw)
@@ -77,7 +76,6 @@ func parseIndexInfo(raw any) (indexInfo, error) {
 	return info, nil
 }
 
-// readDefinition reads the key type, prefixes and filter of the definition.
 func (i *indexInfo) readDefinition(raw any) error {
 	definition, err := responseFields(raw)
 	if err != nil {
@@ -143,7 +141,6 @@ func parseIndexAttribute(raw any) (goredis.FTAttribute, error) {
 	return goredis.FTAttribute{Identifier: identifier, Attribute: name, Type: kind, DataType: dataType, DistanceMetric: metric, Dim: dim}, nil
 }
 
-// validateTermsAttribute requires the indexed comma TAG that keyword terms use.
 func validateTermsAttribute(attribute map[string]any) error {
 	separator, ok := attribute[infoSeparator].(string)
 	if !ok {

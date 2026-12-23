@@ -12,9 +12,6 @@ import (
 	"github.com/Tangerg/scope/session"
 )
 
-// groupingCollection records the pipeline it was handed and answers from
-// pre-loaded documents. The embedded interface stays nil so a call to any
-// other operation fails the test.
 type groupingCollection struct {
 	MessageCollection
 	documents []any
@@ -35,13 +32,8 @@ func (g *groupingCollection) FindOneAndUpdate(_ context.Context, _ any, _ any, _
 	return mongo.NewSingleResultFromDocument(conversationGate{Closed: g.closed}, nil, nil)
 }
 
-// MongoDB documents three limits on the distinct command that all share one
-// remedy: on a sharded cluster it "may return orphaned documents", its single
-// result document is bounded by the maximum BSON size, and it is unavailable
-// on a sharded collection inside a transaction. For each, MongoDB says to "use
-// the aggregation pipeline with the $group stage instead". This asserts the
-// store asks the question that way, because the two commands differ in what
-// they return, not in what they mean.
+// MongoDB limits the result of distinct to the size of one document, and
+// distinct can return orphaned documents of a sharded cluster.
 func TestConversationsGroupsRatherThanUsingDistinct(t *testing.T) {
 	t.Parallel()
 
@@ -75,7 +67,6 @@ func TestConversationsGroupsRatherThanUsingDistinct(t *testing.T) {
 	}
 }
 
-// An empty store yields a non-nil empty slice, which Lister requires.
 func TestConversationsReturnsNonNilForAnEmptyStore(t *testing.T) {
 	t.Parallel()
 
@@ -88,8 +79,6 @@ func TestConversationsReturnsNonNilForAnEmptyStore(t *testing.T) {
 	}
 }
 
-// A stored id the store would refuse to write is refused on the way out too,
-// rather than handed to a caller that cannot use it.
 func TestConversationsRefusesAnInvalidStoredID(t *testing.T) {
 	t.Parallel()
 

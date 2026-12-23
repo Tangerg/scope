@@ -30,15 +30,12 @@ func (n nativeMetric) valid() bool {
 	return n == metricCosine || n == metricDot || n == metricEuclidean
 }
 
-// score maps a native score totally; Core rejects the invalid ones it yields.
 func (n nativeMetric) score(raw float64, mode vectorstore.SearchMode) vectorstore.Score {
 	if mode == vectorstore.SearchModeSemantic && n == metricCosine {
-		// Azure reports cosine as 1/(2-cosine); inverting it hands Core the
-		// cosine, whose range and endpoint rounding Core owns.
+		// Azure returns a cosine as 1/(2-cosine).
 		return vectorstore.ScoreFromCosineSimilarity(cosineScoreOffset - 1/raw)
 	}
-	// Azure publishes an invertible transform only for cosine. Other native
-	// scores, including hybrid RRF, retain their native ranking and clamp to Core.
+	// Azure documents how to invert a score only for cosine.
 	return vectorstore.ScoreFromValue(raw)
 }
 
@@ -62,8 +59,6 @@ type indexField struct {
 	VectorSearchProfile string `json:"vectorSearchProfile"`
 }
 
-// identifiesDocuments reports a string key whose values stay exactly as written
-// and can be filtered and ordered for scans.
 func (i indexField) identifiesDocuments() bool {
 	return i.Type == fieldTypeString && i.Key && i.Filterable && i.Sortable && i.Normalizer == ""
 }
@@ -72,8 +67,6 @@ func (i indexField) holdsSearchableText() bool {
 	return i.Type == fieldTypeString && !i.Key && i.Searchable
 }
 
-// holdsOpaqueText reports a string the engine stores but never interprets, so
-// Core JSON keeps its exact meaning.
 func (i indexField) holdsOpaqueText() bool {
 	return i.Type == fieldTypeString && !i.Key && !i.Searchable && !i.Filterable && !i.Sortable && !i.Facetable
 }
@@ -118,8 +111,6 @@ func (i indexSchema) bind(idField, contentField, embeddingField, metadataField s
 	return metric, vector.Dimensions, nil
 }
 
-// fieldsByName admits exactly the named storage fields, each unique and
-// retrievable.
 func (i indexSchema) fieldsByName(names ...string) (map[string]indexField, error) {
 	if len(i.Fields) != len(names) {
 		return nil, fmt.Errorf("%w: exactly %d native storage fields are required", ErrIncompatibleIndex, len(names))
@@ -140,8 +131,6 @@ func (i indexSchema) fieldsByName(names ...string) (map[string]indexField, error
 	return fields, nil
 }
 
-// profileMetric resolves a vector profile through its single algorithm to the
-// native metric; duplicate or dangling names are incompatible.
 func (i indexSchema) profileMetric(profileName string) (nativeMetric, error) {
 	algorithmName := ""
 	foundProfile := false

@@ -60,9 +60,6 @@ var (
 	_ session.Lister = (*Store)(nil)
 )
 
-// Uniqueness constraints establish one durable conversation gate. Each query
-// locks that gate before reading closure or receipts, so separate drivers cannot
-// create competing append decisions under Neo4j's read-committed isolation.
 type Store struct {
 	driver            neo4j.Driver
 	database          string
@@ -81,8 +78,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	}
 	config = config.resolved()
 	s := &Store{driver: config.Driver, database: config.Database, appendLabel: config.AppendLabel, conversationLabel: config.ConversationLabel}
-	// A temporary property acquires the native write lock before any dependent
-	// read. Removing it does not release that lock before transaction completion.
+	// Neo4j locks a node from the first change of a transaction to its end.
 	gate := fmt.Sprintf(`MERGE (c:%s {conversation_id: $conversation_id})
 		ON CREATE SET c.closed = false, c.last_sequence = 0
 		SET c._scope_lock = true REMOVE c._scope_lock

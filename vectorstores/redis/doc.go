@@ -1,18 +1,14 @@
-// Package redis stores prepared vectors in Host-owned Redis hashes and ranks them
-// with native KNN. NewStore and every operation read the RESP3 FT.INFO
-// definition: one unfiltered HASH prefix ending with SpaceID.StorageKey()+":",
-// one FLOAT32 VECTOR field (COSINE, L2, or IP), an optional content TEXT field,
-// and an optional comma-separated metadata_terms TAG field.
+// Package redis implements a vector store over a Redis index of hashes.
 //
-// Each hash holds content, vector bytes, canonical metadata_json, and the derived
-// metadata_terms, replaced atomically by a Lua script. Writes are pipelined in
-// WriteBatchSize groups without a transaction. Query supports top-level scalar
-// string equality when the TAG field exists.
+// The index covers one prefix, which ends with [vectorstore.SpaceID.StorageKey]
+// and a colon, and has no FILTER. It has the field embedding, a FLOAT32 vector
+// with the metric COSINE, L2, or IP, and can have content, a TEXT, and
+// metadata_terms, a TAG with a comma as its separator. Query takes a filter
+// only if the index has metadata_terms, and only one that [keyword.EqualString]
+// accepts.
 //
-// QueryByScan and DeleteMatching read no content or vector. They charge each page
-// before fetching it, counting its keys and their metadata_json. ScanNodes must cover the complete
-// keyspace: use ClusterClient.ForEachMaster, not Ring.ForEachShard, which can
-// skip unavailable shards. A scan has no snapshot isolation. DeleteMatching
-// re-checks current metadata before each delete, and a later failure can leave
-// earlier deletions applied.
+// Upsert replaces one hash after the other, each atomically. QueryByScan and
+// DeleteMatching find the keys with SCAN, without a snapshot, and count the
+// bytes of each key and its metadata. They fail if the metadata of a document
+// changes in the meantime.
 package redis

@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
 
-// Native indexes persist these terms, so a changed spelling silently stops
-// matching every document written before the change.
 func TestProjectedTermsKeepTheirPersistedSpelling(t *testing.T) {
 	terms, err := keyword.Project(modeltest.Metadata(t, map[string]any{
 		"city":  "Paris",

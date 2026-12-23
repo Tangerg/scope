@@ -205,7 +205,6 @@ func TestImplicitFilterPreservesModelReferences(t *testing.T) {
 	}
 }
 
-// The native partition pattern is unbounded, so length needs an independent boundary case.
 func implicitModelReferenceAtLength(length int) string {
 	const prefix = "arn:aws-"
 	const suffix = ":bedrock:us-east-1::foundation-model/amazon.nova-pro-v1:0"

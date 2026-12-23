@@ -17,7 +17,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "neo4j"
 
 const (
@@ -30,7 +29,7 @@ const (
 	sessionCloseTimeout      = 10 * time.Second
 )
 
-// Driver creates sessions; its connection pool remains owned by the host.
+// Driver is implemented by [neo4j.Driver].
 type Driver interface {
 	NewSession(context.Context, neo4j.SessionConfig) neo4j.Session
 }
@@ -48,23 +47,18 @@ func (s SimilarityFunction) Valid() bool {
 
 func (s SimilarityFunction) String() string { return string(s) }
 
-// StoreConfig selects an exclusively owned document label and its four properties.
-// Empty property names use their exported defaults. Driver, Dimensions and Space are required.
 type StoreConfig struct {
-	Driver   Driver
-	Database string
-	// Every node carrying Label must use this schema.
+	Driver            Driver
+	Database          string
 	Label             string
 	EmbeddingProperty string
 	IDProperty        string
 	TextProperty      string
-	// MetadataProperty stores the entire Core JSON map, including null or {}.
-	MetadataProperty string
-	Space            vectorstore.SpaceID
-	Dimensions       int
-	Similarity       SimilarityFunction
-	// InitializeSchema creates the ID uniqueness constraint. Construction always
-	// verifies the actual constraint, including when schema creation is disabled.
+	MetadataProperty  string
+	Space             vectorstore.SpaceID
+	Dimensions        int
+	Similarity        SimilarityFunction
+	// InitializeSchema creates the uniqueness constraint if it does not exist.
 	InitializeSchema bool
 }
 
@@ -120,8 +114,6 @@ var (
 	_ vectorstore.IDDeleter = (*Store)(nil)
 )
 
-// Store projects Core documents onto Neo4j nodes. Core owns filter semantics;
-// native transactions own publication and node locks, and Neo4j owns similarity.
 type Store struct {
 	driver            Driver
 	database          string
@@ -157,9 +149,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	return store, nil
 }
 
-// constraintName attests this label's immutable space and width. Neo4j permits
-// only one uniqueness constraint per label/property schema, so a pre-existing
-// foreign constraint is never silently adopted.
+// Neo4j allows only one uniqueness constraint for a label and a property.
 func (s *Store) constraintName() string {
 	return fmt.Sprintf("scope_%x", sha256.Sum256([]byte(fmt.Sprintf("%q/%q/%q/%d", s.label, s.idProperty, s.space, s.dimensions))))
 }
@@ -194,7 +184,6 @@ func (s *Store) verify(ctx context.Context) error {
 		if count != 1 {
 			return nil, fmt.Errorf("neo4j: missing uniqueness constraint bound to the requested space and width: %w", vectorstore.ErrIncompatibleSpace)
 		}
-		// Capability discovery must fail at construction, not on the first search.
 		return nil, s.requireNativeVector(ctx, tx, []float64{1, 0})
 	})
 	return err
@@ -219,7 +208,6 @@ func (s *Store) transact(ctx context.Context, mode neo4j.AccessMode, work neo4j.
 	return session.ExecuteRead(ctx, work)
 }
 
-// Upsert validates a single precomputed batch before one database transaction.
 func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) error {
 	if err := request.ValidateFor(s.space); err != nil {
 		return err
@@ -237,8 +225,6 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) error {
 		rows = append(rows, props)
 		ids = append(ids, r.Document.ID)
 	}
-	// The native function owns metric-specific vector validity, including cosine's
-	// nonzero norm, so each written vector is measured before the commit.
 	id, embedding := quoteIdentifier(s.idProperty), quoteIdentifier(s.embeddingProperty)
 	query := fmt.Sprintf("UNWIND $%s AS row MERGE (n:%s {%s: row.%s}) SET n = row RETURN vector.similarity.%s(row.%s, row.%s) AS %s",
 		rowsParam, quoteIdentifier(s.label), id, id, s.similarity, embedding, embedding, scoreColumn)
@@ -256,7 +242,6 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) error {
 		if ack == true {
 			return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Acknowledged: ids})
 		}
-		// Every failure before the commit rolled the whole transaction back.
 		if committing {
 			return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Unconfirmed: ids})
 		}
@@ -273,9 +258,6 @@ func (s *Store) documentProperties(doc *document.Document, vector []float64) (ma
 	return map[string]any{s.idProperty: doc.ID, s.textProperty: doc.Text, s.metadataProperty: string(encoded), s.embeddingProperty: vector}, nil
 }
 
-// Cypher parameter names and result columns bind each statement to the Go code
-// that supplies or reads them; a statement refers to a parameter as "$" plus
-// its name.
 const (
 	bindingParam    = "binding"
 	labelParam      = "label"
@@ -292,7 +274,6 @@ const (
 	scoreColumn     = "score"
 )
 
-// column reads a result column every stored node supplies.
 func column[T neo4j.RecordValue](record *neo4j.Record, name string) (T, error) {
 	value, isNull, err := neo4j.GetRecordValue[T](record, name)
 	if err == nil && isNull {
@@ -309,7 +290,6 @@ func score(record *neo4j.Record) (vectorstore.Score, error) {
 	return vectorstore.Score(value), err
 }
 
-// requireNativeVector rejects a vector the similarity function cannot measure.
 func (s *Store) requireNativeVector(ctx context.Context, tx neo4j.ManagedTransaction, vector []float64) error {
 	query := fmt.Sprintf("RETURN vector.similarity.%s($%s, $%s) AS %s", s.similarity, queryParam, queryParam, scoreColumn)
 	return requireScores(ctx, tx, query, map[string]any{queryParam: vector})
@@ -348,15 +328,13 @@ func decodeDocument(record *neo4j.Record) (*document.Document, error) {
 	return doc, nil
 }
 
-// scanStatement reads each node's properties once, so every column it returns
-// belongs to one version of the node. claim runs before that read.
+// Neo4j runs a statement at read committed, so a second read of a node can
+// return a later version.
 func (s *Store) scanStatement(claim, columns string) string {
 	return fmt.Sprintf("MATCH (n:%s) WITH n LIMIT $%s%s WITH n, properties(n) AS stored RETURN stored.%s AS %s, stored.%s AS %s, %s",
 		quoteIdentifier(s.label), readLimitParam, claim, quoteIdentifier(s.idProperty), idColumn, quoteIdentifier(s.metadataProperty), metadataColumn, columns)
 }
 
-// scan visits every node the predicate matches, handing over the record for the
-// columns its statement adds.
 func (s *Store) scan(tx neo4j.ManagedTransaction, meter *vectorstore.ScanMeter, statement string, params map[string]any, predicate filter.Predicate, visit func(*neo4j.Record, *document.Document) error) error {
 	ctx := meter.Context()
 	result, err := tx.Run(ctx, statement, params)
@@ -412,11 +390,10 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		quoteIdentifier(s.textProperty), textColumn, s.similarity, quoteIdentifier(s.embeddingProperty), queryParam, scoreColumn))
 	params := map[string]any{queryParam: []float64(request.Values), readLimitParam: meter.ReadLimit()}
 	response, err := s.transact(ctx, neo4j.AccessModeRead, func(tx neo4j.ManagedTransaction) (any, error) {
-		// An empty label measures nothing, yet must not accept an invalid query.
 		if invalid := s.requireNativeVector(ctx, tx, request.Values); invalid != nil {
 			return nil, invalid
 		}
-		// The driver may run this function again after a transient failure.
+		// The driver can run this function more than once.
 		ranking := vectorstore.NewRanking(request.Options)
 		scanErr := s.scan(tx, meter, statement, params, request.Options.Filter, func(record *neo4j.Record, doc *document.Document) error {
 			text, textErr := column[string](record, textColumn)
@@ -438,9 +415,8 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	return response.(*vectorstore.SearchResponse), nil
 }
 
-// lockedMatches returns the storage handles of every match. A dependent SET
-// acquires each node's write lock before its properties are read, and the
-// transaction retains that lock through the deletion.
+// A SET that depends on the property it writes locks the node, before it reads
+// it, until the transaction ends.
 func (s *Store) lockedMatches(tx neo4j.ManagedTransaction, meter *vectorstore.ScanMeter, predicate filter.Predicate, readLimit int) ([]string, error) {
 	id := quoteIdentifier(s.idProperty)
 	statement := s.scanStatement(fmt.Sprintf(" SET n.%s = n.%s", id, id), "elementId(n) AS "+elementIDColumn)
@@ -456,8 +432,6 @@ func (s *Store) lockedMatches(tx neo4j.ManagedTransaction, meter *vectorstore.Sc
 	return handles, err
 }
 
-// DeleteMatching validates the entire observed collection before any deletion.
-// Node write locks prevent an observed match being replaced before deletion.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
 	if err = predicate.Validate(); err != nil {
 		return fmt.Errorf("neo4j: delete: %w", err)

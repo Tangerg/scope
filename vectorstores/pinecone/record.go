@@ -17,13 +17,11 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
 
-// The server's exact metadata accounting is unpublished. Counting the SDK's
-// complete protobuf Struct, including framing, with decimal KB reserves room
-// within the published 40 KB limit without omitting derived metadata fields.
+// Pinecone limits the metadata of a record to 40 KB and does not say how it
+// counts them.
 const metadataByteBudget = 40_000
 
-// maxNativeIdentifierBytes is Pinecone's limit on a record or namespace
-// identifier, which must be ASCII, so bytes and characters agree.
+// The limit of Pinecone for the ID of a record and the name of a namespace.
 const maxNativeIdentifierBytes = 512
 
 type nativeSchema struct {
@@ -31,8 +29,6 @@ type nativeSchema struct {
 	metric     pineconesdk.IndexMetric
 }
 
-// servingServerless reports the named index ready on managed serverless
-// infrastructure, neither pod-based nor bring-your-own-cloud.
 func servingServerless(index *pineconesdk.Index, name string) bool {
 	if index == nil || index.Name != name || index.Host == "" || index.Schema == nil || index.Status == nil || !index.Status.Ready {
 		return false
@@ -41,9 +37,8 @@ func servingServerless(index *pineconesdk.Index, name string) bool {
 	return deployment != nil && deployment.Managed != nil && deployment.Pod == nil && deployment.Byoc == nil
 }
 
-// validIndexHost admits the bare origin the control plane reports for an
-// index; it omits the scheme, which is always HTTPS. The SDK also dials the
-// host as a gRPC target, where even a root path is not part of the authority.
+// Pinecone returns the host without its scheme, which is HTTPS. The SDK also
+// uses the host as a gRPC target, which cannot have a path.
 func validIndexHost(host string) bool {
 	if !strings.Contains(host, schemeSeparator) {
 		host = httpsScheme + schemeSeparator + host
@@ -57,7 +52,6 @@ const (
 	schemeSeparator = "://"
 )
 
-// maxIndexDimension is the largest dense vector dimension Pinecone serves.
 const maxIndexDimension = 20000
 
 func (n *nativeSchema) read(index *pineconesdk.Index, name string) error {
@@ -81,8 +75,6 @@ func (n *nativeSchema) read(index *pineconesdk.Index, name string) error {
 	return nil
 }
 
-// score maps a native score totally; Core rejects the invalid ones it yields.
-// Construction admits only the three metrics, so cosine is the remaining case.
 func (n nativeSchema) score(raw float64) vectorstore.Score {
 	switch n.metric {
 	case pineconesdk.IndexMetricDotproduct:
@@ -94,7 +86,6 @@ func (n nativeSchema) score(raw float64) vectorstore.Score {
 	}
 }
 
-// decodePoint reads the two native fields a document is restored from.
 func decodePoint(point *pineconesdk.Vector) (*document.Document, error) {
 	if point == nil || point.Metadata == nil {
 		return nil, errors.New("pinecone: native record lacks its metadata")
@@ -149,9 +140,7 @@ func validateNativeIdentifier(value string, allowEmpty bool) error {
 	return nil
 }
 
-// Pinecone matches membership in its indexed metadata string array. Only
-// positive top-level scalar string equality is compiled; no implicit list/fetch
-// is allowed for operators outside that proven subset.
+// The operator $in also matches a list that contains one of its values.
 func nativeFilter(predicate filter.Predicate) (*pineconesdk.MetadataFilter, error) {
 	if predicate.IsZero() {
 		return nil, nil

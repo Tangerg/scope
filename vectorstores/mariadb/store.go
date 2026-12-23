@@ -13,7 +13,6 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "mariadb"
 
 const (
@@ -50,8 +49,7 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
-// VECTOR and VEC_FromText reject nonfinite float32 squared norms for every
-// metric. Cosine also needs a positive norm for a defined distance.
+// MariaDB rejects a vector whose squared norm is not a finite float32.
 func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) error {
 	var squaredNorm float32
 	for _, value := range vector {
@@ -67,11 +65,11 @@ func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) erro
 }
 
 type StoreConfig struct {
-	// DB must be a *sql.DB built from the github.com/go-sql-driver/mysql
-	// driver pointed at a MariaDB 11.7+ instance (or Enterprise Server
-	// 11.4.5-3+) with vector support.
+	// DB uses the driver github.com/go-sql-driver/mysql. The server is MariaDB
+	// 11.7 or later, or Enterprise Server 11.4.5-3 or later.
 	DB *sql.DB
 
+	// An empty SchemaName selects the current database of the connection.
 	SchemaName string
 
 	TableName string
@@ -105,7 +103,6 @@ func (s *StoreConfig) applyDefaults() {
 	s.DistanceMetric = cmp.Or(s.DistanceMetric, DefaultDistanceMetric)
 }
 
-// store expects applied defaults.
 func (s StoreConfig) store() sqlstore.StoreConfig {
 	names := sqlstore.Names{
 		Schema: s.SchemaName, Table: s.TableName,
@@ -124,8 +121,6 @@ func (s StoreConfig) store() sqlstore.StoreConfig {
 	}
 }
 
-// NewStore creates the schema and table when requested and admits the table the
-// native catalog declares. The caller owns the database handle.
 func NewStore(ctx context.Context, config StoreConfig) (*sqlstore.Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err

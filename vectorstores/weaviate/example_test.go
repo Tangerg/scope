@@ -16,7 +16,6 @@ func ExampleNewStore() {
 	if err != nil {
 		panic(err)
 	}
-	// The host has provisioned the current native collection described in GoDoc.
 	defer client.Close()
 	store, err := weaviate.NewStore(ctx, weaviate.StoreConfig{Client: client, Collection: "Documents", Space: "paired-v1"})
 	if err != nil {

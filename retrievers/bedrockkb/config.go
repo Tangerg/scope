@@ -27,7 +27,8 @@ const (
 
 var knowledgeBaseIdentity = regexp.MustCompile(`^(?:[0-9a-zA-Z]{10}|arn:aws(?:-[a-z0-9-]+)?:bedrock:[a-z0-9-]{1,20}:[0-9]{12}:knowledge-base/[0-9a-zA-Z]{10})$`)
 
-// MetadataScope requires a single exact native string value on every returned source.
+// MetadataScope selects the sources whose metadata holds the string Value under
+// Key.
 type MetadataScope struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
@@ -40,22 +41,22 @@ func (m MetadataScope) validate() error {
 	return nil
 }
 
-// Config binds the native Retrieve REST boundary. The host owns HTTP
-// authentication, retries, timeouts and lifecycle; ingestion stays in Bedrock.
 type Config struct {
-	// Zero limits use DefaultLimit and DefaultPageLimit; PageLimit bounds service calls.
+	// Limit bounds the results of a query, and PageLimit its requests. Zero
+	// selects [DefaultLimit] and [DefaultPageLimit]. A query that needs more
+	// requests fails.
 	Limit     int
 	PageLimit int
-	// Mode defaults to SEMANTIC.
+	// An empty Mode selects [types.SearchTypeSemantic].
 	Mode types.SearchType
-	// Scope binds authorization to this retriever. Query metadata cannot replace it.
+	// Scope limits the search. A result outside it fails the query.
 	Scope *MetadataScope
-	// UserID binds Bedrock userContext.userId for access control filtering on
-	// knowledge bases configured with native document ACLs.
+	// UserID is the user whose access rights Bedrock applies, in a knowledge
+	// base with access control lists.
 	UserID  string
 	BaseURL string
-	// HTTPClient settings are captured; the host retains its transport and jar.
-	// Requests remain within BaseURL's origin even when redirects are followed.
+	// HTTPClient signs the requests for AWS. Otherwise it is that of
+	// [httpguard.Config].
 	HTTPClient                     *http.Client
 	KnowledgeBaseID                string
 	MaxResponseBytes               int64
@@ -69,8 +70,6 @@ func (c Config) Validate() error {
 	return err
 }
 
-// admit owns every local configuration rule. Validate reports its verdict and
-// New builds from its result, so the two entry points cannot disagree.
 func (c Config) admit() (nativeConfiguration, error) {
 	if err := validateEndpoint(c.BaseURL); err != nil {
 		return nativeConfiguration{}, err
@@ -100,8 +99,6 @@ func validateEndpoint(raw string) error {
 	return nil
 }
 
-// validateRetrieval checks the native retrieval policy: limits, search mode,
-// metadata scope and reranking.
 func (c Config) validateRetrieval() error {
 	if c.Limit < 0 || c.Limit > maximumResults || c.PageLimit < 0 {
 		return errors.New("bedrockkb: invalid retrieval limits")

@@ -18,8 +18,7 @@ func parsePointID(id string) (*qdrant.PointId, error) {
 	return qdrant.NewIDUUID(id), nil
 }
 
-// UUID aliases address one native point, so accepting them would merge distinct
-// caller-assigned IDs and change the ID returned by a subsequent search.
+// Qdrant treats every spelling of a UUID as the same point.
 func isCanonicalUUID(id string) bool {
 	parsed, err := uuid.Parse(id)
 	return err == nil && parsed.String() == id

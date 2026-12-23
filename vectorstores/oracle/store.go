@@ -14,7 +14,6 @@ import (
 
 const contentCharacterSet = "AL32UTF8"
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "oracle"
 
 const (
@@ -26,8 +25,7 @@ const (
 	DefaultDistanceMetric  = DistanceCosine
 )
 
-// DistanceMetric values mirror Oracle's accepted VECTOR_DISTANCE tokens
-// exactly so they can flow straight into the SQL.
+// DistanceMetric is a metric of VECTOR_DISTANCE.
 type DistanceMetric string
 
 const (
@@ -35,8 +33,7 @@ const (
 
 	DistanceEuclidean DistanceMetric = "EUCLIDEAN"
 
-	// DistanceDot is Oracle's negative inner-product distance, not a bounded
-	// similarity.
+	// DistanceDot is the negative inner product.
 	DistanceDot DistanceMetric = "DOT"
 )
 
@@ -56,8 +53,6 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	case DistanceEuclidean:
 		return vectorstore.ScoreFromDistance(distance)
 	case DistanceDot:
-		// Oracle defines VECTOR_DISTANCE(..., DOT) as the negative inner
-		// product, not as a bounded similarity.
 		return vectorstore.ScoreFromNegativeInnerProductDistance(distance)
 	case DistanceCosine:
 		fallthrough
@@ -66,8 +61,6 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
-// Cosine compares directions, and a zero vector has none; stored once, it
-// would leave every cosine ranking of the table with an undefined distance.
 func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) error {
 	if d == DistanceCosine {
 		return vector.ValidateDirection()
@@ -76,10 +69,12 @@ func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) erro
 }
 
 type StoreConfig struct {
-	// DB must be a *sql.DB built from github.com/sijms/go-ora/v3 pointed at
-	// an Oracle 23ai instance.
+	// DB uses the driver github.com/sijms/go-ora/v3. The server is Oracle 23ai.
+	// With go-ora v3.0.1 and Oracle Database Free 23, the second connection can
+	// fail with EOF; FAST LOGIN=false in the DSN avoids it.
 	DB *sql.DB
 
+	// An empty SchemaName selects the current schema of the connection.
 	SchemaName string
 
 	TableName string
@@ -113,7 +108,6 @@ func (s *StoreConfig) applyDefaults() {
 	s.DistanceMetric = cmp.Or(s.DistanceMetric, DefaultDistanceMetric)
 }
 
-// store expects applied defaults.
 func (s StoreConfig) store() sqlstore.StoreConfig {
 	names := sqlstore.Names{
 		Schema: s.SchemaName, Table: s.TableName,
@@ -129,9 +123,6 @@ func (s StoreConfig) store() sqlstore.StoreConfig {
 	}
 }
 
-// NewStore creates the table when requested and admits the table the native
-// catalog declares. The caller owns the database handle. An omitted schema is
-// bound to the connection's current schema at construction.
 func NewStore(ctx context.Context, config StoreConfig) (*sqlstore.Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
@@ -148,8 +139,8 @@ func NewStore(ctx context.Context, config StoreConfig) (*sqlstore.Store, error) 
 	return sqlstore.NewStore(ctx, config.store())
 }
 
-// CLOB uses the database character set. The driver can replace unsupported
-// runes without an error, so the native binding must guarantee lossless UTF-8.
+// The driver replaces a character that the character set of the database lacks
+// without an error.
 func requireContentCharacterSet(ctx context.Context, db *sql.DB) error {
 	var characterSet string
 	if err := db.QueryRowContext(ctx, `SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = 'NLS_CHARACTERSET'`).Scan(&characterSet); err != nil {

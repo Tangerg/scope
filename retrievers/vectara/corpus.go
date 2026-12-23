@@ -20,8 +20,6 @@ import (
 
 var _ rag.Retriever = (*Corpus)(nil)
 
-// Corpus binds one native corpus to a host-owned authorization scope.
-// Queries cannot alter the corpus, allowed identities or response limits.
 type Corpus struct {
 	endpoint         string
 	apiKey           string
@@ -63,12 +61,12 @@ func (c *Corpus) documentPath(id string) string {
 	return c.documentsPath() + "/" + httpguard.PathSegment(id)
 }
 
-// ErrDocumentExists means the service rejected creation of an existing ID.
+// ErrDocumentExists reports that the corpus already has a document with the ID.
 var ErrDocumentExists = errors.New("vectara: document already exists")
 
-// CreateDocument creates one independently acknowledged text document and waits
-// until it is searchable. It never deletes or replaces an existing document.
-// A transport or malformed acknowledgment error can leave the write outcome unknown.
+// CreateDocument creates a document without media and waits until it is
+// searchable. If the ID exists, it returns [ErrDocumentExists] and changes
+// nothing. After any other error the document can exist.
 func (c *Corpus) CreateDocument(ctx context.Context, doc *document.Document) error {
 	if err := doc.Validate(); err != nil {
 		return err
@@ -112,8 +110,7 @@ func (c *Corpus) CreateDocument(ctx context.Context, doc *document.Document) err
 	return nil
 }
 
-// DeleteDocument explicitly removes one authorized source identity. A missing
-// document is already deleted.
+// DeleteDocument deletes a document. An unknown ID is not an error.
 func (c *Corpus) DeleteDocument(ctx context.Context, id string) error {
 	if err := c.scope.authorize(id); err != nil {
 		return err
@@ -141,7 +138,6 @@ func (c *Corpus) readCorpus(ctx context.Context) error {
 	return nil
 }
 
-// Retrieve returns the service's passage order and native query-relative scores.
 func (c *Corpus) Retrieve(ctx context.Context, q rag.Query) (rag.Candidates, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

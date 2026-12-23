@@ -38,21 +38,19 @@ type vectorPolicy struct {
 	similarity Similarity
 }
 
-// admit rejects request coordinates VECTOR_DISTANCE would answer with NULL.
+// VECTOR_DISTANCE returns NULL for a coordinate outside the range of float32,
+// and for a cosine whose squared norm is zero.
 func (v vectorPolicy) admit(values corevector.Coordinates[float64]) error {
 	if err := vectorstore.RequireWidth(values, v.dimensions); err != nil {
 		return err
 	}
 	var squaredNorm float64
 	for index, value := range values {
-		// The function computes in float64 yet accepts only the float32 range.
 		if value < -math.MaxFloat32 || value > math.MaxFloat32 {
 			return fmt.Errorf("couchbase: %w: coordinate %d is outside the native float32 range", vectorstore.ErrInvalidRequest, index)
 		}
 		squaredNorm += value * value
 	}
-	// A nonzero component can still underflow when the native cosine
-	// calculation squares it, producing NULL for every comparison.
 	if v.similarity == SimilarityCosine && squaredNorm == 0 {
 		return fmt.Errorf("couchbase: %w: cosine requires a positive float64 squared norm", vectorstore.ErrInvalidRequest)
 	}

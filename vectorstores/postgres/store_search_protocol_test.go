@@ -90,8 +90,6 @@ func (s *searchPeer) serve(conn net.Conn) error {
 		case strings.HasPrefix(query.String, "DELETE FROM "):
 			tag = "DELETE 1"
 		case strings.HasPrefix(query.String, "SELECT id,content,"):
-			// A native ranking query needs the vector, limit, and distance order.
-			// A preliminary full-source read cannot satisfy this boundary.
 			statement := strings.Join(strings.Fields(query.String), " ")
 			if strings.Contains(statement, "WHERE") || !strings.HasPrefix(statement, `SELECT id,content,"facts",embedding <=> '[1,0]' AS distance FROM`) || !strings.Contains(statement, "ORDER BY distance,id LIMIT '1'") {
 				return fmt.Errorf("unfiltered search did not issue one bounded native ranking query: %s", query.String)

@@ -32,7 +32,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-// The peer serves the official HTTP and gRPC protocols.
 type nativeFixture struct {
 	pb.UnimplementedWeaviateServer
 	apiKey                  string
@@ -67,7 +66,7 @@ func (n *nativeFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = jsonv2.MarshalWrite(w, n.wireClass)
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/schema/Documents":
-		// Weaviate fills these index defaults before returning a stored collection.
+		// Weaviate adds these defaults to a collection.
 		n.wireClass["invertedIndexConfig"] = map[string]any{"bm25": map[string]any{"b": 0.75, "k1": 1.2}}
 		n.wireClass["description"] = n.class.Description
 		_ = jsonv2.MarshalWrite(w, n.wireClass)
@@ -144,7 +143,6 @@ func (n *nativeFixture) Search(ctx context.Context, req *pb.SearchRequest) (*pb.
 	near := req.NearVector
 	if hybrid {
 		near = req.HybridSearch.NearVector
-		// v6.0.0 serializes its public RelativeScore option using the server default.
 		if !req.Metadata.GetScore() || req.HybridSearch.Query == "" || !slices.Equal(req.HybridSearch.Properties, []string{fieldContent}) || (req.HybridSearch.FusionType != pb.Hybrid_FUSION_TYPE_RELATIVE_SCORE && req.HybridSearch.FusionType != pb.Hybrid_FUSION_TYPE_UNSPECIFIED) {
 			n.t.Errorf("hybrid query lost lexical input, selected fields, native fusion or score: %v", req.HybridSearch)
 		}
@@ -277,8 +275,6 @@ func newNativeStore(t *testing.T, n *nativeFixture) *Store {
 	return s
 }
 
-// The independent SDK provisions disposable test collections anonymously.
-// Product calls never delegate authenticated REST to it.
 func testAdmin(t *testing.T, origin *url.URL, grpcPort string) *sdk.Client {
 	t.Helper()
 	port := origin.Port()

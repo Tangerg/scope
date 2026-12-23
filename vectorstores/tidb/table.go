@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
-// storedMetadataType keeps the encoded bytes; TiDB's JSON type rewrites numbers.
+// The JSON type of TiDB rewrites numbers.
 const storedMetadataType = "LONGBLOB"
 
 type table struct {
@@ -40,8 +40,7 @@ func (t table) dialect() sqlstore.Dialect {
 	snapshot := sqlstore.Isolation{Options: &sql.TxOptions{Isolation: sql.LevelRepeatableRead}}
 	return sqlstore.Dialect{
 		Names: quoted,
-		// TiFlash ANN ranking is approximate. The TiKV primary table and exact ID
-		// ordering keep a search projection from changing document visibility.
+		// The vector index of TiFlash is approximate.
 		Source:   quoted.QualifiedTable() + " AS source FORCE INDEX(PRIMARY)",
 		Hint:     "/*+ READ_FROM_STORAGE(TIKV[source]) */",
 		Distance: fmt.Sprintf("%s(%s, VEC_FROM_TEXT(?))", t.metric.function(), quoted.Embedding),
@@ -49,8 +48,8 @@ func (t table) dialect() sqlstore.Dialect {
 		Limit:    "LIMIT %s",
 		Ranking:  snapshot,
 		Deletion: snapshot,
-		// Repeatable read does not stop a concurrent writer from changing metadata
-		// the scan already read.
+		// Repeatable read does not stop a concurrent write to a row that the
+		// scan has read.
 		ConditionalDelete: true,
 	}
 }

@@ -41,8 +41,8 @@ const (
 	simpleCollation     = "simple"
 )
 
-// MessageCollection is the native surface used within one collection-bound
-// session. Database identifies the same client that executes these operations.
+// MessageCollection is implemented by [mongo.Collection]. The client of
+// Database starts the transactions in which the other methods run.
 type MessageCollection interface {
 	Database() *mongo.Database
 	FindOne(context.Context, any, ...options.Lister[options.FindOneOptions]) *mongo.SingleResult
@@ -116,8 +116,6 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	return store, nil
 }
 
-// Concurrent upserts may return a duplicate key before a transaction starts.
-// Only locking the requested gate on the primary establishes that it exists.
 func (s *Store) writeConversation(ctx context.Context, id session.ConversationID, apply func(context.Context, conversationGate) error) error {
 	initial := bson.D{
 		{Key: fieldConversationID, Value: id.String()},
@@ -127,6 +125,7 @@ func (s *Store) writeConversation(ctx context.Context, id session.ConversationID
 		{Key: fieldNextSequence, Value: int64(0)},
 	}
 	result, createErr := s.collection.UpdateOne(ctx, bson.D{{Key: fieldID, Value: gateID(id)}}, bson.D{{Key: operatorSetOnInsert, Value: initial}}, options.UpdateOne().SetUpsert(true))
+	// MongoDB can fail one of two concurrent upserts with a duplicate key.
 	if createErr != nil && !mongo.IsDuplicateKeyError(createErr) {
 		return createErr
 	}
@@ -145,8 +144,7 @@ func (s *Store) writeConversation(ctx context.Context, id session.ConversationID
 	})
 }
 
-// Snapshot reads alone can be stale. Every operation writes the gate, so
-// append, read and closure share the same serialized conversation boundary.
+// A MongoDB transaction conflicts only on documents that it writes.
 func (s *Store) lockGate(ctx context.Context, id session.ConversationID) (conversationGate, error) {
 	var gate conversationGate
 	err := s.collection.FindOneAndUpdate(ctx, bson.D{{Key: fieldID, Value: gateID(id)}}, bson.D{{Key: operatorIncrement, Value: bson.D{{Key: fieldVersion, Value: 1}}}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&gate)
@@ -266,8 +264,6 @@ func (s *Store) Clear(ctx context.Context, id session.ConversationID) error {
 	if err != nil {
 		return fmt.Errorf("mongodb: close conversation: %w", err)
 	}
-	// Cleanup failure must not roll back permanent closure. A separate majority
-	// transaction can be retried without reopening the gate or publishing messages.
 	return s.transact(ctx, func(ctx context.Context) error {
 		deleted, err := s.collection.DeleteMany(ctx, bson.D{{Key: fieldConversationID, Value: id.String()}, {Key: fieldKind, Value: kindAppend}}, options.DeleteMany().SetCollation(&options.Collation{Locale: simpleCollation}))
 		if err != nil {
@@ -308,8 +304,6 @@ func (s *Store) Conversations(ctx context.Context) ([]session.ConversationID, er
 			return nil, validationErr
 		}
 		visible := false
-		// Listing has no global snapshot contract. Release each gate before the
-		// next one so an inventory cannot hold every conversation's write lock.
 		err = s.transact(ctx, func(ctx context.Context) error {
 			gate, lockErr := s.lockGate(ctx, id)
 			if lockErr != nil {
@@ -332,8 +326,8 @@ func errUnacknowledged(operation string) error {
 	return fmt.Errorf("mongodb: %s: write was not acknowledged", operation)
 }
 
-// Binary primary keys preserve exact identity even on collections with a
-// language collation. Text queries and grouping explicitly use simple collation.
+// The collation of a collection can make two strings equal, but not two binary
+// values.
 func gateID(id session.ConversationID) bson.Binary {
 	return bson.Binary{Data: []byte(kindConversation + ":" + base64.RawURLEncoding.EncodeToString([]byte(id)))}
 }

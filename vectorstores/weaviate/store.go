@@ -87,8 +87,7 @@ func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
 	return batchOutcome(ids, resp, err)
 }
 
-// A successful RPC certifies every item except those explicitly rejected by
-// position. A missing or contradictory receipt certifies none.
+// Weaviate lists only the rejected objects of a batch.
 func batchOutcome(ids []string, reply *pb.BatchObjectsReply, cause error) error {
 	unknown := func(err error) error {
 		return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Unconfirmed: ids})
@@ -122,8 +121,6 @@ func batchOutcome(ids []string, reply *pb.BatchObjectsReply, cause error) error 
 	return vectorstore.NewWriteError(errors.Join(reasons...), outcome)
 }
 
-// admitQuery holds validated options to what one native search can answer and
-// translates their filter.
 func admitQuery(o vectorstore.SearchOptions) (*pb.Filters, error) {
 	if err := o.RequireMode(vectorstore.SearchModeSemantic, vectorstore.SearchModeHybrid); err != nil {
 		return nil, err

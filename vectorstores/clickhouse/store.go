@@ -16,7 +16,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "clickhouse"
 
 const (
@@ -31,12 +30,8 @@ const (
 type DistanceMetric string
 
 const (
-	// DistanceCosine uses cosineDistance(a, b) — returns 1 - cosine
-	// similarity, range [0, 2].
 	DistanceCosine DistanceMetric = "cosine"
 
-	// DistanceL2 uses L2Distance(a, b) — Euclidean distance,
-	// range [0, ∞).
 	DistanceL2 DistanceMetric = "l2"
 )
 
@@ -46,7 +41,6 @@ func (d DistanceMetric) Valid() bool {
 
 func (d DistanceMetric) String() string { return string(d) }
 
-// Construction admits only the two metrics, so cosine is the other case.
 func (d DistanceMetric) function() string {
 	if d == DistanceL2 {
 		return "L2Distance"
@@ -61,7 +55,6 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	return vectorstore.ScoreFromCosineDistance(distance)
 }
 
-// Native statement parameters bound by name.
 const (
 	vectorParam = "scope_vector"
 	limitParam  = "scope_limit"
@@ -69,15 +62,16 @@ const (
 	cursorParam = "scope_cursor"
 )
 
-// StoreConfig binds the host-owned native ClickHouse database/sql handle.
-// The server must support native transactions; all concurrent writers must
-// use transactions to participate in its snapshots.
 type StoreConfig struct {
-	// DB uses clickhouse-go v2 with the native TCP protocol. The host owns it.
+	// DB uses the driver github.com/ClickHouse/clickhouse-go/v2 over its native
+	// protocol.
 	DB *sql.DB
 
+	// An empty DatabaseName selects the current database of the connection.
 	DatabaseName string
 
+	// TableName is the name of the table after the prefix Space.StorageKey() +
+	// "_".
 	TableName       string
 	IDColumn        string
 	ContentColumn   string
@@ -88,7 +82,6 @@ type StoreConfig struct {
 
 	DistanceMetric DistanceMetric
 
-	// The table's native length constraint owns its width.
 	CreateDimensions vectorstore.CreateDimensions
 }
 
@@ -168,8 +161,6 @@ type Store struct {
 	distanceMetric  DistanceMetric
 }
 
-// NewStore verifies native transaction support and the strict schema.
-// An omitted database is resolved once; every operation uses its qualified table.
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	config.applyDefaults()
 	if err := config.Validate(); err != nil {
@@ -230,7 +221,6 @@ func (s *Store) create(ctx context.Context, dimensions int) error {
 
 func (s *Store) Space() vectorstore.SpaceID { return s.space }
 
-// CheckDocument has no native limit to add to the Core document rules.
 func (s *Store) CheckDocument(*document.Document) error { return nil }
 
 func (s *Store) narrow(values []float64) ([]float32, error) {
@@ -251,8 +241,6 @@ type insertRecord struct {
 	vector          []float32
 }
 
-// Upsert prepares every row before opening a driver buffer. Only Commit sends
-// that single native INSERT. A lost response cannot identify individual rows.
 func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) (err error) {
 	if err = ctx.Err(); err != nil {
 		return err
@@ -313,6 +301,7 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) (err err
 			return fmt.Errorf("clickhouse: append %q: %w", r.id, err)
 		}
 	}
+	// clickhouse-go sends the rows only with the commit.
 	attempted = true
 	if err := batch.Commit(); err != nil {
 		return fmt.Errorf("clickhouse: send insert batch: %w", err)
@@ -384,7 +373,6 @@ func (s *Store) rankRow(ranking *vectorstore.Ranking, rows *sql.Rows) error {
 	return ranking.Add(doc, s.distanceMetric.score(distance))
 }
 
-// DeleteIDs removes the IDs visible in one native snapshot. Empty input is a no-op.
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) (err error) {
 	ids, err = vectorstore.DistinctIDs(ids)
 	if err != nil || len(ids) == 0 {
@@ -423,9 +411,6 @@ func (s *Store) deleteInTransaction(transaction *nativeTransaction, ids []string
 
 const metadataPageSize = 512
 
-// The native table shape this store creates and later admits: an unversioned
-// ReplacingMergeTree with String text columns, an Array(Float32) embedding,
-// and the named width and finiteness constraints.
 const (
 	replacingEngine      = "ReplacingMergeTree"
 	textColumnType       = "String"
@@ -465,9 +450,6 @@ func (s *Store) replacingByID(engine, sortingKey, partitionKey string) bool {
 	return (engineName == replacingEngine || engineName == replacingEngineEmpty) && sortingKey == s.idColumn && partitionKey == ""
 }
 
-// constrainedWidth reads the embedding width from the table's vec_len
-// constraint and requires its vec_finite constraint, the two checks every
-// stored vector must pass.
 func (s *Store) constrainedWidth(createStatement string) (int, error) {
 	widthRE, err := regexp.Compile(`(?m)^[\t ]*CONSTRAINT ` + widthConstraint + ` CHECK length\(` + regexp.QuoteMeta(s.embeddingColumn) + `\) = ([1-9][0-9]*)[,\n]`)
 	if err != nil {
@@ -491,8 +473,6 @@ func (s *Store) constrainedWidth(createStatement string) (int, error) {
 	return width, nil
 }
 
-// admitColumns requires exactly the stored columns with their native types and
-// no generated values.
 func (s *Store) admitColumns(ctx context.Context) (err error) {
 	expected := map[string]string{s.idColumn: textColumnType, s.contentColumn: textColumnType, s.metadataColumn: textColumnType, s.embeddingColumn: embeddingColumnType}
 	rows, err := s.db.QueryContext(ctx, "SELECT name, type, default_kind FROM system.columns WHERE database = ? AND table = ?", s.databaseName, s.tableName)
@@ -523,9 +503,6 @@ func (s *Store) admitColumns(ctx context.Context) (err error) {
 	return nil
 }
 
-// selectMatching reads every FINAL record in one native transaction, one
-// ID-ordered page at a time, and keeps those the predicate selects. Only a
-// document that is returned needs its content.
 func (s *Store) selectMatching(tx *nativeTransaction, meter *vectorstore.ScanMeter, p filter.Predicate, withContent bool) ([]*document.Document, error) {
 	var selected []*document.Document
 	for after := ""; ; {
@@ -549,8 +526,6 @@ func (s *Store) selectMatching(tx *nativeTransaction, meter *vectorstore.ScanMet
 	}
 }
 
-// scanPage reads one page of records after the cursor, charging every byte of a
-// record before decoding its metadata.
 func (s *Store) scanPage(tx *nativeTransaction, meter *vectorstore.ScanMeter, withContent bool, after string) (page []*document.Document, err error) {
 	columns := s.idColumn + ", " + s.metadataColumn
 	if withContent {
@@ -589,7 +564,6 @@ func (s *Store) scanPage(tx *nativeTransaction, meter *vectorstore.ScanMeter, wi
 	return page, rows.Err()
 }
 
-// Scan returns no partial records. Its grant covers a single native snapshot.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (found []*document.Document, err error) {
 	if err = request.Validate(); err != nil {
 		return nil, err
@@ -624,8 +598,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (foun
 	return found, nil
 }
 
-// DeleteMatching proves membership over the complete bounded snapshot before
-// buffering deletes on the same session. Only native COMMIT publishes them.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
 	if predicate.IsZero() {
 		return filter.ErrMissingPredicate

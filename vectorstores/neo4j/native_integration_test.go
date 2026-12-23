@@ -245,7 +245,6 @@ func TestNativeCanonicalRecordsAndTopK(t *testing.T) {
 			if err != nil || len(response.Results) != 0 {
 				t.Fatalf("threshold response=%v err=%v", response, err)
 			}
-			// Reindex replaces the whole property projection; no old metadata keys survive.
 			nativeIndex(t, store, &document.Document{ID: "raw/路径`", Text: "query", Metadata: metadata.NewMap()})
 			if err := store.DeleteIDs(t.Context(), []string{"nil", "unknown"}); err != nil {
 				t.Fatal(err)
@@ -285,7 +284,6 @@ func TestNativeScanRejectsInvalidMetadataAndPartialReads(t *testing.T) {
 	if len(f.ids(t)) != len(docs) {
 		t.Fatal("preflight deleted records")
 	}
-	// Valid large batches cross both native score and delete chunk boundaries.
 	nativeIndex(t, store, &document.Document{ID: last.ID, Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})})
 	query := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: len(docs), Filter: predicate}}
 	short := budget
@@ -352,7 +350,6 @@ func TestNativeIndexRollsBackLateConstraintFailure(t *testing.T) {
 	if got := f.ids(t); len(got) != 0 {
 		t.Fatalf("partial publication: %d records", len(got))
 	}
-	// Native metric validation also rejects vectors before publication.
 	for _, text := range []string{"zero", "overflow"} {
 		if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "bad", Text: text}})); err == nil {
 			t.Fatalf("accepted %s vector", text)

@@ -157,7 +157,6 @@ type statement struct {
 	params map[string]any
 }
 
-// testTransaction answers each statement with answer and records it.
 type testTransaction struct {
 	native.ManagedTransaction
 	answer     func(statement) []*native.Record
@@ -294,7 +293,6 @@ func TestTransactionReturnsCloseAndCancellationErrors(t *testing.T) {
 }
 
 func TestInvalidRequestsFailBeforeDriver(t *testing.T) {
-	// Invalid requests and unsupported modes are also exercised by storetest.Run.
 	store := &Store{space: fixtureSpace, dimensions: 2}
 	if err := store.Upsert(t.Context(), nil); err == nil {
 		t.Fatal("accepted nil")

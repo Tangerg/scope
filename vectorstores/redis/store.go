@@ -21,8 +21,7 @@ import (
 const (
 	redisSearchDialectVersion = 2
 	filterPageSize            = 256
-	// allDocumentsPrefix is the KNN pre-filter that admits every document.
-	allDocumentsPrefix = "*"
+	allDocumentsPrefix        = "*"
 )
 
 var ErrIncompatibleIndex = errors.New("redis: native index is incompatible")
@@ -79,7 +78,6 @@ func (s *Store) readSchema(ctx context.Context) (nativeSchema, error) {
 
 func (s *Store) Space() vectorstore.SpaceID { return s.space }
 
-// CheckDocument has no native limit to add to the Core document rules.
 func (s *Store) CheckDocument(*document.Document) error { return nil }
 
 func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
@@ -134,9 +132,6 @@ func (s *Store) hashRecords(records []vectorstore.Record) ([]string, []hashRecor
 	return ids, rows, nil
 }
 
-// acknowledgeReplacements splits one pipelined group by its replies: the
-// replacement script answers 1 for each HASH it wrote, and any other or
-// missing reply leaves that document unconfirmed.
 func acknowledgeReplacements(commands []goredis.Cmder, ids []string, err error) (vectorstore.WriteOutcome, error) {
 	var outcome vectorstore.WriteOutcome
 	if len(commands) != len(ids) {
@@ -213,7 +208,6 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, b vectors
 	return s.rank(meter.Context(), q, &scanGrant{meter: meter, grant: b})
 }
 
-// rank expects a request its entry point already validated for this store.
 func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scanGrant) (*vectorstore.SearchResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -242,8 +236,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scan
 	return ranking.Response()
 }
 
-// keyGroups bounds each native search: one unrestricted group for a native
-// query, otherwise the scanned members in groups INKEYS can carry.
 func (s *Store) keyGroups(ctx context.Context, predicate filter.Predicate, scan *scanGrant) ([][]string, error) {
 	if scan == nil {
 		return [][]string{nil}, nil
@@ -255,7 +247,6 @@ func (s *Store) keyGroups(ctx context.Context, predicate filter.Predicate, scan 
 	return slices.Collect(slices.Chunk(slices.Sorted(maps.Keys(records)), filterPageSize)), nil
 }
 
-// groupSearch runs one query's KNN searches.
 type groupSearch struct {
 	store  *Store
 	prefix string
@@ -284,7 +275,6 @@ func (g groupSearch) rank(ctx context.Context, ranking *vectorstore.Ranking, key
 	return nil
 }
 
-// command is one FT.SEARCH KNN query, restricted to keys when it has any.
 func (g groupSearch) command(keys []string) []any {
 	args := []any{"FT.SEARCH", g.store.indexName, fmt.Sprintf("%s=>[KNN %d @%s $%s AS %s]", g.prefix, g.limit, embeddingField, vectorParamName, distanceFieldName)}
 	if len(keys) > 0 {
@@ -361,8 +351,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 
 const deleteObservedMetadata = `if redis.call("HGET", KEYS[1], ARGV[1]) == ARGV[2] then return redis.call("DEL", KEYS[1]) end return 0`
 
-// HSET must succeed before obsolete fields are pruned, preserving the previous
-// record on a native wrong-type or allocation failure.
+// Redis keeps what a script wrote before it failed.
 const replaceDocumentHash = `
 local previous = redis.call('HKEYS', KEYS[1])
 redis.call('HSET', KEYS[1], unpack(ARGV))

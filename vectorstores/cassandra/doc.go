@@ -1,17 +1,17 @@
-// Package cassandra stores precomputed vectors in an exclusively owned Cassandra
-// table. NewStore verifies the Paxos protocol and SpaceID marker in the table
-// comment, the vector<float,N> width, and a single-column primary key.
+// Package cassandra implements a vector store over a Cassandra table that no
+// other writer uses.
 //
-// Every mutation is a QUORUM, SERIAL Paxos write with a server timestamp. Ordinary
-// CQL writes cannot share the table, because a future client timestamp can
-// override a conditional deletion that Cassandra reported as applied; NewStore
-// rejects a table whose comment does not declare this protocol. Upsert inserts or
-// replaces each row conditionally and never retries a row deleted in between.
+// The comment of the table is scope_cassandra_paxos: followed by
+// [vectorstore.SpaceID.StorageKey]. The ID, the content, and the metadata are
+// text, the ID alone is the primary key, and the embedding is a vector<float,
+// N>. No vector index is used.
 //
-// The table has no vector index. QueryByScan has Cassandra score every row in the
-// scanning statement and charges each row's ID, metadata JSON, and content;
-// DeleteMatching reads and charges only IDs and metadata. Neither has a
-// collection snapshot. Conditional deletion compares the metadata the predicate
-// evaluated, so it cannot delete a row whose metadata was since replaced.
-// DeleteIDs succeeds for missing IDs.
+// Every write is a lightweight transaction with the consistency levels QUORUM
+// and SERIAL. An ordinary write to the table can hide a later deletion that
+// Cassandra reports as applied, because its timestamp comes from a client.
+// Upsert fails at a document that is deleted while it is replaced.
+//
+// QueryByScan and DeleteMatching read every row without a snapshot, and count
+// the bytes of its ID and its metadata. QueryByScan also counts the content.
+// DeleteMatching fails at a document whose metadata changed after it was read.
 package cassandra

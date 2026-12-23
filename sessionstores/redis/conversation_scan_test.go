@@ -12,8 +12,6 @@ import (
 	"github.com/Tangerg/scope/session"
 )
 
-// pagedScanner answers SCAN from scripted pages and records the cursor each
-// call carried, so a loop that mixes cursors between nodes is visible.
 type pagedScanner struct {
 	pages   [][]string
 	cursors []uint64
@@ -37,8 +35,6 @@ func (p *pagedScanner) Scan(ctx context.Context, cursor uint64, _ string, _ int6
 	}
 	next := uint64(0)
 	if index+1 < len(p.pages) {
-		// A real cursor is opaque and node-local; any non-zero value ends the
-		// page without ending the scan.
 		next = uint64(index+1) * 17
 	}
 	command.SetVal(p.pages[index], next)
@@ -53,8 +49,6 @@ func newCollector() *conversationCollector {
 	}
 }
 
-// A cursor is only meaningful to the node that issued it, so one node's scan
-// has to run from 0 to 0 without another node's cursor in between.
 func TestScanDrivesOneNodeCursorToCompletion(t *testing.T) {
 	t.Parallel()
 
@@ -72,15 +66,12 @@ func TestScanDrivesOneNodeCursorToCompletion(t *testing.T) {
 	if want := []uint64{0, 17, 34}; !slices.Equal(scanner.cursors, want) {
 		t.Fatalf("cursors = %v, want %v", scanner.cursors, want)
 	}
-	// The empty middle page is not the end of the scan; a loop that stopped
-	// there would drop beta.
+	// SCAN can return an empty page before the last.
 	if got := collector.sorted(); !slices.Equal(got, []session.ConversationID{"alpha", "beta"}) {
 		t.Fatalf("sorted() = %v, want [alpha beta]", got)
 	}
 }
 
-// Every node contributes to one result, and a key seen twice -- SCAN may repeat
-// under concurrent mutation -- appears once.
 func TestCollectorMergesNodesAndDeduplicates(t *testing.T) {
 	t.Parallel()
 
@@ -99,8 +90,6 @@ func TestCollectorMergesNodesAndDeduplicates(t *testing.T) {
 	}
 }
 
-// A node that fails mid-scan is reported. Returning what was gathered so far
-// would present a partial keyspace as the whole one.
 func TestScanReportsANodeFailure(t *testing.T) {
 	t.Parallel()
 
@@ -114,7 +103,6 @@ func TestScanReportsANodeFailure(t *testing.T) {
 	}
 }
 
-// An empty store answers with a non-nil empty slice, which Lister requires.
 func TestSortedIsNeverNil(t *testing.T) {
 	t.Parallel()
 

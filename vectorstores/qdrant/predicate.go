@@ -10,9 +10,6 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
 
-// Projecting scalar strings and non-null presence avoids Qdrant's array-any
-// comparison and its numeric precision limits. Unsupported expressions never
-// fall back to scrolling a collection or deleting by previously selected IDs.
 func nativeFilter(predicate filter.Predicate) (*qdrantclient.Filter, error) {
 	if predicate.IsZero() {
 		return nil, nil

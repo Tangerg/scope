@@ -27,7 +27,6 @@ func (i indexName) validate() error {
 	return nil
 }
 
-// path addresses endpoint on this index alone.
 func (i indexName) path(endpoint string) string {
 	return "/" + httpguard.PathSegment(string(i)) + "/" + endpoint
 }

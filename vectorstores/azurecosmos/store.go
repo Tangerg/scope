@@ -16,7 +16,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "azurecosmos"
 
 var ErrIncompatibleContainer = errors.New("azurecosmos: container is incompatible")
@@ -27,8 +26,6 @@ type StoreConfig struct {
 	Space        vectorstore.SpaceID
 }
 
-// physicalPartition is an actual Cosmos routing key; the prefix is fixed-width,
-// so logical keys cannot escape their vector space by containing a delimiter.
 func (s StoreConfig) physicalPartition() string { return s.Space.StorageKey() + ":" + s.PartitionKey }
 
 func (s StoreConfig) Validate() error {
@@ -113,8 +110,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	})
 }
 
-// writeItems records exactly which single-item requests were issued. A server
-// timeout or lost response cannot determine whether the current item changed.
 func (s *Store) writeItems(ctx context.Context, ids []string, write func(int) error) error {
 	for i, id := range ids {
 		if err := ctx.Err(); err != nil {
@@ -187,7 +182,6 @@ func (s *Store) CheckOptions(opts vectorstore.SearchOptions) error {
 	return nil
 }
 
-// The parameters of the ranked query; the statement refers to each by name.
 const (
 	queryVectorParam = "@queryVec"
 	topKParam        = "@topK"
@@ -231,15 +225,11 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return ranking.Response()
 }
 
-// The projections of the scanning statements: a scanned document, and what
-// deleting exactly the version that was scanned requires.
 const (
 	documentProjection = "c.id, c.content, c.metadata"
 	versionProjection  = "c.id, c.metadata, c._etag"
 )
 
-// scan charges the raw bytes of every item a projection of the partition returns
-// and visits those whose metadata the predicate accepts.
 func (s *Store) scan(ctx context.Context, projection string, request vectorstore.ScanRequest, visit func(projectedItem, *document.Document) error) (err error) {
 	if err = request.Validate(); err != nil {
 		return err
@@ -271,8 +261,6 @@ func (s *Store) scan(ctx context.Context, projection string, request vectorstore
 	return err
 }
 
-// Scan evaluates Core metadata predicates after charging every raw Cosmos item.
-// Cosmos continuation pages do not form a multi-page transactional snapshot.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
 	var docs []*document.Document
 	err := s.scan(ctx, documentProjection, request, func(_ projectedItem, doc *document.Document) error {
@@ -285,9 +273,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 	return docs, nil
 }
 
-// DeleteMatching verifies the complete authorized scan before the first delete.
-// A replacement is protected by its native ETag. Deletes are individually
-// acknowledged, not atomic across a partition; failures return a WriteError.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
 	if predicate.IsZero() {
 		return filter.ErrMissingPredicate
@@ -295,7 +280,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	var ids []string
 	var versions []azcore.ETag
 	err := s.scan(ctx, versionProjection, vectorstore.ScanRequest{Budget: budget, Filter: predicate}, func(item projectedItem, _ *document.Document) error {
-		// An empty If-Match would delete whatever version is current.
+		// With an empty If-Match, Cosmos DB deletes any version of the item.
 		if item.ID == "" || item.ETag == "" {
 			return errors.New("azurecosmos: scanned item is missing its ID or ETag")
 		}

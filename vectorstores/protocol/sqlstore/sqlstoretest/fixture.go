@@ -1,6 +1,7 @@
 //go:build integration
 
-// Package sqlstoretest exercises SQL vector stores against isolated native tables.
+// Package sqlstoretest tests a SQL vector store against a real table, with
+// [Fixture], or a scripted [Database].
 package sqlstoretest
 
 import (
@@ -22,8 +23,7 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
-// Fixture binds conformance checks to one test-owned SQL table and its real adapter.
-// The test that provisions the table owns its lifetime.
+// Fixture checks a store against a table that the test creates and drops.
 type Fixture struct {
 	DB     *sql.DB
 	Table  string
@@ -249,11 +249,11 @@ func (f *Fixture) checkTypeErrors(t *testing.T, query queryFixture) {
 
 }
 
-// RankingStatement is the text only a ranking statement carries.
+// RankingStatement is text that only a ranking statement contains.
 const RankingStatement = " AS distance "
 
-// CheckSnapshot reads through a store whose ranking statement is preceded by
-// replaced metadata, which the scan's snapshot must not see.
+// CheckSnapshot checks that a query of interrupted, whose metadata changes
+// before its ranking statement, still returns original.
 func (f *Fixture) CheckSnapshot(t *testing.T, interrupted *sqlstore.Store, original *document.Document) {
 	t.Helper()
 	query := &vectorstore.Query{Space: f.Space, Values: f.Vector("query"), Options: vectorstore.SearchOptions{Filter: Predicate(t, `value > 3`)}}

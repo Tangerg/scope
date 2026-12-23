@@ -10,7 +10,7 @@ import (
 
 type collectionSchema struct{ dimensions int }
 
-// SpaceField binds a provisioned collection to its immutable encoder space.
+// SpaceField returns the field that marks a collection with space.
 func SpaceField(space vectorstore.SpaceID) api.Field {
 	return api.Field{Name: space.StorageKey(), Type: fieldTypeString, Optional: new(true), Index: new(false)}
 }
@@ -35,8 +35,6 @@ func newCollectionSchema(schema *api.CollectionResponse, name string, space vect
 	return collectionSchema{dimensions: *vector.NumDim}, nil
 }
 
-// documentFields admits exactly the space binding and the document
-// fields, keyed by name. No field may be unstored or natively embedded.
 func documentFields(native []api.Field, space vectorstore.SpaceID) (map[string]api.Field, error) {
 	fields := make(map[string]api.Field, len(native))
 	for _, field := range native {
@@ -75,7 +73,6 @@ func admitField(field api.Field, space vectorstore.SpaceID) error {
 	return nil
 }
 
-// spaceBinding is an optional, unindexed string that only names the space.
 func spaceBinding(field api.Field) bool {
 	return field.Type == fieldTypeString && field.Optional != nil && *field.Optional && field.Index != nil && !*field.Index && field.Embed == nil
 }

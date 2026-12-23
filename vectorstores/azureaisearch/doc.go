@@ -1,19 +1,18 @@
-// Package azureaisearch stores precomputed vectors and ranks them with native
-// vector or hybrid search over the Azure AI Search REST API.
+// Package azureaisearch implements a vector store over the REST API of Azure AI
+// Search.
 //
-// The index has four retrievable fields: a sortable, filterable Edm.String key
-// without normalization; a searchable content string; a searchable, stored
-// Collection(Edm.Single) named Space.StorageKey(), whose vector profile defines
-// dimension and metric; and an unindexed string holding the exact Core metadata
-// JSON.
+// The index has exactly four fields, all retrievable: the key, a filterable and
+// sortable Edm.String without a normalizer; the content, a searchable
+// Edm.String; the vector, a stored Collection(Edm.Single) named
+// [vectorstore.SpaceID.StorageKey], whose profile sets the metric; and the
+// metadata, an Edm.String that is not indexed.
 //
-// Each upload replaces whole records, in batches of at most 1000 actions and
-// 16 MiB, and requires per-key acknowledgments; there is no transaction across
-// documents. Query requires a same-space vector, and hybrid mode adds
-// LexicalText for native RRF; results are ordered by raw score, ties broken by
-// ID, with TopK at most 1000. Cosine scores invert to similarity and other scores
-// clamp to [0,1]. No metadata filter is supported. Scan counts key, content
-// and metadata bytes and is not a snapshot, so quiesce writers when membership must be
-// stable. With no predicate compare-and-swap, the adapter offers DeleteIDs but no
-// DeleteMatching.
+// A document ID has at most 1024 letters, digits, and the characters -, _, and
+// =, and does not start with _. Query takes no metadata filter and returns at
+// most 1000 results. A hybrid search uses Reciprocal Rank Fusion. Upsert and
+// DeleteIDs send 1000 documents in a request, and fail before the first one if
+// a request would exceed 16 MiB.
+//
+// Scan reads the index in the order of the key, without a snapshot, and counts
+// the bytes of the key, the content, and the metadata of each document.
 package azureaisearch

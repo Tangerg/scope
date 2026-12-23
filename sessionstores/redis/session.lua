@@ -53,8 +53,7 @@ if not ttl or ttl < 0 then
     return redis.error_reply('invalid history message retention')
 end
 
--- Lua isolation does not roll back a later ACL failure. Check every write
--- before publishing either the message or its durable receipt.
+-- Redis keeps what a script wrote before it failed.
 if not redis.acl_check_cmd('RPUSH', messages, ARGV[4])
     or not redis.acl_check_cmd('HSET', ledger, receiptField, digest)
     or (ttl > 0 and not redis.acl_check_cmd('PEXPIRE', messages, ttl)) then

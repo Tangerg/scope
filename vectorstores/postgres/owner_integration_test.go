@@ -125,7 +125,6 @@ func TestLiveCurrentOwners(t *testing.T) {
 				if _, err := fixture.search(t.Context(), predicate, 1); !errors.Is(err, vectorstore.ErrUnsupportedFilter) {
 					t.Fatal(err)
 				}
-				// Upserting a valid record must not enumerate unrelated corrupt rows.
 				if err := fixture.upsert(t.Context(), []*document.Document{{ID: "new", Text: "text"}}); err != nil {
 					t.Fatal(err)
 				}

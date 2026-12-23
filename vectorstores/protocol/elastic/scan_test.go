@@ -163,8 +163,6 @@ func TestScanPageFitsTheResultWindow(t *testing.T) {
 	}
 }
 
-// One grant covers a whole operation, so its elapsed time is the budget's
-// failure rather than an unexplained deadline.
 func TestElapsedGrantIsTheScanBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := protocolStore(&scriptedTransport{t: t}, 0)

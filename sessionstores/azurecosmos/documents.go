@@ -22,15 +22,14 @@ const (
 	maximumAppendDocumentBytes              = 2 << 20
 )
 
-// This gate never expires: expiration or deletion would make a closed identity
-// writable again. The decimal sequence avoids Cosmos JSON number precision loss.
 type conversationDocument struct {
 	ID             string       `json:"id"`
 	Kind           documentKind `json:"kind"`
 	ConversationID string       `json:"conversation_id"`
 	Closed         *bool        `json:"closed"`
-	LastSequence   string       `json:"last_sequence"`
-	TTL            int32        `json:"ttl"`
+	// Cosmos DB keeps a JSON number only to the precision of a double.
+	LastSequence string `json:"last_sequence"`
+	TTL          int32  `json:"ttl"`
 }
 
 func newConversationDocument(id session.ConversationID) conversationDocument {
@@ -68,8 +67,6 @@ func (c conversationDocument) advance() (conversationDocument, error) {
 	return c, nil
 }
 
-// Receipt identity and payload occupy the same item and transaction. Clear may
-// remove this item only after the permanent gate has closed the conversation.
 type appendDocument struct {
 	ID             string       `json:"id"`
 	Kind           documentKind `json:"kind"`

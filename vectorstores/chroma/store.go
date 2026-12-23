@@ -16,11 +16,10 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "chroma"
 
-// SpaceMetadataKey identifies the Host-provisioned encoder pairing in the
-// physical collection. The native dimension alone cannot establish this identity.
+// SpaceMetadataKey is the key of the collection metadata that holds the
+// [vectorstore.SpaceID].
 const SpaceMetadataKey = "scope.vector_space"
 
 const (
@@ -28,8 +27,7 @@ const (
 	pageSize      = 512
 )
 
-// Collection supplies native operations and the actual embedding schema. The
-// host owns collection creation, index configuration and the SDK's lifecycle.
+// Collection is implemented by the collections of chroma-go.
 type Collection interface {
 	Schema() *v2.Schema
 	Metadata() v2.CollectionMetadata
@@ -58,8 +56,6 @@ var (
 	_ vectorstore.IDDeleter = (*Store)(nil)
 )
 
-// Store borrows a single collection handle, pinned to a native metric,
-// dimension and Host-provisioned encoder space. It owns no encoder or transport.
 type Store struct {
 	collection Collection
 	space      vectorstore.SpaceID
@@ -109,7 +105,6 @@ func binding(collection Collection, space vectorstore.SpaceID) (v2.Space, int, e
 	return metric, width, nil
 }
 
-// storedRecord is one native row with every column a document is restored from.
 type storedRecord struct {
 	id, text, metadata string
 }
@@ -139,11 +134,8 @@ func (s storedRecord) document() (*document.Document, error) {
 
 func (s *Store) Space() vectorstore.SpaceID { return s.space }
 
-// CheckDocument has no native limit to add to the Core document rules.
 func (s *Store) CheckDocument(*document.Document) error { return nil }
 
-// Upsert prepares every record before issuing one native RPC. A transport
-// failure does not prove that any individual record was rejected.
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -192,8 +184,6 @@ func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
 	return nil
 }
 
-// distanceScore maps a native distance totally; Core rejects the invalid ones
-// it yields. Construction admits only the three spaces, so cosine is the other case.
 func distanceScore(space v2.Space, distance float64) vectorstore.Score {
 	switch space {
 	case v2.SpaceL2:
@@ -230,8 +220,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return ranking.Response()
 }
 
-// rankResult reads the single result group of the one query embedding. The
-// client passes the server's column arrays through unchecked.
+// The SDK does not check that the columns have the same length.
 func (s *Store) rankResult(ranking *vectorstore.Ranking, result v2.QueryResult) error {
 	idGroups, textGroups, factGroups, distanceGroups := result.GetIDGroups(), result.GetDocumentsGroups(), result.GetMetadatasGroups(), result.GetDistancesGroups()
 	if len(idGroups) != 1 || len(textGroups) != 1 || len(factGroups) != 1 || len(distanceGroups) != 1 {
@@ -275,16 +264,11 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// The SDK's ChromaError keeps transport failures as text, discarding their
-// error chain. Cancellation remains owned by the calling context.
+// The SDK reduces a transport error to its text.
 func nativeFailure(ctx context.Context, operation string, err error) error {
 	return fmt.Errorf("chroma: %s: %w", operation, errors.Join(err, context.Cause(ctx)))
 }
 
-// Scan returns the matching documents from observed pages, sorted by ID.
-// Counted bytes are ID, document text and stored Core metadata JSON. The SDK has
-// already materialized the current page: the byte budget is not a transport
-// frame limit. Offset pagination is not a snapshot.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []*document.Document, err error) {
 	if err = request.Validate(); err != nil {
 		return nil, err

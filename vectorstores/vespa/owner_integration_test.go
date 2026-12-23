@@ -61,8 +61,7 @@ func liveIndex(t *testing.T, store *Store, docs []*document.Document) {
 	}
 }
 
-// Native puts are durable before every search replica necessarily sees them.
-// Visibility synchronization belongs to the isolated fixture, not Store retries.
+// Vespa confirms a write before every search node sees it.
 func liveVisibility(ctx context.Context, store *Store, count int) error {
 	meter, err := fixtureBudget.Begin(ctx)
 	if err != nil {

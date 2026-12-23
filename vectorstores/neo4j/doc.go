@@ -1,12 +1,13 @@
-// Package neo4j stores precomputed vectors on an exclusive Neo4j label. A named
-// uniqueness constraint binds the label, ID property, vector space, and width,
-// and NewStore never adopts a label without it.
+// Package neo4j implements a vector store over the nodes of a Neo4j label that
+// no other writer uses.
 //
-// Upsert publishes each batch in one managed transaction and has Neo4j measure
-// every vector before the commit. The schema implies no vector index:
-// QueryByScan has Neo4j score every node in the scanning statement, and no
-// statement returns a vector. Scans charge the strings each row returns: IDs and
-// metadata, plus text for a query or element IDs for a deletion. DeleteMatching
-// locks, evaluates, and deletes within one transaction, which a budget error
-// rolls back.
+// The label needs a uniqueness constraint on the ID property, whose name is
+// derived from the label, the property, the space, and the width.
+// [StoreConfig.InitializeSchema] creates it. No vector index is used.
+//
+// Upsert writes a batch in one transaction. QueryByScan and DeleteMatching read
+// every node of the label, and count the bytes of its ID and its metadata.
+// QueryByScan also counts the text, and DeleteMatching the element ID.
+// DeleteMatching locks every node of the label, and deletes every match or
+// none.
 package neo4j

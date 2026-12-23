@@ -16,7 +16,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Provider is the stable backend name for host-side attribution.
 const Provider = "couchbase"
 
 const (
@@ -26,8 +25,6 @@ const (
 	maximumCollectionKeyBytes = 246
 )
 
-// StoreConfig wires a host-owned SDK cluster and an exclusively managed document
-// collection. The host owns connecting and closing the cluster.
 type StoreConfig struct {
 	Cluster    *gocb.Cluster
 	BucketName string
@@ -35,14 +32,13 @@ type StoreConfig struct {
 	Space      vectorstore.SpaceID
 	Dimensions int
 	Similarity Similarity
-	// InitializeSchema creates the collection's default primary query index;
-	// the bucket, scope and collection must already exist.
+	// InitializeSchema creates the primary index of the collection if it does
+	// not exist.
 	InitializeSchema bool
 }
 
-// CollectionName returns the actual collection the host must provision in its
-// chosen bucket and scope. Changing coordinate space or width selects another
-// physical collection and cannot mix vectors in an existing one.
+// CollectionName returns the name of the collection that the caller creates in
+// the bucket and the scope. It is derived from Space and Dimensions.
 func (s StoreConfig) CollectionName() string {
 	return s.Space.StorageKey() + "_" + strconv.Itoa(s.Dimensions)
 }
@@ -107,7 +103,6 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 			return nil, fmt.Errorf("couchbase: create primary index: %w", errors.Join(err, ctx.Err()))
 		}
 	}
-	// Probe the actual query capability without model I/O.
 	if err := store.runStatement(ctx, fmt.Sprintf(`SELECT VECTOR_DISTANCE(c.embedding, [1,0], %q) AS distance FROM [{"embedding":[1,0]}] AS c`, config.Similarity), nil, nil); err != nil {
 		return nil, fmt.Errorf("couchbase: require native vector distance: %w", err)
 	}
@@ -117,7 +112,6 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	return store, nil
 }
 
-// Upsert preflights the entire raw vector batch before individually acknowledged KV writes.
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := batch.ValidateFor(s.space); err != nil {
 		return err
@@ -167,8 +161,6 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	}
 	defer func() { err = meter.End(err) }()
 	ranking := vectorstore.NewRanking(request.Options)
-	// The server measures each document in the statement that reads it, so its
-	// vector is never read back and every returned fact shares one version.
 	columns := fmt.Sprintf("c.content, VECTOR_DISTANCE(c.embedding, $%s, %q) AS distance", vectorParam, s.vectors.similarity)
 	params := map[string]any{vectorParam: request.Values, readLimitParam: meter.ReadLimit()}
 	err = s.scan(meter, columns, params, request.Options.Filter, func(row scannedRow, doc *document.Document) error {
@@ -183,15 +175,11 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	return ranking.Response()
 }
 
-// The named parameters of the statements below; each statement refers to one
-// as "$" followed by its name.
 const (
 	vectorParam    = "vector"
 	readLimitParam = "readLimit"
 )
 
-// scan visits every document the predicate matches. Each row carries the key and
-// the metadata the predicate reads, besides the caller's columns.
 func (s *Store) scan(meter *vectorstore.ScanMeter, columns string, params map[string]any, predicate filter.Predicate, visit func(scannedRow, *document.Document) error) error {
 	statement := fmt.Sprintf("SELECT META(c).id AS id, c.metadata, %s FROM %s AS c LIMIT $%s", columns, s.keyspace, readLimitParam)
 	return s.runStatement(meter.Context(), statement, params, func(raw json.RawMessage) error {
@@ -246,8 +234,6 @@ func (s *Store) runStatement(ctx context.Context, stmt string, params map[string
 	return ctx.Err()
 }
 
-// DeleteMatching preflights the entire collection before the first mutation. CAS
-// prevents deletion of a replacement that was never evaluated by Core.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
 	if err = predicate.Validate(); err != nil {
 		return fmt.Errorf("couchbase.Store.DeleteMatching: %w", err)
@@ -260,7 +246,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	ctx = meter.Context()
 	var matches []scannedRow
 	err = s.scan(meter, "META(c).cas AS cas", map[string]any{readLimitParam: meter.ReadLimit()}, predicate, func(row scannedRow, _ *document.Document) error {
-		// The SDK removes unconditionally when it is given no CAS.
+		// gocb removes any version of a document if the CAS is zero.
 		if row.CAS == 0 {
 			return fmt.Errorf("couchbase: document %q has no CAS", row.ID)
 		}

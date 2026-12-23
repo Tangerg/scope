@@ -27,7 +27,6 @@ func (i importEvidence) observe(key string, success *bool) error {
 	if err != nil || !requested {
 		return errors.New("typesense: import acknowledgment has unknown identity")
 	}
-	// A duplicate cannot restore evidence that an earlier response contradicted.
 	if previous != importUnseen || success == nil {
 		i[id] = importContradictory
 		return errors.New("typesense: contradictory import acknowledgment")

@@ -18,15 +18,11 @@ const (
 	mediaTypeNDJSON               = "application/x-ndjson"
 )
 
-// client owns bounded response consumption and closure. perform borrows the
-// host's native streaming transport without changing its retry or auth policy.
 type client struct {
 	perform          func(*http.Request) (*http.Response, error)
 	maxResponseBytes int64
 }
 
-// call is one native request. Its path is already escaped, so an encoded
-// segment keeps its encoding.
 type call struct {
 	method      string
 	path        string
@@ -35,13 +31,10 @@ type call struct {
 	body        []byte
 }
 
-// read retains received bytes with their errors, because acknowledgments and
-// scroll cleanup cursors can remain meaningful after a read or Close failure.
 func (c *client) read(ctx context.Context, call call) ([]byte, error) {
 	return c.exchange(ctx, call, nil)
 }
 
-// readPage reads one page of a scan and charges its bytes to the meter.
 func (c *client) readPage(meter *vectorstore.ScanMeter, call call) ([]byte, error) {
 	return c.exchange(meter.Context(), call, meter)
 }
@@ -72,7 +65,6 @@ func (c *client) exchange(ctx context.Context, call call, meter *vectorstore.Sca
 	}
 	raw, err = io.ReadAll(page)
 	err = errors.Join(callErr, err)
-	// A failed exchange without a status has no HTTP envelope to classify.
 	if response.StatusCode == 0 && callErr != nil {
 		return nil, err
 	}

@@ -6,8 +6,6 @@ const (
 	fieldMetadata  = "metadata"
 	fieldEmbedding = "embedding"
 
-	// A search returns whole documents without their vectors; a scan needs only
-	// what its predicate reads and what ranking selects by.
 	returnedFields   = fieldID + "," + fieldContent + "," + fieldMetadata
 	membershipFields = fieldID + "," + fieldMetadata
 
@@ -17,7 +15,7 @@ const (
 
 	wildcardQuery = "*"
 	mediaTypeJSON = "application/json"
-	// importMediaType labels the JSONL import body as the Typesense client does.
+	// The Typesense client sends an import with this media type.
 	importMediaType = "application/octet-stream"
 
 	vectorQueryStart     = ":(["

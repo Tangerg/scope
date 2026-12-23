@@ -44,7 +44,6 @@ func fixtureQuery(ctx context.Context, s *elastic.Store, q *vectorstore.Query) (
 	return s.Query(ctx, q)
 }
 
-// fixtureField is the knn_vector mapping the native index reports.
 type fixtureField struct {
 	Type             string        `json:"type"`
 	Dimensions       int           `json:"dimension"`
@@ -55,8 +54,6 @@ type fixtureField struct {
 	Method           *nativeMethod `json:"method,omitzero"`
 }
 
-// nativeIndex serves the shared Elastic-protocol index with OpenSearch's
-// mapping, settings, kNN clause and client probes through the native SDK.
 type nativeIndex struct {
 	*elastictest.Index
 	t      *testing.T
@@ -109,7 +106,6 @@ func (n *nativeIndex) embedding() fixtureField {
 	return n.Mapping.Properties[elastic.EmbeddingField].(fixtureField)
 }
 
-// setEmbedding changes a copy of the embedding mapping, including its method.
 func (n *nativeIndex) setEmbedding(change func(*fixtureField)) {
 	field := n.embedding()
 	if field.Method != nil {
@@ -252,8 +248,6 @@ func TestInnerProductScoresRankAcrossCandidateGroups(t *testing.T) {
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
-	// The nearest document falls in the second candidate group, one unit of an
-	// unnormalized product ahead of the best of the first.
 	for i, doc := range docs {
 		index.Scores[doc.ID] = 1000 + float64(i)
 	}

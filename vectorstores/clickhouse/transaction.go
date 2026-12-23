@@ -13,8 +13,8 @@ import (
 
 const nativeRollbackTimeout = 30 * time.Second
 
-// database/sql's BeginTx only owns the driver's insert buffer. Native SQL
-// transactions need BEGIN/COMMIT on one leased TCP session instead.
+// BeginTx of clickhouse-go only buffers an insert. A transaction of ClickHouse
+// takes the statements BEGIN TRANSACTION and COMMIT in one session.
 type nativeTransaction struct {
 	conn    *sql.Conn
 	ctx     context.Context
@@ -65,8 +65,6 @@ func (n *nativeTransaction) Close() error {
 	return nil
 }
 
-// A failed boundary command can leave session state uncertain. Discarding its
-// physical connection prevents another borrower inheriting that transaction.
 func discardSession(conn *sql.Conn) error {
 	err := conn.Raw(func(any) error { return driver.ErrBadConn })
 	if errors.Is(err, driver.ErrBadConn) || errors.Is(err, sql.ErrConnDone) {
@@ -80,8 +78,8 @@ func discardSession(conn *sql.Conn) error {
 }
 
 func nativeStatementContext(ctx context.Context, implicit bool) context.Context {
-	// SDK options can replace bound parameters or silently switch Exec to async.
-	// The adapter owns its SQL protocol; ordinary context values still propagate.
+	// A context can carry query options of clickhouse-go, such as an
+	// asynchronous insert.
 	return clickhouse.Context(ctx, func(options *clickhouse.QueryOptions) error {
 		*options = clickhouse.QueryOptions{}
 		return nil

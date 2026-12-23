@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider               = "mongodb"
 	DefaultVectorIndexName = "vector_index"
 	DefaultNumCandidates   = 200
@@ -29,8 +28,7 @@ const (
 	binaryCollationLocale  = "simple"
 )
 
-// DocumentCollection contains native data-plane operations. The host owns the
-// collection, native client, credentials, index provisioning and lifecycle.
+// DocumentCollection is implemented by [mongo.Collection].
 type DocumentCollection interface {
 	BulkWrite(context.Context, []mongo.WriteModel, ...options.Lister[options.BulkWriteOptions]) (*mongo.BulkWriteResult, error)
 	Aggregate(context.Context, any, ...options.Lister[options.AggregateOptions]) (*mongo.Cursor, error)
@@ -41,7 +39,8 @@ type StoreConfig struct {
 	Collection      DocumentCollection
 	VectorIndexName string
 	Space           vectorstore.SpaceID
-	// NumCandidates is the native ANN recall floor, raised to cover TopK.
+	// NumCandidates is the numCandidates of $vectorSearch, unless a query asks
+	// for more results than that. Zero selects [DefaultNumCandidates].
 	NumCandidates int
 }
 

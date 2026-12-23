@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	// storedMetadataType is an alias of LONGTEXT that also checks its syntax.
+	// JSON is an alias of LONGTEXT in MariaDB that also checks the syntax.
 	storedMetadataType    = "JSON"
 	requiredStorageEngine = "InnoDB"
 )
@@ -50,9 +50,7 @@ func (t table) dialect() sqlstore.Dialect {
 	quoted := t.Quoted()
 	return sqlstore.Dialect{
 		Names: quoted,
-		// The native vector index can omit existing rows after replacement.
-		// Reading the primary table keeps that projection out of document
-		// visibility, including tables provisioned externally with a vector index.
+		// A vector index of MariaDB can miss a row after it is replaced.
 		Source:   quoted.QualifiedTable() + " FORCE INDEX(PRIMARY)",
 		Distance: fmt.Sprintf("vec_distance_%s(%s, VEC_FromText(?))", t.metric, quoted.Embedding),
 		Upsert:   t.Upsert("VEC_FromText(?)"),

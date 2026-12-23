@@ -68,8 +68,6 @@ func (c containerSchema) narrow(values []float64) ([]float32, error) {
 	return narrowed, nil
 }
 
-// score maps a native score totally; Core rejects the invalid ones it yields.
-// Construction admits only the three functions, so cosine is the remaining case.
 func (c containerSchema) score(raw float64) vectorstore.Score {
 	switch c.function {
 	case azcosmos.VectorDistanceFunctionDotProduct:

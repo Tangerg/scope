@@ -20,8 +20,6 @@ const (
 	simDotProduct nativeSimilarity = "dotProduct"
 )
 
-// Unit vectors can lose exact unit length when their coordinates become FLOAT32.
-// One FLOAT32 ULP at one admits that rounding without normalizing host input.
 const unitMagnitudeTolerance = 1.0 / (1 << 23)
 
 type nativeSchema struct {
@@ -94,14 +92,11 @@ func (n *nativeSchema) read(raw bson.Raw, name string, space vectorstore.SpaceID
 	return nil
 }
 
-// scoped restricts a native filter to this store's namespace: a document
-// belongs to it only when it carries the store's vector path.
 func (n nativeSchema) scoped(where bson.M) bson.M {
 	where[n.vectorPath] = bson.M{"$exists": true}
 	return where
 }
 
-// vector admits the coordinates the index can compare; it never normalizes them.
 func (n nativeSchema) vector(values []float64) ([]float32, error) {
 	narrowed, err := vectorstore.Narrow(values, n.dimensions)
 	if err != nil {
@@ -139,8 +134,6 @@ func encodeRecord(doc *document.Document) (bson.M, error) {
 	return bson.M{idField: doc.ID, contentField: doc.Text, metadataField: string(facts), termsField: terms}, nil
 }
 
-// storedRecord is one record as read. A scan reads no content, and only a
-// search has a score.
 type storedRecord struct {
 	ID       string   `bson:"_id"`
 	Metadata string   `bson:"metadata_json"`

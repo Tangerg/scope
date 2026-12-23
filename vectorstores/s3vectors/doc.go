@@ -1,9 +1,12 @@
-// Package s3vectors stores precomputed vectors in an Amazon S3 vector index
-// provisioned with NonFilterableKeys(space), which NewStore verifies with the
-// key, dimensions, and metric.
+// Package s3vectors implements a vector store over an Amazon S3 Vectors index.
 //
-// Query ranks natively and supports no metadata filter. Scan pages through the
-// whole index; it is complete on success but not a snapshot. Writes check
-// float32 narrowing and native request limits for the whole batch before the
-// first put.
+// The index has the non-filterable metadata keys that [NonFilterableKeys]
+// returns, the data type float32, and the metric cosine or euclidean. A
+// document ID has at most 1024 characters, and the text and the metadata of a
+// document together have at most 40 KiB as JSON. Upsert checks the whole batch
+// before the first request.
+//
+// Query takes no metadata filter. Scan lists the vectors of the index without a
+// snapshot, and counts the bytes of the key, the text, and the metadata of
+// each.
 package s3vectors

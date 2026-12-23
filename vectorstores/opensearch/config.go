@@ -12,13 +12,11 @@ import (
 )
 
 const (
-	// Provider is the stable backend name for host-side attribution.
 	Provider                = "opensearch"
 	nativeMaximumDimensions = 16000
 )
 
-// APIClient borrows the native SDK's streaming transport. The host owns authentication,
-// topology, retries, timeouts and lifetime; Store closes every response body.
+// APIClient is implemented by the clients of the OpenSearch SDK.
 type APIClient interface {
 	Stream(*http.Request) (*http.Response, error)
 }
@@ -27,7 +25,7 @@ type StoreConfig struct {
 	Client    APIClient
 	IndexName string
 	Space     vectorstore.SpaceID
-	// MaxBulkBytes limits the encoded action/document lines per native write.
+	// MaxBulkBytes and MaxResponseBytes are those of [elastic.StoreConfig].
 	MaxBulkBytes     int
 	MaxResponseBytes int64
 }
@@ -54,7 +52,6 @@ func (s StoreConfig) store() (elastic.StoreConfig, error) {
 	}, nil
 }
 
-// NewStore admits the host-provisioned index through the OpenSearch engine.
 func NewStore(ctx context.Context, config StoreConfig) (*elastic.Store, error) {
 	store, err := config.store()
 	if err != nil {

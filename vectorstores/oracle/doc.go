@@ -1,11 +1,11 @@
-// Package oracle opens a [sqlstore.Store] over a Host-provisioned Oracle table
-// with a durable space marker and a fixed native vector width.
+// Package oracle opens a [sqlstore.Store] over an Oracle table.
 //
-// Configured schema, table, and column names use Oracle's uppercase identity, and
-// each document field maps to its own column. Content requires a non-null CLOB
-// in an AL32UTF8 database, checked before schema creation because driver
-// conversion can silently replace unsupported characters; metadata keeps exact
-// bytes in a BLOB. With go-ora v3.0.1 against Oracle Database Free 23, cached
-// fast login can return EOF on the second connection; set FAST LOGIN=false in the
-// DSN.
+// Names are converted to upper case. The ID column is RAW(2000) and the primary
+// key, the content is CLOB NOT NULL in a database with the character set
+// AL32UTF8, the metadata is BLOB NOT NULL, and the embedding is VECTOR(n,
+// FLOAT32). A CHECK constraint named after [vectorstore.SpaceID.StorageKey]
+// binds the table to its space.
+//
+// DeleteMatching locks the table, and fails at once if another transaction
+// holds a lock on it.
 package oracle

@@ -9,27 +9,25 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
-// MySQLCatalog answers information_schema for one table of a MySQL-compatible
-// database, so a test changes one declared fact at a time.
+// MySQLCatalog answers the information_schema queries for one table of a
+// MySQL-compatible database.
 type MySQLCatalog struct {
 	Engine  string
 	Comment string
-	// Columns hold the data type, column type, maximum length, character set,
-	// and nullability of each column by name.
+	// Columns holds the data type, column type, maximum length, character set,
+	// and nullability of each column.
 	Columns map[string][]driver.Value
-	// Keys hold the index name, column, position, and prefix of each unique key
-	// part.
-	Keys [][]driver.Value
-	// Failure fails every catalog read.
+	// Keys holds the index name, column, position, and prefix length of each
+	// part of a unique key.
+	Keys    [][]driver.Value
 	Failure error
-	// Rows answers statements that do not read the catalog.
+	// Rows answers every other query.
 	Rows func(Statement) ([][]driver.Value, error)
 
 	names sqlstore.Names
 }
 
-// NewMySQLCatalog declares a valid two-dimensional table with TEXT content and
-// JSON metadata.
+// NewMySQLCatalog describes a valid table with two dimensions.
 func NewMySQLCatalog(names sqlstore.Names, space vectorstore.SpaceID) *MySQLCatalog {
 	return &MySQLCatalog{
 		Engine:  "InnoDB",
@@ -45,13 +43,12 @@ func NewMySQLCatalog(names sqlstore.Names, space vectorstore.SpaceID) *MySQLCata
 	}
 }
 
-// MySQLText declares a required utf8mb4 column of one TEXT type. TiDB inflates
-// its length, which must never be read as the capacity.
+// MySQLText describes a required utf8mb4 column of a TEXT type, with an
+// inflated length as TiDB reports it.
 func MySQLText(dataType string) []driver.Value {
 	return []driver.Value{dataType, dataType, int64(1) << 40, "utf8mb4", int64(0)}
 }
 
-// Query answers a Database.
 func (m *MySQLCatalog) Query(statement Statement) ([][]driver.Value, error) {
 	if !strings.Contains(statement.SQL, "information_schema") {
 		return m.Rows(statement)

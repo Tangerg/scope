@@ -72,9 +72,6 @@ var (
 	_ session.Lister       = (*Store)(nil)
 )
 
-// The conversation row serializes append and closure across every Store using
-// this schema. Receipts survive payload removal, so an acknowledgment loss can
-// never turn a retry into a second append.
 type Store struct {
 	pool                                                                      *pgxpool.Pool
 	readSQL                                                                   string
@@ -322,8 +319,6 @@ func (s *Store) appendTranscript(ctx context.Context, tx pgx.Tx, id session.Conv
 	return end, nil
 }
 
-// Stored bounds select original messages. Raw pages do not depend on a
-// valid summary, even when the active view needs repair.
 type viewBounds struct {
 	revision session.ViewRevision
 	summary  string
@@ -368,8 +363,6 @@ func (s *Store) readMessages(ctx context.Context, tx pgx.Tx, id session.Conversa
 	return messages, nil
 }
 
-// The preceding append ends where this append starts, even for a page that
-// begins inside the first returned row. The wire must fill that exact interval.
 func collectMessages(rows pgx.Rows, after, through int64) ([]chat.Message, error) {
 	defer rows.Close()
 	fields := rows.FieldDescriptions()
@@ -520,8 +513,6 @@ func (s *Store) assertIdle(ctx context.Context, tx pgx.Tx, id session.Conversati
 	return nil
 }
 
-// A turn pins its original range and summary. Completion needs only the
-// intent, even when the conversation has grown since admission.
 type turnRow struct {
 	intent session.TurnIntent
 	view   viewBounds

@@ -1,17 +1,14 @@
-// Package postgres owns the pgwire vector store shared by the pgvector and
-// cockroachdb backends: execution, transactions, and conversion to the Core
-// contracts. Each backend's NewStore provisions its native schema and returns
-// this Store.
+// Package postgres implements a vector store over the PostgreSQL protocol. The
+// packages pgvector and cockroachdb open a [Store].
 //
-// The table has exactly four non-null columns without defaults: a binary id
-// primary key (BYTEA or BYTES), text content, binary metadata holding the exact
-// Core JSON, and a fixed-width vector embedding. A named CHECK constraint carries
-// the bound space ID, and the deployed vector width is the only width. Content
-// cannot contain NUL.
+// The table has four columns, all NOT NULL and without a default: id, which is
+// BYTEA and the primary key, content, the metadata, which is BYTEA, and
+// embedding, a vector of a fixed width. A CHECK constraint named after
+// [vectorstore.SpaceID.StorageKey] binds the table to its space. Content cannot
+// contain NUL.
 //
-// Query ranks with native distance and TopK and supports no metadata filter, so
-// Store does not implement FilterDeleter. Scan checks completeness in one
-// read-only transaction before loading records. Upsert writes each batch in one
-// transaction; a lost commit acknowledgment leaves every submitted ID
-// unconfirmed.
+// Query takes no metadata filter. Scan reads the whole table in one
+// serializable transaction, and counts the bytes of the ID, the content, and
+// the metadata of each row. Upsert writes a batch in one transaction. If the
+// answer to its commit is lost, every ID of the batch is unconfirmed.
 package postgres
