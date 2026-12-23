@@ -165,8 +165,6 @@ type sectionBuilder struct {
 	path     headingPath
 }
 
-// openHeading emits a heading-only section only when the new heading closes
-// it; a deeper heading repeats the active path, so emitting it would duplicate.
 func (s *sectionBuilder) openHeading(level int, title string) {
 	if len(s.active.blocks) > 0 || s.path.closes(level) {
 		s.sections = append(s.sections, s.active)
@@ -393,10 +391,6 @@ func (t *TextSplitter) splitParagraph(ctx context.Context, prefix, paragraph str
 	return chunks, nil
 }
 
-// groupSemanticUnits packs consecutive units into groups that fit the token
-// limit with prefix. Each group is measured whole, because joining units can
-// change their token counts. The search starts at the size of the previous
-// group: growing one unit at a time would tokenize a group once per unit.
 func (t *TextSplitter) groupSemanticUnits(
 	ctx context.Context,
 	prefix string,
@@ -412,7 +406,6 @@ func (t *TextSplitter) groupSemanticUnits(
 		}
 		var group string
 		var count int
-		// fits units are known to fit and exceeds are known not to.
 		fits, exceeds := 0, len(units)+1
 		for probe, step := min(size, len(units)), 1; exceeds-fits > 1; step *= 2 {
 			candidate := render(units[:probe])
@@ -494,7 +487,6 @@ func closingFence(opening string) string {
 	return indent + strings.Repeat(string(trimmed[0]), max(minimumCodeFenceLength, fenceRun(trimmed)))
 }
 
-// fenceRun counts the repeated fence character that begins a nonempty line.
 func fenceRun(line string) int {
 	count := 0
 	for count < len(line) && line[count] == line[0] {

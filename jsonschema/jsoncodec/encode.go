@@ -6,8 +6,6 @@ import (
 	jsonv2 "encoding/json/v2"
 )
 
-// The caller controls layout and escaping. Required zero values, exact
-// numbers and access to private wire storage belong to the protocol.
 var encoding = jsonv2.JoinOptions(
 	jsonv2.WithMarshalers(nil),
 	jsonv2.Deterministic(true),
@@ -28,8 +26,6 @@ func Encode[T any](encoder *jsontext.Encoder, wire *T) error {
 }
 
 // WriteValue writes an already admitted JSON value, preserving its numbers.
-// WriteValue on the encoder avoids a second trip through reflection. Only
-// canonicalization would reinterpret the numbers through float64.
 func WriteValue(encoder *jsontext.Encoder, value json.RawMessage) error {
 	options := encoder.Options()
 	integers, _ := jsonv2.GetOption(options, jsontext.CanonicalizeRawInts)

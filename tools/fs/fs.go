@@ -67,8 +67,6 @@ var (
 	_ MutationPathReporter = (*ApplyPatchTool)(nil)
 )
 
-// requestedPath is the single file a write or edit names. It decodes the
-// arguments as the tool does, so a call the tool refuses reports no path.
 func requestedPath[R interface{ Validate() error }](arguments []byte, path func(R) string) ([]string, error) {
 	var request R
 	if err := jsonv2.Unmarshal(arguments, &request, jsonv2.RejectUnknownMembers(true)); err != nil {

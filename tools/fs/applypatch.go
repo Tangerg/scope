@@ -53,8 +53,6 @@ type PatchFileResponse struct {
 
 var _ toolcontract.Tool = (*ApplyPatchTool)(nil)
 
-// applyPatchFunc is embedded under an unexported name so the tool keeps its
-// Func private while promoting the Tool methods.
 type applyPatchFunc = toolcontract.Func[ApplyPatchRequest, ApplyPatchResponse]
 
 // ApplyPatchTool preserves both complete and partial PatchApplier outcomes.

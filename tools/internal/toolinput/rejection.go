@@ -1,5 +1,3 @@
-// Package toolinput publishes errors from the built-in requests' pure input
-// rules. Backend and configuration diagnostics must never enter this boundary.
 package toolinput
 
 import "github.com/Tangerg/scope/core/tool"

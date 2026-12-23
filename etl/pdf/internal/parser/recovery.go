@@ -4,8 +4,6 @@ import (
 	"fmt"
 )
 
-// recoverTo turns a parser panic into its error. A panic without one reports
-// malformed input.
 func recoverTo(err *error, reset func()) {
 	if r := recover(); r != nil {
 		reset()

@@ -8,9 +8,6 @@ import (
 	corerag "github.com/Tangerg/scope/rag"
 )
 
-// ExampleMiddleware_Retrieve instruments a Retriever without changing its result.
-// Nil providers resolve to the OpenTelemetry globals, so a composition root can
-// enable tracing later without touching this wiring.
 func ExampleMiddleware_Retrieve() {
 	middleware, err := ragotel.NewMiddleware(ragotel.MiddlewareConfig{})
 	if err != nil {

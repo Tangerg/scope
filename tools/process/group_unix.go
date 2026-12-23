@@ -13,8 +13,7 @@ import (
 
 func configureGroup(command *exec.Cmd) error {
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// The owner never cancels before a successful Start. One signal is enough,
-	// and after the leader is reaped a second could reach a reused group.
+	// The kernel may reuse a group ID once the group's leader is reaped.
 	command.Cancel = sync.OnceValue(func() error {
 		err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 		if err == nil || groupEnded(err) {

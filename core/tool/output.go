@@ -64,8 +64,6 @@ func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
 }
 
 func (o *Output) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	// Blocks admit themselves. The strict decoder already requires exactly one
-	// valid JSON value for details, including explicit null.
 	return jsoncodec.Admit(decoder, (*wireOutput)(o), ErrInvalidOutput, "tool output", nil)
 }
 

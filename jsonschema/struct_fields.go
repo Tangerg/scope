@@ -98,7 +98,6 @@ func (w *wireField) readSchemaTag() error {
 	start := 0
 	for index, part := range parts {
 		// The reflector permits escaped commas inside patterns and descriptions.
-		// Preserve those fragments so a value cannot become a separate option here.
 		if index+1 < len(parts) && strings.HasSuffix(part, `\`) {
 			continue
 		}
@@ -127,9 +126,6 @@ func (w wireField) validateTag(tags []string) error {
 	if w.embedded && !slices.Contains(tags[1:], embedTagOption) {
 		tags = append(tags, embedTagOption)
 	}
-	// The codec owns tag syntax. An empty object checks its field metadata
-	// without invoking user codecs, validators, or IsZero methods. A named
-	// synthetic field prevents method promotion onto this inspection type.
 	inspection := reflect.StructOf([]reflect.StructField{{
 		Name: "Field", Type: w.inspectedType(),
 		Tag: reflect.StructTag(jsonFieldTag + ":" + strconv.Quote(strings.Join(tags, ","))),
@@ -150,9 +146,6 @@ func (w wireField) validateTag(tags []string) error {
 	return nil
 }
 
-// inspectedType is the type the codec checks the tag against. An embedded
-// ordinary struct stands in as an empty one: its own fields enter this same
-// admission boundary when they are visited.
 func (w wireField) inspectedType() reflect.Type {
 	if !w.embedded {
 		return w.field.Type
@@ -167,8 +160,6 @@ func (w wireField) inspectedType() reflect.Type {
 	return w.field.Type
 }
 
-// exposesMethods reports whether member carries a method the codec would call
-// through an unexported field: a codec, or IsZero when omitzero asks for it.
 func exposesMethods(member reflect.Type, omitZero bool) bool {
 	if hasCustomEncoding(member) || hasCustomDecoding(member) {
 		return true
@@ -207,9 +198,8 @@ type structProjection struct {
 	fields []wireField
 }
 
-// The reflector splits field options at every comma, including escaped ones
-// in a description or pattern. Field selection owns presence and nullability.
-// Keep the reflector's keyword refinements, including oneof_required groups.
+// The reflector looks for required and nullable by splitting the tag at every
+// comma, including escaped ones in a description or pattern.
 func (s structProjection) apply(shape *reflection.Schema) {
 	shape.Required = nil
 	for _, field := range s.fields {
@@ -240,9 +230,7 @@ func (s structProjection) apply(shape *reflection.Schema) {
 	}
 }
 
-// The dependency's embedding rules predate JSON v2. Resolve the codec's field
-// precedence once before applying its schema-tag dialect, so hidden fields
-// cannot change a contract merely by moving their declaration.
+// The reflector's embedding rules predate JSON v2.
 func projectStructFields(typeOf reflect.Type) (structProjection, error) {
 	fields, err := collectWireFields(typeOf)
 	if err != nil {
@@ -338,9 +326,6 @@ func collectWireFields(typeOf reflect.Type) ([]wireField, error) {
 	return fields, nil
 }
 
-// embeddedChild admits the struct an embedded field inlines and reports
-// whether it is embedded through an unnamed pointer, which makes every inlined
-// member optional.
 func (w wireFieldVisit) embeddedChild(field reflect.StructField) (reflect.Type, bool, error) {
 	child, throughPointer := field.Type, false
 	if child.Kind() == reflect.Pointer && child.Name() == "" {

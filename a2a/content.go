@@ -19,8 +19,6 @@ const (
 
 type textProjection struct{}
 
-// requireTextExchange admits a remote card whose every skill can exchange plain
-// text, the only mode this projection speaks; its other modes stay unused.
 func (t textProjection) requireTextExchange(card *sdka2a.AgentCard) error {
 	if len(card.Skills) == 0 {
 		if err := t.requireTextMode(card.DefaultInputModes, card.DefaultOutputModes); err != nil {
@@ -97,8 +95,6 @@ func (t textProjection) agentText(message *sdka2a.Message) (string, error) {
 	return t.parts(message.Parts)
 }
 
-// The text adapter accepts only plain text. A URL is not the referenced file,
-// and a display marker cannot stand in for a binary artifact.
 func (t textProjection) parts(parts sdka2a.ContentParts) (string, error) {
 	var out strings.Builder
 	for index, part := range parts {
@@ -114,9 +110,6 @@ func (t textProjection) parts(parts sdka2a.ContentParts) (string, error) {
 	return out.String(), nil
 }
 
-// Successful tasks prefer artifacts over their status message. A task that ended
-// unsuccessfully is a definite tool.Failure; any other unfinished state may
-// still advance at the remote agent and stays an ordinary RemoteAgentError.
 func (t textProjection) result(result sdka2a.SendMessageResult) (string, error) {
 	switch r := result.(type) {
 	case *sdka2a.Message:
@@ -139,8 +132,6 @@ func (t textProjection) result(result sdka2a.SendMessageResult) (string, error) 
 	}
 }
 
-// failure keeps the artifacts the task published before it ended, because the
-// model can act on partial work only if it sees it.
 func (t textProjection) failure(task *sdka2a.Task) error {
 	detail, detailErr := t.status(task)
 	cause := &RemoteAgentError{State: task.Status.State, Detail: detail}

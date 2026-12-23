@@ -63,8 +63,7 @@ func cloneToolAnnotations(annotations sdkmcp.ToolAnnotations) sdkmcp.ToolAnnotat
 	return annotations
 }
 
-// displayTitle follows MCP's display precedence: the Tool's title, then the
-// title its annotations carried before Tools had one.
+// MCP displays a Tool's title before the title in its annotations.
 func displayTitle(descriptor sdkmcp.Tool) string {
 	if descriptor.Title != "" || descriptor.Annotations == nil {
 		return descriptor.Title

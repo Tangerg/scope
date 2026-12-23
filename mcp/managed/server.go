@@ -60,7 +60,6 @@ const (
 	CodeStartUnknown        = -32057
 )
 
-// terminatedRunNotice prefixes the status of a run that ended without output.
 const terminatedRunNotice = "Managed run ended: "
 
 func rpc(code int64, message string) *jsonrpc.Error {
@@ -110,7 +109,6 @@ type admittedCall[I any] struct {
 }
 
 func (b *binding[I, O]) call(ctx context.Context, req *sdk.CallToolRequest) (out *sdk.CallToolResult, err error) {
-	// Host callback panics do not become model-visible diagnostics.
 	defer func() {
 		if recover() != nil {
 			out, err = nil, errInternal
@@ -236,9 +234,6 @@ func (b *binding[I, O]) answer(ctx context.Context, root *run.Handle[run.Payload
 	return nil
 }
 
-// answerFailure classifies why an answer was neither confirmed nor admitted.
-// Only a contradiction with the wait's contract is the caller's error; a
-// storage, writer or context failure leaves the same answer retryable.
 func answerFailure(err error) error {
 	switch {
 	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
@@ -274,10 +269,6 @@ func (b *binding[I, O]) viewOnly(ctx context.Context, id run.StartID, auth []byt
 	return out, err
 }
 
-// outcome projects what head can tell the client: the run's final result or
-// its first pending question. A run still working without a question has no
-// outcome yet, reported as nil, nil; observe waits for one and viewOnly treats
-// it as unavailable.
 func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.CallToolResult, error) {
 	root, ok := head.Process(head.Root)
 	if !ok || root.Program != b.cfg.Program.Ref() {
@@ -302,8 +293,6 @@ func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.Call
 		}
 		return out, nil
 	}
-	// Inspection orders processes and their waits canonically, so the first
-	// pending wait is the same question on every projection of this head.
 	for _, process := range head.Processes {
 		if len(process.Waits) == 0 {
 			continue

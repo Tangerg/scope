@@ -40,7 +40,6 @@ func PassAtLeast(minimum int) PassPolicy { return PassPolicy{kind: passAtLeast, 
 
 func (p PassPolicy) decides() bool { return p.kind != "" }
 
-// threshold is the number of passing components the policy requires.
 func (p PassPolicy) threshold(componentCount int) (int, error) {
 	switch p.kind {
 	case passAll:
@@ -98,8 +97,7 @@ type CompositeEvaluator[T any] struct {
 	minimumPassed  int
 	maxConcurrency int
 	metric         Metric
-	// rule is the pass policy's Decision without a verdict; nil decides nothing.
-	rule *Decision
+	rule           *Decision
 }
 
 // NewCompositeEvaluator copies the component slice; evaluators remain shared.
@@ -157,8 +155,6 @@ func (c *CompositeEvaluator[T]) Evaluate(ctx context.Context, subject T) (Report
 	return c.combine(reports)
 }
 
-// evaluateComponents runs every component under the composite's concurrency
-// limit; the first failure cancels the components still running.
 func (c *CompositeEvaluator[T]) evaluateComponents(ctx context.Context, subject T) ([]Report, error) {
 	reports := make([]Report, len(c.components))
 	err := runBounded(ctx, len(reports), c.maxConcurrency, func(ctx context.Context, index int) error {
@@ -186,8 +182,6 @@ func (c *CompositeEvaluator[T]) combine(reports []Report) (Report, error) {
 	verdict := VerdictPass
 	feedback := make([]string, 0, len(reports))
 	passed := 0
-	// Rounding only the final quotient preserves subnormal scores and avoids
-	// overflow for finite weights whose sum is not representable as float64.
 	var totalWeight, weightedScore, weight, contribution big.Rat
 	for index, report := range reports {
 		component := c.components[index]
@@ -224,9 +218,6 @@ func (c *CompositeEvaluator[T]) combine(reports []Report) (Report, error) {
 	return combined, nil
 }
 
-// compositeMetric names only the composite's own calculation, its weights. Each
-// component's Metric belongs to its Detail, which observation identity
-// already includes.
 func compositeMetric[T any](components []Component[T]) (Metric, error) {
 	weights := make([]float64, len(components))
 	for index, component := range components {
@@ -245,8 +236,6 @@ func compositeMetric[T any](components []Component[T]) (Metric, error) {
 	return metric, nil
 }
 
-// compositeRule names only the composite's own pass rule. Each component's rule
-// belongs to its Detail, which the Decision identity already includes.
 func compositeRule[T any](components []Component[T], policy PassPolicy, minimumPassed int) (Decision, error) {
 	type componentRule struct {
 		Required bool `json:"required,omitzero"`

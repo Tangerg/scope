@@ -281,7 +281,6 @@ func (r *Repository) openSkillFile(ctx context.Context, name string) (fs.File, e
 	}
 	if !info.Mode().IsRegular() {
 		cause := fmt.Errorf("%s must be a regular file: mode %s", SkillFile, info.Mode().Type())
-		// List may skip invalid skills, but must propagate cleanup failures.
 		if closeErr := errors.Join(file.Close(), contextError(ctx, "close skill")); closeErr != nil {
 			return nil, errors.Join(cause, closeErr)
 		}
@@ -290,9 +289,6 @@ func (r *Repository) openSkillFile(ctx context.Context, name string) (fs.File, e
 	return file, nil
 }
 
-// missingSkillFileError classifies a failed SKILL.md open. A present bundle
-// owns its name even without a metadata file; only an absent directory permits
-// a lower-precedence source to supply the skill.
 func (r *Repository) missingSkillFileError(ctx context.Context, name string, err error) error {
 	if ctxErr := contextError(ctx, "open skill"); ctxErr != nil {
 		return errors.Join(err, ctxErr)

@@ -46,7 +46,6 @@ func ValidateToolExchanges(messages []Message) error {
 	return pending.complete()
 }
 
-// A call ID is unique within its issuing exchange and reusable after settlement.
 type pendingCalls map[string]string
 
 func (p pendingCalls) before(role Role) error {

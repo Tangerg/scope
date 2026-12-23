@@ -19,8 +19,6 @@ func ValidateDocument(doc *document.Document) error {
 	return storedError(err)
 }
 
-// The document codec owns content and UTF-8 validation. Storage also
-// requires a document identity and its own metadata namespace.
 func validateStorage(doc *document.Document) error {
 	if doc == nil {
 		return fmt.Errorf("%w: missing document", ErrInvalidDocument)
@@ -34,8 +32,6 @@ func validateStorage(doc *document.Document) error {
 	return document.ValidateStoredMetadata(doc.Metadata)
 }
 
-// Storage callers distinguish invalid documents from other record failures
-// such as a bad vector or score. Keep the content failure in the chain.
 func storedError(err error) error {
 	if err != nil && errors.Is(err, document.ErrInvalidDocument) {
 		return fmt.Errorf("%w: %w", ErrInvalidDocument, err)

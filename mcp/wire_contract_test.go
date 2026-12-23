@@ -28,7 +28,6 @@ import (
 
 const wireMCPVersion = "2026-07-28"
 
-// Independent wire JSON prevents SDK encoder/decoder bugs from canceling out.
 type wireMCPPeer struct {
 	credentials *wireCredentials
 	t           *testing.T
@@ -101,7 +100,6 @@ func orderedStructuredContent(t *testing.T, raw []byte) string {
 		return ""
 	}
 	value := jsontext.Value(bytes.Clone(raw))
-	// Object order is immaterial; raw formatting must retain exact numbers.
 	if err := value.Format(jsontext.ReorderRawObjects(true)); err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,6 @@ func TestServerRejectsCapabilitiesItCannotFulfill(t *testing.T) {
 			}
 		})
 	}
-	// The executor streams, so a card may advertise streaming.
 	if _, err := a2a.NewHTTPHandler(a2a.ServerConfig{
 		Agent:     echoAgent{},
 		Card:      &sdka2a.AgentCard{Name: "echo", SupportedInterfaces: iface, Capabilities: sdka2a.AgentCapabilities{Streaming: true}},
@@ -41,12 +40,8 @@ func TestServerRejectsCapabilitiesItCannotFulfill(t *testing.T) {
 	}
 }
 
-// extensionRequiredCode is the JSON-RPC code the SDK maps ErrExtensionSupportRequired to.
 const extensionRequiredCode = -32008
 
-// getTaskAdmissionCode constructs a handler for a card carrying one extension,
-// optionally flips that existing element to required after construction, sends a
-// GetTask whose client activates no extension, and returns the JSON-RPC error code.
 func getTaskAdmissionCode(t *testing.T, version string, required, flipAfterBuild bool) int {
 	t.Helper()
 	card := &sdka2a.AgentCard{
@@ -82,8 +77,6 @@ func getTaskAdmissionCode(t *testing.T, version string, required, flipAfterBuild
 	return result.Error.Code
 }
 
-// Missing or unsupported protocol versions fail negotiation before extensions
-// can admit the request. A versioned peer reaches extension admission below.
 func TestRawRequestsRequireTheAdvertisedProtocolVersion(t *testing.T) {
 	const versionNotSupportedCode = -32009
 	for _, offered := range []string{"", "9.0"} {
@@ -93,16 +86,10 @@ func TestRawRequestsRequireTheAdvertisedProtocolVersion(t *testing.T) {
 	}
 }
 
-// The admission fact belongs to the construction boundary. A required extension
-// declared at construction must gate requests, but flipping an existing extension
-// element to required afterwards must not, because the caller no longer owns the
-// frozen capability the handler admits by.
 func TestServerFreezesExtensionAdmissionAgainstCallerMutation(t *testing.T) {
-	// Control: the gate is reachable and rejects a missing required extension.
 	if code := getTaskAdmissionCode(t, string(sdka2a.Version), true, false); code != extensionRequiredCode {
 		t.Fatalf("required extension declared at construction: error code = %d, want %d", code, extensionRequiredCode)
 	}
-	// Mutating the existing element after construction must not change admission.
 	if code := getTaskAdmissionCode(t, string(sdka2a.Version), false, true); code == extensionRequiredCode {
 		t.Fatal("flipping an existing extension element to required after construction changed admission")
 	}

@@ -7,8 +7,6 @@ import (
 	"net/textproto"
 )
 
-// maximumPartOverheadBytes bounds the boundary and headers of an ordinary part.
-// It only sizes the buffer.
 const maximumPartOverheadBytes = 256
 
 // Form is a multipart/form-data request body. Its fields are sent in order.
@@ -27,8 +25,6 @@ func (f *Form) Text(name, value string) {
 	*f = append(*f, FormField{Name: name, Data: []byte(value)})
 }
 
-// encode returns the body in one allocation, because an upload is usually far
-// larger than everything around it, and the content type naming its boundary.
 func (f Form) encode() ([]byte, string, error) {
 	size := maximumPartOverheadBytes
 	for _, field := range f {

@@ -36,7 +36,7 @@ func (r Report) Verdict() Verdict {
 	return r.Decision.Verdict
 }
 
-// Clone validates the complete detail tree before allocating its detached copy.
+// Clone returns a detached copy, or an error when the Report is invalid.
 func (r Report) Clone() (Report, error) {
 	if err := r.Validate(); err != nil {
 		return Report{}, err
@@ -65,10 +65,6 @@ func (r Report) cloneValid() Report {
 	return r
 }
 
-// decisionRule identifies the rule behind a Report's verdict. A verdict that
-// summarizes Details depends on their Metrics and rules, so they are part of
-// its identity here; restating them in the summary's Parameters would give one
-// rule two owners that a stored Report could make disagree.
 type decisionRule struct {
 	Metric     *Metric        `json:"metric,omitzero"`
 	Policy     *Policy        `json:"policy,omitzero"`
@@ -125,7 +121,6 @@ type observationKey struct {
 	metric     string
 }
 
-// newObservationKey groups and pairs observations by assessment and the complete metric tree.
 func newObservationKey(assessment AssessmentID, metric Metric, details []DetailMetric) (observationKey, error) {
 	identity, err := canonicalIdentity(DetailMetric{Metric: metric, Details: details})
 	if err != nil {

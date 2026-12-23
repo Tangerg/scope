@@ -165,8 +165,7 @@ func canonicalHost(host string) (string, error) {
 	if address, err := netip.ParseAddr(host); err == nil {
 		return address.String(), nil
 	}
-	// Match net/http's ASCII admission; IDNA would reject existing internal
-	// names with underscores even though the transport accepts them.
+	// IDNA rejects names with underscores that net/http accepts.
 	if strings.ContainsFunc(host, func(char rune) bool { return char > unicode.MaxASCII }) {
 		ascii, err := idna.Lookup.ToASCII(host)
 		if err != nil {

@@ -143,7 +143,6 @@ func serveProtocol(source *sdka2a.AgentCard, maxRequestBytes int64, bind func(*s
 	}), nil
 }
 
-// The fixed handler installs no push store, sender, or extended-card producer.
 func validateServedCapabilities(card *sdka2a.AgentCard) error {
 	switch {
 	case card.Capabilities.PushNotifications:
@@ -155,13 +154,6 @@ func validateServedCapabilities(card *sdka2a.AgentCard) error {
 	}
 }
 
-// freezeCard encodes the caller's card into the one byte representation this
-// handler serves, then decodes a copy the handler owns. The round-trip through
-// the validated v2 encoding is the whole freeze: the caller keeps no reference to
-// the owned card or its slices, so no element of Capabilities.Extensions can be
-// rewritten after construction to change admission. Encoding here also avoids the
-// SDK's JSON v1 re-encode, whose rules differ from the v2 form and which panics
-// on failure.
 func freezeCard(card *sdka2a.AgentCard) (*sdka2a.AgentCard, []byte, error) {
 	encoded, err := jsonv2.Marshal(card)
 	if err != nil {
@@ -174,9 +166,6 @@ func freezeCard(card *sdka2a.AgentCard) (*sdka2a.AgentCard, []byte, error) {
 	return owned, encoded, nil
 }
 
-// staticAgentCard serves the card from the bytes frozen at construction. Both the
-// bytes and the card it returns are owned by the handler and derive from the same
-// freeze, so serving never re-encodes and the caller cannot mutate either.
 type staticAgentCard struct {
 	card    *sdka2a.AgentCard
 	encoded []byte

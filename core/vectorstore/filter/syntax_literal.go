@@ -32,7 +32,6 @@ func NewLiteral[T LiteralValue](value T) Literal {
 		return Literal{kind: LiteralBool, text: strconv.FormatBool(v)}
 	}
 
-	// Number also admits defined types, so use their underlying numeric kind.
 	n := reflect.ValueOf(value)
 	var text string
 	switch n.Kind() {

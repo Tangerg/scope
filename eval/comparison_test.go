@@ -342,8 +342,6 @@ func reportExperiment(t *testing.T, report eval.Report) eval.ExperimentReport {
 	return result
 }
 
-// A summary Decision's verdict follows from its Details, so their Metrics and
-// rules decide whether two summaries are the same rule.
 func TestDecisionIdentityIncludesDetailRules(t *testing.T) {
 	maximum := func(name eval.MetricName, limit int, verdict eval.Verdict) eval.Report {
 		t.Helper()
@@ -381,7 +379,6 @@ func TestDecisionIdentityIncludesDetailRules(t *testing.T) {
 			}
 		})
 	}
-	// Another Detail Metric is another observation, never a paired change.
 	comparison, err := baseline.Compare(summary(maximum("effects", 0, eval.VerdictPass)))
 	if err != nil || len(comparison.Metrics) != 2 ||
 		comparison.Metrics[0].DecisionDelta != (eval.DecisionDelta{BaselineOnly: 1}) ||
@@ -390,8 +387,6 @@ func TestDecisionIdentityIncludesDetailRules(t *testing.T) {
 	}
 }
 
-// A Summary is a projection of the cases; writing through one must not change
-// the report's grouping or any later comparison.
 func TestSummaryDoesNotAliasTheReport(t *testing.T) {
 	metric := func(name eval.MetricName) eval.Metric {
 		t.Helper()

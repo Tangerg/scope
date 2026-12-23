@@ -4,7 +4,6 @@
 
 package parser
 
-// Pages visits the leaves of a page tree in document order.
 type Pages struct {
 	budget *budget
 	count  int
@@ -16,14 +15,10 @@ type pageBranch struct {
 	next int
 }
 
-// Count is the number of pages the document declares, which its tree need not
-// contain.
 func (p *Pages) Count() int {
 	return p.count
 }
 
-// Next returns a page whose value is null once the tree is exhausted. A child
-// that cannot be read takes one page's place, and the walk continues after it.
 func (p *Pages) Next() (page Page, err error) {
 	defer recoverTo(&err, func() { page = Page{} })
 	for len(p.path) > 0 {

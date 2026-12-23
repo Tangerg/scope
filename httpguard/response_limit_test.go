@@ -197,8 +197,6 @@ func (c *countingReader) Read(buffer []byte) (int, error) {
 	return count, err
 }
 
-// Decoders read in large buffers; a frame limit must not drain the remote past
-// the one byte that proves the frame is too large.
 func TestFrameLimitReadsOneBytePastTheFrame(t *testing.T) {
 	const limit = 16
 	for _, sample := range []struct{ name, contentType, wire string }{

@@ -7,8 +7,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// A tool-calling assistant leaves the turn open. The caller supplies its tool
-// exchange until a final assistant closes the turn and the store owns it.
 func completesTurn(message *chat.Message) bool {
 	return message != nil && message.Role == chat.RoleAssistant && !message.HasToolCalls()
 }
@@ -39,8 +37,6 @@ func (h historyMessages) rejectSystemMessages() error {
 	return nil
 }
 
-// The message codecs check each value on the way in and out. Only the
-// relationship between messages and the storage policy belong here.
 func (h historyMessages) validateBatch() error {
 	if len(h) == 0 {
 		return fmt.Errorf("%w: messages must not be empty", ErrInvalidBatch)

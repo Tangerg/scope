@@ -58,8 +58,7 @@ func decryptStream(key []byte, useAES bool, ptr objptr, source io.Reader) io.Rea
 	return &cbcReader{mode: cipher.NewCBCDecrypter(block, iv), source: bufio.NewReader(source), block: make([]byte, aes.BlockSize)}
 }
 
-// PDF AES values end in PKCS#7 padding. A one-byte lookahead identifies the
-// final block without retaining the whole stream or exposing padding as text.
+// PDF AES values end in PKCS#7 padding.
 type cbcReader struct {
 	mode     cipher.BlockMode
 	source   *bufio.Reader

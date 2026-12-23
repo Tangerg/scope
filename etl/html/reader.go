@@ -85,8 +85,6 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, nil
 	}
-	// The tokenizer would silently replace invalid UTF-8, so it is rejected
-	// here. Rendered DOM text has no proven byte span in the source.
 	if !utf8.Valid(raw) {
 		return nil, fmt.Errorf("html: %w: source is not valid UTF-8", document.ErrInvalidDocument)
 	}
@@ -186,7 +184,6 @@ func excludesText(node *htmlnode.Node) bool {
 	return false
 }
 
-// Inline markup must not insert spaces inside words; structural boundaries must.
 func textBoundaryElement(name atom.Atom) bool {
 	switch name {
 	case atom.Address, atom.Article, atom.Aside, atom.Blockquote, atom.Br, atom.Caption, atom.Dd, atom.Details,

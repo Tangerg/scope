@@ -26,8 +26,6 @@ func TestCoverageDeclaresEachProgramOnce(t *testing.T) {
 	}
 }
 
-// An opaque Program's Effects are complete evidence without being decoded, so
-// they prove neither calls nor tokens yet leave nothing undeclared.
 func TestOpaqueProgramIsDeclaredWithoutInterpretingItsEffects(t *testing.T) {
 	actual := coveredInteraction(t)
 	config := trajectoryConfig(t, actual)

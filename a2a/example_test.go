@@ -22,7 +22,6 @@ func ExampleNewHTTPHandler() {
 				sdka2a.NewAgentInterface("https://agent.example/custom/rpc", sdka2a.TransportProtocolJSONRPC),
 			},
 		},
-		// The Host owns the task store and its retention; this one is unbounded.
 		TaskStore: taskstore.NewInMemory(&taskstore.InMemoryStoreConfig{Authenticator: a2asrv.NewTaskStoreAuthenticator()}),
 	})
 	if err != nil {

@@ -78,11 +78,6 @@ func (r referenceResolver) checkSize(size int) error {
 	return nil
 }
 
-// Resolving reference tails before cutting keeps the source parser's first
-// definition, case folding and escape rules authoritative. Each emitted link
-// then owns all syntax needed to parse independently; its bytes count in the
-// ordinary chunk budget. The counting pass shares the encoder and retains only
-// source ranges, so repeated definitions cannot allocate unbounded tails.
 func (r referenceResolver) resolve(ctx context.Context, source []byte) ([]byte, ast.Node, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -109,7 +104,6 @@ func (r referenceResolver) resolve(ctx context.Context, source []byte) ([]byte, 
 	return resolved, root, nil
 }
 
-// referenceEdits are the reference tails of one source, ordered by position.
 type referenceEdits []referenceEdit
 
 func collectReferenceEdits(ctx context.Context, root ast.Node, source []byte) (referenceEdits, error) {
@@ -155,8 +149,6 @@ func collectReferenceEdits(ctx context.Context, root ast.Node, source []byte) (r
 	return edits, nil
 }
 
-// expand counts the expansion against maxBytes before allocating it, then
-// writes each tail in place of its reference.
 func (r referenceEdits) expand(ctx context.Context, source []byte, maxBytes int) ([]byte, error) {
 	unchangedBytes, err := r.unchangedBytes(ctx, len(source))
 	if err != nil {
@@ -188,7 +180,6 @@ func (r referenceEdits) expand(ctx context.Context, source []byte, maxBytes int)
 	return resolved.Bytes(), ctx.Err()
 }
 
-// unchangedBytes is how much of a source of total bytes no edit replaces.
 func (r referenceEdits) unchangedBytes(ctx context.Context, total int) (int, error) {
 	offset := 0
 	for _, edit := range r {
@@ -223,9 +214,6 @@ type inlineRange struct {
 	end   int
 }
 
-// The token search may probe any rune boundary. Returning an empty rendering
-// rejects boundaries inside links instead of emitting syntactically broken
-// fragments that merely happen to fit the tokenizer.
 func (r referenceResolver) inlineRanges(source string) []inlineRange {
 	raw := []byte(source)
 	var ranges []inlineRange

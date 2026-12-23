@@ -61,7 +61,7 @@ func Open(request *resty.Request, method, path string) (*http.Response, error) {
 	return response.RawResponse, nil
 }
 
-// encodeBody hands resty a reader, the one body it sends without copying.
+// resty copies every body except a reader.
 func encodeBody(request *resty.Request) error {
 	switch body := request.Body.(type) {
 	case nil, io.Reader:

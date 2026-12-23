@@ -7,9 +7,6 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-// invokePort is the one call path of every web Tool. A request the model can
-// correct returns to the model, a port failure keeps its cause, and the tool's
-// response is composed from the prepared request the port actually received.
 func invokePort[Q, P, R any](
 	ctx context.Context,
 	request interface{ Prepare() (*Q, error) },

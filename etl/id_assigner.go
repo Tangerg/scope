@@ -63,7 +63,6 @@ func (i *IDAssigner) Assign(docs []*document.Document) ([]*document.Document, er
 	return owned, nil
 }
 
-// assignDocument gives an owned, ID-less document its generated identity.
 func (i *IDAssigner) assignDocument(doc *document.Document) error {
 	generated, err := i.generator.Generate(doc.Clone())
 	if err != nil {

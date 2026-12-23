@@ -37,8 +37,6 @@ func (r *Request) Validate() error {
 	return toolinput.Rejection(err)
 }
 
-// admit checks every rule the request alone decides, and returns the canonical
-// method and the complete target it asks for.
 func (r *Request) admit() (Method, *url.URL, error) {
 	if r == nil {
 		return "", nil, ErrNilRequest
@@ -69,8 +67,6 @@ func (r *Request) admit() (Method, *url.URL, error) {
 	if headerErr := validateHeaderFields(r.Headers); headerErr != nil {
 		return "", nil, headerErr
 	}
-	// The URL and Query both name query parameters; one name given by both
-	// would be sent twice and leave the server to pick a value.
 	query, err := url.ParseQuery(target.RawQuery)
 	if err != nil {
 		return "", nil, fmt.Errorf("%w: query parameters cannot be checked for duplicate ownership: %w", ErrInvalidURL, err)
@@ -90,13 +86,6 @@ func (r *Request) admit() (Method, *url.URL, error) {
 	return method, target, nil
 }
 
-// validateHeaderFields admits one syntactically valid entry per HTTP field.
-// Illegal names or values (empty names, spaces, CR/LF) are rejected here so a
-// request fails admission with a definite failure instead of being handed to the
-// transport, which rejects them before dialing and surfaces an unclassified
-// error. A field name is case-insensitive, so two keys naming one field would
-// leave map iteration order to choose the value sent. The invalid value is never
-// echoed, only the field it belongs to.
 func validateHeaderFields(headers map[string]string) error {
 	names := make(map[string]string, len(headers))
 	for name, value := range headers {

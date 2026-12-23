@@ -91,8 +91,6 @@ func TestContextualAugmenterCitesOnlyEvidenceInThePrompt(t *testing.T) {
 	if len(citations) != len(candidates) {
 		t.Fatalf("citations=%d, want %d", len(citations), len(candidates))
 	}
-	// The augmenter owns final assembly, so a citation can never claim evidence or a
-	// marker the prompt omits.
 	for index, cited := range citations {
 		if !strings.Contains(replacementText(t, augmentation), cited.Document.Text) {
 			t.Fatalf("citation %s claims evidence missing from the prompt: %q", rag.CitationMarker(index), cited.Document.Text)
@@ -184,7 +182,6 @@ func (c countedContext) CountText(ctx context.Context, text string) (int, error)
 	return c.contextBytesCounter.CountText(ctx, text)
 }
 
-// A counter can be a provider endpoint, so evidence that fits costs one call.
 func TestContextualAugmenterMeasuresFittingEvidenceOnce(t *testing.T) {
 	var calls int
 	augmenter, err := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{
@@ -239,7 +236,6 @@ func TestContextualAugmenterSkipsOversizedCandidates(t *testing.T) {
 		if strings.Contains(replacementText(t, augmentation), "oversized") {
 			t.Fatalf("oversized candidate was retained: %q", replacementText(t, augmentation))
 		}
-		// The evidence block the augmenter wrote is the single source of citations.
 		sections := strings.Split(replacementText(t, augmentation), "\n---------------------\n")
 		if len(sections) != 3 {
 			t.Fatalf("prompt lost its structural evidence block: %q", replacementText(t, augmentation))

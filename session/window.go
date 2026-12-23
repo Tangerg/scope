@@ -53,13 +53,10 @@ func (w WindowReader) Read(ctx context.Context, conversationID ConversationID) (
 			if err := chat.ValidateContextReplacement(messages, messages[i:], true); err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrInvalidWindow, err)
 			}
-			// Release the discarded prefix of the reader's detached snapshot.
 			return slices.Clone(messages[i:]), nil
 		}
 	}
 
-	// The newest turn starts before the window. A leading assistant or tool
-	// sequence is one turn when no user message precedes it.
 	start := cut - 1
 	for start > 0 && messages[start].Role != chat.RoleUser {
 		start--

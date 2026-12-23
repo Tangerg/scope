@@ -16,7 +16,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// MCP-only facts live here so Core remains the sole owner of payload and media fields.
+// ContentMetadataKey names the block metadata that carries MCP facts Core has no
+// field for.
 const ContentMetadataKey = "mcp/content"
 
 const coreContentMetadataKey = "scope/content"
@@ -56,7 +57,6 @@ type contentEnvelope struct {
 }
 
 type resourceEnvelope struct {
-	// Inline URIs record provenance; Core Media.URI alone owns links.
 	URI      string       `json:"uri,omitempty"`
 	MIMEType string       `json:"mimeType,omitempty"`
 	Meta     metadata.Map `json:"_meta,omitzero"`

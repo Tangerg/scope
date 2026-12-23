@@ -51,8 +51,6 @@ const (
 	inlineColorIndexed = "I"
 )
 
-// Image samples are binary even inside a content stream. Framing follows pixel
-// row sizes or the outer filter's terminator, never an EI-shaped byte pattern.
 type inlineImage struct {
 	input     *buffer
 	resources Value
@@ -326,8 +324,8 @@ func (i *inlineImage) skipJPEG(source *inlineImageSource) {
 	}
 }
 
-// Byte-sized reads prevent filter buffering from consuming the following PDF
-// operator. ByteReader also gives zlib an exact boundary at its own checksum.
+// compress/zlib reads past the end of its stream unless the source is an
+// io.ByteReader.
 type inlineImageSource struct{ input *buffer }
 
 func (i *inlineImageSource) Read(data []byte) (int, error) {

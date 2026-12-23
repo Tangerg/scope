@@ -68,7 +68,6 @@ func (t ToolResult) Clone() ToolResult {
 	return clone
 }
 
-// toolErrorMarker carries IsError in-band where the protocol has no flag for it.
 const toolErrorMarker = "error: "
 
 // MarkedOutput is the Output a protocol without a tool-error flag sends: an
@@ -105,8 +104,6 @@ func (t *ToolResult) MarshalJSONTo(encoder *jsontext.Encoder) error {
 }
 
 func (t *ToolResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	// Only the decoder needs to distinguish an absent output from the valid
-	// zero value. All other fields follow the same wire model in both directions.
 	value, err := jsoncodec.Decode[struct {
 		wireToolResult
 		Output *toolcontract.Output `json:"output"`

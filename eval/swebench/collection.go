@@ -34,8 +34,7 @@ type Collection struct {
 func (c Collection) Cases() []CaseResult { return slices.Clone(c.results) }
 func (c Collection) Summary() Summary    { return c.summary }
 
-// This is the upstream wire schema, not a Scope persistence version. A harness
-// protocol change replaces this adapter instead of adding version dispatch.
+// This is the upstream wire schema, not a Scope persistence version.
 const officialSummarySchema = 2
 
 type officialSummaryWire struct {
@@ -90,8 +89,6 @@ func importSummary(data []byte, results []CaseResult) (Summary, error) {
 	}, nil
 }
 
-// caseGroups lists instance IDs per official summary field in Selection order,
-// which sameIDs relies on being sorted.
 type caseGroups struct {
 	submitted, completed, resolved, unresolved, missing, empty, failed []string
 }

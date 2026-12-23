@@ -34,7 +34,6 @@ func TestRecordedNullOutputSurvivesJSON(t *testing.T) {
 	if err != nil || before != after {
 		t.Fatalf("behavior changed: %s != %s: %v", before, after, err)
 	}
-	// The root Termination owns the output; a second top-level copy is rejected.
 	restated := append([]byte(`{"output":"invented",`), bytes.TrimPrefix(encoded, []byte("{"))...)
 	if err := jsonv2.Unmarshal(restated, &decoded); !errors.Is(err, trajectory.ErrInvalidTrajectory) {
 		t.Fatalf("trajectory accepted an output beside its Termination: %v", err)

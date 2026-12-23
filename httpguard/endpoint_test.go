@@ -6,9 +6,6 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-// A credential bound to an endpoint must not split across spellings of one
-// authority, while an escaped separator stays distinct because a proxy may
-// route it differently from the separator it encodes.
 func TestEndpointCanonicalBaseIdentifiesOneAuthorityAndPath(t *testing.T) {
 	const canonical = "https://xn--bcher-kva.example:443/v1"
 	for _, raw := range []string{"https://BÜCHER.example/v1/", "https://xn--bcher-kva.example:443/v1", "https://bücher.example:0443/v1"} {
@@ -45,8 +42,6 @@ func TestEndpointRejectsUnusableAuthorities(t *testing.T) {
 	}
 }
 
-// Plain HTTP may carry a credential only to this machine, and a listener that
-// must stay on it needs a literal address rather than a name that resolves.
 func TestEndpointLoopbackNamesOnlyThisMachine(t *testing.T) {
 	for _, sample := range []struct {
 		raw          string

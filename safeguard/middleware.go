@@ -59,8 +59,6 @@ func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (in
 	if err := request.Validate(); err != nil {
 		return invocation.NoEvidence, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	// Only the built-in substring check guarantees that a successful match
-	// stayed local. An arbitrary Matcher may have called a policy service.
 	_, local := m.config.Matcher.(*SubstringMatcher)
 	work := invocation.NoEvidence
 	for index := range request.Messages {
@@ -205,8 +203,6 @@ func (m *Middleware) incremental(ctx context.Context, sequence iter.Seq2[*chat.R
 
 func (m *Middleware) buffered(ctx context.Context, sequence iter.Seq2[*chat.ResponseDelta, error], yield func(*chat.ResponseDelta, error) bool) {
 	var buffer []*chat.ResponseDelta
-	// Collect owns completion and failure evidence, including provider errors
-	// after a finish reason. Only deltas it accepted belong to the replay.
 	response, err := chat.Collect(func(admit func(*chat.ResponseDelta, error) bool) {
 		for delta, streamErr := range sequence {
 			if !admit(delta, streamErr) {
@@ -231,8 +227,6 @@ func (m *Middleware) buffered(ctx context.Context, sequence iter.Seq2[*chat.Resp
 	}
 }
 
-// The fragment scan also covers the message until text is inserted before an
-// earlier fragment. Only the accumulator knows how to render that new prefix.
 type outputScan struct {
 	matcher   StreamMatcher
 	fragments Scan
@@ -259,7 +253,6 @@ func (o *outputScan) screen(ctx context.Context, delta *chat.ResponseDelta, resp
 	inserted := false
 	for i := range delta.Parts {
 		part := &delta.Parts[i]
-		// Citations can open a text part before its first visible bytes.
 		if part.Kind != chat.PartDeltaText && part.Kind != chat.PartDeltaCitation {
 			continue
 		}

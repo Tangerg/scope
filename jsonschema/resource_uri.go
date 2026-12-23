@@ -14,7 +14,6 @@ import (
 // normalizes the supplied identifier.
 const ResourceURIFormat = "resource-uri"
 
-// Each component admits names, percent escapes and its own delimiters.
 const (
 	uriUserDelimiters  = ":"
 	uriPathDelimiters  = ":@/"
@@ -116,8 +115,6 @@ func parseURIAuthority(raw string) (uriAuthority, bool) {
 	return authority, true
 }
 
-// validURIText admits any international character except C1 controls and
-// Unicode whitespace; text must be valid UTF-8.
 func validURIText(text, delimiters string) bool {
 	for index := 0; index < len(text); {
 		symbol := text[index]

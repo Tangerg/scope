@@ -41,9 +41,6 @@ type observedSpan struct {
 	attributes []attribute.KeyValue
 }
 
-// observedEffect keeps an Unknown Effect's span open, because a resolution or
-// replay may still settle it. An exited process can no longer settle it, so
-// the Exit ends the span with the recorded Unknown classification.
 type observedEffect struct {
 	observedSpan
 	unknown string
@@ -123,8 +120,6 @@ func (l *logProjection) startProcess(ctx context.Context, entry run.Entry, fact 
 	l.observer.instruments.processStarts.Add(ctx, 1, metric.WithAttributes(attributes...))
 }
 
-// startEffect opens the span of an Effect its Step declared at the instant the
-// Step was committed.
 func (l *logProjection) startEffect(ctx context.Context, entry run.Entry, intent run.EffectIntent, at time.Time) {
 	if process, ok := l.processes[intent.ID.Process]; ok {
 		ctx = trace.ContextWithSpan(ctx, process.span)
@@ -155,8 +150,6 @@ func (l *logProjection) settleEffect(ctx context.Context, entry run.Entry, fact 
 	l.endEffect(ctx, entry, fact.ID, fact.Outcome.Status(), fact.At)
 }
 
-// endEffect closes the span of an answered Effect. An observation that began
-// after the Effect was declared has no span and marks its process instead.
 func (l *logProjection) endEffect(ctx context.Context, entry run.Entry, id run.EffectID, status run.SettlementStatus, at time.Time) {
 	observed, open := l.effects[id]
 	if !open {

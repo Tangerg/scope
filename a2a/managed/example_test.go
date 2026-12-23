@@ -26,8 +26,6 @@ func ExampleNewHTTPHandler() {
 		panic(err)
 	}
 	defer runtime.Close(ctx)
-	// This endpoint is intentionally shared. A private endpoint must derive its
-	// authority from the authenticated principal established by HTTP middleware.
 	_, err = managed.NewHTTPHandler(managed.Config{Runtime: runtime, Program: program.Erase(), Service: "greeter", Authority: func(context.Context, string) (string, error) { return "public", nil }, Card: &sdk.AgentCard{Name: "greeter", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("https://agent.example/rpc", sdk.TransportProtocolJSONRPC)}}})
 	fmt.Println(err)
 	// Output: <nil>

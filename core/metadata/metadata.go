@@ -25,7 +25,6 @@ var (
 // accepts writes. Use [NewMap] for a present empty object. Assignment shares
 // the underlying map. Use [Map.Clone] before making independent changes.
 type Map struct {
-	// Stored bytes are immutable. Only Set and UnmarshalJSONFrom admit new values.
 	fields map[string]json.RawMessage
 }
 

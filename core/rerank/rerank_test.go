@@ -59,8 +59,6 @@ func TestRequestOwnsInputAndOptionsResolve(t *testing.T) {
 	}
 }
 
-// A configured TopK caps results; a request with fewer documents is still a
-// valid request and ranks every document it has.
 func TestTopKCapsTheResultCountAtTheDocumentCount(t *testing.T) {
 	request := &rerank.Request{Query: "query", Documents: []string{"first", "second"}, Options: rerank.Options{TopK: new(3)}}
 	if err := request.Validate(); err != nil {

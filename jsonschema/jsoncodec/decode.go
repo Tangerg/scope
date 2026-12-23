@@ -8,8 +8,6 @@ import (
 	"fmt"
 )
 
-// The protocol owns nested fields, even when its caller supplies permissive
-// options or callbacks for otherwise ordinary Go types.
 var decoding = jsonv2.JoinOptions(
 	jsonv2.DefaultOptionsV2(),
 	jsonv2.StringifyNumbers(false),

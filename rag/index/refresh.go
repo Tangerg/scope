@@ -51,7 +51,6 @@ func contentDigest(value any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Digest the complete object, including fields written directly by streaming encoders.
 	canonical := jsontext.Value(wire)
 	if err := canonical.Format(jsontext.ReorderRawObjects(true)); err != nil {
 		return "", err

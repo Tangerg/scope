@@ -12,8 +12,6 @@ import (
 	"io"
 )
 
-// Deep filter chains allocate a decoder and add recursive Read frames for each
-// stage before their output reaches the byte budget.
 const maxStreamFilters = 16
 
 type streamFilter string
@@ -42,7 +40,6 @@ func (s streamFilter) decode(rd io.Reader, param Value, grant *budget, closers *
 		case predictorNone:
 			return decoded
 		case predictorPNGUp:
-			// Prediction transforms the expanded bytes into a separate output stage.
 			return &budgetReader{source: newPNGUpReader(decoded, param, grant), budget: grant}
 		default:
 			panic(fmt.Errorf("unsupported PDF predictor %d", predictor))

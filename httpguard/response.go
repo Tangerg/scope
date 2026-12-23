@@ -22,8 +22,6 @@ type ResponseError struct {
 	header     http.Header
 }
 
-// Providers name their request identifier differently; these two headers
-// cover the convention, and a value outside the safe grammar is dropped.
 const (
 	headerRequestID  = "Request-Id"
 	headerXRequestID = "X-Request-Id"

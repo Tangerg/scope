@@ -162,7 +162,6 @@ func TestExporter_ChildSpan_RecordsParent(t *testing.T) {
 		t.Fatalf("want 2 records, got %d", len(records))
 	}
 
-	// OTel exports finished spans in end-order, so child is first
 	childAttrs := attrMap(records[0])
 	parentAttrs := attrMap(records[1])
 

@@ -23,10 +23,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// derivation owns the definition set across nested wire projections. A model's
-// placeholder exists before reflecting its wire type so recursive references
-// retain the domain identity instead of re-entering its model method. Inline
-// wire projections retain their constraint sources when a domain copies them.
 type derivation struct {
 	definitions       reflection.Definitions
 	sources           map[string]reflect.Type
@@ -73,10 +69,6 @@ func (d *derivation) derive(typeOf reflect.Type) (*reflection.Schema, error) {
 	return d.publish(d.rootSchema(path)), nil
 }
 
-// publish turns the derived tree into the published document: keyword
-// overlays fold into their owners, definitions the root never reaches are
-// dropped, and the rest are named after their Go types. Every step preserves
-// the set of valid instances.
 func (d *derivation) publish(root *reflection.Schema) *reflection.Schema {
 	nodes, reached := d.reach(root)
 	for _, node := range nodes {
@@ -99,8 +91,6 @@ func (d *derivation) publish(root *reflection.Schema) *reflection.Schema {
 	return root
 }
 
-// reach lists every schema node reachable from root, following references
-// into the derivation's definitions, and the definitions it entered.
 func (d *derivation) reach(root *reflection.Schema) ([]*reflection.Schema, []string) {
 	var nodes []*reflection.Schema
 	var reached []string
@@ -108,8 +98,7 @@ func (d *derivation) reach(root *reflection.Schema) ([]*reflection.Schema, []str
 	entered := make(map[string]struct{})
 	var visit func(*reflection.Schema)
 	visit = func(node *reflection.Schema) {
-		// The reflector shares its boolean schemas across concurrent
-		// derivations. These leaves have no owned definitions to rewrite.
+		// The reflector shares its boolean schemas across concurrent derivations.
 		if node == nil || node == reflection.FalseSchema || node == reflection.TrueSchema {
 			return
 		}
@@ -149,9 +138,6 @@ func (d *derivation) rootSchema(path []*reflection.Schema) *reflection.Schema {
 			refinements = append(refinements, &siblings)
 		}
 	}
-	// Tool and provider boundaries require the complete root wire shape.
-	// Keep every intermediate owner's refinement without mutating its
-	// definition or expanding recursive references in child properties.
 	root := *path[len(path)-1]
 	root.AllOf = append(slices.Clone(root.AllOf), refinements...)
 	return &root
@@ -172,8 +158,7 @@ func (d *derivation) reflect(typeOf reflect.Type) *reflection.Schema {
 		},
 	}
 	shape := d.collect(reflector.ReflectFromType(typeOf))
-	// ReflectFromType copies Mapper's result. Deferred refinements must still
-	// reach the owned root; only final publication may copy that representation.
+	// ReflectFromType copies Mapper's result.
 	if owned != nil {
 		return owned
 	}
@@ -191,20 +176,15 @@ func (d *derivation) collect(shape *reflection.Schema) *reflection.Schema {
 
 func (d *derivation) typeName(typeOf reflect.Type) string {
 	// Namer sees nested pointer types before the reflector follows them.
-	// A pointer-only cycle cannot yield a model or a concrete JSON type.
 	if typeOf.Kind() == reflect.Pointer && jsoncodec.IndirectType(typeOf) == nil {
 		panic(fmt.Sprintf("%v: pointer cycle without a wire shape", typeOf))
 	}
-	// The reflector handles this hook before Mapper, which would bypass the
-	// domain owner and silently reinstate the replaced modeling contract.
 	if typeOf.Implements(reflect.TypeFor[interface{ JSONSchemaAlias() any }]()) {
 		panic(fmt.Sprintf("%v: JSONSchemaAlias is unsupported; use JSONSchemaModel", typeOf))
 	}
 	return d.definitionName(typeOf)
 }
 
-// definitionName is the derivation-local identity of a named Go type; an
-// unnamed type has none. Publication replaces it with a readable label.
 func (d *derivation) definitionName(typeOf reflect.Type) string {
 	if typeOf.Name() == "" || typeOf.PkgPath() == "" {
 		return ""
@@ -223,8 +203,7 @@ func (d *derivation) mapType(typeOf reflect.Type) *reflection.Schema {
 		return d.model(typeOf)
 	}
 	if typeOf == reflect.TypeFor[url.URL]() {
-		// URL has no JSON codec. Userinfo has no exported fields, so JSON v2
-		// can encode User only as null; the remaining fields retain their owner.
+		// url.URL has no JSON codec, and url.Userinfo has no exported fields.
 		fields := slices.Collect(typeOf.Fields())
 		var userinfo string
 		for index := range fields {
@@ -257,16 +236,13 @@ func (d *derivation) model(typeOf reflect.Type) *reflection.Schema {
 		}
 		modelType := reflect.TypeOf(model)
 		if modelType.Kind() == reflect.Pointer {
-			// A pointer model encodes nil as null beside its element's wire shape.
 			return &reflection.Schema{AnyOf: nullableBranches(d.reflect(modelType.Elem()))}
 		}
 		return d.reflect(modelType)
 	})
 }
 
-// The reflector chooses field keywords from the immediate JSON type. A
-// model reference has no type of its own. Supply the wire kinds only while
-// parsing tags. Only the field's refinements belong beside its reference.
+// The reflector chooses field keywords from the immediate JSON type.
 func (d *derivation) modelTagTypes(field *reflection.Schema) bool {
 	wire := d.tagShape(field)
 	if wire == nil || wire.Type == "" || wire.Type == schemaTypeObject {
@@ -327,15 +303,11 @@ func (d *derivation) object(typeOf reflect.Type) *reflection.Schema {
 	})
 }
 
-// Null may already belong to the element's domain. An exclusive union
-// would reject it whenever both branches match.
 func nullableBranches(property *reflection.Schema) []*reflection.Schema {
 	return []*reflection.Schema{property, {Type: schemaTypeNull}}
 }
 
 func nullableProperty(property *reflection.Schema) *reflection.Schema {
-	// Field annotations describe the entire nullable property. Keep the original
-	// shape in the union so deferred domain constraints still reach their owner.
 	nullable := &reflection.Schema{
 		AnyOf:       nullableBranches(property),
 		Title:       property.Title,
@@ -376,8 +348,6 @@ func (d *derivation) project(typeOf reflect.Type, derive func() *reflection.Sche
 	if shared {
 		return &reflection.Schema{AllOf: []*reflection.Schema{definition}}
 	}
-	// Anonymous objects have no reference boundary. Each occurrence must own
-	// the schema that the reflector will refine with that field's tags.
 	return definition
 }
 
@@ -390,8 +360,6 @@ func (d *derivation) applyConstraints() error {
 			}
 		}
 	}
-	// Shape lookup observes only wire definitions, regardless of map order.
-	// Refinements become intersections after every property path is validated.
 	for definition, refinements := range projections {
 		definition.AllOf = append(definition.AllOf, refinements...)
 	}
@@ -433,9 +401,6 @@ func referencedShape(shape *reflection.Schema, definitions reflection.Definition
 	return path[len(path)-1], nil
 }
 
-// A lone allOf wraps an unnamed Modeler. Capture that path before owned
-// refinements are appended, so root publication cannot mistake a constraint
-// intersection for the model's wire shape.
 func wireShapePath(shape *reflection.Schema, definitions reflection.Definitions) ([]*reflection.Schema, error) {
 	var path []*reflection.Schema
 	visited := make(map[*reflection.Schema]struct{})
@@ -462,8 +427,6 @@ func wireShapePath(shape *reflection.Schema, definitions reflection.Definitions)
 	return path, nil
 }
 
-// The concrete branch supplies property names and keyword types. A Modeler
-// and the field that uses it can each admit null without losing that branch.
 func nonNullShape(shape *reflection.Schema, definitions reflection.Definitions) (*reflection.Schema, error) {
 	var seen []*reflection.Schema
 	for {
@@ -484,8 +447,6 @@ func reflectWireType(typeOf reflect.Type) *reflection.Schema {
 		return definition
 	}
 	if textEncoded(typeOf) {
-		// A text codec always encodes a JSON string; the type may still own
-		// its vocabulary or pattern.
 		definition := stringConstraint(reflect.Zero(typeOf).Interface())
 		if definition == nil {
 			definition = &reflection.Schema{Type: schemaTypeString}
@@ -504,16 +465,13 @@ func reflectWireType(typeOf reflect.Type) *reflection.Schema {
 		return constrainedWireType(typeOf, floatSchema(typeOf))
 	}
 	if minimum, maximum, integer := integerBounds(typeOf); integer {
-		// The reflector writes field tags onto the outer schema. Keeping machine
-		// bounds in an intersection lets tags narrow them without widening the type.
+		// The reflector writes field tags onto the outer schema.
 		definition := &reflection.Schema{Type: schemaTypeInteger, AllOf: []*reflection.Schema{{Minimum: json.Number(minimum), Maximum: json.Number(maximum)}}}
 		return constrainedWireType(typeOf, definition)
 	}
 	return scalarWireType(typeOf)
 }
 
-// standardWireType decides the standard-library and package types reflection
-// must not treat as ordinary values; a nil schema leaves one to the reflector.
 func standardWireType(typeOf reflect.Type) (*reflection.Schema, bool) {
 	switch typeOf {
 	case reflect.TypeFor[json.RawMessage](), reflect.TypeFor[time.Time]():
@@ -550,8 +508,6 @@ func integerBounds(typeOf reflect.Type) (minimum, maximum string, integer bool) 
 	}
 }
 
-// scalarWireType leaves an unconstrained type to the reflector and requires a
-// constrained non-struct type to be a string-like scalar.
 func scalarWireType(typeOf reflect.Type) *reflection.Schema {
 	value := reflect.Zero(typeOf).Interface()
 	if _, ok := value.(Constrained); !ok || typeOf.Kind() == reflect.Struct {
@@ -578,8 +534,7 @@ func constrainedWireType(typeOf reflect.Type, definition *reflection.Schema) *re
 	return definition
 }
 
-// contentEncoding is only an annotation. The format enforces the codec for
-// every length, and arrays also constrain the decoded byte count.
+// contentEncoding is only an annotation in JSON Schema 2020-12.
 func byteStringSchema(typeOf reflect.Type) *reflection.Schema {
 	const (
 		alphabet = "[A-Za-z0-9+/]"
@@ -599,16 +554,15 @@ func byteStringSchema(typeOf reflect.Type) *reflection.Schema {
 
 func floatSchema(typeOf reflect.Type) *reflection.Schema {
 	if typeOf.Kind() == reflect.Float64 {
-		// Schema numbers also cross SDKs that decode through float64. Its
-		// overflow midpoint cannot be carried by those transports.
+		// Schema numbers cross SDKs that decode them as float64, which the midpoint above
+		// MaxFloat64 overflows.
 		bound := new(big.Rat).SetFloat64(math.MaxFloat64).FloatString(0)
 		return &reflection.Schema{Type: schemaTypeNumber, AllOf: []*reflection.Schema{{
 			Minimum: json.Number("-" + bound), Maximum: json.Number(bound),
 		}}}
 	}
-	// JSON decoding rounds to the nearest float. The midpoint above the last
-	// finite value overflows; using MaxFloat itself would reject its rounded JSON
-	// encoding, notably float32's 3.4028235e38. Both midpoints are exact integers.
+	// JSON decoding rounds to the nearest float, so numbers between the largest finite
+	// value and the midpoint above it are valid.
 	limit := new(big.Rat).SetFloat64(math.MaxFloat32)
 	previous := float64(math.Nextafter32(math.MaxFloat32, 0))
 	halfStep := new(big.Rat).SetFloat64(math.MaxFloat32 - previous)
@@ -629,8 +583,6 @@ func hasJSONEncoding(typeOf reflect.Type) bool {
 	return implementsEither(typeOf, reflect.TypeFor[json.Marshaler]()) || implementsEither(typeOf, reflect.TypeFor[jsonv2.MarshalerTo]())
 }
 
-// textEncoded reports a type that JSON v2 encodes through MarshalText: a JSON
-// codec on the same type takes precedence over its text codec.
 func textEncoded(typeOf reflect.Type) bool {
 	return implementsEither(typeOf, reflect.TypeFor[encoding.TextMarshaler]()) && !hasJSONEncoding(typeOf)
 }
@@ -645,10 +597,6 @@ func requireValueReceiver(typeOf, iface reflect.Type, method string) {
 	}
 }
 
-// stringConstraint derives the vocabulary a named string type owns. Enum and
-// pattern live in an intersection so field tags written onto the outer schema can
-// only narrow the owned set, never widen or replace it, mirroring integer bounds.
-// A type that owns both an enum and a pattern contributes both; neither is dropped.
 func stringConstraint(value any) *reflection.Schema {
 	var owned []*reflection.Schema
 	if enumerator, ok := value.(Enumerator); ok {

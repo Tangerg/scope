@@ -1,5 +1,3 @@
-// Package origin binds each reader's bounded input snapshot to its original
-// revision. Parsers, normalizers and splitters never hash rendered text.
 package origin
 
 import (
@@ -10,8 +8,6 @@ import (
 	"github.com/Tangerg/scope/etl"
 )
 
-// Read snapshots r and identifies its bytes under a name the caller's
-// constructor has admitted. Cancellation before or during it returns an error.
 func Read(ctx context.Context, r io.Reader, budget etl.SourceBudget, name string) ([]byte, *document.Provenance, error) {
 	raw, err := budget.ReadAll(ctx, r)
 	if err != nil {
@@ -24,8 +20,6 @@ func Read(ctx context.Context, r io.Reader, budget etl.SourceBudget, name string
 	return raw, p, nil
 }
 
-// Span identifies bytes only when the parser can prove both original offsets.
-// An anonymous single document need not acquire a fabricated source identity.
 func Span(p *document.Provenance, start, end int64) *document.Provenance {
 	if p == nil {
 		return nil
@@ -35,8 +29,6 @@ func Span(p *document.Provenance, start, end int64) *document.Provenance {
 	return result
 }
 
-// Parts numbers only documents that were actually emitted. Parser output is
-// generally not an exact byte slice, so Split discards any inherited byte span.
 func Parts(ctx context.Context, p *document.Provenance, docs []*document.Document) ([]*document.Document, error) {
 	for i, d := range docs {
 		if err := ctx.Err(); err != nil {

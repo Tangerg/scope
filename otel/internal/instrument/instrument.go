@@ -1,7 +1,3 @@
-// Package instrument owns the rules every Scope instrumentation shares: which
-// OpenTelemetry providers it records through, how configured identities become
-// telemetry dimensions, the attributes Scope defines beyond the semantic
-// conventions, and how a GenAI client operation is recorded.
 package instrument
 
 import (
@@ -19,8 +15,6 @@ import (
 // semantic conventions do not yet name.
 const InputCountKey = attribute.Key("gen_ai.request.input.count")
 
-// TracerProvider resolves nil to the process global, as the OpenTelemetry API
-// specifies for instrumentation libraries.
 func TracerProvider(provider trace.TracerProvider) trace.TracerProvider {
 	if lo.IsNil(provider) {
 		return apiotel.GetTracerProvider()
@@ -28,7 +22,6 @@ func TracerProvider(provider trace.TracerProvider) trace.TracerProvider {
 	return provider
 }
 
-// MeterProvider resolves nil to the process global.
 func MeterProvider(provider metric.MeterProvider) metric.MeterProvider {
 	if lo.IsNil(provider) {
 		return apiotel.GetMeterProvider()
@@ -36,7 +29,6 @@ func MeterProvider(provider metric.MeterProvider) metric.MeterProvider {
 	return provider
 }
 
-// LoggerProvider resolves nil to the process global.
 func LoggerProvider(provider log.LoggerProvider) log.LoggerProvider {
 	if lo.IsNil(provider) {
 		return apiotel.GetLoggerProvider()
@@ -44,8 +36,6 @@ func LoggerProvider(provider log.LoggerProvider) log.LoggerProvider {
 	return provider
 }
 
-// Dimension normalizes a configured identity, such as a provider or database
-// system name, so equal identities produce one telemetry dimension.
 func Dimension(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
 }

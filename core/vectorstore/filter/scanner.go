@@ -174,7 +174,6 @@ func (s *scanner) scanIdentifier(start Position) lexeme {
 	kind := keywordKind(literal)
 	switch kind {
 	case tokenIdent:
-		// A surviving selector must not retain the entire input after normalization.
 		literal = strings.Clone(literal)
 	case tokenTrue, tokenFalse:
 		literal = strings.ToLower(literal)

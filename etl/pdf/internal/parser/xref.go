@@ -37,8 +37,6 @@ type xref struct {
 	offset int64
 }
 
-// Revisions are read newest first. A null entry must retain ownership so an
-// older definition cannot resurrect a deleted or unknown object.
 func (x *xref) admit(entry xref) {
 	if x.kind == xrefAbsent {
 		*x = entry
@@ -56,8 +54,6 @@ type xrefLoader struct {
 	newestSize int64
 }
 
-// Each revision owns its table entries before its supplemental stream; both
-// precede Prev. One traversal follows Prev across table and stream revisions.
 func (x *xrefLoader) load(start int64) ([]xref, objptr, dict, error) {
 	var trailer dict
 	var trailerPointer objptr
@@ -92,8 +88,8 @@ func (x *xrefLoader) load(start int64) ([]xref, objptr, dict, error) {
 				if streamErr != nil {
 					return nil, objptr{}, nil, streamErr
 				}
-				// A hybrid stream supplements this table; its Prev is ignored
-				// by ISO 32000-1, Table 17. The table owns revision traversal.
+				// A hybrid stream supplements this table; its Prev is ignored by ISO 32000-1,
+				// Table 17.
 				if _, _, streamErr = x.readStream(streamInput); streamErr != nil {
 					return nil, objptr{}, nil, streamErr
 				}

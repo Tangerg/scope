@@ -20,7 +20,6 @@ func TestFileOperationsRejectFIFOWithoutWaitingForIO(t *testing.T) {
 			if err := syscall.Mkfifo(path, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			// A writer keeps a mistakenly opened reader blocked instead of at EOF.
 			peer, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0)
 			if err != nil {
 				t.Fatal(err)

@@ -124,8 +124,6 @@ func decodeProposal(input []byte) (proposal, error) {
 	return p, nil
 }
 
-// A nested resource keeps local references rooted in the original business
-// schema. Reference-free shapes need no new identifier.
 func qualifySchema(input json.RawMessage) (json.RawMessage, error) {
 	if !bytes.Contains(input, []byte(`"$ref"`)) && !bytes.Contains(input, []byte(`"$dynamicRef"`)) {
 		return input, nil

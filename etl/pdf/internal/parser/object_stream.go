@@ -6,8 +6,6 @@ import (
 	"math"
 )
 
-// objectStream retains the decoded container rather than all its members,
-// because most of them describe structure that text extraction never visits.
 type objectStream struct {
 	budget  *budget
 	data    []byte

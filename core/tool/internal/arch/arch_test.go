@@ -7,9 +7,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// Planning values must not prolong executable capability lifetimes. Only the
-// input validator may be retained; every other function or interface is
-// rejected, including one hidden behind a Tool-owned private struct.
 func TestContractAndInvocationDoNotRetainExecutionAuthority(t *testing.T) {
 	owner := reflect.TypeFor[tool.Contract]().PkgPath()
 	visited := make(map[reflect.Type]bool)

@@ -351,9 +351,9 @@ func TestStore_SearchIsNull(t *testing.T) {
 	store := newStore(t)
 	ctx := t.Context()
 	docs := []*document.Document{
-		mustDoc(t, "1", "alpha", map[string]any{"category": "a"}),   // no "owner"
-		mustDoc(t, "2", "bravo", map[string]any{"owner": "alice"}),  // has "owner"
-		mustDoc(t, "3", "charlie", map[string]any{"category": "c"}), // no "owner"
+		mustDoc(t, "1", "alpha", map[string]any{"category": "a"}),
+		mustDoc(t, "2", "bravo", map[string]any{"owner": "alice"}),
+		mustDoc(t, "3", "charlie", map[string]any{"category": "c"}),
 	}
 	createReq := docs
 	if err := store.Upsert(ctx, batch(createReq)); err != nil {

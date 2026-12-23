@@ -23,7 +23,6 @@ func invokeTestTool(ctx context.Context, executable toolcontract.Tool, arguments
 	return result.Output, err
 }
 
-// settledCause reads the diagnostic behind a Binding-settled definite failure.
 func settledCause(err error) error {
 	if failure, definite := toolcontract.ClassifyFailure(err); definite {
 		return failure.Cause()
@@ -51,7 +50,6 @@ func TestBackendDiagnosticSentinelsDoNotDetermineToolOutcomes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A Binding settles safe calls separately from the outcome supplied by the tool.
 		_, err = executable.Call(t.Context(), invocation)
 		if _, definite := toolcontract.ClassifyFailure(err); definite || !errors.Is(err, cause) {
 			t.Errorf("%v established an outcome: %v", test.sentinel, err)
@@ -59,7 +57,6 @@ func TestBackendDiagnosticSentinelsDoNotDetermineToolOutcomes(t *testing.T) {
 	}
 }
 
-// A definite failure the provider owns is the tool's outcome, unchanged.
 func TestProviderOwnedFailuresPassThrough(t *testing.T) {
 	for _, test := range []struct {
 		sentinel  error

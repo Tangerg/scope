@@ -10,14 +10,6 @@ import (
 	"strconv"
 )
 
-// A token is a PDF token in the input stream, one of the following Go types:
-//
-//	bool, a PDF boolean
-//	int64, a PDF integer
-//	float64, a PDF real
-//	string, a PDF string literal
-//	keyword, a PDF keyword
-//	name, a PDF name without the leading slash
 type token interface{}
 
 func isEOF(value token) bool {
@@ -367,20 +359,6 @@ func isReal(s string) bool {
 	return ndot == 1
 }
 
-// An object is a PDF syntax object, one of the following Go types:
-//
-//	bool, a PDF boolean
-//	int64, a PDF integer
-//	float64, a PDF real
-//	string, a PDF string literal
-//	name, a PDF name without the leading slash
-//	dict, a PDF dictionary
-//	array, a PDF array
-//	stream, a PDF stream
-//	objptr, a PDF object reference
-//	objdef, a PDF object definition
-//
-// An object may also be nil, to represent the PDF null.
 type object interface{}
 
 type dict map[name]object

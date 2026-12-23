@@ -17,8 +17,6 @@ import (
 	"github.com/Tangerg/scope/tools/textread"
 )
 
-// Newly created workspace content is non-executable by default. The process
-// umask may narrow these permissions further.
 const (
 	defaultDirectoryMode os.FileMode = 0o755
 	defaultFileMode      os.FileMode = 0o644
@@ -72,9 +70,6 @@ func NewLocalExecutor(root *os.Root) (*LocalExecutor, error) {
 // directory handle may finish independently.
 func (l *LocalExecutor) Close() error { return l.root.Close() }
 
-// authorize returns a root-relative path accepted by os.Root. Absolute inputs
-// are accepted only when lexically beneath the root; os.Root then confines
-// every symlink the relative path resolves through.
 func (l *LocalExecutor) authorize(path string, allowRoot bool) (string, error) {
 	if l == nil {
 		return "", ErrNilExecutor
@@ -316,8 +311,6 @@ func (l *LocalExecutor) Glob(ctx context.Context, in GlobRequest) (_ GlobRespons
 	if !info.IsDir() {
 		return GlobResponse{}, fmt.Errorf("fs.LocalExecutor.Glob: %s is not a directory", in.Path)
 	}
-	// Opening the base keeps its name out of the pattern, where glob
-	// metacharacters in a directory name would select other directories.
 	directory, err := root.OpenRoot(base)
 	if err != nil {
 		return GlobResponse{}, err
@@ -410,8 +403,6 @@ func commitPatches(ctx context.Context, prepared []preparedPatch) (ApplyPatchRes
 	return out, nil
 }
 
-// Paths acquire their execution identity before duplicate detection, locking,
-// preparation, or reporting. Those phases must agree on what one file means.
 func (l *LocalExecutor) resolvePatch(patch unifiedPatch) (unifiedPatch, error) {
 	resolved := unifiedPatch{files: make([]filePatch, len(patch.files))}
 	for index, file := range patch.files {

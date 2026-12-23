@@ -62,9 +62,6 @@ func copyClient(client *http.Client) *http.Client {
 	return owned
 }
 
-// restriction composes the guarantees a restricted client adds to the host's
-// own: the redirect cap and the host's policy run first, then the destination
-// check, so neither the host nor a server can widen the destination.
 type restriction struct {
 	allowed         Destination
 	rejectRedirects bool
@@ -80,8 +77,6 @@ func (r restriction) apply(client *http.Client) {
 	client.Transport = &destinationTransport{next: transport, restriction: r}
 	previous := client.CheckRedirect
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
-		// The cap holds even when the host's policy would follow more: a
-		// server, not the host, chooses how many redirects to send.
 		if len(via) >= maxHTTPRedirects {
 			return fmt.Errorf("httpguard: stopped after %d redirects", maxHTTPRedirects)
 		}
@@ -103,7 +98,6 @@ func (r restriction) apply(client *http.Client) {
 	}
 }
 
-// The final transport check covers URL changes made by host redirect callbacks.
 type destinationTransport struct {
 	next        http.RoundTripper
 	restriction restriction
@@ -133,7 +127,6 @@ type credentialPolicy struct {
 	headers []string
 }
 
-// strip leaves the caller's request untouched: RoundTrip must not modify it.
 func (c *credentialPolicy) strip(request *http.Request) *http.Request {
 	if c.keep != (Origin{}) && c.keep.ValidateRequest(request) == nil {
 		return request

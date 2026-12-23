@@ -120,9 +120,6 @@ func RunIntegrationEmbedding(t *testing.T, probe IntegrationEmbeddingProbe) {
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
-	// ValidateFor owns the complete output/request correspondence: per-output
-	// count, consistent dimensions, finite components, and Usage. A weaker local
-	// rule here would pass responses the formal contract rejects.
 	if err := response.ValidateFor(request); err != nil {
 		t.Fatalf("response: %v", err)
 	}

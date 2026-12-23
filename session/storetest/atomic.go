@@ -115,8 +115,6 @@ func checkClearAbsent(t *testing.T, store session.Store) {
 	atomicRead(t, store, conversation, []chat.Message{})
 }
 
-// concurrently releases every operation at once, so each check races the
-// store's own synchronization rather than goroutine start-up order.
 func concurrently(operations ...func() error) []error {
 	start := make(chan struct{})
 	errs := make([]error, len(operations))

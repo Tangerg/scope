@@ -140,7 +140,6 @@ func (c ClientConfig) compileAllowedMethods() (map[Method]struct{}, error) {
 	}
 	allowedMethods := make(map[Method]struct{}, len(methods))
 	for index, method := range methods {
-		// A blank method would otherwise normalize to the GET wire default.
 		if strings.TrimSpace(string(method)) == "" {
 			return nil, fmt.Errorf("%w: allowed method %d is blank", ErrInvalidClientConfig, index)
 		}

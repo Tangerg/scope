@@ -251,7 +251,6 @@ func TestRegister_RejectsNilArgs(t *testing.T) {
 	}
 }
 
-// The SDK panics on non-object schemas; the Core validator must reject them first.
 func TestRegister_RefusesEverySchemaShapeTheServerCannotHold(t *testing.T) {
 	for _, test := range []struct {
 		name   string

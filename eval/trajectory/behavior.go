@@ -155,7 +155,6 @@ func projectBehavior(trajectory Trajectory, project eval.Projection[run.Payload,
 	return projection, nil
 }
 
-// Reject invalid host data as a sample error before encoding the trajectory.
 func projectOutput(termination run.Termination, project eval.Projection[run.Payload, json.RawMessage]) (json.RawMessage, error) {
 	output, ok := termination.Output()
 	if !ok {
@@ -171,8 +170,6 @@ func projectOutput(termination run.Termination, project eval.Projection[run.Payl
 	return encoded, nil
 }
 
-// foldLog projects processes, steps, effects and controls from the log by
-// semantic process path.
 func (b *behaviorProjection) foldLog(log run.Log, paths processPaths) {
 	processes := make(map[run.ProcessID]int)
 	effects := make(map[run.EffectID]int)
@@ -215,7 +212,6 @@ func (b *behaviorProjection) foldLog(log run.Log, paths processPaths) {
 	}
 }
 
-// sortRecords puts every folded record set in its canonical order.
 func (b *behaviorProjection) sortRecords() {
 	slices.SortFunc(b.Processes, func(left, right behaviorProcess) int { return cmp.Compare(left.Path, right.Path) })
 	slices.SortFunc(b.Steps, func(left, right behaviorStep) int {
@@ -229,8 +225,6 @@ func (b *behaviorProjection) sortRecords() {
 	})
 }
 
-// canonicalArguments reads arguments as the JSON document core assigns them,
-// so blank arguments and an explicit empty object are the same call.
 func canonicalArguments(arguments string) (json.RawMessage, error) {
 	value := jsontext.Value(toolcontract.Request{Arguments: arguments}.Input())
 	if err := value.Format(jsontext.ReorderRawObjects(true)); err != nil {

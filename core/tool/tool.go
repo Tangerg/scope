@@ -50,17 +50,11 @@ func As[T any](t Tool) (T, bool) {
 	return zero, false
 }
 
-// Compiled schemas own the canonical JSON projected by Definition. Keeping a
-// separate mutable definition would let admission and advertised schemas drift.
 type contractState struct {
 	definition Definition
 	validate   func([]byte) error
 }
 
-// settle decides what an execution error proves. A safe call changes no state,
-// so unless the execution itself was interrupted its error is a complete
-// outcome; leaving it unknown would only stall a driver waiting for evidence
-// that cannot exist. Cancellation stays unknown so the driver can replay.
 func (c *contractState) settle(ctx context.Context, err error) error {
 	if c.definition.Effect != EffectSafe || ctx.Err() != nil {
 		return err
@@ -116,8 +110,6 @@ func Bind(executable Tool) (Binding, error) {
 // invocations. Retaining it does not retain the executable Tool.
 func (b Binding) Contract() Contract { return b.contract }
 
-// bound reports a Binding Bind produced; only Bind sets the contract, and it
-// always pairs it with the executable.
 func (b Binding) bound() bool { return b.contract.state != nil }
 
 func (c Contract) Effect() Effect {
@@ -171,15 +163,11 @@ func (c Contract) ValidateResult(result Result) error {
 	return nil
 }
 
-// One allocation identifies a single admission, even if another invocation
-// has exactly the same arguments and contract. Policy can inspect this input
-// without acquiring the call's identity key or continuation.
 type admittedInput struct {
 	contract  *contractState
 	arguments string
 }
 
-// Arguments returns the exact JSON object admitted by the contract.
 func (a *admittedInput) Arguments() string {
 	if a == nil {
 		return ""

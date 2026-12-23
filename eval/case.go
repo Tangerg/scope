@@ -26,8 +26,6 @@ func (c CaseID) Validate() error {
 	return nil
 }
 
-// validateFixtureID is the admission rule for the fixture identity a Dataset
-// and an ExperimentReport share.
 func validateFixtureID(fixtureID string) error {
 	if !utf8.ValidString(fixtureID) {
 		return errors.New("fixture identity must be valid UTF-8")

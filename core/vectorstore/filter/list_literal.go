@@ -117,8 +117,6 @@ func (l ListLiteral) numberValues() (any, error) {
 	}
 }
 
-// newList takes ownership of values. Parsing and typed construction are
-// the only writes to a list. Consumers can rely on its element kind.
 func newList(values []Literal, start, end Position) ListLiteral {
 	for i, value := range values {
 		if err := value.validate(); err != nil {

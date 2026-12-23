@@ -39,7 +39,6 @@ var _ RemoteTool = remoteTool{}
 
 func (r remoteTool) Definition() toolcontract.Definition { return r.descriptor.definition }
 
-// Sanitized provider names can collide; policy uses the original identity.
 func (r remoteTool) Identity() (sourceName, remoteName string) {
 	return r.sourceName, r.descriptor.remoteName
 }
@@ -109,8 +108,6 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 	return toolcontract.Result{Output: output}, err
 }
 
-// A remote checkpoint belongs to the exact admitted binding and original
-// arguments. Reconnecting or rediscovering a tool cannot silently start it over.
 type remoteCheckpoint struct {
 	Binding   string            `json:"binding"`
 	Args      [sha256.Size]byte `json:"args"`
@@ -144,16 +141,11 @@ func (r remoteTool) input(invocation toolcontract.Invocation, result *sdkmcp.Cal
 	return toolcontract.Result{}, ErrIncompleteResult
 }
 
-// admitElicitationForm accepts only a form-mode elicitation and returns the
-// answer schema that keeps decline and cancel distinct from an affirmative
-// answer. The form is an independent MCP schema, so one with root-local
-// references cannot be embedded.
 func admitElicitationForm(id string, request sdkmcp.InputRequest) (*sdkmcp.ElicitParams, jsonschema.Schema, error) {
 	form, ok := request.(*sdkmcp.ElicitParams)
 	if !ok || form == nil || id == "" || form.Message == "" || form.URL != "" || form.ElicitationID != "" || (form.Mode != "" && form.Mode != elicitation.FormMode) || form.RequestedSchema == nil {
 		return nil, jsonschema.Schema{}, ErrIncompleteResult
 	}
-	// ElicitParams decodes wire objects and numbers before the result reaches the tool.
 	content, ok := form.RequestedSchema.(map[string]any)
 	if !ok {
 		return nil, jsonschema.Schema{}, ErrIncompleteResult

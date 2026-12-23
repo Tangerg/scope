@@ -30,8 +30,6 @@ func Wrap(t Tool, middlewares ...CallMiddleware) Tool {
 	return &wrappedTool{tool: t, middlewares: middlewares}
 }
 
-// wrappedTool forwards Definition to the Tool it decorates rather than caching
-// it: Bind reads the definition once, and a second copy could disagree.
 type wrappedTool struct {
 	tool        Tool
 	middlewares []CallMiddleware
@@ -45,14 +43,11 @@ func (w *wrappedTool) Call(ctx context.Context, invocation Invocation) (Result, 
 	return w.callFrom(ctx, invocation, 0)
 }
 
-// callFrom gives each middleware a forward valid for this call alone, so a
-// middleware can neither repeat nor outlive the execution it was admitted for.
 func (w *wrappedTool) callFrom(ctx context.Context, invocation Invocation, index int) (result Result, err error) {
 	if index == len(w.middlewares) {
 		return w.tool.Call(ctx, invocation)
 	}
 	forward := &callContinuation{expected: invocation.admittedInput, next: w, index: index + 1}
-	// A panic in either the factory or the middleware must revoke forwarding.
 	defer func() {
 		if violation := forward.finish(result.InputRequest); violation != nil {
 			result, err = Result{}, violation
@@ -97,7 +92,6 @@ func (c *callContinuation) Call(ctx context.Context, invocation Invocation) (Res
 	c.mu.Unlock()
 	result, err := next.callFrom(ctx, invocation, c.index)
 	c.mu.Lock()
-	// A late completion cannot undo a violation or reopen a closed call.
 	if c.phase == forwardRunning {
 		c.phase = forwardClosed
 		if err == nil && result.InputRequest != nil {

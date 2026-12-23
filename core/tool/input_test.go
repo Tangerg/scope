@@ -104,8 +104,6 @@ func (markedTool) Call(context.Context, tool.Invocation) (tool.Result, error) {
 	return tool.Result{}, nil
 }
 
-// A decorator that reports its inner Tool through Unwrap must not downgrade
-// input admission to the schema alone.
 func TestBindReadsTheInputValidatorThroughADecorator(t *testing.T) {
 	rejection, err := tool.NewInputRejection(tool.InputRejectionConfig{Message: "query is too short"})
 	if err != nil {
@@ -124,8 +122,6 @@ func TestBindReadsTheInputValidatorThroughADecorator(t *testing.T) {
 	}
 }
 
-// decoratedTool is a host-written decorator: it adds no behavior and reports
-// the Tool it decorates.
 type decoratedTool struct{ tool.Tool }
 
 func (d decoratedTool) Unwrap() tool.Tool { return d.Tool }

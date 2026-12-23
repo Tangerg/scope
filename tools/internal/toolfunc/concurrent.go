@@ -1,4 +1,3 @@
-// Package toolfunc binds built-ins whose backend permits concurrent calls.
 package toolfunc
 
 import (
@@ -17,8 +16,6 @@ func (concurrent[In, Out]) ConcurrencyPolicy() func(tool.Invocation) (string, bo
 	return func(tool.Invocation) (string, bool) { return "", true }
 }
 
-// NewConcurrent declares that every admitted invocation may overlap, including
-// invocations on other tools sharing the backend.
 func NewConcurrent[In, Out any](config tool.FuncConfig, call func(context.Context, In) (Out, error)) (tool.Tool, error) {
 	f, err := tool.NewFunc(config, call)
 	if err != nil {

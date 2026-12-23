@@ -30,9 +30,6 @@ const (
 // chatclient errors.
 var ErrEmptyModelOutput = errors.New("rag: model returned empty query text")
 
-// queryFromModel turns model-produced text into a query. Query owns trimming
-// and the non-empty rule; a response it rejects is wrapped as
-// [ErrEmptyModelOutput].
 func queryFromModel(text string) (rag.Query, error) {
 	updated, err := rag.NewQuery(text)
 	if err != nil {
@@ -41,8 +38,6 @@ func queryFromModel(text string) (rag.Query, error) {
 	return updated, nil
 }
 
-// modelPrompt owns the common template and typed output boundary used by
-// every model-backed RAG component.
 type modelPrompt[T any] struct {
 	client   chatclient.Client
 	format   chatclient.Format[T]

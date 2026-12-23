@@ -1,5 +1,3 @@
-// Package chat declares an Output whose name collides with package speech, so
-// tests can prove that derived definitions keep their package identity.
 package chat
 
 type Message struct {

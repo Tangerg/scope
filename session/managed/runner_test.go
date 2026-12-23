@@ -153,8 +153,6 @@ func TestMissingTerminalRunCannotBecomeANewExecution(t *testing.T) {
 	if releaseErr := runtime.ReleaseTree(ctx, handle.RuntimeHandle().ID()); releaseErr != nil {
 		t.Fatal(releaseErr)
 	}
-	// ReleaseTree has joined the writer. Retire its durable log immediately
-	// after the next read observes the completed execution.
 	logs.retireAfterLoad = true
 	again, err := runner.Start(ctx, intent)
 	if err != nil {

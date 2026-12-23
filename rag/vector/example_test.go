@@ -20,8 +20,6 @@ func (filterPrinter) Query(_ context.Context, request *corevs.Query) (*corevs.Se
 }
 
 func ExampleRetrieverConfig_filterFunc() {
-	// The tenant is host authority, so it is bound when the retriever is
-	// built for that tenant rather than carried by the model-shaped query.
 	tenant := "acme"
 	retriever, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: filterPrinter{},

@@ -48,8 +48,6 @@ func (e Entry) response() *chat.Response {
 	}
 }
 
-// Generation has already validated the response. Retain only the text
-// and model from a completed, invocation-independent answer.
 func reusableEntry(scope string, response *chat.Response, expiresAt time.Time) (Entry, bool) {
 	if response.FinishReason != chat.FinishReasonStop || !plainText(response.Message) {
 		return Entry{}, false

@@ -25,8 +25,6 @@ func ExampleNewInputRequest() {
 	if err != nil {
 		panic(err)
 	}
-	// The runtime persists the checkpoint and routes this answer to the same
-	// call through binding.Contract().Prepare(call, tool.Admission{Continuation: &continuation}).
 	fmt.Println(string(continuation.State()), string(continuation.Response()))
 	// Output: {"record":"draft"} true
 }
@@ -128,7 +126,6 @@ func ExampleNewGuard() {
 	// rejected
 }
 
-// printCalls is a CallMiddleware that reports each call before forwarding it.
 func printCalls(next tool.Caller) tool.Caller {
 	return tool.CallerFunc(func(ctx context.Context, invocation tool.Invocation) (tool.Result, error) {
 		fmt.Println("calling", invocation.Definition().Name)
@@ -165,11 +162,8 @@ func ExampleWrap() {
 	// results for scope
 }
 
-// approvalRequired is a declaration a host defines for its own policy.
 type approvalRequired interface{ RequiresApproval() bool }
 
-// approved makes the declaration for a Tool the host does not own. Through
-// Unwrap, the declarations of that Tool stay reachable.
 type approved struct{ tool.Tool }
 
 func (a approved) Unwrap() tool.Tool { return a.Tool }

@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// A built-in strategy binds its own Dispatcher inside Compile, so only a
-// Runtime-wide dispatch middleware can instrument its Effects.
 func TestDispatchMiddlewareSpansABuiltInStrategysEffects(t *testing.T) {
 	h := newObserverHarness(t)
 	runtime, err := run.New(t.Context(), run.Config{

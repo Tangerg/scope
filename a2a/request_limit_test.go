@@ -28,7 +28,6 @@ func (c countingTaskReader) GetTask(context.Context, *sdka2a.GetTaskRequest) (*s
 	return nil, sdka2a.ErrTaskNotFound
 }
 
-// whitespace is an endless request body that is valid JSON padding to any length.
 type whitespace struct{}
 
 func (whitespace) Read(p []byte) (int, error) {
@@ -55,7 +54,6 @@ type limitExchange struct {
 	wire  string
 }
 
-// postGetTask sends a GetTask call padded with leading whitespace to size bytes.
 func postGetTask(t *testing.T, maxRequestBytes, size int64) limitExchange {
 	t.Helper()
 	var calls atomic.Int32

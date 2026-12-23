@@ -90,8 +90,6 @@ func TestRetrievalToolRejectsBlankQueryAsDefiniteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A blank query passes schema admission (minLength=1) but fails rag.NewQuery
-	// before the retriever runs, so it must settle as a definite, correctable failure.
 	_, callErr := invokeTestTool(t.Context(), retrieval, `{"query":"   "}`)
 	failure, ok := errors.AsType[*tool.Failure](callErr)
 	if !ok || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), rag.ErrInvalidQuery) {

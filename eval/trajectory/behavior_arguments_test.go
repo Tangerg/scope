@@ -27,8 +27,6 @@ func TestCanonicalArgumentsPreservesNumbersAndNormalizesStrings(t *testing.T) {
 	}
 }
 
-// One provider sends blank arguments for a parameterless call and another
-// sends {}; both are the same call, so one expectation must match either.
 func TestToolExpectationTreatsBlankArgumentsAsTheEmptyObject(t *testing.T) {
 	for _, expected := range []ToolArguments{"", "{}"} {
 		expectation := ToolExpectation{Name: "clock", Arguments: &expected}

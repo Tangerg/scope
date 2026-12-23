@@ -38,7 +38,6 @@ func ExampleProcess() {
 		panic(startErr)
 	}
 	defer command.Close()
-	// The parent owns these pipe handles; the command inherited its own copies.
 	if closeErr := stdin.Close(); closeErr != nil {
 		panic(closeErr)
 	}

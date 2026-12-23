@@ -231,7 +231,6 @@ func TestInvalidOriginsAreRejectedAtConstruction(t *testing.T) {
 			t.Fatalf("invalid endpoint %q: client=%v error=%v", endpoint, client, err)
 		}
 	}
-	// The parse cause survives; the URL, which may carry a credential, does not.
 	_, err := httpguard.New(t.Context(), httpguard.Config{BaseURL: "https://user:secret@api.example/%zz"})
 	if _, escaped := errors.AsType[url.EscapeError](err); !escaped || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("endpoint parse error = %v", err)
@@ -306,8 +305,6 @@ func TestResourceBoundClientRejectsRedirectsBeforeAnotherRequest(t *testing.T) {
 	}
 }
 
-// Refusing to follow redirects adds to the host's redirect policy rather than
-// replacing it, so a host refusal still wins.
 func TestResourceBoundClientKeepsTheHostRedirectPolicy(t *testing.T) {
 	refused := errors.New("host refuses redirects")
 	client, err := httpguard.New(t.Context(), httpguard.Config{

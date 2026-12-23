@@ -134,7 +134,6 @@ func assertMetadata[T comparable](t *testing.T, metadata coremetadata.Map, key s
 	}
 }
 
-// Generating the PDF keeps parser fixtures and xref offsets reviewable together.
 func testPDF(pages ...string) []byte {
 	if len(pages) == 0 {
 		panic("testPDF requires at least one page")
@@ -202,7 +201,6 @@ func TestWholeDocumentSkipsBlankPages(t *testing.T) {
 }
 
 func TestImageOnlyDocumentHasNoExtractableText(t *testing.T) {
-	// A ReportLab image-only page distinguishes a scan from an empty PDF page.
 	payload, err := os.ReadFile("testdata/image-only.pdf")
 	if err != nil {
 		t.Fatal(err)

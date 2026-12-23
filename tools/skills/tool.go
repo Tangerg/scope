@@ -202,9 +202,6 @@ func (t *toolSet) readResource(ctx context.Context, request ReadSkillResourceReq
 	return page, nil
 }
 
-// sourceFailure settles an absent skill or resource as a definite failure
-// that names what is missing and where to look; any other source error stays a
-// backend fault the Binding settles without detail.
 func sourceFailure(name, path string, err error) error {
 	var reason string
 	switch {
@@ -224,8 +221,6 @@ func sourceFailure(name, path string, err error) error {
 	return failure
 }
 
-// inputFailure reports rejected requests and unreadable pages as definite,
-// model-visible failures. These read-only tools have no uncertain external effect.
 func inputFailure(cause error) error {
 	return toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 }

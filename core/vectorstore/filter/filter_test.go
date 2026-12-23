@@ -226,8 +226,6 @@ func TestMatchDistinguishesAbsenceFromInvalidConstruction(t *testing.T) {
 	}
 }
 
-// Formatting, matching and backend compilers recurse over the tree, so input
-// nested beyond the bound must fail as an error rather than overflow the stack.
 func TestParse_RejectsNestingBeyondTheDepthBound(t *testing.T) {
 	const levels = 200_000
 	for name, input := range map[string]string{

@@ -21,9 +21,7 @@ var (
 // Store orders each conversation independently. Its zero value is usable.
 // All records are lost when the process exits.
 type Store struct {
-	mu sync.RWMutex
-	// A nil entry permanently closes the identity. Clear detaches the record,
-	// so an in-flight operation can never publish it back into the directory.
+	mu            sync.RWMutex
 	conversations map[session.ConversationID]*conversation
 }
 
@@ -35,8 +33,6 @@ type conversation struct {
 	active    *pendingTurn
 }
 
-// Appends only extend the slice. Readers can detach a captured prefix after
-// releasing the conversation lock.
 type history struct {
 	messages []chat.Message
 	summary  session.Summary
@@ -58,8 +54,6 @@ func (h history) view() session.ContextView {
 	}
 }
 
-// The transcript is append-only. A turn freezes its bounds and the summary
-// it saw, without retaining a separate copy of every earlier message.
 type admission struct {
 	intent  session.TurnIntent
 	head    session.Cursor
@@ -111,8 +105,6 @@ func (s *Store) publishLocked(id session.ConversationID, c *conversation) {
 	s.conversations[id] = c
 }
 
-// An initial writer holds its own lock before the record becomes visible.
-// Waiting for an existing writer must never hold the directory lock.
 func (s *Store) lockWriter(ctx context.Context, id session.ConversationID) (*conversation, error) {
 	s.mu.Lock()
 	c, known := s.conversations[id]

@@ -47,7 +47,6 @@ func TestCanceledReadDoesNotSpendTheStreamAndConcurrentReadCannotSplitIt(t *test
 	}
 	out := make(chan answer, 1)
 	go func() { docs, readErr := r.Read(t.Context()); out <- answer{docs, readErr} }()
-	// Write completes only after the admitted reader has consumed these bytes.
 	if _, err = io.WriteString(w, "first"); err != nil {
 		t.Fatal(err)
 	}

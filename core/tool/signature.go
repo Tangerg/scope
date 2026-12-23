@@ -83,14 +83,11 @@ func (Signature[In, Out]) InputValidator() func([]byte) error {
 	}
 }
 
-// validatingInput is the domain admission a typed input may declare beyond its
-// schema. Either receiver kind is honored, so a type need not choose one for it.
 type validatingInput interface{ Validate() error }
 
 func admitInput[In any](arguments []byte) (In, error) {
 	input, err := jsoncodec.Unmarshal[In](arguments)
 	if err != nil {
-		// Custom decoders may include private diagnostics in their error text.
 		return input, rejectInput("arguments cannot be decoded into the tool's input type", err)
 	}
 	validator, declared := any(&input).(validatingInput)

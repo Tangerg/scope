@@ -32,7 +32,6 @@ const taskFailureMessage = "agent execution failed"
 
 var _ a2asrv.AgentExecutor = (*executor)(nil)
 
-// All deltas share one artifact ID so the SDK assembles a single result.
 type textArtifact struct {
 	id sdka2a.ArtifactID
 }
@@ -120,9 +119,6 @@ func (e *executor) Execute(ctx context.Context, execCtx *a2asrv.ExecutorContext)
 	}
 }
 
-// The SDK cancels the in-flight Execute context itself; Cancel emits only the
-// terminal task state so two independent cancellation paths cannot race over
-// execution ownership.
 func (e *executor) Cancel(ctx context.Context, execCtx *a2asrv.ExecutorContext) iter.Seq2[sdka2a.Event, error] {
 	return func(yield func(sdka2a.Event, error) bool) {
 		yield(sdka2a.NewStatusUpdateEvent(execCtx, sdka2a.TaskStateCanceled, nil), nil)

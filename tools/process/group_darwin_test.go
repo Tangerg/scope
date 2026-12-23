@@ -30,8 +30,6 @@ func TestGroupCleanupAcceptsAnExitedGroup(t *testing.T) {
 		}
 	}()
 
-	// Keep the exited child unreaped so the group signal reaches only a zombie,
-	// which Darwin rejects although nothing is left to terminate.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(time.Millisecond)

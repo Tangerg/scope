@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package parser keeps PDF decoding under a per-read resource grant. It is an
-// internal fork; provenance and update constraints are recorded in README.md.
 package parser
 
 import (
@@ -28,9 +26,6 @@ type Reader struct {
 	key        []byte
 	useAES     bool
 
-	// Pages share their tree, resources, fonts and object streams. Reading any
-	// of them again for each page would multiply the work charged to the budget
-	// by the number of pages.
 	objects       map[objptr]object
 	objectStreams map[objptr]*objectStream
 	fonts         map[objptr]*Font
@@ -322,8 +317,6 @@ func (r *Reader) compressedObject(container, ptr objptr) object {
 	}
 }
 
-// font shares one decoder among the pages that select the same font object. A
-// font written inline has no identity beyond the resources that contain it.
 func (r *Reader) font(resources Value, name string) *Font {
 	fonts := resources.Key("Font")
 	value := fonts.Key(name)
@@ -563,9 +556,6 @@ func okayV4(encrypt dict) bool {
 	return true
 }
 
-// Pages opens the document's page tree. The parser reports malformed objects by
-// panicking; every exported entry point returns that as an error so callers
-// never recover.
 func (r *Reader) Pages() (pages *Pages, err error) {
 	defer recoverTo(&err, func() { pages = nil })
 	root := r.Trailer().Key("Root").Key("Pages")

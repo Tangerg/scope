@@ -216,7 +216,6 @@ func TestUnicodeNamesHaveOneSpelling(t *testing.T) {
 			}
 		})
 	}
-	// A spelling outside NFKC form would be a second name for an NFKC one.
 	for _, name := range []string{"Café", "Ａｂｃ", "ａｂｃ", "cafe\u0301", "../分析", "数据/分析", "a--b", "a\u0300\u0301", string([]byte{0xff})} {
 		if err := ValidateName(name); !errors.Is(err, ErrNameInvalid) {
 			t.Fatalf("ValidateName(%q) = %v, want ErrNameInvalid", name, err)

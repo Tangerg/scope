@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/eval/trajectory"
 )
 
-// Every resource limit uses one policy with only a maximum, so the constrained
-// Metric decides whether two trajectory decisions observe the same thing.
 func TestChangedLimitMetricIsAnotherObservation(t *testing.T) {
 	recorded := coveredInteraction(t)
 	zero := uint64(0)

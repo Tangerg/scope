@@ -463,7 +463,6 @@ func TestDo_DefaultHeadersAndQuery(t *testing.T) {
 	}
 }
 
-// loopback admits the test servers, which listen on the IPv4 loopback address.
 var loopback = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 
 func testURLHost(t *testing.T, rawURL string) string {

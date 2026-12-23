@@ -1,7 +1,5 @@
 package mcp
 
-// Keyword roles are confined to schema positions. Property names and literal
-// instances may themselves contain "$id" or "$ref" without changing scope.
 type schemaKeyword string
 
 const (

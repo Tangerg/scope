@@ -8,8 +8,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// A storage outage while confirming an answer must stay retryable; only a
-// contradiction with the wait's contract rejects the caller's answer.
 func TestAnswerFailureRejectsOnlyContractContradictions(t *testing.T) {
 	if err := answerFailure(errors.New("connection refused")); !errors.Is(err, errUnavailable) {
 		t.Fatalf("store failure = %v, want unavailable", err)

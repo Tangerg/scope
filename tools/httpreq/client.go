@@ -45,7 +45,6 @@ func NewClient(config ClientConfig) (*Client, error) {
 			if err := hostRedirect(req, via); err != nil {
 				return err
 			}
-			// A host callback may rewrite the destination or method.
 			if err := policy.checkRedirect(req, via); err != nil {
 				return err
 			}
@@ -65,8 +64,6 @@ func NewClient(config ClientConfig) (*Client, error) {
 			if req.Body != nil && req.Body != http.NoBody {
 				return ErrRedirectBody
 			}
-			// All carried headers can contain application secrets. The new
-			// origin's cookie jar and transport still apply on the actual send.
 			clear(req.Header)
 			req.Host = req.URL.Host
 		}
@@ -132,8 +129,6 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	return result, nil
 }
 
-// admissionError is a refusal before sending; it matches ErrNotSent beside
-// the policy sentinel that caused it.
 type admissionError struct{ err error }
 
 func (a *admissionError) Error() string   { return a.err.Error() }

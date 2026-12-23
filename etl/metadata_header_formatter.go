@@ -69,7 +69,6 @@ func (m MetadataHeaderFormatter) Format(doc *document.Document) (string, error) 
 	return string(header) + "\n" + doc.Text, nil
 }
 
-// Strings render as text. Nested JSON retains the document's string and number spellings.
 func appendMetadataText(dst []byte, value jsontext.Value) ([]byte, error) {
 	switch value.Kind() {
 	case jsontext.KindNull:

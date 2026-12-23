@@ -127,7 +127,6 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	if err != nil {
 		return nil, err
 	}
-	// EmbedText transfers a private, validated vector.
 	direction, err := scaleDirection(coordinates, coordinates)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}

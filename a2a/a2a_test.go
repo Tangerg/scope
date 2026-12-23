@@ -27,7 +27,6 @@ func (echoAgent) Run(_ context.Context, input string) iter.Seq2[string, error] {
 	}
 }
 
-// testTaskStore is a bounded-for-tests in-memory task store the Host owns.
 func testTaskStore(t testing.TB) taskstore.Store {
 	t.Helper()
 	return taskstore.NewInMemory(&taskstore.InMemoryStoreConfig{Authenticator: a2asrv.NewTaskStoreAuthenticator()})
@@ -121,8 +120,6 @@ func TestNewHTTPHandlerSnapshotsAgentCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The served bytes are the one JSON v2 encoding frozen at construction,
-	// never a second encoding through the SDK's JSON v1 path.
 	want, err := jsonv2.Marshal(card)
 	if err != nil {
 		t.Fatal(err)
@@ -143,8 +140,6 @@ func TestNewHTTPHandlerSnapshotsAgentCard(t *testing.T) {
 func TestRoundTrip(t *testing.T) {
 	ctx := t.Context()
 
-	// A mutable delegate lets us learn the server URL (needed for the card's
-	// transport interface) before installing the real handler.
 	var delegate http.Handler
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		delegate.ServeHTTP(w, r)

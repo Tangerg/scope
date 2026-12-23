@@ -7,15 +7,10 @@ import (
 	"io"
 )
 
-// Untrusted object, graphics-state and form nesting must fail before exhausting
-// the process stack or retaining an unbounded sequence of saved states.
 const maxNestingDepth = 1000
 
 var ErrBudget = errors.New("pdf: parser resource budget exhausted")
 
-// Limits applies to one complete parse, including all pages. Decoded bytes count
-// each stream decoding stage, conservative reservations for predictor buffers,
-// and the extracted text.
 type Limits struct {
 	MaxWork         int64
 	MaxDecodedBytes int64
@@ -36,8 +31,6 @@ func newBudget(ctx context.Context, limits Limits) *budget {
 	return &budget{ctx: ctx, limits: limits, work: limits.MaxWork, decoded: limits.MaxDecodedBytes, remainingObjects: limits.MaxObjects}
 }
 
-// cancellationInterval is how much of a resource may be spent between two looks
-// at the context. The lexer spends one unit of work for every byte.
 const cancellationInterval = 1024
 
 func (b *budget) check() {
@@ -46,8 +39,6 @@ func (b *budget) check() {
 	}
 }
 
-// fail keeps the first failure, so a grant that ended stays ended after a page
-// recovers from it.
 func (b *budget) fail(err error) {
 	b.err = cmp.Or(b.err, err)
 	panic(b.err)

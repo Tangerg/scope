@@ -39,8 +39,6 @@ func missingSkill(err error) bool {
 	return errors.Is(err, ErrSkillNotFound) && onlyMissing(err)
 }
 
-// A source may translate a single backend cause through Is. At a fork, each
-// independent cause must establish absence before a lower source can take over.
 func onlyMissing(err error) bool {
 	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrSkillNotFound) {
 		return false

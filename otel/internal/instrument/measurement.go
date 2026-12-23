@@ -12,10 +12,6 @@ import (
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
-// Measurement is one operation observed as a span and as a duration over the
-// same two instants. Every Scope instrumentation ends its operations through
-// End, so a failure always marks the span and becomes the duration's
-// error.type.
 type Measurement struct {
 	span      trace.Span
 	startedAt time.Time
@@ -41,8 +37,6 @@ func (m Measurement) SetAttributes(attributes ...attribute.KeyValue) {
 	m.span.SetAttributes(attributes...)
 }
 
-// End records errorType, when it is a classification, on the span and the
-// duration, then ends the span. It returns the instant the operation ended.
 func (m Measurement) End(
 	ctx context.Context,
 	duration metric.Float64Histogram,

@@ -90,9 +90,6 @@ func readBounded(ctx context.Context, reader io.Reader, maxBytes int64) ([]byte,
 	return data, false, nil
 }
 
-// receivedResourceFile settles ownership and cancellation after a source call.
-// ResourceOpener owns the regular-file invariant; composition does not stat the
-// same open descriptor again.
 func receivedResourceFile(
 	ctx context.Context,
 	operation string,

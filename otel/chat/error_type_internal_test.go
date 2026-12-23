@@ -10,8 +10,6 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-// The error.type values are a public contract for label filters, so each is
-// written out rather than taken from the constants that produce it.
 func TestErrorTypeAttributeKeepsItsPublishedLabels(t *testing.T) {
 	for _, test := range []struct {
 		cause error

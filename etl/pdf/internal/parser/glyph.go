@@ -11,8 +11,6 @@ import (
 //go:embed data/adobe-glyphlist.txt
 var adobeGlyphList string
 
-// Only fonts with named Differences need the Adobe Glyph List. Every decoder
-// shares this read-only index, including glyphs that expand to several runes.
 var adobeGlyphs = sync.OnceValue(func() map[string]string {
 	glyphs := make(map[string]string, strings.Count(adobeGlyphList, "\n"))
 	for line := range strings.Lines(adobeGlyphList) {

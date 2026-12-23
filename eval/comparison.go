@@ -92,8 +92,6 @@ type metricPair struct {
 	left, right         []caseObservation
 }
 
-// Groups and summary rows share admission order. Pairs refer to the detached
-// summary rows of this comparison, never to the source reports' summaries.
 func (c *Comparison) pairMetrics(baseline, candidate []metricGroup) []metricPair {
 	pairs := make([]metricPair, len(baseline), len(baseline)+len(candidate))
 	baselineIndex := make(map[observationKey]int, len(baseline))

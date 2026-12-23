@@ -22,8 +22,6 @@ func ExampleSubmission_Collect() {
 		}
 	}
 	ctx := context.Background()
-	// A Host solver has finished collecting a frozen patch, independently of
-	// grading. Real task identity covers the full task and environment contract.
 	patch := "diff --git a/code.py b/code.py\n--- a/code.py\n+++ b/code.py\n@@ -1 +1 @@\n-old\n+new\n"
 	execution := eval.Execution[string]{Status: eval.ExecutionCompleted, Output: &patch}
 	check(execution.Validate())
@@ -44,9 +42,6 @@ func ExampleSubmission_Collect() {
 	check(err)
 	fmt.Println("harness:", arguments[1])
 
-	// A production Host writes predictions, runs HarnessRevision using the
-	// arguments, and collects an immutable artifact snapshot. This checked
-	// example uses official-protocol fixtures; it executes no Docker or model.
 	var row struct {
 		InstanceID string `json:"instance_id"`
 		Model      string `json:"model_name_or_path"`
@@ -83,8 +78,6 @@ func ExampleSubmission_Collect() {
 	collection, err := submission.Collect(artifacts)
 	check(err)
 
-	// Assessment identity remains declared even when a case has no grade.
-	// Reassessment of collected evidence does not invoke the target again.
 	suite, err := eval.NewSuite(eval.SuiteConfig[swebench.CaseResult]{
 		Assessments: []eval.Assessment[swebench.CaseResult]{lo.Must(eval.NewAssessment(eval.AssessmentConfig[swebench.CaseResult]{
 			ID: "official-resolution",

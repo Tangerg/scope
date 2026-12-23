@@ -48,8 +48,6 @@ func TestInnerProductNormalizationCentersOrthogonalVectors(t *testing.T) {
 	}
 }
 
-// Stores rank by score alone, so native values an engine can tell apart must
-// never score the same or in the opposite order.
 func TestScoresKeepTheOrderOfAdjacentNativeValues(t *testing.T) {
 	for _, magnitude := range []float32{0.001, 0.5, 1, 40, 768, 1e5, 1e8} {
 		next := math.Nextafter32(magnitude, math.MaxFloat32)
@@ -91,8 +89,6 @@ func TestImpossibleNativeDistancesNeverProduceSuccessfulMatches(t *testing.T) {
 	}
 }
 
-// Engines measure cosine in float32, so an exact duplicate can land one
-// rounding step past an endpoint; that is the endpoint, not a broken metric.
 func TestCosineRoundingAtTheEndpointsMapsToTheEndpoint(t *testing.T) {
 	for _, test := range []struct {
 		name string

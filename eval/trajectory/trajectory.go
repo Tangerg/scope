@@ -25,8 +25,7 @@ type Config struct {
 	Coverage *Coverage `json:"coverage,omitzero"`
 }
 
-// Admission validates the owned log once. Detached accessors cannot invalidate
-// it, so evaluation never replays the same history merely to check a value.
+// Trajectory is one immutable execution, admitted when it is built or decoded.
 type Trajectory struct {
 	log       run.Log
 	coverage  *Coverage
@@ -43,8 +42,6 @@ func New(config Config) (Trajectory, error) {
 	return Config{Log: log, Coverage: config.Coverage.clone()}.admit()
 }
 
-// Only the public constructor and accessor cross a mutable ownership
-// boundary. Decoding already owns its entries, and reading them needs no fold.
 func detachLog(log run.Log) (run.Log, error) {
 	entries := make([]run.Entry, len(log.Entries))
 	for i, entry := range log.Entries {
@@ -175,7 +172,6 @@ func (t Trajectory) CheckCoverage() error {
 	if t.calls.undeclared.Valid() {
 		return fmt.Errorf("%w: dispatcher effect %s runs an undeclared Program", ErrIncompleteRecording, t.calls.undeclared)
 	}
-	// run admits an Exit only after every declared effect has settled.
 	return nil
 }
 
@@ -238,9 +234,6 @@ func (t Trajectory) BehaviorDigest(project eval.Projection[run.Payload, json.Raw
 	if err != nil {
 		return "", err
 	}
-	// The projection fixes field order. Only raw values supplied by the
-	// host, models and tools have arbitrary object order. Preserve exact
-	// number spellings while writing those objects through the same encoder.
 	digest := sha256.New()
 	if err := jsonv2.MarshalWrite(digest, projection, jsonv2.Deterministic(true), jsontext.ReorderRawObjects(true)); err != nil {
 		return "", fmt.Errorf("%w: encode behavior: %w", ErrInvalidTrajectory, err)

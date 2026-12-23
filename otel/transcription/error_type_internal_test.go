@@ -7,8 +7,6 @@ import (
 	coretranscription "github.com/Tangerg/scope/core/transcription"
 )
 
-// The error.type values are a public contract for label filters, so each is
-// written out rather than taken from the constants that produce it.
 func TestErrorTypeAttributeKeepsItsPublishedLabels(t *testing.T) {
 	for cause, want := range map[error]string{
 		coretranscription.ErrInvalidRequest:  "transcription.invalid_request",

@@ -86,8 +86,6 @@ func (w *Writer) Prepare(ctx context.Context, documents []*document.Document) (*
 		}
 		texts[i] = doc.Text
 		if w.config.Formatter != nil {
-			// A formatter owns its working copy, never the record whose identity
-			// and source have already passed destination admission.
 			texts[i], err = w.config.Formatter.Format(doc.Clone())
 			if err != nil {
 				return nil, fmt.Errorf("rag/index: format document %d: %w", i, err)

@@ -16,8 +16,8 @@ import (
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
-// Atomic admission prevents partially registered catalogs. Handlers retain
-// the admitted identities because Tools may mutate after registration.
+// Register installs either every tool or none. Later changes to a Tool do not
+// affect its registration.
 func Register(server *sdkmcp.Server, tools ...toolcontract.Binding) error {
 	if server == nil {
 		return ErrNilServer
@@ -39,7 +39,6 @@ type serverTool struct {
 	executable toolcontract.Binding
 }
 
-// Ordinary errors cannot prove a tool outcome, and diagnostics must not reach the model.
 func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (out *sdkmcp.CallToolResult, err error) {
 	toolName := s.executable.Contract().Name()
 	ctx, span := mcpTracer.Start(ctx, "mcp.tool.serve "+toolName,
@@ -47,8 +46,8 @@ func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (ou
 		trace.WithAttributes(semconv.GenAIToolName(toolName)),
 	)
 	defer func() {
-		// The SDK invokes this callback on its own goroutine; an HTTP recovery
-		// middleware cannot contain it or prevent private panic values escaping.
+		// The SDK invokes this callback on its own goroutine, where an HTTP recovery
+		// middleware cannot contain a panic.
 		if recover() != nil {
 			out, err = s.callError(errToolCallbackPanic)
 		}
@@ -65,8 +64,6 @@ func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (ou
 	var rawArgs string
 	if req != nil && req.Params != nil {
 		if req.Params.InputResponses != nil || req.Params.RequestState != "" {
-			// This direct binding never issued a server-side continuation. Treating
-			// a retry as a fresh call could repeat an external write.
 			callErr = &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "no continuation was issued for this tool binding"}
 			return nil, callErr
 		}

@@ -50,9 +50,6 @@ func TestMalformedWaitExtensionNeverFallsBackToUnaddressedText(t *testing.T) {
 	}
 }
 
-// The public route serves the supplied handler's durable task projections.
-// A typed JSON reply carries the original wait, task, context and message ID.
-// The wire count also detects accidental dispatch after local admission errors.
 func TestProtocolHandlerAndRemoteToolShareAnExactStructuredWait(t *testing.T) {
 	const question = `{"ask":"exact amount","minimum":9007199254740993}`
 	const schema = `{"type":"object","required":["amount"],"properties":{"amount":{"type":"integer"}},"additionalProperties":false}`
@@ -132,7 +129,6 @@ func TestProtocolHandlerAndRemoteToolShareAnExactStructuredWait(t *testing.T) {
 	if _, err = wait.Continuation(json.RawMessage(`{"amount":"wrong"}`)); err == nil {
 		t.Fatal("invalid JSON answer passed schema admission")
 	}
-	// Restoring an unknown continuation-state format must not send a network call.
 	var modified map[string]json.RawMessage
 	if err = jsonv2.Unmarshal(wait.State(), &modified); err != nil {
 		t.Fatal(err)

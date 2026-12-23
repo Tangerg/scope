@@ -50,7 +50,6 @@ func (c *Cursor) validate() error {
 	return nil
 }
 
-// start checks an admitted cursor against the loaded snapshot.
 func (c *Cursor) start(snapshot string, length int) (int, error) {
 	if c == nil {
 		return 0, nil
@@ -83,9 +82,6 @@ func listSnapshot(content []byte) string {
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
-// The final page has no cursor overhead, so test it before finding the largest
-// prefix. A nonfinal page must advance; an empty page could otherwise loop forever.
-// Every item encodes to at least one byte, so only maxBytes of them are candidates.
 func boundedPage[T any](remaining int, maxBytes int64, makePage func(int) T) (T, error) {
 	remaining = int(min(int64(remaining), maxBytes))
 	complete := makePage(remaining)

@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/etl/markdown"
 )
 
-// This vocabulary models the leading-space merges used by BPE tokenizers:
-// " indentation" is one token, while "indentation" needs two.
 type mergedTokenizer struct{}
 
 func (m mergedTokenizer) vocabulary() []string {

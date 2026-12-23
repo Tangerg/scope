@@ -1,7 +1,5 @@
 package filter
 
-// Pruning duplicates within the original grouping preserves short-circuit
-// order and cannot deepen the tree that Parse already validated.
 func optimize(node Predicate) Predicate {
 	if node.operator == OpNot {
 		child := node.right
@@ -21,8 +19,6 @@ func optimize(node Predicate) Predicate {
 	return group.join(node)
 }
 
-// One set covers an entire associative group, including operands exposed by
-// canceling a pair of NOTs or by collapsing a nested group to one term.
 type logicalGroup struct {
 	operator Operator
 	pair     [2]Predicate
@@ -45,8 +41,6 @@ func (l *logicalGroup) rewrite(node Predicate) Predicate {
 	return l.unique(term)
 }
 
-// A single binary needs just one comparison. Only longer chains justify
-// indexing operands, especially when each operand is itself a large subtree.
 func (l *logicalGroup) unique(term Predicate) Predicate {
 	if l.seen == nil {
 		for i, previous := range l.pair {
@@ -64,8 +58,6 @@ func (l *logicalGroup) unique(term Predicate) Predicate {
 		}
 	}
 
-	// Canonical DSL retains literal kinds, exact numbers and grouping but
-	// omits source positions, just like expression equality.
 	key := formatValidated(term)
 	if _, duplicate := l.seen[key]; duplicate {
 		return Predicate{}

@@ -1,4 +1,3 @@
-// Package arch holds architecture-fitness tests for the core package family.
 package arch
 
 import (
@@ -25,8 +24,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Every exported vector store interface is a capability a store may implement
-// alone, so each declares exactly one method.
 func TestVectorStoreCapabilitiesRemainSmall(t *testing.T) {
 	for _, parsed := range parsePackageFiles(t, "vectorstore") {
 		for name, capability := range exportedInterfaces(parsed.file) {
@@ -37,15 +34,8 @@ func TestVectorStoreCapabilitiesRemainSmall(t *testing.T) {
 	}
 }
 
-// modalitiesWithOwnProtocolErrors names the only modality allowed to extend the
-// shared error vocabulary, because its wire additionally models tool calls,
-// parts, and usage. Every other modality is bound to the exact triple by
-// default; exempting a new one requires naming it here.
 var modalitiesWithOwnProtocolErrors = map[string]bool{"chat": true}
 
-// A modality SPI is one call: Model.Call, plus Streamer.Stream where the
-// modality streams. Anything else a provider offers is an optional capability
-// discovered by type assertion, never a wider required interface.
 func TestModalitySPIsRemainMinimal(t *testing.T) {
 	want := map[string]string{"Model": "Call", "Streamer": "Stream"}
 	for _, packageName := range modalityPackages(t) {

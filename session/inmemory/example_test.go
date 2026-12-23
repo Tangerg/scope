@@ -30,8 +30,6 @@ func Example() {
 	// Output: 1 hello
 }
 
-// This text-only example explicitly chooses a local estimate of one token per
-// four serialized request bytes. A production host can bind its provider counter.
 type requestSizeEstimate struct{}
 
 func (requestSizeEstimate) CountInputTokens(_ context.Context, request *chat.Request) (int64, error) {

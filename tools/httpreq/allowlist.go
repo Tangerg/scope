@@ -54,7 +54,6 @@ func (a Allowlist) Allows(target *url.URL) bool {
 	})
 }
 
-// destination is a request target in the form patterns compare.
 type destination struct {
 	host        string
 	address     bool
@@ -98,12 +97,9 @@ func schemeDefaultPort(scheme string) (uint16, bool) {
 type authorityPattern struct {
 	exact  string
 	suffix string
-	// port zero admits only the request scheme's default port.
-	port uint16
+	port   uint16
 }
 
-// admits keeps IP addresses exact-only: a dotted IPv4 or IPv4-mapped address
-// would otherwise satisfy a numeric wildcard suffix such as "*.0.1".
 func (a authorityPattern) admits(target destination) bool {
 	if target.port != cmp.Or(a.port, target.defaultPort) {
 		return false
@@ -143,8 +139,6 @@ func parseAuthorityPattern(raw string) (authorityPattern, error) {
 	return authorityPattern{exact: normalized, port: port}, nil
 }
 
-// splitPatternPort leaves a bare IPv6 literal whole: its colons are not a port
-// separator, which is why a port after an IPv6 address requires brackets.
 func splitPatternPort(pattern string) (string, uint16, error) {
 	if _, err := netip.ParseAddr(pattern); err == nil {
 		return pattern, 0, nil

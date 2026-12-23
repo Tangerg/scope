@@ -67,7 +67,6 @@ func TestBatchCanonicalizesRawObjectsWithoutRoundingNumbers(t *testing.T) {
 	if first.Receipt().Digest != second.Receipt().Digest || first.Transcript().JSON() != second.Transcript().JSON() {
 		t.Fatalf("equivalent object representations conflict:\n%s\n%s", first.Transcript().JSON(), second.Transcript().JSON())
 	}
-	// A field reorder would change receipts that outlive the current binary.
 	const stored = `[{"role":"user","parts":[{"kind":"text","text":"question"}],"metadata":{"nested":{"a":{"c":3,"d":4},"z":9007199254740993}}}]`
 	if got := first.Transcript().JSON(); got != stored {
 		t.Fatalf("stored transcript changed: %s", got)

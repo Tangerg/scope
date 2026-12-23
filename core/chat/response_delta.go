@@ -34,7 +34,6 @@ func (PartDeltaKind) JSONSchemaEnum() []string { return deltaKinds.Values() }
 
 func (p PartDeltaKind) Valid() bool { return slices.Contains(p.JSONSchemaEnum(), string(p)) }
 
-// partKind is the kind of the Part a delta builds; citations attach to text.
 func (p PartDeltaKind) partKind() PartKind {
 	if p == PartDeltaCitation {
 		return PartText

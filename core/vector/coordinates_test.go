@@ -62,7 +62,6 @@ func TestCoordinatesWithoutDirectionAreRejected(t *testing.T) {
 }
 
 func TestCoordinatesRoundAtDestinationPrecision(t *testing.T) {
-	// Just above the float32 midpoint. Rounding via float64 would select 1.
 	wire := []byte(`[1.00000005960464477539062500000001,-0]`)
 	var narrow vector.Coordinates[float32]
 	if err := jsonv2.Unmarshal(wire, &narrow); err != nil {

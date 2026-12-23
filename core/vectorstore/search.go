@@ -139,7 +139,6 @@ type SearchResult struct {
 	Score    Score              `json:"score"`
 }
 
-// compare orders results by decreasing score and then by document ID.
 func (s SearchResult) compare(other SearchResult) int {
 	return cmp.Or(cmp.Compare(other.Score, s.Score), strings.Compare(s.Document.ID, other.Document.ID))
 }

@@ -172,8 +172,6 @@ func TestNewToolsRejectsOutputLimitTooSmallForItsEnvelope(t *testing.T) {
 }
 
 func TestReadSkillResourceRejectsInadmissibleRequestAsDefiniteFailure(t *testing.T) {
-	// panicSource panics on any I/O, proving admission runs before the source is
-	// touched. Both requests pass schema admission but fail the name/path rules.
 	built, err := NewTools(&panicSource{}, Config{})
 	if err != nil {
 		t.Fatal(err)
@@ -213,8 +211,6 @@ func TestMalformedPageCursorIsRejectedBeforeSourceAccess(t *testing.T) {
 }
 
 func TestLoadSkillRejectsInadmissibleNameAsDefiniteFailure(t *testing.T) {
-	// panicSource panics on any I/O, proving the name rule runs before the source
-	// is touched. "Bad Name" clears schema admission but fails ValidateName.
 	built, err := NewTools(&panicSource{}, Config{})
 	if err != nil {
 		t.Fatal(err)

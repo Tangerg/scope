@@ -58,8 +58,6 @@ func TestForKeepsFieldTagsFromWideningTypeOwnedStringConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A field tag cannot admit a value the owning type forbids: "gamma" is outside
-	// the type enum and "NO" violates the type pattern regardless of the tags.
 	for _, document := range []string{`{"mode":"gamma","name":"ok"}`, `{"mode":"alpha","name":"NO"}`} {
 		if validationErr := widenedSchema.Validate([]byte(document)); validationErr == nil {
 			t.Errorf("%s widened a type-owned constraint through a field tag", document)
@@ -76,8 +74,6 @@ func TestForKeepsFieldTagsFromWideningTypeOwnedStringConstraints(t *testing.T) {
 	if validationErr := combined.Validate([]byte(`{"value":"alpha"}`)); validationErr != nil {
 		t.Fatalf("value satisfying both enum and pattern rejected: %v", validationErr)
 	}
-	// A type owning both an enum and a pattern applies both; neither is dropped.
-	// "BAD" is enumerated but violates the pattern, so the pattern must still reject it.
 	if validationErr := combined.Validate([]byte(`{"value":"BAD"}`)); validationErr == nil {
 		t.Fatal("type-owned pattern was dropped when the type also owns an enum")
 	}

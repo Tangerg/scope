@@ -43,8 +43,6 @@ const description = `Execute a single HTTP request and return the response.
 - For body with JSON content, pass a JSON-encoded string as "body" and set Content-Type via "headers".
 - Use this for arbitrary REST/JSON APIs. Prefer the dedicated web_search / web_fetch tools for general web pages.`
 
-// admissionFailure is the definite outcome of a request the client never sent:
-// a policy refusal is a rejection and an invalid request a failure.
 func admissionFailure(cause error) error {
 	kind := toolcontract.FailureKindFailed
 	if errors.Is(cause, ErrHostNotAllowed) || errors.Is(cause, ErrMethodNotAllowed) {

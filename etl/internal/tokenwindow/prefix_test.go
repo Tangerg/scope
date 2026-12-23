@@ -13,7 +13,6 @@ import (
 	"github.com/Tangerg/scope/etl/markdown"
 )
 
-// The vocabulary is reversible but token prefixes do not preserve rune boundaries.
 type boundaryTokenizer struct{ byteTokenizer }
 
 func (b boundaryTokenizer) Encode(ctx context.Context, text string) ([]int, error) {
@@ -123,7 +122,6 @@ func TestPrefixSearchesSourceBoundaries(t *testing.T) {
 	}
 }
 
-// Byte tokens reproduce vocabularies whose individual tokens split a rune.
 type byteTokenizer struct{ replaceInvalid bool }
 
 type utf8Tokenizer struct{ byteTokenizer }
@@ -287,7 +285,6 @@ func TestExactWindowFitsTheCostOfOneEncodeAndRender(t *testing.T) {
 }
 
 func TestPrefixChecksEveryBoundaryAtMostOnce(t *testing.T) {
-	// The decoder suggests "ab", but rendering vetoes every possible prefix.
 	seen := make(map[string]int)
 	_, err := new(tokenwindow.Window).Prefix(t.Context(), byteTokenizer{}, "abcd", 2, etl.DefaultMaxSearchWork, func(s string) string {
 		seen[s]++
@@ -304,8 +301,6 @@ func TestPrefixChecksEveryBoundaryAtMostOnce(t *testing.T) {
 }
 
 func TestPrefixChecksBoundariesItsEstimateSkipped(t *testing.T) {
-	// "abcdef" exceeds the limit by four tokens, which points at "ab". Nothing
-	// that short fits, so only the full search finds the one prefix that does.
 	prefix, err := new(tokenwindow.Window).Prefix(t.Context(), byteTokenizer{}, "abcdefgh", 6, etl.DefaultMaxSearchWork, func(s string) string {
 		switch {
 		case s == "abcde":

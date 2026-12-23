@@ -92,8 +92,6 @@ func ExampleSuite_Run() {
 	if err != nil {
 		panic(err)
 	}
-	// A gate determines acceptance without contributing a score. The Suite
-	// preserves the quality Composite's score under its own metric identity.
 	suite, err := eval.NewSuite(eval.SuiteConfig[string]{
 		Assessments: []eval.Assessment[string]{lo.Must(eval.NewAssessment(eval.AssessmentConfig[string]{ID: "quality", Evaluator: scored})), lo.Must(eval.NewAssessment(eval.AssessmentConfig[string]{ID: "safety", Evaluator: safety}))},
 	})

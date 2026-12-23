@@ -15,8 +15,6 @@ var ErrMissingPredicate = errors.New("filter: predicate is required")
 // expanding shared subexpressions. AND and OR fold identical handles.
 type Predicate struct{ *predicateNode }
 
-// Only constructors can connect nodes. Both operands are immutable values,
-// so depth and admission are determined once, even for a shared subtree.
 type predicateNode struct {
 	operator     Operator
 	left, right  Predicate
@@ -26,16 +24,12 @@ type predicateNode struct {
 	err          error
 }
 
-// Field tests own the selector and its operand. IN carries a list, even
-// when it contains a single element. Other tests carry a scalar.
 type fieldTest struct {
 	selector Selector
 	literal  Literal
 	list     *ListLiteral
 }
 
-// Depth bounds recursive calls. The expanded count bounds the work of
-// consumers such as DSL and native query encoders that cannot share nodes.
 const (
 	maxPredicateDepth = 1024
 	maxPredicateNodes = 65535

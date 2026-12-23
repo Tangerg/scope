@@ -63,8 +63,6 @@ func NewSubstringMatcher(config SubstringMatcherConfig) (*SubstringMatcher, erro
 	return &SubstringMatcher{terms: cleaned, caseSensitive: config.CaseSensitive, overlapBytes: longest - 1}, nil
 }
 
-// Unicode folding can expand a rune. Only ASCII input is guaranteed to fold
-// exactly like lowercasing, without a transform buffer on every small delta.
 func foldText(text string) string {
 	for i := 0; i < len(text); i++ {
 		if text[i] >= utf8.RuneSelf {
@@ -110,8 +108,6 @@ func (s *substringScan) Add(ctx context.Context, fragment string) (Match, error)
 	}
 	text := s.tail + fragment
 	s.match = s.matcher.matchText(text)
-	// The folded suffix can start inside a rune: matching is byte-based and it
-	// is never folded again. Copying prevents retention of a large provider chunk.
 	s.tail = strings.Clone(text[max(0, len(text)-s.matcher.overlapBytes):])
 	return s.match, nil
 }

@@ -25,8 +25,6 @@ func Example() {
 }
 
 func ExampleWrap() {
-	// remindBrevity adds an instruction to each request without changing the
-	// caller's messages: the edit is transient, seen only by the next model.
 	remindBrevity := func(next chat.Model) chat.Model {
 		return chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 			decorated := request.Clone()

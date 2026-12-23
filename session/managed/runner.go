@@ -86,8 +86,6 @@ func (r *Runner) Recover(ctx context.Context, key session.TurnKey) (*Handle, err
 }
 
 func (r *Runner) startID(key session.TurnKey) run.StartID {
-	// Accepted identifiers exclude controls, so NUL separates the two values
-	// without introducing a second serialization contract for identity.
 	digest := sha256.Sum256([]byte(string(key.Conversation) + "\x00" + string(key.ID)))
 	return run.StartID{Scope: r.config.StartScope, Key: hex.EncodeToString(digest[:])}
 }

@@ -1,4 +1,3 @@
-// Package testfs supplies an in-memory resource filesystem for skill tests.
 package testfs
 
 import (
@@ -7,8 +6,6 @@ import (
 	"testing/fstest"
 )
 
-// FS never resolves links or accesses the host filesystem. OpenInDir rejects
-// symbolic-link entries even when their descendants appear in the fixture map.
 type FS fstest.MapFS
 
 func (f FS) Open(name string) (fs.File, error) {

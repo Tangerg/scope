@@ -1,4 +1,3 @@
-// Package tokencount owns the range of reported usage across modalities.
 package tokencount
 
 import (
@@ -10,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Validate checks the counts that were reported. Each protocol decides
-// which dimensions must be present.
 func Validate(input, output *int64) error {
 	if input != nil && *input < 0 {
 		return errors.New("input_tokens must not be negative")
@@ -25,8 +22,6 @@ func Validate(input, output *int64) error {
 	return nil
 }
 
-// DecodeInput admits an input-only report atomically. A missing field
-// means no count was reported and cannot stand for an explicit zero.
 func DecodeInput(decoder *jsontext.Decoder, dst *int64, invalid error) error {
 	type inputWire struct {
 		Input *int64 `json:"input_tokens"`

@@ -80,8 +80,6 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 	}
 	decisionUsage := metering.NewRecorder(result.Decision.record)
 	chatUsage := metering.NewRecorder(result.Chat.record)
-	// Keep the original generation receipt even if its output cannot be
-	// interpreted as a judgment. It can include chat-only token breakdowns.
 	baseline, err := chatmodel.New(chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 		response, callErr := config.Baseline.Call(ctx, request)
 		return response, chatUsage.RecordChat(metering.Generation, "", response, callErr)
@@ -98,7 +96,7 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 		callErr = decisionUsage.RecordDecision("", response, callErr)
 		decisionProbability := result.Decision.observe(sample, config.Threshold, response, callErr)
 		chatRequest := sample.Request
-		chatRequest.Options = coredecision.Options{} // the independently configured baseline owns its model
+		chatRequest.Options = coredecision.Options{}
 		generated, baselineErr := baseline.Call(ctx, chatRequest)
 		chatProbability := result.Chat.observe(sample, config.Threshold, generated, baselineErr)
 		if decisionProbability != nil && chatProbability != nil {

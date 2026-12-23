@@ -130,16 +130,12 @@ func DecisionCall(binding string, response *coredecision.Response) Receipt {
 }
 
 func providerIdentity(binding, id string) string {
-	// An unscoped provider ID cannot identify one invocation across bindings.
-	// Reserve the empty namespace for logical generation calls.
 	if binding == "" || id == "" {
 		return rand.Text()
 	}
 	return identity(binding, id)
 }
 
-// Frame the two strings before hashing. Provider IDs and process paths
-// can both exceed the receipt bound, so consume them with bounded storage.
 func identity(namespace, id string) string {
 	h := sha256.New()
 	var block [1024]byte

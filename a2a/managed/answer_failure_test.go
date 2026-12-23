@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// A storage outage while confirming an answer must stay retryable; only a
-// contradiction with the wait's contract rejects the client's answer.
 func TestAnswerFailureRejectsOnlyContractContradictions(t *testing.T) {
 	storeDown := fmt.Errorf("load tree: %w", errors.New("connection refused"))
 	if err := answerFailure(storeDown); !errors.Is(err, sdk.ErrInternalError) {

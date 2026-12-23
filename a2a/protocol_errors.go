@@ -12,8 +12,6 @@ import (
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
-// SDK Error messages are an explicit public contract; ordinary store and handler
-// diagnostics are private even when the SDK can serialize their text.
 type protocolErrors struct{}
 
 func (protocolErrors) Before(ctx context.Context, _ *a2asrv.CallContext, _ *a2asrv.Request) (context.Context, any, error) {
@@ -34,8 +32,6 @@ func (protocolErrors) After(ctx context.Context, _ *a2asrv.CallContext, response
 	if reason == sdka2a.ErrorReason(sdka2a.ErrInternalError) {
 		response.Err = sdka2a.ErrInternalError
 	} else {
-		// The SDK still selects the native code from the cause, while its public
-		// reason cannot expose a private wrapper or unpublished error details.
 		response.Err = sdka2a.NewError(response.Err, strings.ToLower(strings.ReplaceAll(reason, "_", " ")))
 	}
 	return nil

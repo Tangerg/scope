@@ -25,7 +25,6 @@ func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
 		p := document.NewProvenance(source, raw)
 		p.Bytes = &document.ByteRange{Start: 7, End: int64(7 + len(excerpt))}
 		originals[original{source, p.Revision}] = raw
-		// Reused IDs do not identify the same passage across corpora or revisions.
 		return &document.Document{ID: "row-1", Text: excerpt, Provenance: p}
 	}
 	old := saved("manual", "before the edit")
@@ -49,7 +48,6 @@ func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
 	if fusionErr != nil {
 		t.Fatal(fusionErr)
 	}
-	// A formatter is allowed to manipulate its own view, not the source record.
 	formatter := document.FormatterFunc(func(d *document.Document) (string, error) {
 		text := d.Text
 		d.ID = "rewritten-id"
@@ -125,8 +123,6 @@ func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
 	if callErr != nil || response.Text() != answer {
 		t.Fatalf("response=%v err=%v", response, callErr)
 	}
-	// The next collaborator receives the same frozen prompt even if the first
-	// model tried to mutate its request.
 	_, retryErr := prepared.Call(t.Context(), chat.ModelFunc(func(_ context.Context, r *chat.Request) (*chat.Response, error) {
 		if !strings.Contains(r.Messages[0].Text(), "what changed?") {
 			return nil, errors.New("previous model rewrote the prompt")

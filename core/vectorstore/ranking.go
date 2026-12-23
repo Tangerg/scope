@@ -16,9 +16,7 @@ import (
 type Ranking struct {
 	options SearchOptions
 	hits    []SearchResult
-	// full reports that hits begins with a sorted result limit, whose last
-	// hit is the cutoff a challenger must beat.
-	full bool
+	full    bool
 }
 
 func NewRanking(options SearchOptions) *Ranking { return &Ranking{options: options} }

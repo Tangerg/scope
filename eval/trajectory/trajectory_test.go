@@ -245,8 +245,6 @@ func startInteraction(t *testing.T, model chat.Model, tools []tool.Tool, store r
 	return handle, runtime, program
 }
 
-// interactionCoverage declares every Program that calls a dispatcher. Only
-// interactions do in these trees; a workflow only starts children.
 func interactionCoverage(t *testing.T, log run.Log) *trajectory.Coverage {
 	t.Helper()
 	coverage := new(trajectory.Coverage)

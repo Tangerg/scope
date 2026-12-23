@@ -23,18 +23,11 @@ import (
 )
 
 const (
-	// Matching holds one whole file in memory, so its size is bounded.
 	maximumGrepFileBytes = 32 << 20
-	// grepOutputBudget caps the line bytes one search returns, so an oversized
-	// line cannot fill the response.
-	grepOutputBudget = 1 << 20
-	// Files are searched a batch at a time. A batch bounds the work discarded
-	// once a response is full.
-	grepBatchFiles = 128
+	grepOutputBudget     = 1 << 20
+	grepBatchFiles       = 128
 )
 
-// grepSearch accumulates one bounded response. Files are matched concurrently
-// and admitted in walk order, so the response never depends on scheduling.
 type grepSearch struct {
 	ctx           context.Context
 	root          *os.Root
@@ -154,8 +147,6 @@ func (g *grepSearch) files(paths []string) error {
 	return nil
 }
 
-// A glob without a separator matches the file name; otherwise it matches the
-// root-relative path.
 func (g *grepSearch) selects(path string) (bool, error) {
 	if g.glob == "" {
 		return true, nil
@@ -197,8 +188,6 @@ func (g *grepSearch) file(path string) fileMatches {
 	return found
 }
 
-// Matching sees the text Read reports, so a pattern written against that text
-// also finds it in files that use CRLF or a BOM.
 func (g *grepSearch) read(path string) (_ string, err error) {
 	file, info, err := openListedRootFile(g.ctx, g.root, filepath.FromSlash(path))
 	if err != nil {
@@ -220,8 +209,6 @@ func (g *grepSearch) read(path string) (_ string, err error) {
 	return text, nil
 }
 
-// matches yields the range of the lines each match covers, without the final
-// line break. Several matches on one line yield it once.
 func (g *grepSearch) matches(text string) iter.Seq2[int, int] {
 	return func(yield func(int, int) bool) {
 		for start := 0; start < len(text); {
@@ -230,7 +217,6 @@ func (g *grepSearch) matches(text string) iter.Seq2[int, int] {
 				return
 			}
 			from, to := start+match[0], start+match[1]
-			// A final line break ends the last line; no empty line follows it.
 			if from == len(text) && text[from-1] == '\n' {
 				return
 			}
@@ -251,8 +237,6 @@ func (g *grepSearch) matches(text string) iter.Seq2[int, int] {
 	}
 }
 
-// lines collects matches with their context and stops once it holds more than
-// any response admits, which is what proves the response truncated.
 func (g *grepSearch) lines(text string) []matchedLine {
 	var found []matchedLine
 	var source []string

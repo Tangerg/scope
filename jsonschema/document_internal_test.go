@@ -15,7 +15,6 @@ func TestWireLookupRequiresTheCompleteDocument(t *testing.T) {
 	if !index.lookup(schema.raw).Equal(schema) {
 		t.Fatal("live contract unavailable")
 	}
-	// Simulate a hash collision without depending on the runtime's hash.
 	index.live.Store(maphash.Bytes(index.seed, other), schema.Weak())
 	if index.lookup(other).Valid() {
 		t.Fatal("a different minimum selected an unrelated validator")

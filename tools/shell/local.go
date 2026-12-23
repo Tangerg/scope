@@ -110,9 +110,6 @@ func (l *LocalExecutor) Run(ctx context.Context, in Input) (Output, error) {
 	return out, err
 }
 
-// Writes report len(p), nil even when truncated: breaking the child's stdio
-// pipe would introduce an unrelated execution failure. The command continues
-// until it exits or its context ends.
 type boundedBuffer struct {
 	data    []byte
 	limit   int

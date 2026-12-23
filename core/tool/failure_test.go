@@ -134,7 +134,6 @@ func TestFailureFromCauseShowsTheCauseToTheModel(t *testing.T) {
 	if text, _ := failure.Output().Text(); text != cause.Error() {
 		t.Fatalf("model-visible output = %q, want the cause text", text)
 	}
-	// Text an Output cannot hold leaves an ordinary, uncertain error.
 	malformed := errors.New("\xff")
 	err = tool.FailureFromCause(tool.FailureKindFailed, malformed)
 	if _, definite := errors.AsType[*tool.Failure](err); definite || !errors.Is(err, malformed) || !errors.Is(err, tool.ErrInvalidFailure) {

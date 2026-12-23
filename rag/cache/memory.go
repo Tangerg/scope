@@ -42,8 +42,6 @@ func (m *Memory) validate() error {
 	return nil
 }
 
-// All retained rows in a scope have one width. Expiry only makes a row
-// ineligible for a hit. FIFO eviction releases the last binding.
 func (m *Memory) rows(scope string, direction Direction) ([]int, error) {
 	if scope == "" {
 		return nil, errors.New("rag/cache: missing scope")
@@ -75,8 +73,6 @@ func (m *Memory) Put(ctx context.Context, direction Direction, entry Entry) erro
 	return nil
 }
 
-// Global FIFO order is also FIFO within each scope. Reusing the oldest slot
-// removes only the first position from that scope, without moving any entries.
 func (m *Memory) insert(value indexedEntry) {
 	slot := len(m.entries)
 	if slot < m.capacity {

@@ -14,8 +14,6 @@ import (
 	"github.com/Tangerg/scope/rag/cache"
 )
 
-// Include public construction on each operation. BenchmarkScopedMemory
-// measures repeated lookups and inserts with admitted values.
 func BenchmarkEmbeddingMemory(b *testing.B) {
 	for _, dim := range []int{384, 1536} {
 		b.Run(fmt.Sprintf("dim_%d", dim), func(b *testing.B) {

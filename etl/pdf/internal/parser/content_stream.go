@@ -2,8 +2,6 @@ package parser
 
 import "io"
 
-// Opening an array's streams lazily prevents all decompressors from retaining
-// their dictionaries at once before any expanded bytes reach the budget.
 type contentStream struct {
 	source  Value
 	index   int

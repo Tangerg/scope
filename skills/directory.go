@@ -8,8 +8,6 @@ import (
 	"syscall"
 )
 
-// rootedFS borrows the authority granted by an open directory. A temporary
-// subroot confines relative resource symlinks to their selected skill.
 type rootedFS struct{ root *os.Root }
 
 var _ ResourceFS = rootedFS{}

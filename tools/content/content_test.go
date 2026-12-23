@@ -59,7 +59,6 @@ func TestContentRejectsInvalidOrNoncanonicalWireWithoutMutation(t *testing.T) {
 		`{"encoding":"base64","data":"/w==\n"}`, `{"encoding":"base64","data":"aGk="}`,
 	} {
 		value := content.New([]byte("retained"))
-		// The JSON decoder may reject syntax before invoking Content's decoder.
 		if err := jsonv2.Unmarshal([]byte(wire), &value); err == nil {
 			t.Fatalf("invalid content %s returned %v", wire, err)
 		}

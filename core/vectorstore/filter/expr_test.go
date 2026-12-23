@@ -224,8 +224,6 @@ func sharedPredicate(levels int) filter.Predicate {
 }
 
 func TestSharedBranchesMustFitExpandedTree(t *testing.T) {
-	// Each round makes two different parents of the previous term. A depth
-	// check alone accepts exponentially large wire queries.
 	p := filter.EQ("tenant", "red")
 	for range 13 {
 		left := filter.And(p, filter.EQ("a", "1"))

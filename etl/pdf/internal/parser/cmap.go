@@ -19,10 +19,9 @@ type byteRange struct {
 }
 
 type bfrange struct {
-	lo  string
-	hi  string
-	dst Value
-	// reach is the highest code covered by this range or any that follows it.
+	lo    string
+	hi    string
+	dst   Value
 	reach string
 }
 
@@ -31,14 +30,11 @@ func (b bfrange) compare(other bfrange) int {
 }
 
 type cmap struct {
-	budget *budget
-	space  [maximumCharacterCodeBytes][]byteRange
-	bfchar map[string]string
-	// Ordered by code length, then by descending low code, so that the ranges
-	// able to hold a code start at the first one that does not begin after it.
+	budget  *budget
+	space   [maximumCharacterCodeBytes][]byteRange
+	bfchar  map[string]string
 	bfrange []bfrange
-	// mapped is the UTF-16BE text of the last code looked up.
-	mapped []byte
+	mapped  []byte
 }
 
 func (c *cmap) decode(text *pageText, raw string) {
@@ -66,7 +62,6 @@ func (c *cmap) nextCode(raw string) (string, int) {
 	return "", 1
 }
 
-// lookup leaves the text mapped to code in c.mapped when it reports one.
 func (c *cmap) lookup(code string) bool {
 	c.budget.step(1)
 	if mapped, found := c.bfchar[code]; found {

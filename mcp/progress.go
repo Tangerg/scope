@@ -8,8 +8,6 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-// sessionProgress delivers a served call's progress as MCP notifications under
-// the token its client supplied.
 type sessionProgress struct {
 	notify func(context.Context, *sdkmcp.ProgressNotificationParams) error
 	token  any
@@ -24,7 +22,6 @@ func (s sessionProgress) ReportProgress(ctx context.Context, progress toolcontra
 	})
 }
 
-// requestProgress is nil unless the client asked for progress with a token.
 func requestProgress(request *sdkmcp.CallToolRequest) toolcontract.ProgressReporter {
 	if request == nil || request.Session == nil || request.Params == nil {
 		return nil

@@ -29,8 +29,6 @@ func ProvenanceConformance(t *testing.T, roundTrip func(*testing.T, *document.Do
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := &document.Document{ID: "00000000-0000-4000-8000-000000000001", Text: "indexed excerpt", Metadata: facts, Provenance: origin}
-			// Only the searchable business source may participate, even though
-			// every record has a separate, nonempty typed source.
 			selection := filter.IsNull("source")
 			if facts.Has("source") {
 				selection = filter.EQ("source", "catalog")

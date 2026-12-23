@@ -19,8 +19,6 @@ func FuzzRequestKeepsAdmittedQuestions(f *testing.F) {
 	f.Add([]byte(`{"input":[],"questions":[{"name":"a","predicate":{"no":"no"}},{"name":"a","predicate":{"yes":"yes"}}]}`))
 	f.Add([]byte(`{"input":"0","questions":[{"name":"0","choice":{"options":{"0":"000"}}}]}0`))
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		// A stream can contain a second value. Only the document boundary
-		// owns the trailing input and must discard a partial result.
 		document, documentErr := jsoncodec.Unmarshal[decision.Request](raw)
 		if documentErr != nil && !reflect.DeepEqual(document, decision.Request{}) {
 			t.Fatal("invalid document exposed a partial request")

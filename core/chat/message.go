@@ -138,7 +138,6 @@ func (m Message) ToolCalls() []ToolCall {
 	return calls
 }
 
-// An opaque part protects its whole message, including earlier portable calls.
 type replayKind uint8
 
 const (

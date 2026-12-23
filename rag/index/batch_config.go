@@ -23,8 +23,6 @@ func (b BatchConfig) validate() error {
 	return nil
 }
 
-// batches measures each text once and returns ordered slices backed by texts.
-// Every text fits its limit; an error returns no slices.
 func (b BatchConfig) batches(ctx context.Context, texts []string) ([][]string, error) {
 	var groups [][]string
 	start, tokens := 0, 0

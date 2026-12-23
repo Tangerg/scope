@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/mcp/internal/elicitation"
 )
 
-// Project only the flat primitive form vocabulary. The admitted schema itself
-// is forwarded intact, so projection cannot erase an answer constraint.
 func form(q run.Wait) (*sdk.ElicitParams, error) {
 	message, err := q.Question.Decode[string]()
 	if err != nil || strings.TrimSpace(message) == "" {

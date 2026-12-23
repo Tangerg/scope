@@ -72,8 +72,6 @@ func TestDirectoryMetadataRejectsFIFO(t *testing.T) {
 				if err := syscall.Mkfifo(path, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				// A held reader allows a writer to connect before the repository opens
-				// the pipe, without making the test depend on scheduling.
 				reader, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 				if err != nil {
 					t.Fatal(err)

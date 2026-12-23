@@ -63,8 +63,6 @@ func (c *Coordinates[T]) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if begin.Kind() != jsontext.KindBeginArray {
 		return fmt.Errorf("%w: expected an array", ErrInvalidCoordinates)
 	}
-	// A JSON number that parses at the coordinate width is already finite.
-	// Parsing at that width also avoids rounding float32 components twice.
 	bits := reflect.TypeFor[T]().Bits()
 	var values Coordinates[T]
 	for decoder.PeekKind() == jsontext.KindNumber {

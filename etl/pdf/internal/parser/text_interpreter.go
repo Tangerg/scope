@@ -19,8 +19,6 @@ const (
 	operatorPaintXObject    contentOperator = "Do"
 )
 
-// Each invocation owns its resources and saved graphics states. Forms inherit
-// the selected font itself, because equal resource names can name different fonts.
 type textState struct {
 	resources Value
 	font      *Font

@@ -66,7 +66,6 @@ func TestCancellationTerminatesBackgroundChild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Some hosts defer reaping orphaned children; a zombie is already dead.
 		state, inspectErr := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(childPID)).Output()
 		if inspectErr == nil && strings.HasPrefix(strings.TrimSpace(string(state)), "Z") {
 			return

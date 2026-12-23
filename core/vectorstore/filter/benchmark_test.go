@@ -55,9 +55,6 @@ func BenchmarkParse(b *testing.B) {
 	}
 }
 
-// longConjunction builds a flat chain of n distinct comparisons joined by AND.
-// Parse normalizes it, so this exercises the optimizer's deduplication path
-// on the left-deep tree the parser produces.
 func longConjunction(n int) string {
 	var source strings.Builder
 	for index := range n {
@@ -72,9 +69,6 @@ func longConjunction(n int) string {
 	return source.String()
 }
 
-// BenchmarkParseConjunctionChain measures the normalization cost against chain
-// length; the per-atom cost reveals whether that normalization grows faster
-// than linearly in the number of operands.
 func BenchmarkParseConjunctionChain(b *testing.B) {
 	for _, n := range []int{250, 500, 1000} {
 		source := longConjunction(n)
@@ -89,11 +83,6 @@ func BenchmarkParseConjunctionChain(b *testing.B) {
 	}
 }
 
-// nestedDoubleNegationChain builds k0==0 and not not (k1==1 and not not (...)),
-// hiding the growing conjunction behind a double negation at every link. Each
-// NOT NOT is eliminable, so the maximal AND group spans the whole chain; this is
-// the shape that re-flattened and re-deduplicated at every level before the
-// optimizer penetrated double negations while collecting the group.
 func nestedDoubleNegationChain(n int) string {
 	var source strings.Builder
 	for index := range n {
@@ -109,8 +98,6 @@ func nestedDoubleNegationChain(n int) string {
 	return source.String()
 }
 
-// Each link adds three recursive levels, so the cases stay below the parser's
-// depth bound while exercising deduplication through nested negations.
 func BenchmarkParseNestedDoubleNegationChain(b *testing.B) {
 	for _, n := range []int{64, 128, 256} {
 		source := nestedDoubleNegationChain(n)

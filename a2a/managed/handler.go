@@ -93,7 +93,6 @@ func (h *handler) scope(ctx context.Context, tenant string) (string, error) {
 	return authorityScopePrefix + key, nil
 }
 
-// resolveTaskKey resolves a client task ID within the caller's tenant scope.
 func (h *handler) resolveTaskKey(ctx context.Context, tenant string, id sdk.TaskID) (taskKey, error) {
 	scope, err := h.scope(ctx, tenant)
 	if err != nil {
@@ -194,9 +193,6 @@ func (h *handler) answerWait(ctx context.Context, key taskKey, metadata map[stri
 	return nil
 }
 
-// answerFailure classifies why an answer was neither confirmed nor admitted.
-// Only a contradiction with the wait's contract is the client's error; a
-// storage, writer or context failure leaves the same answer retryable.
 func answerFailure(err error) error {
 	switch {
 	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
@@ -288,7 +284,6 @@ func (h *handler) SendMessage(ctx context.Context, p *sdk.SendMessageRequest) (s
 	return nil, sdk.ErrInternalError
 }
 
-// A turn settles when the task can no longer change or waits on the client.
 func settlesTurn(s sdk.TaskState) bool {
 	return s.Terminal() || s == sdk.TaskStateInputRequired
 }
@@ -317,8 +312,7 @@ func (h *handler) events(ctx context.Context, k taskKey, subscribing bool) iter.
 				return
 			}
 			if first {
-				// A2A refuses a new subscription to an already terminal task. Decide on the
-				// same log projection that would be sent first, without a racy preliminary GET.
+				// A2A refuses a new subscription to an already terminal task.
 				if subscribing && t.Status.State.Terminal() {
 					yield(nil, sdk.ErrUnsupportedOperation)
 					return

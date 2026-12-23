@@ -151,8 +151,6 @@ func (m *Metric) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// identitySeparator joins a namespace to a name. Metric and Policy identities
-// share this grammar, so neither part may contain it.
 const identitySeparator = "/"
 
 func qualifiedName(namespace, name string) string {

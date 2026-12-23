@@ -89,8 +89,6 @@ func TestSelectorPathKeepsSegmentKinds(t *testing.T) {
 	}
 }
 
-// pathText renders index segments in brackets so a test can tell them apart
-// from keys spelled with digits.
 func pathText(path []filter.PathSegment) string {
 	parts := make([]string, 0, len(path))
 	for _, segment := range path {

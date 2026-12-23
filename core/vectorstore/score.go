@@ -15,11 +15,8 @@ const (
 
 	minimumCosineSimilarity = -1
 	maximumCosineSimilarity = 1
-	// cosineRoundingTolerance is how far a measured cosine may fall outside
-	// [-1, 1] and still be read as the nearest endpoint. Engines compute it in
-	// float32 over thousands of dimensions, so an exact duplicate can measure
-	// slightly above one; a value farther out cannot come from a cosine and
-	// still invalidates the result.
+	// Engines compute cosine in float32 over thousands of dimensions, so an exact
+	// duplicate can measure slightly above one.
 	cosineRoundingTolerance = 1e-3
 )
 
@@ -62,9 +59,9 @@ func ScoreFromValue(value float64) Score {
 	return Score(min(MaxRelevanceScore, max(MinRelevanceScore, value)))
 }
 
-// ScoreFromCosineSimilarity maps cosine similarity from [-1, 1] to [0, 1].
-// Rounding within cosineRoundingTolerance of an endpoint maps to that
-// endpoint; anything else outside the range becomes NaN.
+// ScoreFromCosineSimilarity maps cosine similarity from [-1, 1] to [0, 1]. A value
+// at most 0.001 outside that range maps to the nearest endpoint; anything farther
+// out becomes NaN.
 func ScoreFromCosineSimilarity(similarity float64) Score {
 	if math.IsNaN(similarity) ||
 		similarity < minimumCosineSimilarity-cosineRoundingTolerance ||
@@ -102,8 +99,6 @@ func ScoreFromInnerProduct(product float64) Score {
 	if math.IsNaN(product) || math.IsInf(product, 0) {
 		return Score(math.NaN())
 	}
-	// Each branch rounds a composition of monotone operations, so nearby
-	// products can never score in the opposite order.
 	tail := 0.5 / (1 + math.Abs(product))
 	if product < 0 {
 		return Score(tail)

@@ -68,8 +68,6 @@ func TestCallReplaysInStableOrderAndPersistsOnlyFreshExchange(t *testing.T) {
 	)
 }
 
-// The request owns its system prefix; a stored system message would compete
-// with it, so a Reader that returns one fails before the model runs.
 func TestCallRejectsStoredSystemMessagesBeforeModel(t *testing.T) {
 	store := &recordingStore{read: []chat.Message{chat.NewSystemMessage("stale stored system")}}
 	middleware := mustMiddleware(t, store)

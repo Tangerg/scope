@@ -36,8 +36,6 @@ func TestWireDTOFieldsExcludeArbitraryRuntimeValues(t *testing.T) {
 func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 	t.Parallel()
 
-	// Discover required fields from the declarations, but test their behavior.
-	// A syntactic nil check may never run, and a nested validator may own it.
 	type example interface{ Validate() error }
 	examples := make(map[string]reflect.Value)
 	for _, valid := range []example{
@@ -84,7 +82,6 @@ func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 	}
 }
 
-// wireStruct is an exported struct with JSON tags in a public Core package.
 type wireStruct struct {
 	packagePath string
 	name        string

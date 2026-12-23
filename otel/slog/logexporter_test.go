@@ -12,8 +12,6 @@ import (
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 )
 
-// The otelslog bridge asks Enabled before building a record, so a provider
-// that reports false here drops every record before export.
 func TestLogExporterIsEnabledBehindAProvider(t *testing.T) {
 	provider := sdklog.NewLoggerProvider(
 		sdklog.WithProcessor(sdklog.NewSimpleProcessor(NewLogExporter(stdslog.Default()))),

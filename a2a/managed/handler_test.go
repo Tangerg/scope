@@ -317,8 +317,6 @@ func TestWireCancellationIsAnIntentUntilExternalCallReturns(t *testing.T) {
 	}
 }
 
-// The transport consumer goes away after obtaining the first log projection. A new
-// HTTP subscription observes the original execution and its final artifact.
 func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 	store := run.NewMemoryStore()
 	rt, err := run.New(t.Context(), run.Config{Build: "managed-test", Store: store})
@@ -399,7 +397,6 @@ func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 	if !artifact || d.calls.Load() != 1 {
 		t.Fatalf("artifact=%v dispatches=%d", artifact, d.calls.Load())
 	}
-	// A completed task can still be read, but must not establish a fresh stream.
 	final, scanner := open("SubscribeToTask", map[string]any{"id": start.Task.ID})
 	defer final.Body.Close()
 	var late envelope
@@ -512,7 +509,6 @@ func TestScopeRemoteToolCompletesTheManagedProtocolWait(t *testing.T) {
 	}
 }
 
-// lostStartReply persists an actual acceptance, then loses only its acknowledgment.
 type lostStartReply struct {
 	*run.MemoryStore
 	attempts  atomic.Int64

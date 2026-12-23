@@ -133,8 +133,6 @@ func (b *boundedBody) Read(destination []byte) (int, error) {
 	if b.remaining < 0 {
 		return 0, b.limit.TooLarge
 	}
-	// Read only the one byte that proves an excess. A new frame can
-	// only increase the allowance, so only the last byte can overflow.
 	if b.remaining < int64(len(destination))-1 {
 		destination = destination[:b.remaining+1]
 	}
@@ -158,7 +156,6 @@ func (b *boundedBody) admitEvents(data []byte) {
 	nextCR := 0
 	for at := 0; at < len(data); {
 		if b.state == dataLineCR || b.state == blankLineCR {
-			// Charge both bytes of CRLF to the same event, even on split reads.
 			if data[at] == '\n' {
 				b.remaining--
 				at++
@@ -184,8 +181,6 @@ func (b *boundedBody) admitEvents(data []byte) {
 			if at == len(data) {
 				return
 			}
-			// Bound each LF search by the next CR. Both searches advance
-			// monotonically even when a stream uses only one delimiter.
 			if at > nextCR {
 				nextCR = indexOrEnd(data, at, '\r')
 			}
@@ -204,7 +199,6 @@ func indexOrEnd(data []byte, start int, value byte) int {
 }
 
 func (b *boundedBody) endLine() {
-	// A delimiter that crossed the limit cannot start a new frame.
 	if b.remaining >= 0 && (b.state == lineStart || b.state == blankLineCR) {
 		b.remaining = b.limit.MaxBytes
 	}

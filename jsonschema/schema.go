@@ -135,7 +135,6 @@ func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Def
 // Schema is an immutable, compiled JSON Schema. Its zero value is invalid and
 // successfully constructed values are safe for concurrent validation.
 type Schema struct {
-	// Equal compares canonical bytes even across independent compilations.
 	_ [0]func()
 	*document
 }
@@ -155,25 +154,22 @@ type document struct {
 	publish  sync.Once
 	raw      json.RawMessage
 	rootType string
-	compiled *validation.Schema // nil for documents with no instance assertions
+	compiled *validation.Schema
 }
 
-// A schema used only for validation needs no wire lookup or cleanup.
 func (d *document) wire() json.RawMessage {
 	d.publish.Do(func() { sharedDocuments.publish(d) })
 	return d.raw
 }
 
 var (
-	derivedByType   sync.Map // reflect.Type -> func() (Schema, error)
+	derivedByType   sync.Map
 	sharedDocuments = documentIndex{seed: maphash.MakeSeed()}
 )
 
-// A wire round trip may reuse a live schema. Neither the compiled validator
-// nor a copy of an external document belongs to the process-wide index.
 type documentIndex struct {
 	seed maphash.Seed
-	live sync.Map // uint64 -> WeakSchema
+	live sync.Map
 }
 
 func (d *documentIndex) lookup(raw []byte) Schema {
@@ -192,7 +188,6 @@ func (d *documentIndex) publish(doc *document) {
 	key := maphash.Bytes(d.seed, doc.raw)
 	ref := Schema{document: doc}.Weak()
 	d.live.Store(key, ref)
-	// A delayed cleanup must never evict a newer publication of the same key.
 	runtime.AddCleanup(doc, func(key uint64) { d.live.CompareAndDelete(key, ref) }, key)
 }
 
@@ -260,7 +255,6 @@ func Parse(raw []byte) (Schema, error) {
 	if schema := sharedDocuments.lookup(raw); schema.Valid() {
 		return schema, nil
 	}
-	// Minimal formatting and object ordering never expand the input.
 	normalized, err := jsontext.AppendFormat(nil, raw, jsontext.ReorderRawObjects(true))
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: document is not valid RFC 7493 JSON: %w", ErrInvalid, err)
@@ -284,9 +278,6 @@ func Parse(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: compile: %s", ErrInvalid, err.Error())
 	}
-	// The compiler recognizes true and {}. A document containing only its
-	// dialect (including For[any]) has the same instance contract. Still
-	// compile it first so the declared dialect is admitted by the compiler.
 	root, _ := value.(map[string]any)
 	doc := &document{raw: normalized, compiled: compiled}
 	if compiled.Bool != nil && *compiled.Bool || len(root) == 1 && root["$schema"] != nil {
@@ -357,8 +348,6 @@ func (s Schema) Validate(raw []byte) error {
 	return nil
 }
 
-// SkipValue checks syntax, duplicate names and UTF-8 without allocating
-// an object tree. Unmarshal still requires one complete document.
 type documentSyntax struct{}
 
 func (*documentSyntax) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {

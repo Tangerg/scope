@@ -167,8 +167,6 @@ type summaryBuilder struct {
 	metrics     map[observationKey]*metricSamples
 }
 
-// Each observation refers to the owned snapshot. Its group is
-// fixed at admission, even if the caller later changes the source cases.
 type caseObservation struct {
 	id     CaseID
 	report *Report
@@ -297,8 +295,6 @@ func distribution(values []float64) Distribution {
 	return result
 }
 
-// Rounding even a single difference before summing can erase a representable
-// residual after cancellation. Round only the final quotient.
 type exactMean struct {
 	sum, operand big.Rat
 	count        int

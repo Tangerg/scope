@@ -80,8 +80,6 @@ func (r Recorder) RecordEmbedding(response *embedding.Response, callErr error) e
 	})
 }
 
-// A declined call creates no charge. Recording can fail independently, but
-// cannot turn a dispatch into a rejection or erase the provider error.
 func (r Recorder) call(observed bool, callErr error, build func() Receipt) error {
 	if observed {
 		callErr = invocation.OutputObserved.Reconcile(callErr)

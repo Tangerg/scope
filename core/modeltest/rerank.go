@@ -85,10 +85,9 @@ func (r RerankContract) runEffectiveLimit(t *testing.T) {
 	for _, test := range []struct {
 		name               string
 		defaults, override *int
-		// wireLimit is the limit the provider must send; nil sends none.
-		wireLimit *int
-		results   int
-		wantError bool
+		wireLimit          *int
+		results            int
+		wantError          bool
 	}{
 		{name: "inherit default", defaults: new(1), wireLimit: new(1), results: 1},
 		{name: "explicit all", defaults: new(1), override: new(0), results: 2},
@@ -135,8 +134,6 @@ type rerankWireRequest struct {
 	Documents []string `json:"documents"`
 }
 
-// rerankObservation keeps every member as well, since each provider names
-// its limit member differently.
 type rerankObservation struct {
 	path    string
 	request rerankWireRequest
@@ -153,9 +150,6 @@ func (r rerankObservation) assert(t *testing.T, contract RerankContract, request
 		t.Errorf("URL = %q, want %q", r.path, contract.ExpectedPath)
 	}
 	wire := r.request
-	// The returned result carries only indices, so the oracle must confirm the
-	// adapter sent the exact documents in order; a length check alone would miss
-	// reordered or substituted content.
 	if wire.Model != contract.ModelID || wire.Query != request.Query || !slices.Equal(wire.Documents, request.Documents) {
 		t.Fatalf("wire request = %#v", wire)
 	}

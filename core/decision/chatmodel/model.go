@@ -59,7 +59,6 @@ func (m *Model) Call(ctx context.Context, request decision.Request) (*decision.R
 	if err := request.Validate(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	// Provider options belong to the chat call, never to the prompt.
 	model := request.Options.Model
 	request.Options = decision.Options{}
 	input, err := jsonv2.Marshal(request)

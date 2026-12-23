@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// The decimal point is measured from the first significant digit. Keeping
-// the explicit exponent separate avoids expanding a short input such as
-// 1e1000000, and ordinary integers need no arbitrary-precision arithmetic.
 type decimal struct {
 	digits   string
 	exponent string
@@ -16,7 +13,6 @@ type decimal struct {
 	negative bool
 }
 
-// Both inputs come from an admitted JSON number or a validated filter literal.
 func compareDecimals(left, right string) int {
 	if left == right {
 		return 0

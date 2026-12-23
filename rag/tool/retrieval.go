@@ -63,8 +63,6 @@ func NewRetrieval(config RetrievalConfig) (coretool.Func[RetrievalRequest, Retri
 	)
 }
 
-// inputFailure reports a query rejected before the retriever runs as a definite,
-// model-visible Tool failure rather than an uncertain error.
 func inputFailure(cause error) error {
 	return coretool.FailureFromCause(coretool.FailureKindFailed, cause)
 }

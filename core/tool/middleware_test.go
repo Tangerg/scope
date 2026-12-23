@@ -306,7 +306,6 @@ func TestWrapWithoutMiddlewareReturnsTheTool(t *testing.T) {
 	}
 }
 
-// permissiveTool overrides the validator of the Tool it decorates.
 type permissiveTool struct{ tool.Tool }
 
 func (p permissiveTool) Unwrap() tool.Tool { return p.Tool }
@@ -319,7 +318,7 @@ func TestAsSearchesTheUnwrapChainFromTheOutside(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		tool tool.Tool
-		want any // the declaring Tool, compared by type
+		want any
 	}{
 		{"undecorated", inner, inner},
 		{"Wrap", tool.Wrap(inner, forward), inner},

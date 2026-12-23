@@ -64,8 +64,6 @@ func TestCancelTaskClassifiesTheCommittedOutcomeAfterAdmissionRaces(t *testing.T
 		wantErrorCode int
 	}{
 		{name: "completed", complete: true, wantErrorCode: -32002},
-		// A writer stopped before admission no longer writes the head, exactly
-		// like a tree another host owns.
 		{name: "writer-shutdown", wantErrorCode: -32002},
 		{name: "completed-but-unreadable", complete: true, unreadable: true, wantErrorCode: -32002},
 	} {

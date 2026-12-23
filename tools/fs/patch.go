@@ -26,8 +26,6 @@ type unifiedPatch struct {
 	files []filePatch
 }
 
-// validatePaths rejects write sets whose meaning depends on commit order.
-// A file cannot also be an ancestor directory of another endpoint.
 func (u unifiedPatch) validatePaths() error {
 	seen := make(map[string]struct{}, len(u.files))
 	for _, file := range u.files {
@@ -48,8 +46,6 @@ func (u unifiedPatch) validatePaths() error {
 	return nil
 }
 
-// filePatch is Scope's execution view of an upstream parsed Git/unified diff.
-// It owns filesystem endpoints while gitdiff owns syntax and hunk semantics.
 type filePatch struct {
 	parsed  *gitdiff.File
 	oldPath string
@@ -57,7 +53,7 @@ type filePatch struct {
 }
 
 // gitdiff already drops the a/ and b/ prefixes from Git headers, but returns
-// traditional header names verbatim, so only traditional names lose them here.
+// traditional header names verbatim.
 func newFilePatch(parsed *gitdiff.File, gitHeader bool) filePatch {
 	clean := cleanTraditionalPatchPath
 	if gitHeader {
@@ -121,8 +117,6 @@ func (f filePatch) validate() error {
 	if err := f.validateModes(); err != nil {
 		return err
 	}
-	// Creating or deleting an empty file and a pure rename are the patches with
-	// nothing to apply. Every other shape without a hunk says nothing at all.
 	if f.hunks() == 0 && !f.created() && !f.deleted() && !f.moved() {
 		return invalidInputf("file patch has no hunks")
 	}
@@ -166,8 +160,6 @@ func (f filePatch) apply(source []byte) ([]byte, error) {
 }
 
 func (f filePatch) prepare(ctx context.Context, targets patchTargets) (preparedPatch, error) {
-	// A patch may not land on a file it did not open. Create says so by having no
-	// origin; a move has one, but its destination is a new file all the same.
 	if f.created() || f.moved() {
 		if err := targets[f.newPath].requireAbsent(); err != nil {
 			return preparedPatch{}, err
@@ -212,8 +204,6 @@ func (f filePatch) prepare(ctx context.Context, targets patchTargets) (preparedP
 	return prepared, nil
 }
 
-// patchTargets pins every endpoint of a patch before preparation, keyed by its
-// root-relative path, and rejects endpoints that name the same directory entry.
 type patchTargets map[string]*mutationTarget
 
 func (p patchTargets) open(root *os.Root, files []filePatch) error {
@@ -249,8 +239,6 @@ func (p patchTargets) close() error {
 	return err
 }
 
-// preparedPatch holds a validated file mutation. Commit reports only effects
-// acknowledged by the filesystem.
 type preparedPatch struct {
 	target *mutationTarget
 	source *mutationTarget
@@ -259,7 +247,6 @@ type preparedPatch struct {
 	result PatchFileResponse
 }
 
-// A move publishes before removing its source, preserving partial outcomes.
 func (p preparedPatch) commit(ctx context.Context) (PatchFileResponse, error) {
 	if p.target != nil {
 		if err := p.target.write(ctx, p.data, p.mode); err != nil {
@@ -316,11 +303,8 @@ type patchSection struct {
 	git  bool
 }
 
-// gitHeaderSections splits a patch before every Git file header, because
 // gitdiff.File does not record which header kind named it. gitdiff tries a Git
-// header first at every line and no hunk line can start with one, so each
-// section's Git header names exactly its first file and every later file in
-// it has a traditional header.
+// header first at every line, and no hunk line can start with one.
 func gitHeaderSections(patch string) iter.Seq[patchSection] {
 	return func(yield func(patchSection) bool) {
 		section := patchSection{line: 1}

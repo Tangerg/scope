@@ -15,10 +15,6 @@ import (
 	"github.com/Tangerg/scope/otel/internal/genaimetric"
 )
 
-// Operation is one GenAI client call. It owns the semantic-convention rules
-// every capability records alike, so they change in one place: the model
-// dimensions of each metric, the streaming chunk timings, and how a failure is
-// reported. It is not safe for concurrent use.
 type Operation struct {
 	client        Client
 	name          genaiconv.OperationNameAttr
@@ -32,8 +28,6 @@ func (o *Operation) SetAttributes(attributes ...attribute.KeyValue) {
 	o.measurement.SetAttributes(attributes...)
 }
 
-// ObserveResponseModel records the model that served the call on the span and
-// as a dimension of every later metric; an empty model is unknown.
 func (o *Operation) ObserveResponseModel(model string) {
 	if model == "" {
 		return
@@ -42,8 +36,6 @@ func (o *Operation) ObserveResponseModel(model string) {
 	o.measurement.SetAttributes(semconv.GenAIResponseModel(model))
 }
 
-// ObserveUsage records known token totals consistently on the span and in the
-// usage histogram. A nil output count means the capability does not report it.
 func (o *Operation) ObserveUsage(ctx context.Context, usage genaiconv.ClientTokenUsage, inputTokens int64, outputTokens *int64) {
 	provider := genaiconv.ProviderNameAttr(o.client.Provider)
 	models := o.modelAttributes()
@@ -57,8 +49,6 @@ func (o *Operation) ObserveUsage(ctx context.Context, usage genaiconv.ClientToke
 	}
 }
 
-// ObserveChunk records the time to the first chunk on the span and in timing,
-// then the interval since the previous chunk for every later one.
 func (o *Operation) ObserveChunk(ctx context.Context, timing ChunkTiming, receivedAt time.Time) {
 	provider := genaiconv.ProviderNameAttr(o.client.Provider)
 	if o.lastChunkAt.IsZero() {
@@ -71,8 +61,6 @@ func (o *Operation) ObserveChunk(ctx context.Context, timing ChunkTiming, receiv
 	o.lastChunkAt = receivedAt
 }
 
-// End reports a failure as the measurement does and as a GenAI exception
-// event at the instant the operation ended.
 func (o *Operation) End(ctx context.Context, err error) {
 	errorType := o.client.classify(err)
 	attributes := append(o.modelAttributes(),
@@ -96,7 +84,6 @@ func (o *Operation) modelAttributes() []attribute.KeyValue {
 	return attributes
 }
 
-// ChunkTiming holds the histograms of a capability that streams its output.
 type ChunkTiming struct {
 	firstChunk    genaiconv.ClientOperationTimeToFirstChunk
 	chunkInterval genaiconv.ClientOperationTimePerOutputChunk

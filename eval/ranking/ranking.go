@@ -194,8 +194,6 @@ func (r relevanceSet) ndcgAt(ranking []string, cutoff int) float64 {
 		}
 	}
 	slices.SortFunc(ideal, func(left, right float64) int { return cmp.Compare(right, left) })
-	// NDCG is scale invariant. Normalize before discounting or summing so
-	// finite grades cannot overflow or lose their ratio through underflow.
 	scale := ideal[0]
 	dcg := 0.0
 	for index, identity := range ranking {
@@ -205,8 +203,6 @@ func (r relevanceSet) ndcgAt(ranking []string, cutoff int) float64 {
 	for index, grade := range ideal[:min(cutoff, len(ideal))] {
 		idcg += discountedGain(grade/scale, index+1)
 	}
-	// DCG cannot exceed IDCG, but when near-equal grades are misordered the
-	// rounded sums can, which would reject a valid ranking as an invalid Score.
 	return min(1, dcg/idcg)
 }
 

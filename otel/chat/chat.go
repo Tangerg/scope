@@ -290,8 +290,6 @@ func outputTypeAttribute(format *corechat.OutputFormat) (attribute.KeyValue, boo
 	}
 }
 
-// responseObservation owns accounting snapshots across iterator callbacks.
-// Provider content and mutable metadata remain owned by the caller.
 type responseObservation struct {
 	operation                                                              *instrument.Operation
 	usage                                                                  *corechat.Usage
@@ -347,8 +345,6 @@ func errorTypeAttribute(err error) attribute.KeyValue {
 	)
 }
 
-// Only the final known snapshot belongs on the span; optional breakdowns from
-// an earlier snapshot must not survive a replacement that omits them.
 func usageDetailAttributes(usage *corechat.Usage) []attribute.KeyValue {
 	var attributes []attribute.KeyValue
 	if usage.CacheReadInputTokens != nil {

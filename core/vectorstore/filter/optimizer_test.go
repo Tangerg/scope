@@ -103,9 +103,6 @@ func TestParseOptimizerBooleanIdentities(t *testing.T) {
 	}
 }
 
-// A conjunction hidden behind a double negation at every link belongs to one
-// maximal AND group. The optimizer must collapse every eliminable NOT NOT and
-// deduplicate the group once, matching the equivalent flat chain.
 func TestParseOptimizerCollapsesNestedDoubleNegation(t *testing.T) {
 	const n = 6
 	nested, err := filter.Parse(nestedDoubleNegationChain(n))

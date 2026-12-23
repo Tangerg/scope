@@ -21,8 +21,6 @@ func NewDirection(coordinates vector.Coordinates[float64]) (Direction, error) {
 	return scaleDirection(make(vector.Coordinates[float64], len(coordinates)), coordinates)
 }
 
-// Scaling bounds the squared norm to [1, dimension]. A private finite
-// source may also serve as the destination.
 func scaleDirection(dst, values vector.Coordinates[float64]) (Direction, error) {
 	if err := values.ValidateDirection(); err != nil {
 		return Direction{}, err
@@ -54,8 +52,6 @@ func (d Direction) Unit() vector.Coordinates[float64] {
 	return values
 }
 
-// A single square root on the product avoids rounding each side of a
-// perfect match separately. The scope has already fixed the common width.
 func (d Direction) cosine(other Direction) float64 {
 	var dot float64
 	for i, x := range d.scaled {

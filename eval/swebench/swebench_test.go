@@ -255,8 +255,6 @@ type predictionWire struct {
 	Patch      string `json:"model_patch"`
 }
 
-// stageArtifacts deliberately uses exported JSONL as its only candidate input.
-// Fixtures reproduce the pinned official wire shape; no Docker or model runs.
 func stageArtifacts(t *testing.T, submission swebench.Submission) string {
 	t.Helper()
 	directory := t.TempDir()

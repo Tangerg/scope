@@ -29,8 +29,6 @@ func TestSendMessageEnforcesPublishedInputModes(t *testing.T) {
 			}
 			server := httptest.NewServer(handler)
 			defer server.Close()
-			// Neither publication nor admission should change when the caller reuses
-			// its card after construction.
 			card.Skills[0].InputModes = []string{"application/xml"}
 			card.DefaultInputModes[0] = "application/xml"
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+a2asrv.WellKnownAgentCardPath, nil)

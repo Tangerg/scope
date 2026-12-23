@@ -222,8 +222,6 @@ const (
 
 var largestSignedInteger = strconv.FormatInt(math.MaxInt64, 10)
 
-// Canonical integers have no leading zeros. Classify by magnitude before
-// conversion so a numeric list can allocate its final slice directly.
 func (l Literal) numberForm() numberForm {
 	if strings.ContainsAny(l.text, ".eE") {
 		return decimalNumber

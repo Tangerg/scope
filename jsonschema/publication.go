@@ -34,9 +34,6 @@ func subschemas(node *reflection.Schema) []*reflection.Schema {
 	return children
 }
 
-// flatten folds each allOf member made only of independent assertions into
-// its owner. Machine bounds, byte encodings and owned vocabularies are derived
-// as such members so that field tags can only narrow them.
 func flatten(node *reflection.Schema) {
 	pending := node.AllOf
 	var kept []*reflection.Schema
@@ -52,10 +49,6 @@ func flatten(node *reflection.Schema) {
 	node.AllOf = kept
 }
 
-// absorb merges member into owner when the intersection is expressible
-// without allOf: keywords absent from owner move, equal keywords collapse and
-// bounds keep the tighter limit. It returns the member's own allOf, which
-// still applies to owner.
 func absorb(owner, member *reflection.Schema) ([]*reflection.Schema, bool) {
 	merged, rest := *owner, *member
 	remaining := rest.AllOf
@@ -109,8 +102,6 @@ func sameValues(into, from *[]any) bool {
 	return true
 }
 
-// tighterNumber keeps the bound that compares as keep against the other:
-// 1 keeps the larger lower bound, -1 the smaller upper bound.
 func tighterNumber(into, from *json.Number, keep int) bool {
 	if *from == "" {
 		return true
@@ -140,10 +131,6 @@ func tighterCount(into, from **uint64, keep int) {
 	*from = nil
 }
 
-// definitionLabels names each definition by its Go type name, qualified by
-// trailing package path elements only as far as needed to keep the names
-// distinct within one document. Labels are single JSON Pointer tokens and
-// valid URI fragment characters.
 func definitionLabels(names []string, sources map[string]reflect.Type) map[string]string {
 	type candidate struct {
 		elements []string
@@ -192,8 +179,6 @@ func definitionLabels(names []string, sources map[string]reflect.Type) map[strin
 	return labels
 }
 
-// shortTypeName drops the import paths an instantiated generic name spells
-// out for its type arguments.
 func shortTypeName(name string) string {
 	var short strings.Builder
 	start := 0

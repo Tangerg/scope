@@ -83,8 +83,6 @@ func TestEvaluatorOperatorSemantics(t *testing.T) {
 		"like absent field":     {source: `missing like '%'`, want: false},
 		"has absent field":      {source: `missing has 'x'`, want: false},
 
-		// Missing keys share explicit nil semantics; SQL translations must account
-		// for NULL propagation to preserve these results.
 		"equal absent field":       {source: `missing == 'x'`, want: false},
 		"not equal absent field":   {source: `missing != 'x'`, want: true},
 		"in absent field":          {source: `missing in ('x','y')`, want: false},

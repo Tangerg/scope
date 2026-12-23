@@ -10,14 +10,10 @@ import (
 	"time"
 )
 
-// Requests are bounded by their own deadlines; this only releases connections
-// that no later request reuses.
 const idleConnTimeout = 90 * time.Second
 
-// nonPublicNetworks are IANA special-purpose ranges that the netip classifiers
-// do not already exclude and through which a connection can reach this host or
-// a private network, including the IPv6 forms that embed an arbitrary IPv4
-// address.
+// These IANA special-purpose ranges are the ones the netip classifiers do not
+// already exclude, including the IPv6 forms that embed an arbitrary IPv4 address.
 var nonPublicNetworks = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
@@ -32,10 +28,6 @@ var nonPublicNetworks = []netip.Prefix{
 	netip.MustParsePrefix("fec0::/10"),
 }
 
-// addressPolicy decides which addresses the client's own transport connects to.
-// The allowlist judges names before a request is sent, but only the dialer sees
-// the address DNS answered with, so this is the one place where a permitted name
-// that resolves inward, by misconfiguration or rebinding, can be refused.
 type addressPolicy struct {
 	allowed []netip.Prefix
 }
@@ -50,8 +42,8 @@ func newAddressPolicy(allowed []netip.Prefix) (addressPolicy, error) {
 }
 
 func (a addressPolicy) admits(address netip.Addr) bool {
-	// A zoned address never matches a prefix, and a mapped one must be judged by
-	// the IPv4 address it carries.
+	// A zoned address never matches a netip.Prefix, and a mapped one carries an IPv4
+	// address.
 	address = address.WithZone("").Unmap()
 	if publicAddress(address) {
 		return true
@@ -66,8 +58,6 @@ func publicAddress(address netip.Addr) bool {
 	return !slices.ContainsFunc(nonPublicNetworks, func(network netip.Prefix) bool { return network.Contains(address) })
 }
 
-// control runs after resolution and before connecting, so a refused address
-// receives no packet and cannot serve as a port-scanning oracle.
 func (a addressPolicy) control(_, address string, _ syscall.RawConn) error {
 	endpoint, err := netip.ParseAddrPort(address)
 	if err != nil || !a.admits(endpoint.Addr()) {
@@ -76,8 +66,6 @@ func (a addressPolicy) control(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-// transport connects directly: a proxy would choose the destination address
-// beyond the reach of this policy.
 func (a addressPolicy) transport() *http.Transport {
 	dialer := &net.Dialer{Control: a.control}
 	return &http.Transport{DialContext: dialer.DialContext, ForceAttemptHTTP2: true, IdleConnTimeout: idleConnTimeout}

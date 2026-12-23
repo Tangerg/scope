@@ -75,9 +75,6 @@ func (c Candidates) Validate() error {
 	return nil
 }
 
-// A store ID is relative to its source revision and location. The wire
-// projection keeps nested chunk paths and unknown ranges distinct without
-// treating raw text, scores or mutable business metadata as identity.
 type documentKey struct{ id, origin string }
 
 func (c Candidate) documentKey() (documentKey, error) {
@@ -93,7 +90,6 @@ func (c Candidate) documentKey() (documentKey, error) {
 	return k, nil
 }
 
-// sortByScore sorts in place, so the caller must own the receiver.
 func (c Candidates) sortByScore() {
 	slices.SortStableFunc(c, func(left, right Candidate) int {
 		return cmp.Compare(right.Score, left.Score)

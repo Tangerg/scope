@@ -63,11 +63,8 @@ type Reader struct {
 	parseLimits   parser.Limits
 }
 
-// NewReader rejects an oversized source here instead of while extracting,
-// because the size is known up front and a budget enforced mid-parse would have
-// already allocated the pages it was meant to prevent. The [io.ReaderAt] and
-// explicit size are required by the PDF format itself, which is read by random
-// access from a trailer rather than streamed.
+// NewReader rejects a source larger than its budget. A PDF is read by random access
+// from its trailer, so it needs an [io.ReaderAt] and an explicit size.
 func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, error) {
 	if lo.IsNil(source) {
 		return nil, fmt.Errorf("pdf reader: %w", etl.ErrNilSource)
@@ -119,8 +116,6 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	var p *document.Provenance
 	source := r.source
 	if r.sourceName != "" {
-		// Parse the same bounded snapshot that was hashed. A second pass over a
-		// mutable ReaderAt cannot attest that the pages came from those bytes.
 		raw, originInfo, readErr := origin.Read(ctx, io.NewSectionReader(source, 0, r.size), r.sourceBudget, r.sourceName)
 		if readErr != nil {
 			return nil, readErr
@@ -217,10 +212,6 @@ func (r *Reader) readPages(ctx context.Context, pages *parser.Pages, p *document
 	return docs, failures.err()
 }
 
-// pageTexts visits the trimmed text of every readable, nonblank page in order.
-// Pages are read one at a time so a malformed page is skipped and reported in
-// failures instead of aborting the document. Cancellation, an exhausted parse
-// budget and visit errors end the read; the caller then discards its output.
 func (r *Reader) pageTexts(ctx context.Context, pages *parser.Pages, visit func(page int, text string) error) (failures pageErrors, err error) {
 	for index := range pages.Count() {
 		page := index + 1
@@ -266,7 +257,6 @@ func (p pageErrors) err() error {
 	return fmt.Errorf("%w: %w", ErrPartialRead, errors.Join(p...))
 }
 
-// pageText reads the next page; a malformed page becomes a skippable error.
 func pageText(pages *parser.Pages, number int) (string, error) {
 	page, err := pages.Next()
 	if err != nil {

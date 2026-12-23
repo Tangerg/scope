@@ -131,8 +131,6 @@ func TestConcurrentQueriesKeepTheirOwnIndexThroughDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Each query stops at its first score. Start the next query only once the
-	// previous one is paused, then let the older snapshot finish first.
 	start := func(text string) func() {
 		t.Helper()
 		indexDocuments(t, store, mustDoc(t, "a", text, nil), mustDoc(t, "b", text, nil), mustDoc(t, "c", text, nil))

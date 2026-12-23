@@ -1,9 +1,3 @@
-// Package modelid owns the admission rules shared by every modality's model
-// identifier: an empty value is allowed, and a non-empty value must be valid
-// UTF-8 without surrounding whitespace. Defaults may leave the model to the
-// request, but resolved options must name one. Each modality wraps the
-// returned error with its own sentinel so a request model and a response model
-// keep distinct identities while sharing these rules.
 package modelid
 
 import (
@@ -22,8 +16,6 @@ func Validate(id string) error {
 	return nil
 }
 
-// RequireResolved admits the model of resolved options, which every request
-// is sent with, so it must be present.
 func RequireResolved(id string) error {
 	if id == "" {
 		return errors.New("model is required in defaults or request options")

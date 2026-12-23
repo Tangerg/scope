@@ -35,8 +35,6 @@ type elicitationActionSchema struct {
 	Enum  []string `json:"enum,omitzero"`
 }
 
-// The answer uses the form's dialect at its own document root. Content keeps
-// the form constraints; only an affirmative answer may carry it.
 func elicitationResponseSchema(content map[string]any) (jsonschema.Schema, error) {
 	if content["type"] != elicitation.ObjectSchemaType {
 		return jsonschema.Schema{}, ErrIncompleteResult

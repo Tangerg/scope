@@ -316,7 +316,6 @@ func assertTerminated(t *testing.T, pid int) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Orphan reaping depends on the host; a zombie no longer executes.
 		output, _ := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 		if strings.HasPrefix(strings.TrimSpace(string(output)), "Z") {
 			return

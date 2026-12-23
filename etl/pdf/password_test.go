@@ -30,8 +30,6 @@ func TestWrongPDFPasswordTerminates(t *testing.T) {
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("password read did not terminate: %v\n%s", err, output)
 	}
-	// The bounded child first proves termination; this call then contributes
-	// the same password boundary to the parent coverage profile.
 	assertWrongPassword(t)
 }
 
@@ -53,7 +51,6 @@ func assertWrongPassword(t *testing.T) {
 
 func TestEncryptedDocumentsRequireTheCorrectPassword(t *testing.T) {
 	// These ReportLab pages were encrypted with pypdf using RC4-128 and AES-128.
-	// Real encryption dictionaries exercise the successful decryption path too.
 	for _, path := range []string{"testdata/encrypted-rc4.pdf", "testdata/encrypted-aes128.pdf"} {
 		t.Run(path, func(t *testing.T) {
 			payload, err := os.ReadFile(path)

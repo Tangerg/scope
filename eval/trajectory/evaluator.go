@@ -62,8 +62,6 @@ func allExpectationsReport(details []eval.Report) (eval.Report, error) {
 	if slices.ContainsFunc(details, func(detail eval.Report) bool { return detail.Verdict() == eval.VerdictFail }) {
 		verdict = eval.VerdictFail
 	}
-	// Each expectation's rule belongs to its Detail, which eval includes in the
-	// Decision identity.
 	report := eval.Report{Metric: metric, Decision: &eval.Decision{Policy: eval.Policy{Namespace: policyNamespace, Name: policyAllExpectations}, Verdict: verdict}, Details: details}
 	if checkErr := report.Validate(); checkErr != nil {
 		return eval.Report{}, checkErr

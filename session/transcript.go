@@ -63,9 +63,6 @@ func readMessages(data []byte) ([]chat.Message, error) {
 	return messages, nil
 }
 
-// Struct field order is part of the stored wire. Deterministic map encoding
-// and raw object ordering cover the remaining sources of key order variation
-// without converting provider numbers to floats.
 func canonicalWire(value any) (json.RawMessage, error) {
 	return jsonv2.Marshal(value, jsonv2.Deterministic(true), jsontext.ReorderRawObjects(true))
 }

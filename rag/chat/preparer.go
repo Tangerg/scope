@@ -70,7 +70,6 @@ type PreparedRequest struct {
 	citations  rag.Citations
 }
 
-// A text projection cannot locate replacements across several original Parts.
 func (p *PreparedRequest) replaceFinalUserText(text string) error {
 	original := &p.request.Messages[len(p.request.Messages)-1]
 	textIndex := -1
@@ -173,8 +172,6 @@ func (p *Preparer) transformQuery(ctx context.Context, query rag.Query, history 
 	if lo.IsNil(p.queryTransformer) {
 		return query, nil
 	}
-	// The prepared request owns the admitted messages. A retained query can
-	// share their immutable parts without retaining the active user message.
 	input := ConversationQuery{query: query, history: slices.Clone(history)}
 	transformed, err := p.queryTransformer.Transform(ctx, input)
 	if err != nil {

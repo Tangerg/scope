@@ -32,8 +32,6 @@ func rankedIDs(t *testing.T, options vectorstore.SearchOptions, hits []vectorsto
 	return ids
 }
 
-// Every score is shared by several documents, so any cutoff has to break the
-// tie by identity whatever order the hits arrive in.
 func TestRankingKeepsTheNearestHitsInAnyArrivalOrder(t *testing.T) {
 	const levels, ties = 8, 5
 	var hits []vectorstore.SearchResult

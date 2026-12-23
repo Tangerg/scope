@@ -53,7 +53,6 @@ func TestLocalExecutor_Run_Dir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	// macOS symlinks /var → /private/var, so compare resolved suffixes.
 	got := strings.TrimSpace(string(out.Stdout))
 	if !strings.HasSuffix(got, strings.TrimPrefix(dir, "/private")) && got != dir {
 		t.Errorf("pwd = %q, want it to run in Dir %q", got, dir)
@@ -94,7 +93,6 @@ func TestLocalExecutorRejectsInvalidInput(t *testing.T) {
 	}
 }
 
-// A nonzero exit is the command's completed result, not a tool failure.
 func TestToolReportsANonzeroExitAsACompletedResult(t *testing.T) {
 	skipWithoutShell(t)
 	tool := mustTool(t, mustLocalExecutor(t, LocalExecutorConfig{Directory: "."}))

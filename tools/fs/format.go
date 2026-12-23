@@ -44,8 +44,7 @@ const (
 	temporaryWriteEntropyBytes = 16
 )
 
-// A sibling temporary file keeps POSIX rename atomic. Nil preservedMode uses
-// defaultFileMode subject to umask; existing files retain exact permissions.
+// POSIX rename replaces a file atomically only within one filesystem.
 func atomicWriteRootFile(root *os.Root, path string, data []byte, preservedMode *os.FileMode) (err error) {
 	dir := filepath.Dir(path)
 	mode := defaultFileMode

@@ -31,7 +31,6 @@ func wireA2AServer(t *testing.T, agent Agent, store taskstore.Store) *httptest.S
 	return server
 }
 
-// Requests use independent JSON values rather than the SDK's request encoder.
 func wireA2ARPC(t *testing.T, endpoint, method, params string) json.RawMessage {
 	t.Helper()
 	body, err := jsonv2.Marshal(struct {

@@ -52,7 +52,6 @@ func (r *Response) ValidateFor(request Request) error {
 	if len(r.Answers) != request.QuestionCount() {
 		return fmt.Errorf("%w: got %d answers for %d questions", ErrInvalidResponse, len(r.Answers), request.QuestionCount())
 	}
-	// The request already owns a unique, valid name at each position.
 	for i, answer := range r.Answers {
 		if err := answer.validateFor(request.questions[i]); err != nil {
 			return fmt.Errorf("answers[%d]: %w", i, err)

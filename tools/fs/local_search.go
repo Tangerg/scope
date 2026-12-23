@@ -30,8 +30,6 @@ func searchResultLimit(requested, fallback int) (int, error) {
 	return requested, nil
 }
 
-// GlobWalk visits only matches, so cancellation belongs on its Stat and ReadDir
-// boundaries as well: a directory tree with no matches still performs I/O.
 type globFilesystem struct {
 	fs.FS
 	ctx context.Context
@@ -68,8 +66,6 @@ func validateGlobPattern(pattern string) error {
 	return nil
 }
 
-// Walk order is not sorted, so a bounded result keeps the lexically smallest
-// paths seen so far; the answer is deterministic however the walk proceeds.
 type sortedPathSet struct {
 	limit     int
 	paths     []string

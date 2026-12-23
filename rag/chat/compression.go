@@ -100,8 +100,6 @@ func (c *CompressionTransformer) formatHistory(ctx context.Context, messages []c
 	return output.String(), nil
 }
 
-// writeHistoryPart summarizes non-text parts because the compression prompt
-// is text-only and reasoning must not leak into the standalone query.
 func writeHistoryPart(output *strings.Builder, part *corechat.Part) {
 	switch part.Kind {
 	case corechat.PartText, corechat.PartRefusal:

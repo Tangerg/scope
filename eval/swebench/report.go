@@ -9,9 +9,6 @@ import (
 	"github.com/Tangerg/scope/eval"
 )
 
-// Status separates an official quality outcome from absent predictions and
-// harness failures. Infrastructure advice never changes a resolved denominator
-// or turns an official unresolved result into an absent grade.
 const (
 	metricNamespace          = "swebench"
 	resolvedName             = "resolved"
@@ -173,7 +170,6 @@ func (c CaseResult) GradeID() string {
 	if c.official == nil {
 		return ""
 	}
-	// Every component is a validated fixed-width content or commit digest.
 	return digest([]byte(c.runID + c.selectionDigest + c.task.Digest + HarnessRevision + c.candidateDigest + c.reportDigest))
 }
 

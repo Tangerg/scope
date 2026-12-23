@@ -50,8 +50,6 @@ func ExampleMiddleware() {
 	if err != nil {
 		panic(err)
 	}
-	// The Store and every dispatch of every Program the Runtime runs are
-	// instrumented from the outside; Programs need no change.
 	runtime, err := run.New(ctx, run.Config{
 		Build: "telemetry-example", Store: middleware.Store(run.NewMemoryStore()),
 		DispatchMiddlewares: []run.DispatchMiddleware{middleware.Dispatch},

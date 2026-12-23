@@ -53,8 +53,6 @@ func New(config Config) (*Tool, error) {
 
 func (t *Tool) Definition() tool.Definition {
 	definition := t.bound.Contract().Definition()
-	// The original typed result is validated by the inner binding. A clipped
-	// result has a different shape and makes no promise about those details.
 	definition.OutputSchema = jsonschema.Schema{}
 	if t.store != nil && definition.Effect == tool.EffectSafe {
 		definition.Effect = tool.EffectIdempotent
@@ -142,9 +140,6 @@ func (t *Tool) limitFailure(cause error) error {
 	return bounded
 }
 
-// Measure text separately so the JSON encoder never needs a second full copy
-// of a long report. Non-empty placeholders preserve field presence, citations,
-// metadata and the rest of the real wire representation.
 func encodedSize(output tool.Output) (int, error) {
 	output.Content = slices.Clone(output.Content)
 	extra := 0
@@ -160,8 +155,6 @@ func encodedSize(output tool.Output) (int, error) {
 	return len(encoded) + extra, err
 }
 
-// Minimal JSON quoting preserves every non-ASCII rune. Derive the ASCII widths
-// from the encoder, including the short escapes for newline and tab.
 var asciiWidth = func() [utf8.RuneSelf]int {
 	var widths [utf8.RuneSelf]int
 	var buf [8]byte

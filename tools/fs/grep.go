@@ -94,9 +94,6 @@ func (g GrepRequest) expression() (*regexp.Regexp, error) {
 	return expression, nil
 }
 
-// A search resumes at a line start, where a text anchor would match again, so
-// every anchor belongs to a line. Without Multiline no node may consume a line
-// break, which keeps each match inside one line however the pattern is written.
 func (g GrepRequest) anchorToLines(node *syntax.Regexp) error {
 	switch node.Op {
 	case syntax.OpBeginText:

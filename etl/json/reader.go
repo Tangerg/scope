@@ -66,8 +66,6 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	return docs, nil
 }
 
-// readElements reads a top-level array as one document per element. Each keeps
-// its byte span and records its position among the source's elements.
 func readElements(ctx context.Context, dec *jsontext.Decoder, provenance *document.Provenance) ([]*document.Document, error) {
 	if _, err := dec.ReadToken(); err != nil {
 		return nil, err
@@ -96,7 +94,6 @@ func readElements(ctx context.Context, dec *jsontext.Decoder, provenance *docume
 	return docs, nil
 }
 
-// readValue reads the next JSON value as a document spanning its source bytes.
 func readValue(dec *jsontext.Decoder, provenance *document.Provenance) (*document.Document, error) {
 	raw, err := dec.ReadValue()
 	if err != nil {

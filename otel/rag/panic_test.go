@@ -10,10 +10,6 @@ import (
 	corerag "github.com/Tangerg/scope/rag"
 )
 
-// TestRetrievePanicEndsObservationAndPropagates keeps the retrieval half of the
-// cross-capability panic contract inside this module after the split: a
-// panicking retriever ends exactly one span classified as a panic, re-panics the
-// original value unchanged, and never leaks that value into telemetry.
 func TestRetrievePanicEndsObservationAndPropagates(t *testing.T) {
 	middleware, rig := newRig(t)
 	value := &struct{ Secret string }{Secret: "private-panic-payload"}

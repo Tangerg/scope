@@ -369,8 +369,6 @@ func TestOldMCPWriterDoesNotRepublishReplacedWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner, wait := pendingOwner(t, before)
-	// Let the superseded local activation meet its fence and drain before
-	// tearing down the original service. No production path takes over implicitly.
 	t.Cleanup(func() {
 		clean, stop := context.WithTimeout(context.Background(), time.Second)
 		defer stop()

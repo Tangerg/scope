@@ -10,10 +10,6 @@ import (
 	"testing"
 )
 
-// Every otel decorator has one shape: an exported Middleware method takes the
-// next value and returns only the decorated value. A constructed Middleware
-// cannot fail to decorate, and an unconstructed one decorates into values
-// whose every call fails, so no decorator returns an error.
 func TestMiddlewareDecoratorsReturnOnlyTheDecoratedValue(t *testing.T) {
 	files := token.NewFileSet()
 	decorators := 0

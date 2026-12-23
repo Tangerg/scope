@@ -73,8 +73,6 @@ func TestDedupAndFusionKeepDifferentLocationsInOneRevision(t *testing.T) {
 	if refineErr != nil || len(unique) != 2 || unique[0].Score != .8 || unique[1].Document.Provenance.Bytes.Start != 1 {
 		t.Fatalf("dedup=%v err=%v", unique, refineErr)
 	}
-	// Two independent votes for the middle location outrank a single vote for
-	// the left. Repeating the left in one retriever is not another vote.
 	fusion, buildErr := rag.Fuse(rag.FusionConfig{Retrievers: []rag.Retriever{pass(rows), pass(rag.Candidates{{Document: middle}})}})
 	if buildErr != nil {
 		t.Fatal(buildErr)

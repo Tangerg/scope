@@ -74,9 +74,6 @@ func inspectCapabilities(store any) capabilities {
 	return result
 }
 
-// runCheck reports one pre-evaluated violation under its own subtest. The check
-// ran before this call, so the subtest only surfaces its result. An empty
-// message means the store satisfied the check.
 func runCheck(t *testing.T, name, violation string) {
 	t.Helper()
 	t.Run(name, func(t *testing.T) {

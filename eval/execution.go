@@ -86,8 +86,6 @@ func (e *Execution[O]) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 		return err
 	}
 	candidate := Execution[O]{Status: decoded.Status, Reason: decoded.Reason, Metadata: decoded.Metadata}
-	// Decode into O without losing the outer presence bit. The codec must also
-	// preserve null; Go's default scalar decoder otherwise invents a zero value.
 	if decoded.Output != nil {
 		output, decodeErr := jsoncodec.Unmarshal[O](decoded.Output)
 		if decodeErr != nil {

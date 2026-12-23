@@ -45,12 +45,8 @@ func ValidateContextReplacement(original, replacement []Message, nativeDiscovery
 	return nil
 }
 
-// Call IDs are scoped to one proposal. Even identical calls can settle
-// differently in another exchange.
 type replayExchange []replayRecord
 
-// A native record cannot be skipped, even when the rest of its exchange
-// does not match the replacement.
 func (r replayExchange) match(next replayExchange) (bool, error) {
 	var consumed int
 	matchedNative := false
@@ -97,15 +93,11 @@ func (r *replayExchange) addPortable(p *Part) error {
 	return nil
 }
 
-// Evidence borrows a message, part, or disclosed output. Each value owns
-// both its validation and its deterministic protocol encoding.
 type replayEvidence interface {
 	jsonv2.MarshalerTo
 	Validate() error
 }
 
-// Only portable parts can be dropped. A portable disclosure additionally
-// protects its exact output, while a native record protects the whole value.
 type replayRecord struct {
 	portable *Part
 	evidence replayEvidence
@@ -133,8 +125,6 @@ func (r replayRecord) validateEvidence() error {
 }
 
 func (r replayRecord) sameEvidence(other replayRecord) (bool, error) {
-	// The replacement is already validated. Distinct Go representations
-	// (such as nil and empty parts) can still have identical wire evidence.
 	if reflect.DeepEqual(r.evidence, other.evidence) {
 		return true, nil
 	}
@@ -155,8 +145,6 @@ type replayCursor struct {
 	records         replayExchange
 }
 
-// Validate the entire exchange before offering a writable result or
-// matching a replacement, including one with no corresponding source.
 func (r *replayCursor) next() (replayExchange, error) {
 	records, err := r.scan()
 	if err != nil {
@@ -170,8 +158,6 @@ func (r *replayCursor) next() (replayExchange, error) {
 	return records, nil
 }
 
-// scan borrows one exchange and reuses its storage. A source exchange
-// checks its evidence during matching, including records omitted by a reducer.
 func (r *replayCursor) scan() (replayExchange, error) {
 	r.records = r.records[:0]
 	pending := make(pendingCalls)

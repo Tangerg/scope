@@ -1,4 +1,3 @@
-// Package tokenwindow preserves source text when vocabulary tokens split UTF-8.
 package tokenwindow
 
 import (
@@ -10,33 +9,17 @@ import (
 	"github.com/Tangerg/scope/core/tokenizer"
 )
 
-// A little lookahead lets even a one-token window see a multi-byte merge.
-// This covers the bundled vocabularies without imposing a token length limit.
 const mergeLookahead = 128
 
-// ErrSearchBudgetExceeded means the search stopped without proving absence.
-// etl exports this value as its own sentinel, so callers match one error.
 var ErrSearchBudgetExceeded = errors.New("etl: token window search budget exceeded")
 
-// Window carries what one chunk measured into the search for the next: the last
-// successful source length sizes the first probe, and the tokens rendering
-// added size the first candidate. Both are hints that belong to one split and
-// never prove a token count.
 type Window struct {
 	next     int
 	rendered int
 }
 
-// Prefix returns a lossless source prefix whose rendered text fits limit tokens.
-// Only unchanged text can reuse the probe's exact count. Trimming or adding
-// context may change vocabulary boundaries, and counts need not be monotonic.
-// Decoding only selects a candidate. An empty result means that every rune
-// boundary was checked and no nonempty rendered prefix fits.
-// maxWork bounds input bytes passed to render and Encode plus tokens passed to
-// Decode; each operation costs at least one unit.
 func (w *Window) Prefix(ctx context.Context, codec tokenizer.Tokenizer, source string, limit, maxWork int, render func(string) string) (string, error) {
 	search := &prefixSearch{window: w, codec: codec, source: source, limit: limit, render: render, remaining: maxWork}
-	// Leave room for decoding, rendering and measuring a changed candidate.
 	lookahead := min(mergeLookahead, maxWork/4)
 	initial := max(1, lookahead, min(max(limit, w.next), maxWork/2))
 	for end := min(len(source), initial); ; {
@@ -46,7 +29,6 @@ func (w *Window) Prefix(ctx context.Context, codec tokenizer.Tokenizer, source s
 		if err != nil {
 			return "", err
 		}
-		// A larger probe must still leave enough work to render it.
 		next := end + min(end, len(source)-end)
 		if len(tokens) < search.budget() && next > end && next <= search.remaining/2 {
 			end = next
@@ -77,9 +59,7 @@ type prefixSearch struct {
 	limit     int
 	render    func(string) string
 	remaining int
-	// searched is the source offset below which every rune boundary has been
-	// measured, so growing the probe never repeats the exhaustive scan.
-	searched int
+	searched  int
 }
 
 func (p *prefixSearch) spend(work int) error {
@@ -112,11 +92,8 @@ func (p *prefixSearch) runeBoundary(end int) int {
 	return end
 }
 
-// budget is the source tokens expected to fit once rendering adds its own.
 func (p *prefixSearch) budget() int { return max(1, p.limit-p.window.rendered) }
 
-// measure returns the token count of the rendered candidate. Zero means the
-// renderer refused it, and a candidate known to fit is not encoded again.
 func (p *prefixSearch) measure(ctx context.Context, candidate, knownFit string) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -145,7 +122,6 @@ func (p *prefixSearch) renderedPrefix(ctx context.Context, probe string, tokens 
 		}
 		prefix = decoded
 	}
-	// Every boundary from walked down to searched is measured in turn.
 	walked := len(prefix)
 	for len(prefix) > p.searched {
 		measured, err := p.measure(ctx, prefix, knownFit)
@@ -155,8 +131,6 @@ func (p *prefixSearch) renderedPrefix(ctx context.Context, probe string, tokens 
 		if 0 < measured && measured <= p.limit {
 			return prefix, nil
 		}
-		// Rendering adds about as much to a shorter candidate, so the excess
-		// names the next one. Walking there would measure every rune between.
 		if excess := measured - p.limit; 0 < excess && excess < count {
 			p.window.rendered = measured - count
 			count -= excess

@@ -245,8 +245,6 @@ func TestDecodedStreamBudgetCountsEachStageOnce(t *testing.T) {
 	}
 }
 
-// encodePDFObjectStream packs every object that is not itself a stream into one
-// container, as PDF 1.5 writers do.
 func encodePDFObjectStream(objects []string) []byte {
 	const entryBytes = 7
 	container, table := len(objects)+1, len(objects)+2

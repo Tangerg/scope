@@ -6,8 +6,6 @@ import (
 	"io"
 )
 
-// A source may return bytes and an error while cancellation occurs. Neither
-// observation may replace the other; the source still owns interrupting I/O.
 type Reader struct {
 	ctx    context.Context
 	source io.Reader

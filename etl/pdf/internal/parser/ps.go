@@ -30,8 +30,6 @@ func (s *Stack) Pop() Value {
 	return v
 }
 
-// Take empties the stack and returns its values in push order. They stay valid
-// until the next Push.
 func (s *Stack) Take() []Value {
 	s.budget.step(int64(len(s.stack)))
 	values := s.stack
@@ -43,8 +41,6 @@ func newDict() Value {
 	return Value{nil, objptr{}, make(dict)}
 }
 
-// Embedded CMaps need dictionary lookup but not executable PostScript blocks.
-// Restricting interpretation to this subset keeps all work under the parse grant.
 func Interpret(strm Value, resources Value, do func(stk *Stack, op string)) {
 	stk := Stack{budget: strm.r.budget}
 	var dicts []dict

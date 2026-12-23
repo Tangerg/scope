@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/etl"
 )
 
-// Stream admits one read of a sequential source, including a read that fails
-// after advancing its offset. A caller cannot attest its suffix as a revision.
 type Stream struct {
 	source   io.Reader
 	name     string
@@ -30,7 +28,6 @@ func NewStream(source io.Reader, name string, budget etl.SourceBudget) (*Stream,
 	return &Stream{source: source, name: name, budget: budget}, nil
 }
 
-// Read leaves the source intact when ctx is already canceled.
 func (s *Stream) Read(ctx context.Context) ([]byte, *document.Provenance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err

@@ -80,8 +80,6 @@ func (m Middleware[T]) Evaluate(next coreeval.Assessment[T]) coreeval.Assessment
 	return assessment
 }
 
-// observe returns the evaluator that spans and measures each evaluation of
-// next.
 func (m Middleware[T]) observe(next coreeval.Assessment[T]) coreeval.Evaluator[T] {
 	if lo.IsNil(m.tracer) || lo.IsNil(m.duration) {
 		err := fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)

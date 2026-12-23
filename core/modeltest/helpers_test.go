@@ -238,9 +238,6 @@ func TestRunEmbeddingContractAllowsUnspecifiedPath(t *testing.T) {
 	})
 }
 
-// probeRerank is the smallest provider the rerank contract accepts: it sends
-// the effective limit only when one applies and admits the response against
-// the resolved request.
 type probeRerank struct {
 	baseURL  string
 	defaults rerank.Options

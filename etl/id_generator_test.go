@@ -25,7 +25,6 @@ func TestSHA256GeneratorDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Stored IDs must remain stable across releases as well as repeated calls.
 	const want = "2ff160c1bca12fc941b74961f71dffa4519dc43e2efc7da89386073c3be8e88e"
 	for range 2 {
 		got, err := generator.Generate(doc)

@@ -14,7 +14,6 @@ import (
 
 const noRune = unicode.ReplacementChar
 
-// pageText charges every byte of extracted text once, before keeping it.
 type pageText struct {
 	budget  *budget
 	builder strings.Builder
@@ -30,7 +29,6 @@ func (p *pageText) writeRune(value rune) {
 	p.builder.WriteRune(value)
 }
 
-// writeUTF16 decodes big-endian text, replacing each unpaired surrogate.
 func (p *pageText) writeUTF16(raw []byte) {
 	if len(raw)%2 != 0 {
 		panic("invalid UTF-16BE text")

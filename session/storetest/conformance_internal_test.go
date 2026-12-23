@@ -32,10 +32,6 @@ func (brokenLister) Conversations(context.Context) ([]session.ConversationID, er
 	return nil, nil
 }
 
-// TestChecksAcceptConformingStoreAndFlagBrokenOne verifies the conformance suite
-// itself: every pure check passes a conforming store and flags a non-conforming
-// one. Exercising the failure side covers the violation diagnostics the
-// happy-path Run against inmemory never reaches.
 func TestChecksAcceptConformingStoreAndFlagBrokenOne(t *testing.T) {
 	ctx := t.Context()
 	canceledCtx, cancel := context.WithCancel(ctx)

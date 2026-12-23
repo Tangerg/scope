@@ -132,8 +132,6 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 	return response, nil
 }
 
-// Readers share one immutable slice until a record changes. Unfinished
-// searches can keep using their previous slice.
 func (s *Store) snapshot() []*record {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -151,7 +149,6 @@ func (s *Store) search(ctx context.Context, query []float64, options vectorstore
 	if similarity == nil {
 		similarity = Pair.Cosine
 	} else {
-		// Only a caller-provided metric can keep a pair after Query returns.
 		query = slices.Clone(query)
 	}
 	input := measure(query)
@@ -184,8 +181,6 @@ func (s *Store) DeleteWhere(ctx context.Context, expr filter.Predicate) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Every record is evaluated before any is removed, so an evaluation error
-	// or cancellation leaves the store exactly as it was.
 	var matched []string
 	for id, rec := range s.records {
 		if err := ctx.Err(); err != nil {

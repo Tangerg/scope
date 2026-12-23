@@ -204,7 +204,6 @@ func (l Limits) reports(actual Trajectory) ([]eval.Report, error) {
 	return reports, nil
 }
 
-// usageReports ignores unknown tree usage when no usage bound needs it.
 func (l Limits) usageReports(actual Trajectory) ([]eval.Report, error) {
 	if l.CommittedSteps == nil && l.PreparedEffects == nil && l.AcceptedMessages == nil {
 		return nil, nil

@@ -134,7 +134,6 @@ func (t *TurnIntent) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if config == nil {
 		return ErrInvalidTurnIntent
 	}
-	// The message and option codecs already admitted their own contents.
 	if err := config.validateShape(); err != nil {
 		return err
 	}

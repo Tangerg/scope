@@ -14,8 +14,6 @@ const (
 	headerXAPIKey            = "X-Api-Key"
 )
 
-// credentialHeaders carry a credential whatever the provider. A caller's extra
-// headers may not set one, and a delivery request may not keep one.
 var credentialHeaders = []string{headerAuthorization, headerProxyAuthorization, headerCookie, headerAPIKey, headerXAPIKey}
 
 // CallerHeaders admits the headers a host adds to an adapter's requests and

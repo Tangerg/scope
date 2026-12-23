@@ -105,10 +105,6 @@ func TestApplyPatchCommitFailurePreservesAcknowledgedChanges(t *testing.T) {
 	}
 }
 
-// A plain text hunk can carry a NUL or invalid UTF-8, which is a different fact
-// from a binary diff. Every patch shape must reject such a candidate before any
-// file commits, matching Write and Edit, so a text file never receives binary
-// content.
 func TestApplyPatchRejectsBinaryTextHunksBeforeMutation(t *testing.T) {
 	for _, test := range []struct {
 		name      string

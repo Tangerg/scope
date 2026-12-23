@@ -37,7 +37,6 @@ func TestBuiltinsDoNotExposeReplaceableExecution(t *testing.T) {
 	check(fs.NewApplyPatchTool(files))
 	check(shell.NewTool(shell.Config{Executor: new(shell.LocalExecutor)}))
 	check(httpreq.NewTool(new(httpreq.Client)))
-	// Construction inspects contracts and never invokes a backend.
 	ports := struct {
 		web.Searcher
 		web.Fetcher

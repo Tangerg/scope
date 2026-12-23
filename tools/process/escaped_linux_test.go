@@ -34,7 +34,6 @@ func TestEscapedDescendantCannotHoldCommandPipesOpen(t *testing.T) {
 	}
 	pid := readPID(t, output.lines, ctx)
 	defer syscall.Kill(pid, syscall.SIGKILL)
-	// WaitDelay must bound inherited pipes after exit, not descendant startup.
 	if _, writeErr := release.WriteString("ready\n"); writeErr != nil {
 		t.Fatal(writeErr)
 	}

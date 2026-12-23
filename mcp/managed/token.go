@@ -24,8 +24,6 @@ type callAuthority struct {
 	Arguments                              [sha256.Size]byte
 }
 
-// The issuer alone chooses the target. All request-specific authority is
-// authenticated as associated data, not copied into a caller-editable payload.
 type issuer struct {
 	cipher   cipher.AEAD
 	lifetime time.Duration
@@ -36,8 +34,6 @@ type target struct {
 	Wait  run.WaitKey
 }
 
-// A process path grows with tree depth. Its digest keeps the opaque capability
-// bounded; the committed run still owns the address used to answer.
 type continuation struct {
 	OwnerHash [sha256.Size]byte
 	Wait      run.WaitKey
@@ -82,8 +78,6 @@ func newIssuer(key [resumeKeyBytes]byte, lifetime time.Duration) (issuer, error)
 	return issuer{cipher: aead, lifetime: lifetime}, nil
 }
 
-// seal issues a token for a target projected from a committed wait, whose
-// owner and key the Runtime already admitted.
 func (i issuer) seal(t target, auth []byte) (string, error) {
 	raw, err := jsonv2.Marshal(continuation{
 		OwnerHash: sha256.Sum256([]byte(t.Owner.String())),

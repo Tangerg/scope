@@ -142,8 +142,6 @@ func (m Middleware) prepare(
 	return prepared, fresh, nil
 }
 
-// An admitted budget may already have called the provider's counting endpoint.
-// A later generation rejection cannot prove the whole invocation did no work.
 func (m Middleware) generationError(err error, hasOutput bool) error {
 	if hasOutput {
 		return invocation.OutputObserved.Reconcile(err)
@@ -172,7 +170,6 @@ func (m Middleware) replay(ctx context.Context, request *chat.Request) (*chat.Re
 	}
 
 	freshSnapshot := fresh.clone()
-	// Inserting admitted non-system messages preserves the validated prefix.
 	prepared.Messages = make([]chat.Message, 0, len(systems)+len(stored)+len(fresh))
 	prepared.Messages = append(prepared.Messages, systems...)
 	prepared.Messages = append(prepared.Messages, stored...)

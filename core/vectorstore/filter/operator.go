@@ -82,7 +82,6 @@ func (o Operator) LogicalString() (string, error) {
 	return o.Name(), nil
 }
 
-// inverseComparison applies only to non-null operands.
 func (o Operator) inverseComparison() (Operator, error) {
 	switch o {
 	case OpEqual:

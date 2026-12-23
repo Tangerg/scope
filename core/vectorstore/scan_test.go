@@ -106,7 +106,6 @@ func TestScanMeterReaderChargesArrivingBytes(t *testing.T) {
 	if page, readErr := io.ReadAll(meter.Reader(strings.NewReader("123456"))); readErr != nil || string(page) != "123456" {
 		t.Fatalf("page within the grant = %q, %v", page, readErr)
 	}
-	// The received prefix survives beside the refusal.
 	page, err := io.ReadAll(meter.Reader(strings.NewReader("12345")))
 	if !errors.Is(err, vectorstore.ErrScanBudget) || string(page) != "12345" {
 		t.Fatalf("page past the grant = %q, %v", page, err)

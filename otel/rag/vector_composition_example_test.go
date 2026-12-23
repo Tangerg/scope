@@ -25,8 +25,6 @@ type vectorAdmission interface {
 	CheckOptions(vectorstore.SearchOptions) error
 }
 
-// Admission and the observed operations share the same store; embedding the
-// narrow contracts adds no validation or independently mutable policy.
 type observedVectors struct {
 	vectorAdmission
 	vectorstore.Upserter

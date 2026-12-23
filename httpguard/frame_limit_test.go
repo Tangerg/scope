@@ -14,13 +14,8 @@ import (
 
 var errFrameTooLarge = errors.New("frame too large")
 
-// A frame-limited client bounds every response it receives. A request that
-// asks for an event stream is bounded per event, so a long stream of small
-// events survives while a whole document of the same bytes does not.
 func TestFrameLimitClientBoundsEachResponseByItsRequest(t *testing.T) {
 	const limit = 32
-	// Each event fits the limit; together they exceed it. Every SSE line
-	// ending must end an event, including a bare CR.
 	stream := "data: first event\n\n" + "data: second event\r\n\r\n" + "data: third event\r\r" + "data: fourth\n\n"
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "text/event-stream")
@@ -75,7 +70,6 @@ func TestFrameLimitClientBoundsEachResponseByItsRequest(t *testing.T) {
 			if !errors.Is(err, errFrameTooLarge) || len(body) > limit {
 				t.Fatalf("read %d bytes, %v", len(body), err)
 			}
-			// The decoder must not resume a stream past an excess it was refused.
 			if _, err := response.Body.Read(make([]byte, 1)); !errors.Is(err, errFrameTooLarge) {
 				t.Fatalf("read after refusal = %v", err)
 			}

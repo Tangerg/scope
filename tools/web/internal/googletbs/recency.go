@@ -2,7 +2,6 @@ package googletbs
 
 import "github.com/Tangerg/scope/tools/web"
 
-// Google tbs (to-be-searched) query-date-range codes selected by web.Recency.
 const (
 	tbsPastHour  = "qdr:h"
 	tbsPastDay   = "qdr:d"

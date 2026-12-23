@@ -162,8 +162,6 @@ func TestDeleteWhereHonorsContextCancellation(t *testing.T) {
 	}
 }
 
-// A record whose metadata cannot be compared fails the whole request, which
-// must then delete nothing, whichever record map iteration evaluates first.
 func TestDeleteWhereEvaluationFailureDeletesNothing(t *testing.T) {
 	store := newStore(t)
 	indexDocuments(t, store,

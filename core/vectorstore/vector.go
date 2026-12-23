@@ -127,8 +127,6 @@ func (r *Record) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return storedError(err)
 }
 
-// A missing member never reaches the coordinate decoder. Present values
-// already contain a nonempty vector of finite components.
 func requireCoordinates(values vector.Coordinates[float64]) error {
 	if values == nil {
 		return fmt.Errorf("%w: %w: values required", ErrInvalidRequest, vector.ErrInvalidCoordinates)

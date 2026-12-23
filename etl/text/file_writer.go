@@ -17,12 +17,8 @@ import (
 	"github.com/Tangerg/scope/etl"
 )
 
-// New text files carry no executable bits; the process umask narrows the
-// remaining permissions for the caller's environment.
 const createdTextFileMode os.FileMode = 0o666
 
-// temporaryNameEntropyBytes makes a sibling replacement file name collide with
-// neither another writer's nor an existing file.
 const temporaryNameEntropyBytes = 16
 
 type FileWriterConfig struct {
@@ -96,9 +92,7 @@ func (f *FileWriter) appendPayload(payload string) (err error) {
 	return f.writePayload(payload, file)
 }
 
-// replace keeps POSIX rename atomic by writing a sibling file in the
-// destination's directory. An existing destination keeps its permissions; a
-// new one is created with createdTextFileMode subject to umask.
+// POSIX rename replaces a file atomically only within one filesystem.
 func (f *FileWriter) replace(payload string) (err error) {
 	var preserved *os.FileMode
 	if info, statErr := os.Stat(f.path); statErr == nil {
@@ -136,8 +130,6 @@ func (f *FileWriter) replace(payload string) (err error) {
 	return os.Rename(temporary, f.path)
 }
 
-// Creation must never grant more permissions than the destination, even before
-// Chmod restores bits narrowed by the process umask.
 func (f *FileWriter) openReplacement(mode os.FileMode) (*os.File, error) {
 	var entropy [temporaryNameEntropyBytes]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
@@ -174,8 +166,6 @@ func (f *FileWriter) render(ctx context.Context, docs []*document.Document) (str
 	return payload.String(), nil
 }
 
-// The payload is fully rendered in memory and written once, so buffering adds
-// nothing; a single WriteString followed by Sync commits it durably.
 func (*FileWriter) writePayload(payload string, file *os.File) error {
 	if _, err := file.WriteString(payload); err != nil {
 		return err

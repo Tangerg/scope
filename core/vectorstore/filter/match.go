@@ -25,8 +25,6 @@ func Match(expr Predicate, facts metadata.Map) (bool, error) {
 	return e.match(expr)
 }
 
-// Decode only fields reached by short-circuit evaluation. Repeated selectors
-// over the same object share one exact JSON tree for this match.
 type evaluation struct {
 	facts   metadata.Map
 	decoded map[string]any
@@ -68,8 +66,6 @@ func (e evaluation) match(predicate Predicate) (bool, error) {
 	}
 }
 
-// A missing key, an out-of-bounds index, or a segment applied to the wrong
-// kind of container resolves to null, as it does in provider translations.
 func lookupPath(current any, path []PathSegment) any {
 	for _, segment := range path {
 		switch container := current.(type) {

@@ -66,9 +66,6 @@ func (o Options) Clone() Options {
 	return o
 }
 
-// resolve overlays only explicitly populated override values and returns an
-// independently owned, validated result that names a model. Neither input is
-// mutated.
 func (o Options) resolve(override Options) (Options, error) {
 	o.Model = cmp.Or(override.Model, o.Model)
 	o.OutputFormat = cmp.Or(override.OutputFormat, o.OutputFormat)

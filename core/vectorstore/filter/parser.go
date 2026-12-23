@@ -7,9 +7,6 @@ import (
 type parser struct {
 	scanner scanner
 	current lexeme
-	// nesting counts the open parentheses and NOT operators parseNot is
-	// recursing through, so hostile input cannot exhaust the stack before
-	// an expression can be constructed.
 	nesting int
 }
 

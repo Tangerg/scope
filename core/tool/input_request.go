@@ -83,7 +83,6 @@ func (i InputRequest) Continuation(response json.RawMessage) (Continuation, erro
 	if err := i.config.ResponseSchema.Validate(input); err != nil {
 		return Continuation{}, fmt.Errorf("%w: response: %w", ErrInvalidInputRequest, err)
 	}
-	// The checkpoint was frozen on admission and both State methods return copies.
 	return Continuation{state: i.config.ContinuationState, response: input}, nil
 }
 

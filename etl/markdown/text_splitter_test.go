@@ -46,8 +46,6 @@ func (c countingTokenizer) Encode(ctx context.Context, text string) ([]int, erro
 	return c.runeTokenizer.Encode(ctx, text)
 }
 
-// Splitting measures each chunk a few times. Neither a larger limit nor a
-// longer heading may turn that into once per unit or once per character.
 func TestSplitterTokenizesTheSourceAFewTimes(t *testing.T) {
 	const line = "one setting and its documented default"
 	heading := "# Reference\n\n## " + strings.Repeat("Order routing ", 6) + "\n\n"

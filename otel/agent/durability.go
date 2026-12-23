@@ -58,8 +58,6 @@ func (o *observedStore) Load(ctx context.Context, root run.ProcessID) (log run.L
 	return o.next.Load(ctx, root)
 }
 
-// Read is one span from the first pull to the end of iteration, because the
-// iterator owns the storage operation until the caller stops consuming it.
 func (o *observedStore) Read(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
 	return func(yield func(run.Entry, error) bool) {
 		readCtx, measurement, err := o.middleware.start(ctx, logSpanName(logReadOperation), processRootIDAttribute.String(root.String()), uint64Attribute(lsnAttribute, uint64(after)))

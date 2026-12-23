@@ -16,8 +16,6 @@ import (
 // for a built-in metric.
 type Similarity func(Pair) vectorstore.Score
 
-// The largest absolute coordinate supplies the scale for both cosine and
-// Euclidean comparisons. It cannot change after admission.
 type embedding struct {
 	values []float64
 	scale  float64
@@ -70,7 +68,6 @@ func (p Pair) Cosine() vectorstore.Score {
 	if leftScale == 0 || rightScale == 0 {
 		return vectorstore.ScoreFromCosineSimilarity(0)
 	}
-	// Independent scales cancel in cosine without squaring the original range.
 	var dot, magA, magB float64
 	for index := range left {
 		a, b := left[index]/leftScale, right[index]/rightScale
@@ -78,8 +75,6 @@ func (p Pair) Cosine() vectorstore.Score {
 		magA += a * a
 		magB += b * b
 	}
-	// Scaled squared norms are bounded by the dimension. Taking one square
-	// root keeps an exact self match at the inclusive maximum score.
 	return vectorstore.ScoreFromCosineSimilarity(dot / math.Sqrt(magA*magB))
 }
 
@@ -90,8 +85,6 @@ func (p Pair) DotProduct() vectorstore.Score {
 	left, right := p.left.values, p.right.values
 	_, largestExponent := math.Frexp(math.MaxFloat64)
 	_, smallestExponent := math.Frexp(math.SmallestNonzeroFloat64)
-	// Every finite float64 product fits this binary range. The count supplies
-	// carry bits, so cancellation cannot discard any product's low bits.
 	precision := uint(2*(largestExponent-smallestExponent+1) + bits.Len(uint(len(left))))
 	var a, b, product big.Float
 	product.SetPrec(precision)
@@ -102,8 +95,6 @@ func (p Pair) DotProduct() vectorstore.Score {
 		sum, next = next, sum
 	}
 	dot, _ := sum.Float64()
-	// A finite exact sum beyond float64 already rounds the score to its
-	// endpoint. Individual overflowing products must cancel before this.
 	if math.IsInf(dot, 1) {
 		return 1
 	}
@@ -126,8 +117,6 @@ func (p Pair) Euclidean() vectorstore.Score {
 	if exponent <= 0 {
 		return vectorstore.ScoreFromDistance(math.Ldexp(distance, exponent))
 	}
-	// Divide the score formula by the scale so the original distance need not
-	// fit in float64. Binary scaling also preserves nearby large coordinates.
 	inverseScale := math.Ldexp(1, -exponent)
 	return vectorstore.Score(inverseScale / (inverseScale + distance))
 }

@@ -58,17 +58,13 @@ func (t ToolCall) Outcome() interaction.ToolOutcome {
 }
 
 type callProjection struct {
-	models []*ModelCall
-	tools  []*ToolCall
-	paths  processPaths
-	usage  []*UsageEntry
-	// undeclared is the first dispatcher Effect whose Program the Coverage does
-	// not name, or zero when every one is declared.
+	models     []*ModelCall
+	tools      []*ToolCall
+	paths      processPaths
+	usage      []*UsageEntry
 	undeclared run.EffectID
 }
 
-// Only unresolved Effects need an address. The same call is updated in
-// place when an investigation resolves its unknown outcome.
 type pendingCall interface {
 	settle(run.EffectSettled, usageLedger) error
 }
@@ -119,7 +115,6 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 	for _, model := range projection.models {
 		model.Request, _ = history.ModelRequest(model.EffectID)
 	}
-	// Intents are already in step and index order within a process.
 	if len(programs) > 1 {
 		projection.order(log, history)
 	}
@@ -193,8 +188,6 @@ func (pendingPreparation) settle(record run.EffectSettled, usage usageLedger) er
 	return usage.recordReceipts(record.ID, receipts)
 }
 
-// A provider may choose different call IDs for the same decisions, so the
-// proposal that started a delegate names its path.
 func (c *callProjection) order(log run.Log, history *interaction.HistoryProjection) {
 	delegates := make(map[run.ProcessID]string)
 	for _, delegate := range history.DelegateAttributions() {
@@ -205,7 +198,6 @@ func (c *callProjection) order(log run.Log, history *interaction.HistoryProjecti
 		if !ok {
 			continue
 		}
-		// Log.Walk established the parent and admitted it before this start.
 		parent, _ := record.Process.Parent()
 		segment, delegated := delegates[record.Process]
 		if !delegated {

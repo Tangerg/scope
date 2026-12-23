@@ -126,8 +126,6 @@ type meteredReader struct {
 	page  io.Reader
 }
 
-// Read returns the received bytes beside a refused charge, because a partial
-// page can still name a server cursor its caller must release.
 func (m *meteredReader) Read(p []byte) (int, error) {
 	n, err := m.page.Read(p)
 	if chargeErr := m.meter.ChargePage(0, int64(n)); chargeErr != nil {

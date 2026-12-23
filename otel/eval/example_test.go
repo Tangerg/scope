@@ -10,9 +10,6 @@ import (
 	oteleval "github.com/Tangerg/scope/otel/eval"
 )
 
-// ExampleMiddleware_Evaluate instruments an Assessment without changing its verdict.
-// The subject value never enters telemetry; only the metric identity, verdict,
-// and score become span and metric attributes.
 func ExampleMiddleware_Evaluate() {
 	middleware, err := oteleval.NewMiddleware[string](oteleval.MiddlewareConfig{})
 	if err != nil {

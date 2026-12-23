@@ -22,8 +22,6 @@ type ResponseAccumulator struct {
 	finishReason    FinishReason
 }
 
-// Parts stay at stable addresses because a live Builder cannot be copied.
-// Appending leaves all previously published string snapshots intact.
 type accumulatedPart struct {
 	part    Part
 	content strings.Builder
@@ -51,8 +49,6 @@ func (r *ResponseAccumulator) Add(delta *ResponseDelta) error {
 		return fmt.Errorf("chat: accumulate: %w: stream emitted a delta after its finish reason", ErrInvalidResponse)
 	}
 
-	// New identities stay private until every extension agrees with its
-	// opening, including openings earlier in this same delta.
 	var opened map[int]*accumulatedPart
 	for i := range delta.Parts {
 		part := &delta.Parts[i]
@@ -207,7 +203,6 @@ func (r *ResponseAccumulator) merge(delta *ResponseDelta, opened map[int]*accumu
 	}
 }
 
-// Arrival order doubles as the index until the first gap or reordering.
 func (r *ResponseAccumulator) addPart(index int, part *accumulatedPart) {
 	if r.byIndex == nil && index != len(r.parts) {
 		r.byIndex = make(map[int]*accumulatedPart, cap(r.parts))

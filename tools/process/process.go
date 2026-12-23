@@ -193,7 +193,6 @@ func (p *Process) reap() {
 	p.complete(finished, errors.Join(err, cleanupErr))
 }
 
-// complete runs under mu; closing done publishes the immutable result and error.
 func (p *Process) complete(terminal state, err error) {
 	p.cancel()
 	p.state = terminal

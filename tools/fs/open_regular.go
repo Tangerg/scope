@@ -7,9 +7,7 @@ import (
 	"os"
 )
 
-// Both checks matter: reject known devices before opening, and reject a file
-// replaced between Stat and Open. Nonblocking open prevents a raced FIFO from
-// holding the caller before the descriptor can be inspected.
+// Opening a FIFO for reading blocks until a writer opens it, unless O_NONBLOCK is set.
 func openRegularRootFile(ctx context.Context, root *os.Root, path string) (*os.File, os.FileInfo, error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, nil, err
@@ -24,8 +22,6 @@ func openRegularRootFile(ctx context.Context, root *os.Root, path string) (*os.F
 	return openListedRootFile(ctx, root, path)
 }
 
-// openListedRootFile opens a path its caller has just seen as a regular file,
-// so only the check against a replaced file remains.
 func openListedRootFile(ctx context.Context, root *os.Root, path string) (*os.File, os.FileInfo, error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, nil, err

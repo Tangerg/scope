@@ -71,9 +71,7 @@ type messageContent struct {
 	mediaType string
 }
 
-// Raw JSON bytes and JSON text preserve numeric lexemes. The SDK's generic
-// Data decoder rounds numbers through float64; refuse numeric Data rather
-// than allowing a changed value into a run or an idempotency digest.
+// The SDK's generic Data decoder rounds numbers through float64.
 func parseMessageContent(message *sdk.Message) (messageContent, error) {
 	if message == nil || message.Role != sdk.MessageRoleUser || len(message.Parts) != 1 || message.Parts[0] == nil {
 		return messageContent{}, sdk.ErrUnsupportedContentType

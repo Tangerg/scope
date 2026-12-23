@@ -213,8 +213,6 @@ func TestFileWriterReportsMissingDestinationDirectory(t *testing.T) {
 	}
 }
 
-// Replacement commits through a sibling file renamed over the destination, so
-// it must keep the destination's permissions and leave no sibling behind.
 func TestFileWriterReplacesAtomicallyAndKeepsPermissions(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "documents.txt")

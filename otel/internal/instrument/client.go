@@ -16,9 +16,6 @@ import (
 	"github.com/Tangerg/scope/otel/internal/genaimetric"
 )
 
-// Client is the telemetry every Core model middleware records with. Each
-// middleware adds only its capability's histograms from Meter, so the shared
-// instruments and their readiness rule have one owner.
 type Client struct {
 	Logger   log.Logger
 	Provider string
@@ -34,9 +31,7 @@ type ClientConfig struct {
 	TracerProvider      trace.TracerProvider
 	MeterProvider       metric.MeterProvider
 	LoggerProvider      log.LoggerProvider
-	// ClassifyError maps a capability failure to its low-cardinality
-	// error.type; each capability owns which Core sentinels it names.
-	ClassifyError func(error) attribute.KeyValue
+	ClassifyError       func(error) attribute.KeyValue
 }
 
 func NewClient(config ClientConfig) (Client, error) {
@@ -62,7 +57,6 @@ func NewClient(config ClientConfig) (Client, error) {
 	}, nil
 }
 
-// Ready reports a Client NewClient produced; a zero Client records nothing.
 func (c Client) Ready() bool {
 	return !lo.IsNil(c.Logger) && !lo.IsNil(c.Tracer) && !lo.IsNil(c.Duration.Inst()) && c.classify != nil
 }

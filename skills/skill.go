@@ -87,8 +87,6 @@ func readFrontmatter(ctx context.Context, reader io.Reader, maxBytes int64) ([]b
 	}
 }
 
-// A complete buffered line can hide the error returned with its bytes. Retain
-// that observed failure without an extra read after the closing fence.
 type frontmatterReader struct {
 	reader  io.Reader
 	failure error

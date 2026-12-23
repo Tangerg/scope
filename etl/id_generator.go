@@ -51,8 +51,6 @@ func (s SHA256IDGenerator) Generate(doc *document.Document) (string, error) {
 		_, _ = hasher.Write(s.salt)
 		_, _ = hasher.Write([]byte{0})
 	}
-	// The original document has passed admission, including its current ID.
-	// Hash its declared fields so adding content never needs a second schema.
 	type documentFields document.Document
 	projection := documentFields(*doc)
 	projection.ID = ""

@@ -55,8 +55,6 @@ func (f formStringFormat) valid() bool {
 	}
 }
 
-// Core already validates JSON Schema values. Keeping length constraints raw
-// preserves integral spellings such as 1.0 and 1e2 that Go integers cannot decode.
 type formProperty struct {
 	Type        formValueType   `json:"type"`
 	Title       json.RawMessage `json:"title"`

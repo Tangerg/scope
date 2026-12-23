@@ -26,8 +26,6 @@ import (
 
 var errEmptyToolName = errors.New("a2a: tool name must not be empty")
 
-// inputFailure reports arguments rejected before the remote agent is called as a
-// definite, model-visible Tool failure rather than an uncertain error.
 func inputFailure(cause error) error {
 	return toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 }
@@ -43,7 +41,6 @@ func (c callArguments) validate() error {
 	return nil
 }
 
-// remoteTool is immutable after construction and does not own its client.
 type remoteTool struct {
 	binding           string
 	client            *a2aclient.Client
@@ -147,8 +144,6 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 	projection := textProjection{}
 	req := &sdka2a.SendMessageRequest{Message: projection.userMessage(input.Message)}
 	if key := invocation.IdempotencyKey(); key != "" {
-		// A trusted server can reconcile the original identity. The host's Effect
-		// declaration, not this transport identity, establishes safe replay.
 		req.Message.ID = string(key)
 	}
 	if c, ok := invocation.Continuation(); ok {
@@ -236,20 +231,14 @@ func (r remoteTool) awaitInput(task *sdka2a.Task, inv toolcontract.Invocation) (
 	return toolcontract.Result{InputRequest: &request}, nil
 }
 
-// remoteQuestion is what an input-required task asks: the prompt, the answer
-// contract, and the remote wait an answer must address when the remote binds one.
 type remoteQuestion struct {
 	prompt json.RawMessage
 	schema corejsonschema.Schema
 	wait   WaitAddress
 }
 
-// freeTextAnswerSchema is the contract of a question with no remote wait
-// binding: any non-empty text answers it.
 var freeTextAnswerSchema = corejsonschema.MustParse([]byte(`{"type":"string","minLength":1}`))
 
-// parseRemoteQuestion requires the wait address and answer schema to arrive
-// together; without them the question is free text.
 func parseRemoteQuestion(msg *sdka2a.Message) (remoteQuestion, error) {
 	if err := requireAgentMessage(msg); err != nil {
 		return remoteQuestion{}, err
@@ -276,8 +265,6 @@ func parseRemoteQuestion(msg *sdka2a.Message) (remoteQuestion, error) {
 	return remoteQuestion{prompt: encoded, schema: freeTextAnswerSchema}, nil
 }
 
-// parseBoundQuestion reads a question the remote bound to a wait: exactly one
-// text part, carrying JSON or plain text, under the declared answer schema.
 func parseBoundQuestion(declared, rawSchema any, parts sdka2a.ContentParts) (remoteQuestion, error) {
 	wait, err := ParseWaitAddress(declared)
 	if err != nil {

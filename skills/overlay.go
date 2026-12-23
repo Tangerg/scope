@@ -40,9 +40,7 @@ type OverlaySource struct {
 var _ Source = (*OverlaySource)(nil)
 var _ ResourceSource = (*OverlaySource)(nil)
 
-// List preserves level-one discovery. It reuses listed summaries and checks
-// only higher-precedence sources that omitted a name, because those sources
-// may own a malformed bundle. Full-document validation remains with Load.
+// List preserves level-one discovery. Full-document validation remains with Load.
 func (o *OverlaySource) List(ctx context.Context) ([]Summary, error) {
 	listed, err := o.listFirstSeen(ctx)
 	if err != nil {
@@ -171,9 +169,6 @@ func (o *OverlaySource) OpenResource(ctx context.Context, name, resource string)
 	})
 }
 
-// resolve only falls through when the skill itself is absent. A missing file
-// never allows a lower-precedence source to supply part of the winning bundle.
-// Each lookup reports a cancellation it observed, which is never absence.
 func (o *OverlaySource) resolve[T any](ctx context.Context, name, operation string, lookup func(ResourceSource) (T, error)) (T, error) {
 	var zero T
 	if err := contextError(ctx, operation); err != nil {

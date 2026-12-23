@@ -10,8 +10,6 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// retrieve checks an external stage's result. Callers establish query validity
-// at their public entry point before invoking any stage.
 func retrieve(ctx context.Context, query Query, call RetrieverFunc) (Candidates, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -240,13 +238,8 @@ func parallelResults[Item, Out any](
 	maxConcurrent int,
 	fn func(context.Context, Item) (Out, error),
 ) ([]Out, error) {
-	// Any failure fails the whole call, so the first one cancels the rest of the
-	// fan-out instead of letting siblings spend work on a discarded result. The
-	// limit is acquired before a goroutine starts, so the expanded query count
-	// cannot determine how many are active.
 	group, fanout := errgroup.WithContext(ctx)
 	group.SetLimit(maxConcurrent)
-	// Indexed results preserve ranking order independently of completion order.
 	results := make([]Out, len(items))
 	for index, item := range items {
 		if fanout.Err() != nil {
@@ -265,7 +258,6 @@ func parallelResults[Item, Out any](
 		})
 	}
 	failure := group.Wait()
-	// A caller's cancellation is the cause; failures after it are consequences.
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}

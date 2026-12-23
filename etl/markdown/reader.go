@@ -105,7 +105,6 @@ func (r *Reader) readWhole(raw []byte, p *document.Provenance) ([]*document.Docu
 	return []*document.Document{doc}, nil
 }
 
-// Content before the first split heading forms an unnamed lead-in section.
 func (r *Reader) collectSections(ctx context.Context, raw []byte) ([]*section, error) {
 	raw, root, err := r.references.resolve(ctx, raw)
 	if err != nil {
@@ -169,8 +168,6 @@ func (r *Reader) sectionsToDocuments(ctx context.Context, sections []*section) (
 	return docs, nil
 }
 
-// headingText collects all inline text descendants so formatting, links, and
-// code spans do not disappear from heading metadata.
 func (*Reader) headingText(h *ast.Heading, raw []byte) string {
 	var b strings.Builder
 	_ = ast.Walk(h, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -204,7 +201,6 @@ type sectionRef struct {
 
 type headingPath []sectionRef
 
-// closes reports whether a heading at level ends the innermost open heading.
 func (h headingPath) closes(level int) bool {
 	return len(h) > 0 && h[len(h)-1].level >= level
 }
@@ -252,8 +248,6 @@ func (s *section) document(metadata coremetadata.Map) (*document.Document, error
 	return doc, nil
 }
 
-// Copying top-level node source ranges preserves Markdown syntax and the
-// whitespace between nodes, which AST leaves cannot reconstruct.
 func (s *section) appendNodeSource(raw []byte, n ast.Node) {
 	start, end := nodeBounds(n, raw)
 	if start < 0 || end <= start {

@@ -45,7 +45,6 @@ func TestRequestAdmissionRejectsInvalidInput(t *testing.T) {
 	}
 }
 
-// admission is the typed-input rule every Func-based tool applies before execution.
 func admission[In any](t *testing.T) func([]byte) error {
 	t.Helper()
 	signature, err := tool.NewSignature[In, string]()

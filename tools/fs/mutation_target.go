@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/tools/textread"
 )
 
-// A mutation owns a directory entry, not a pathname that can be redirected
-// between reading and publishing. The parent remains open through commit.
 type mutationTarget struct {
 	parent    *os.Root
 	directory os.FileInfo
@@ -48,8 +46,6 @@ func openMutationTarget(root *os.Root, path string, allowMissingParents bool) (_
 	return &mutationTarget{parent: parent, directory: info, name: name, path: path, existing: existing}, nil
 }
 
-// openNearestParent pins the closest existing ancestor when parents may be
-// created, returning the remaining path beneath it as the entry name.
 func openNearestParent(root *os.Root, path string, allowMissingParents bool) (*os.Root, string, error) {
 	directory, name := filepath.Dir(path), filepath.Base(path)
 	for {
@@ -60,7 +56,6 @@ func openNearestParent(root *os.Root, path string, allowMissingParents bool) (*o
 		if !allowMissingParents || !errors.Is(err, os.ErrNotExist) || directory == "." {
 			return nil, "", err
 		}
-		// A dangling link is not a missing directory we are allowed to create.
 		if _, statErr := root.Lstat(directory); !errors.Is(statErr, os.ErrNotExist) {
 			return nil, "", errors.Join(err, statErr)
 		}
@@ -109,8 +104,6 @@ func (m *mutationTarget) readText(ctx context.Context) (sourceText, error) {
 	return sourceText{text: text, mode: info.Mode().Perm(), hadBOM: hadBOM, hadCRLF: hadCRLF}, nil
 }
 
-// Missing parents are created only at commit, beneath the existing directory
-// pinned during preparation. Publishing still uses a pinned immediate parent.
 func (m *mutationTarget) write(ctx context.Context, data []byte, preservedMode *os.FileMode) error {
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
@@ -156,8 +149,6 @@ type sourceText struct {
 	hadCRLF bool
 }
 
-// restore runs for every candidate during preparation, before any file in a
-// multi-file patch commits.
 func (s sourceText) restore(updated string) ([]byte, error) {
 	if err := textread.Validate([]byte(updated)); err != nil {
 		return nil, ErrBinaryFile
