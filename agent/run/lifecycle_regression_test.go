@@ -237,7 +237,7 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	call := must(NewDispatcherEffect(input, replaySameIdentity))
 	at := recordedNow()
 	batch := must(NewBatch(root, 0, 0,
-		Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
+		Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, newActivation(),
 		Stepped{Process: root, Step: 1, Transition: begin, At: at},
 		Spawned{Process: child, Program: worker.Ref(), Position: EffectPosition{Step: 1}, At: at},
 		Stepped{Process: child, Step: 1, Transition: must(Yield([]Effect{call})), At: at},

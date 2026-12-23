@@ -63,7 +63,7 @@ func BenchmarkChildAdmission(b *testing.B) {
 			records = append(records, Spawned{Process: child, Program: start.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: at})
 		}
 		step := Stepped{Process: root, Step: 1, Transition: must(Yield(effects)), At: at}
-		batch := must(NewBatch(root, 0, 0, append([]Record{start, Activated{}, step}, records...)...))
+		batch := must(NewBatch(root, 0, 0, append([]Record{start, newActivation(), step}, records...)...))
 		log := Log{Root: root, Entries: batch.Entries()}
 		b.Run(fmt.Sprintf("replay-%d", count), func(b *testing.B) {
 			b.ReportAllocs()

@@ -117,7 +117,7 @@ func TestDispatchAdmissionCannotDependOnWhereTheLogWasCut(t *testing.T) {
 	start := Started{Process: root, Program: original.Ref(), Input: must(EncodePayload(0)), At: recordedNow(), Limits: DefaultTreeLimits()}
 	execution := must(original.Definition().Start(start.Input))
 	step := Stepped{Process: root, Step: 1, Transition: must(execution.Step(t.Context(), Turn{Process: root, Step: 1})), At: start.At}
-	full := Log{Root: root, Entries: must(NewBatch(root, 0, 0, start, Activated{}, step)).Entries()}
+	full := Log{Root: root, Entries: must(NewBatch(root, 0, 0, start, newActivation(), step)).Entries()}
 	state := must(full.fold(nil))
 	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(must(execution.Snapshot()))}}
 	cut := Log{Root: root, Entries: must(NewBatch(root, 1, full.Head(), checkpoint)).Entries()}

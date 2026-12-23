@@ -200,7 +200,7 @@ func TestLocalWorkerCancellationCannotInventHostControl(t *testing.T) {
 	state := newTreeState(started)
 	writer := newTreeWriter(t.Context(), runtime, state)
 	defer writer.cancel()
-	if err := writer.record(t.Context(), started, Activated{}); err != nil {
+	if err := writer.record(t.Context(), started, newActivation()); err != nil {
 		t.Fatal(err)
 	}
 	writer.stop()
@@ -342,7 +342,7 @@ func TestRecoveryResumesOnlyUnsettledPositionsInDeclarationOrder(t *testing.T) {
 	at := recordedNow()
 	start := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: at}
 	step := Stepped{Process: root, Step: 1, Transition: transition, At: at}
-	records := []Record{start, Activated{}, step}
+	records := []Record{start, newActivation(), step}
 	for _, index := range []uint32{3, 1} {
 		records = append(records, EffectSettled{ID: EffectID{Process: root, Step: 1, Index: index}, Outcome: unknown, At: at})
 	}

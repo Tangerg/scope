@@ -74,7 +74,7 @@ func TestRecordCoordinatesPreserveTheirCompleteUnsignedRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := (run.EncodedEntry{LSN: lsn, Epoch: epoch, Kind: run.RecordKindActivated, Body: []byte(`{}`)}).Decode()
+	entry, err := (run.EncodedEntry{LSN: lsn, Epoch: epoch, Kind: run.RecordKindActivated, Body: []byte(`{"writer":"one"}`)}).Decode()
 	if err != nil {
 		t.Fatal(err)
 	}

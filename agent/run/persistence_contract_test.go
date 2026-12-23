@@ -172,20 +172,20 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 			value.Process = otherRoot
 			log.Entries[0].Record = value
 		}},
-		{"missing started record", func(log *Log) { log.Entries[0].Record = Activated{} }},
+		{"missing started record", func(log *Log) { log.Entries[0].Record = newActivation() }},
 		{"first epoch skipped", func(log *Log) { log.Entries[1].Epoch = 2 }},
 		{"first activation replaced", func(log *Log) {
 			log.Entries[1].Record = Stepped{Process: log.Root, Step: 1, Transition: must(Continue()), At: recordedNow()}
 		}},
 		{"LSN gap", func(log *Log) { log.Entries[1].LSN++ }},
 		{"unadvanced epoch", func(log *Log) {
-			*log = integrityAppend(*log, Activated{}, Activated{})
+			*log = integrityAppend(*log, newActivation(), newActivation())
 			log.Entries[3].Epoch--
 		}},
 		{"absent record", func(log *Log) { log.Entries[1].Record = nil }},
 		{"activation jump", func(log *Log) {
 			pause := ControlRequested{Process: log.Root, Kind: ControlKindPause, Reason: "pause for recovery", At: recordedNow()}
-			*log = integrityAppend(*log, pause, Activated{})
+			*log = integrityAppend(*log, pause, newActivation())
 			log.Entries[3].Epoch++
 		}},
 		{"foreign process fact", func(log *Log) {
@@ -223,12 +223,12 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	initial := must(NewBatch(log.Root, 0, 0, started, Activated{}))
+	initial := must(NewBatch(log.Root, 0, 0, started, newActivation()))
 	signal := SignalAdmitted{Process: log.Root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("request")), Payload: started.Input})), At: started.At}
 	for _, batch := range []Batch{
 		initial,
 		must(NewBatch(log.Root, 1, 2, signal)),
-		must(NewBatch(log.Root, 1, 3, Activated{})),
+		must(NewBatch(log.Root, 1, 3, newActivation())),
 	} {
 		wire := must(jsonv2.Marshal(batch))
 		var restored Batch
@@ -239,7 +239,7 @@ func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 		head := entries[len(entries)-1]
 		total := 0
 		for _, entry := range entries {
-			if entry.Kind == RecordKindActivated && (!bytes.Equal(entry.Body, []byte("{}")) || entry.Epoch != batch.Epoch()+1) {
+			if entry.Kind == RecordKindActivated && entry.Epoch != batch.Epoch()+1 {
 				t.Fatalf("activation must derive the next epoch from the writer: %+v", entry)
 			}
 			total += len(entry.Body)
@@ -262,14 +262,14 @@ func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 		{0, 0, nil},
 		{0, 0, []Record{signal}},
 		{0, 0, []Record{started}},
-		{1, 0, []Record{started, Activated{}}},
+		{1, 0, []Record{started, newActivation()}},
 		{0, 0, []Record{started, signal}},
 		{1, 2, []Record{foreign}},
-		{2, 2, []Record{Activated{}}},
-		{1, 2, []Record{Activated{}, Activated{}}},
+		{2, 2, []Record{newActivation()}},
+		{1, 2, []Record{newActivation(), newActivation()}},
 		{1, 2, []Record{signal, absent}},
-		{1, 2, []Record{signal, Activated{}}},
-		{Epoch(math.MaxUint64), 2, []Record{Activated{}}},
+		{1, 2, []Record{signal, newActivation()}},
+		{Epoch(math.MaxUint64), 2, []Record{newActivation()}},
 		{1, LSN(math.MaxUint64), []Record{signal}},
 	} {
 		batch, err := NewBatch(log.Root, sample.epoch, sample.after, sample.records...)
@@ -284,28 +284,60 @@ func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 
 func TestRetryComparesTheEntireStoredRange(t *testing.T) {
 	log := integrityInitialLog(t)
-	batch := must(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))
-	for _, test := range []struct {
-		name string
-		edit func([]EncodedEntry)
+	started := log.Entries[0].Record.(Started)
+	pause := ControlRequested{Process: log.Root, Kind: ControlKindPause, Reason: "hold", At: started.At}
+	resume := ControlRequested{Process: log.Root, Kind: ControlKindResume, At: started.At}
+	for _, writer := range []struct {
+		name  string
+		batch Batch
+		want  error
 	}{
-		{"position", func(entries []EncodedEntry) { entries[0].LSN++ }},
-		{"epoch", func(entries []EncodedEntry) { entries[1].Epoch++ }},
-		{"kind", func(entries []EncodedEntry) { entries[0].Kind = RecordKindActivated }},
-		{"equivalent JSON", func(entries []EncodedEntry) { entries[1].Body = append(entries[1].Body, ' ') }},
+		{"creation", must(NewBatch(log.Root, 0, 0, started, newActivation())), ErrEpochConflict},
+		{"append", must(NewBatch(log.Root, 1, 2, pause, resume)), ErrPositionConflict},
+	} {
+		batch := writer.batch
+		for _, test := range []struct {
+			name string
+			edit func([]EncodedEntry)
+		}{
+			{"position", func(entries []EncodedEntry) { entries[0].LSN++ }},
+			{"epoch", func(entries []EncodedEntry) { entries[1].Epoch++ }},
+			{"kind", func(entries []EncodedEntry) { entries[0].Kind = RecordKindExited }},
+			{"equivalent JSON", func(entries []EncodedEntry) { entries[1].Body = append(entries[1].Body, ' ') }},
+		} {
+			t.Run(writer.name+" "+test.name, func(t *testing.T) {
+				entries := batch.EncodedEntries()
+				test.edit(entries)
+				if retry, err := batch.Admit(1, batch.Head(), entries); !errors.Is(err, writer.want) || retry {
+					t.Fatalf("mismatched range: retry=%t error=%v", retry, err)
+				}
+			})
+		}
+		for _, head := range []LSN{batch.After() + 1, batch.Head()} {
+			if retry, err := batch.Admit(1, head, batch.EncodedEntries()[:1]); !errors.Is(err, writer.want) || retry {
+				t.Fatalf("partial write at %d acknowledged: retry=%t error=%v", head, retry, err)
+			}
+		}
+	}
+}
+
+func TestOnlyTheWriterThatActivatedMayRetryIt(t *testing.T) {
+	root := integrityInitialLog(t).Root
+	first, rival := must(NewBatch(root, 1, 2, newActivation())), must(NewBatch(root, 1, 2, newActivation()))
+	for _, test := range []struct {
+		name  string
+		batch Batch
+		retry bool
+		want  error
+	}{
+		{"its own acknowledgment", first, true, nil},
+		{"another writer at the same position", rival, false, ErrEpochConflict},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			entries := batch.EncodedEntries()
-			test.edit(entries)
-			if retry, err := batch.Admit(1, batch.Head(), entries); !errors.Is(err, ErrPositionConflict) || retry {
-				t.Fatalf("mismatched range: retry=%t error=%v", retry, err)
+			if retry, err := test.batch.Admit(2, 3, first.EncodedEntries()); retry != test.retry || !errors.Is(err, test.want) {
+				t.Fatalf("retry=%t error=%v", retry, err)
 			}
 		})
-	}
-	for _, head := range []LSN{1, batch.Head()} {
-		if retry, err := batch.Admit(1, head, batch.EncodedEntries()[:1]); !errors.Is(err, ErrPositionConflict) || retry {
-			t.Fatalf("partial write at %d acknowledged: retry=%t error=%v", head, retry, err)
-		}
 	}
 }
 
@@ -465,7 +497,7 @@ func TestTransportPreservesExactRecordsAndRetryIdentity(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
 	started.Input = must(ParsePayload([]byte(`[9007199254740993,1e1000,-0,1.0000000000000001]`)))
-	batch := must(NewBatch(log.Root, 0, 0, started, Activated{}))
+	batch := must(NewBatch(log.Root, 0, 0, started, newActivation()))
 	stored := batch.EncodedEntries()
 	normalize := jsonv2.JoinOptions(jsontext.CanonicalizeRawInts(true), jsontext.CanonicalizeRawFloats(true), jsonv2.OmitZeroStructFields(true), jsonv2.StringifyNumbers(true))
 	for _, value := range []any{started.Input, must(NewExecutionState("worker", started.Input)), batch.Entries()[0], stored[0], batch} {

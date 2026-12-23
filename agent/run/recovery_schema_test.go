@@ -109,7 +109,7 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 						signal = must(NewSignal(SignalConfig{ID: signal.ID(), Wait: kernelWait().Key, Payload: must(EncodePayload(42))}))
 						waits[0].Pending = false
 					}
-					records := []Record{started, Activated{}, Stepped{Process: root, Step: 1, Transition: waiting, At: recordedNow()}, SignalAdmitted{Process: root, Signal: signal, At: started.At}}
+					records := []Record{started, newActivation(), Stepped{Process: root, Step: 1, Transition: waiting, At: recordedNow()}, SignalAdmitted{Process: root, Signal: signal, At: started.At}}
 					if checkpointed {
 						records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{
 							Started: started, State: must(NewExecutionState("test.boundary", 0)), Inbox: must(NewInbox(signal)),
@@ -147,7 +147,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
 				Started: started, Terminal: test.termination, ExitedAt: started.At,
 			}}}
-			records := []Record{started, Activated{}}
+			records := []Record{started, newActivation()}
 			switch test.termination.Status() {
 			case StatusCompleted:
 				records = append(records, Stepped{Process: log.Root, Step: 1, Transition: must(Complete(started.Input)), At: recordedNow()})

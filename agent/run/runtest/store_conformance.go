@@ -84,7 +84,7 @@ func checkStoreRetry(t *testing.T, store run.Store, batch run.Batch) error {
 	if compareErr := compareStoreEntries(log.Entries[2:3], first.Entries()); compareErr != nil {
 		return compareErr
 	}
-	activation := storeBatch(t, batch.Root(), 1, 4, run.Activated{})
+	activation := storeBatch(t, batch.Root(), 1, 4, run.Activated{Writer: "next"})
 	for range 2 {
 		if appendErr := store.Append(t.Context(), activation); appendErr != nil {
 			return fmt.Errorf("idempotent activation: %w", appendErr)
@@ -127,13 +127,14 @@ func checkStoreConflict(t *testing.T, store run.Store, batch run.Batch) error {
 
 func checkStoreFencing(t *testing.T, store run.Store, batch run.Batch) error {
 	first := storeSignalBatch(t, batch.Root(), 1, 2, "one", "accepted")
-	activation := storeBatch(t, batch.Root(), 1, 3, run.Activated{})
+	activation := storeBatch(t, batch.Root(), 1, 3, run.Activated{Writer: "next"})
 	for _, accepted := range []run.Batch{batch, first, activation} {
 		if err := store.Append(t.Context(), accepted); err != nil {
 			return fmt.Errorf("append before fencing: %w", err)
 		}
 	}
-	for _, stale := range []run.Batch{batch, first, storeSignalBatch(t, batch.Root(), 1, 4, "two", "stale")} {
+	rival := storeBatch(t, batch.Root(), 1, 3, run.Activated{Writer: "rival"})
+	for _, stale := range []run.Batch{batch, first, rival, storeSignalBatch(t, batch.Root(), 1, 4, "two", "stale")} {
 		if err := store.Append(t.Context(), stale); !errors.Is(err, run.ErrEpochConflict) {
 			return errors.Join(errors.New("fenced writer did not return an epoch conflict"), err)
 		}
@@ -247,7 +248,7 @@ func checkStoreOwnership(t *testing.T, store run.Store, batch run.Batch) error {
 	if compareErr := compareStoreEntries(first.Entries, want); compareErr != nil {
 		return compareErr
 	}
-	first.Entries[0].Record = run.Activated{}
+	first.Entries[0].Record = run.Activated{Writer: "rewritten"}
 	second, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
@@ -270,7 +271,7 @@ func storeInitialBatch(t *testing.T) run.Batch {
 	root := startID("store").Root()
 	return storeBatch(t, root, 0, 0,
 		run.Started{Process: root, Program: program.Ref(), Input: fixtureInput(t), Limits: run.DefaultTreeLimits(), At: time.Unix(0, 0).UTC()},
-		run.Activated{})
+		run.Activated{Writer: "first"})
 }
 
 func checkStoreRecoverySegment(t *testing.T, store run.Store, batch run.Batch) error {

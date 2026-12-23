@@ -115,7 +115,7 @@ func BenchmarkSignalLifecycle(b *testing.B) {
 		payload := sample.payload
 		start := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: at}
 		signal := must(NewSignal(SignalConfig{ID: id, Payload: payload}))
-		log := Log{Root: root, Entries: must(NewBatch(root, 0, 0, start, Activated{}, SignalAdmitted{Process: root, Signal: signal, At: at})).Entries()}
+		log := Log{Root: root, Entries: must(NewBatch(root, 0, 0, start, newActivation(), SignalAdmitted{Process: root, Signal: signal, At: at})).Entries()}
 		body := must(jsonv2.Marshal(log))
 		b.Run("admit/"+sample.name, func(b *testing.B) {
 			b.ReportAllocs()
@@ -165,7 +165,7 @@ func BenchmarkAnsweredWaitCheckpoint(b *testing.B) {
 	wait := kernelWait()
 	wait.Question = must(EncodePayload(strings.Repeat("q", 4096)))
 	for _, n := range []int{0, 128} {
-		records := []Record{Started{Process: root, Program: program.Ref(), Input: payload, Limits: DefaultTreeLimits(), At: at}, Activated{}}
+		records := []Record{Started{Process: root, Program: program.Ref(), Input: payload, Limits: DefaultTreeLimits(), At: at}, newActivation()}
 		var delivered int
 		for i := 0; i <= n; i++ {
 			wait.Key = must(ParseWaitKey(fmt.Sprintf("wait-%d", i)))

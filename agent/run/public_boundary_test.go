@@ -426,7 +426,7 @@ func TestBatchProjectionsAndLogClonesDetachEveryMutableContainer(t *testing.T) {
 			batch := must(NewBatch(original.Root, 0, 0, records...))
 			batchBefore := must(jsonv2.Marshal(batch))
 			publicBoundaryMutateRecords(input)
-			records[0] = Activated{}
+			records[0] = newActivation()
 			view := batch.Entries()
 			publicBoundaryMutateRecords(view)
 			view[0] = Entry{}

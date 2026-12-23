@@ -110,7 +110,7 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 	input := must(EncodePayload(1))
 	now := time.Unix(1, 0).UTC()
 	start := Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: now}
-	initial := Log{Root: root, Entries: must(NewBatch(root, 0, 0, start, Activated{})).Entries()}
+	initial := Log{Root: root, Entries: must(NewBatch(root, 0, 0, start, newActivation())).Entries()}
 	for _, count := range []int{1, 64, 4096} {
 		records := make([]Record, 0, 2*count)
 		for index := range count {

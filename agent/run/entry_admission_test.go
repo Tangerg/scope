@@ -26,10 +26,10 @@ func TestEntryValidationPreservesTheZeroEpochRootStart(t *testing.T) {
 		{"missing root", ProcessID{}, log.Entries[0]},
 		{"non-root owner", child, log.Entries[0]},
 		{"foreign root", foreign, log.Entries[0]},
-		{"zero position", log.Root, Entry{Epoch: 1, Record: Activated{}}},
+		{"zero position", log.Root, Entry{Epoch: 1, Record: newActivation()}},
 		{"missing record", log.Root, Entry{LSN: 1}},
 		{"invalid record", log.Root, Entry{LSN: 1, Record: Stepped{}}},
-		{"pointer record", log.Root, Entry{LSN: 1, Record: new(Activated{})}},
+		{"pointer record", log.Root, Entry{LSN: 1, Record: new(newActivation())}},
 		{"foreign variant", log.Root, Entry{LSN: 1, Record: foreignIntegrityRecord{}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -137,9 +137,9 @@ func TestAppendAndEntryEnforceTheSameCreationCoordinates(t *testing.T) {
 		after  LSN
 		record Record
 	}{
-		{0, 1, Activated{}},
+		{0, 1, newActivation()},
 		{1, 2, started},
-		{0, 2, Activated{}},
+		{0, 2, newActivation()},
 	} {
 		if _, err := NewBatch(log.Root, sample.epoch, sample.after, sample.record); !errors.Is(err, ErrInvalidLog) {
 			t.Errorf("admitted misplaced tree creation: %+v err=%v", sample, err)

@@ -88,7 +88,7 @@ func BenchmarkMemoryStoreReadOneEntry(b *testing.B) {
 			root := hostStartID().Root()
 			started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 			store := NewMemoryStore()
-			if err := store.Append(b.Context(), must(NewBatch(root, 0, 0, started, Activated{}))); err != nil {
+			if err := store.Append(b.Context(), must(NewBatch(root, 0, 0, started, newActivation()))); err != nil {
 				b.Fatal(err)
 			}
 			records := make([]Record, laterEntries)
@@ -126,7 +126,7 @@ func BenchmarkMemoryStoreAppendPayload(b *testing.B) {
 			}))
 			root := hostStartID().Root()
 			started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			initial := must(NewBatch(root, 0, 0, started, Activated{}))
+			initial := must(NewBatch(root, 0, 0, started, newActivation()))
 			payload := must(EncodePayload(strings.Repeat("a", payloadBytes-2)))
 			signal := SignalAdmitted{
 				Process: root, Signal: must(NewSignal(SignalConfig{ID: must(ParseSignalID("benchmark")), Payload: payload})), At: started.At,

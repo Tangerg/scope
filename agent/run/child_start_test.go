@@ -83,7 +83,7 @@ func TestRecoveryAppliesAControlOnlyAfterItsChildStarts(t *testing.T) {
 			}))
 			at := recordedNow()
 			batch := must(NewBatch(root, 0, 0,
-				Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
+				Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, newActivation(),
 				Stepped{Process: root, Step: 1, Transition: must(Yield([]Effect{start, stop})), At: at},
 				Checkpoint{Processes: []ProcessCheckpoint{{
 					Started: Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at},

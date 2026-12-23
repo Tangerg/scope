@@ -169,11 +169,11 @@ func TestStoredEntrySchemaKeepsEveryCoordinate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := EncodedEntry{LSN: 2, Epoch: 1, Kind: RecordKindActivated, Body: json.RawMessage(`{}`)}
+	entry := EncodedEntry{LSN: 2, Epoch: 1, Kind: RecordKindActivated, Body: json.RawMessage(`{"writer":"one"}`)}
 	if err := schema.Validate(must(jsonv2.Marshal(entry))); err != nil {
 		t.Fatal(err)
 	}
-	if err := schema.Validate([]byte(`{"lsn":2,"kind":"activated","body":{}}`)); err == nil {
+	if err := schema.Validate([]byte(`{"lsn":2,"kind":"activated","body":{"writer":"one"}}`)); err == nil {
 		t.Fatal("stored entry schema admitted an absent epoch")
 	}
 }

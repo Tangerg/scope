@@ -151,6 +151,15 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 				return err
 			}
 		}, "fenced writer"},
+		{"rival activation mistaken for a retry", checkStoreFencing, func(probe *storeProbe, store run.Store) {
+			probe.append = func(ctx context.Context, batch run.Batch) error {
+				err := store.Append(ctx, batch)
+				if batch.Epoch() > 0 && batch.HasRecord(run.RecordKindActivated) && errors.Is(err, run.ErrEpochConflict) {
+					return nil
+				}
+				return err
+			}
+		}, "fenced writer"},
 		{"new writer is incorrectly fenced", checkStoreFencing, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
 				if batch.Epoch() == 2 {

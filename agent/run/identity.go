@@ -342,8 +342,8 @@ func (e *EffectID) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 
 func (EffectID) JSONSchemaModel() any { return "" }
 
-// Epoch fences writers: each Activated advances it, and a Store rejects any
-// batch appended under an older one.
+// Epoch fences writers: each Activated advances it and belongs to one writer,
+// and a Store rejects any batch appended under an older one.
 type Epoch uint64
 
 func (e Epoch) after(record Record) Epoch {

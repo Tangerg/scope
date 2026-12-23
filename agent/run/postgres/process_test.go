@@ -102,7 +102,7 @@ func TestIndependentProcessLosesItsWriterEpoch(t *testing.T) {
 	}
 	process := startAppendProcess(t, fixture, stale, workerFenced)
 	process.awaitReady(t)
-	activation, err := run.NewBatch(initial.Root(), 1, 2, run.Activated{})
+	activation, err := run.NewBatch(initial.Root(), 1, 2, run.Activated{Writer: "next"})
 	if err != nil {
 		t.Fatal(err)
 	}

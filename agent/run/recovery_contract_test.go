@@ -265,22 +265,22 @@ func TestHostContextValuesCannotChangeLiveOrRecoveredSteps(t *testing.T) {
 	}
 }
 
-type simultaneousStartStore struct {
+type simultaneousActivationStore struct {
 	store   *MemoryStore
 	arrived chan struct{}
 	release <-chan struct{}
 }
 
-func (s *simultaneousStartStore) Load(ctx context.Context, root ProcessID) (Log, bool, error) {
+func (s *simultaneousActivationStore) Load(ctx context.Context, root ProcessID) (Log, bool, error) {
 	return s.store.Load(ctx, root)
 }
 
-func (s *simultaneousStartStore) Read(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
+func (s *simultaneousActivationStore) Read(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
 	return s.store.Read(ctx, root, after)
 }
 
-func (s *simultaneousStartStore) Append(ctx context.Context, batch Batch) error {
-	if batch.After() == 0 {
+func (s *simultaneousActivationStore) Append(ctx context.Context, batch Batch) error {
+	if batch.HasRecord(RecordKindActivated) {
 		s.arrived <- struct{}{}
 		select {
 		case <-s.release:
@@ -299,7 +299,7 @@ func TestSeparateRuntimesResolveConcurrentStartAtTheLog(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			release := make(chan struct{})
-			store := &simultaneousStartStore{store: NewMemoryStore(), arrived: make(chan struct{}, 2), release: release}
+			store := &simultaneousActivationStore{store: NewMemoryStore(), arrived: make(chan struct{}, 2), release: release}
 			left, right := kernelRuntime(t, Config{Store: store}), kernelRuntime(t, Config{Store: store})
 			program := treeFixtureProgram(t, left, 0, true, false, Budget{})
 			id := hostStartID()
@@ -519,6 +519,48 @@ func TestRecoveryActivationFailureDoesNotPublishAWriter(t *testing.T) {
 	}
 }
 
+func TestConcurrentRecoveriesElectOneWriter(t *testing.T) {
+	store := NewMemoryStore()
+	original := kernelRuntime(t, Config{Store: store})
+	program := lifecycleEchoProgram(t, original, "test.election")
+	handle := must(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	waitForKernelStep(t, ctx, handle, 1)
+	if err := original.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	racing := &simultaneousActivationStore{store: store, arrived: make(chan struct{}, 2), release: release}
+	failures := make(chan error, 2)
+	for range 2 {
+		candidate := kernelRuntime(t, Config{Store: racing})
+		go func() {
+			_, err := candidate.Recover(ctx, program, handle.ID())
+			failures <- err
+		}()
+	}
+	for range 2 {
+		select {
+		case <-racing.arrived:
+		case <-ctx.Done():
+			close(release)
+			t.Fatal(ctx.Err())
+		}
+	}
+	close(release)
+	elected, refused := <-failures, <-failures
+	if elected != nil {
+		elected, refused = refused, elected
+	}
+	if elected != nil || !errors.Is(refused, ErrEpochConflict) {
+		t.Fatalf("two writers raced for one epoch: %v, %v", elected, refused)
+	}
+	if inspection := must(original.Inspect(ctx, handle.ID())); inspection.Epoch != 2 {
+		t.Fatalf("election advanced the tree to epoch %d", inspection.Epoch)
+	}
+}
+
 func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 	store := NewMemoryStore()
 	original := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
@@ -600,7 +642,7 @@ func TestRecoveryStartsAProcessThatNeverSteppedAndRestoresOneThatDid(t *testing.
 			definition := &resumeDefinition{descriptor: kernelDescriptor(t, "test.resume"), origins: make(chan string, 4)}
 			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: must(EncodePayload(42)), Limits: DefaultTreeLimits(), At: recordedNow()}
-			records := []Record{started, Activated{}}
+			records := []Record{started, newActivation()}
 			if test.progress.CommittedSteps != 0 {
 				records = append(records, Stepped{Process: started.Process, Step: 1, Transition: must(Continue()), At: started.At})
 			}

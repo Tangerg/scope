@@ -259,7 +259,7 @@ func TestObservationCursorResumesWithoutRepeatingRecords(t *testing.T) {
 func TestObservationRejectsNoncontiguousPositions(t *testing.T) {
 	h := newObserverHarness(t)
 	root, _ := run.ParseProcessID("root")
-	cursor, err := h.observer.Consume(t.Context(), recordedSource{{LSN: 2, Epoch: 1, Record: run.Activated{}}}, root, 0)
+	cursor, err := h.observer.Consume(t.Context(), recordedSource{{LSN: 2, Epoch: 1, Record: run.Activated{Writer: "one"}}}, root, 0)
 	if cursor != 0 || !errors.Is(err, agentotel.ErrObservationSequence) {
 		t.Fatal(cursor, err)
 	}

@@ -15,7 +15,7 @@ func BenchmarkRuntimeHistory(b *testing.B) {
 			root := hostStartID().Root()
 			when := time.Unix(1, 0).UTC()
 			started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: when}
-			records := []Record{started, Activated{}}
+			records := []Record{started, newActivation()}
 			state := must(NewExecutionState("fixture", started.Input))
 			for step := uint64(1); step <= uint64(steps); step++ {
 				records = append(records, Stepped{Process: root, Step: step, Transition: must(Continue()), At: when})

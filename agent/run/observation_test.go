@@ -549,7 +549,7 @@ func TestWatchProjectsEachCommittedSnapshotOnceAcrossWriters(t *testing.T) {
 func TestWatchRejectsAnInvalidTailWithoutPublishingItsPrefix(t *testing.T) {
 	base := publicBoundaryLog(t, false)
 	pause := ControlRequested{Process: base.Root, Kind: ControlKindPause, Reason: "pause between snapshots", At: recordedNow()}
-	extended := integrityAppend(base, pause, Activated{})
+	extended := integrityAppend(base, pause, newActivation())
 	if err := extended.Validate(); err != nil {
 		t.Fatalf("invalid history before changing the epoch: %v", err)
 	}

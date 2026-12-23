@@ -74,7 +74,7 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 		})}))
 		start := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload(0)), At: now, Limits: DefaultTreeLimits()}
 		step := Stepped{Process: root, Step: 1, Transition: transition, At: now}
-		records := []Record{start, Activated{}, step}
+		records := []Record{start, newActivation(), step}
 		for intent := range step.Intents() {
 			records = append(records, EffectSettled{ID: intent.ID, Outcome: outcome, At: now})
 		}

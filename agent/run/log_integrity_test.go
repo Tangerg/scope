@@ -189,7 +189,7 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 
 func TestFoldRejectsBrokenStoreContinuity(t *testing.T) {
 	log := integrityInitialLog(t)
-	extended := integrityAppend(log, Activated{})
+	extended := integrityAppend(log, newActivation())
 	for _, test := range []struct {
 		name   string
 		change func(*Entry)
@@ -410,7 +410,7 @@ func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
 
 func TestRecordBoundaryRejectsPointersAndForeignVariants(t *testing.T) {
 	started := integrityInitialLog(t).Entries[0].Record.(Started)
-	for _, record := range []Record{nil, (*Started)(nil), &started, (*Activated)(nil), &Activated{}, foreignIntegrityRecord{}} {
+	for _, record := range []Record{nil, (*Started)(nil), &started, (*Activated)(nil), new(newActivation()), foreignIntegrityRecord{}} {
 		if _, _, err := EncodeRecord(record); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("record %T accepted: %v", record, err)
 		}
@@ -424,10 +424,10 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 	}{
 		{"unknown", `{}`},
 		{RecordKindActivated, `null`},
-		{RecordKindActivated, `{"epoch":1}`},
-		{RecordKindActivated, `{"epoch":0}`},
-		{RecordKindActivated, `{"epoch":1,"epoch":2}`},
-		{RecordKindActivated, `{"epoch":1,"other":true}`},
+		{RecordKindActivated, `{}`},
+		{RecordKindActivated, `{"writer":""}`},
+		{RecordKindActivated, `{"writer":"one","epoch":1}`},
+		{RecordKindActivated, `{"writer":"one","writer":"two"}`},
 		{RecordKindSignalAdmitted, `null`},
 	} {
 		if _, err := DecodeRecord(wire.kind, []byte(wire.body)); !errors.Is(err, ErrInvalidLog) {
@@ -439,7 +439,7 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 	canonical := must(jsonv2.Marshal(batch))
 	for _, change := range []func(*batchWire){
 		func(w *batchWire) { w.Epoch = new(Epoch(1)) },
-		func(w *batchWire) { w.Records[1].Body = []byte(`{"epoch":2}`) },
+		func(w *batchWire) { w.Records[1].Body = []byte(`{"writer":"one","epoch":2}`) },
 		func(w *batchWire) { w.After = new(LSN(1)) },
 		func(w *batchWire) { w.Records = nil },
 	} {
@@ -531,7 +531,7 @@ func integrityInitialLog(t *testing.T) Log {
 	_, program := integrityRuntime(t, NewMemoryStore())
 	root := must(ParseProcessID("log-integrity"))
 	started := Started{Process: root, Program: program.Ref(), Input: must(EncodePayload("input")), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-	batch := must(NewBatch(root, 0, 0, started, Activated{}))
+	batch := must(NewBatch(root, 0, 0, started, newActivation()))
 	return Log{Root: root, Entries: batch.Entries()}
 }
 
@@ -647,7 +647,7 @@ func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls = 0
-			log := integrityAppend(Log{Root: root}, start, Activated{})
+			log := integrityAppend(Log{Root: root}, start, newActivation())
 			log = integrityAppend(log, tc.records...)
 			if err := log.Validate(); !errors.Is(err, ErrInvalidLog) {
 				t.Errorf("log admitted an impossible step: %v", err)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"math"
+	"slices"
 
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
@@ -111,29 +112,28 @@ func (b Batch) EncodedEntries() []EncodedEntry {
 
 // Admit compares the current writer and log head under the Store's append
 // lock. For an occupied range, existing must carry the exact persisted
-// entries in order. An identical retry succeeds without writing again.
+// entries in order. An identical retry by the current writer succeeds without
+// writing again. Any other batch of a fenced writer is an [ErrEpochConflict],
+// and one that does not extend the head is an [ErrPositionConflict].
 func (b Batch) Admit(current Epoch, head LSN, existing []EncodedEntry) (retry bool, err error) {
-	if !b.Valid() {
+	switch {
+	case !b.Valid():
 		return false, ErrInvalidLog
-	}
-	next := b.entries[len(b.entries)-1].Epoch
-	activationRetry := b.after < head && next == current && next != b.epoch
-	if b.epoch != current && !activationRetry {
+	case b.entries[len(b.entries)-1].Epoch == current && b.storedAs(existing):
+		return true, nil
+	case b.epoch != current:
 		return false, ErrEpochConflict
-	}
-	if b.after == head {
+	case b.after != head:
+		return false, ErrPositionConflict
+	default:
 		return false, nil
 	}
-	if b.Head() > head || len(existing) != len(b.entries) {
-		return false, ErrPositionConflict
-	}
-	for i, entry := range b.entries {
-		stored := existing[i]
-		if entry.LSN != stored.LSN || entry.Epoch != stored.Epoch || entry.Record.recordKind() != stored.Kind || !bytes.Equal(entry.body, stored.Body) {
-			return false, ErrPositionConflict
-		}
-	}
-	return true, nil
+}
+
+func (b Batch) storedAs(existing []EncodedEntry) bool {
+	return slices.EqualFunc(b.entries, existing, func(entry batchEntry, stored EncodedEntry) bool {
+		return entry.LSN == stored.LSN && entry.Epoch == stored.Epoch && entry.Record.recordKind() == stored.Kind && bytes.Equal(entry.body, stored.Body)
+	})
 }
 
 type batchWire struct {

@@ -38,7 +38,7 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			}))
 			root := hostStartID().Root()
 			started := Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			initial := must(NewBatch(root, 0, 0, started, Activated{}))
+			initial := must(NewBatch(root, 0, 0, started, newActivation()))
 			committed := must(NewBatch(root, 1, 2, Stepped{Process: root, Step: 1, Transition: transition, At: started.At}))
 			for _, batch := range []Batch{initial, committed} {
 				if err := store.Append(t.Context(), batch); err != nil {
@@ -99,7 +99,7 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	host, cancel := context.WithCancel(t.Context())
 	writer := newTreeWriter(host, runtime, newTreeState(started))
 	defer writer.cancel()
-	if err := writer.record(t.Context(), started, Activated{}); err != nil {
+	if err := writer.record(t.Context(), started, newActivation()); err != nil {
 		t.Fatal(err)
 	}
 	root := writer.state.rootProcess

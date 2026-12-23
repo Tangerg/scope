@@ -1,6 +1,7 @@
 package run
 
 import (
+	"crypto/rand"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -132,13 +133,19 @@ func (c ChildCanceled) EffectSettled() EffectSettled {
 	return EffectSettled{ID: c.EffectID(), Outcome: appliedSettlement(), At: c.At}
 }
 
-// Activated advances the writer by one epoch. The resulting epoch is
-// an entry coordinate, never a second input supplied by the writer.
-type Activated struct{}
+// Activated advances the log to the next Epoch and names the writer that holds
+// it. The resulting epoch is an entry coordinate, never a second input supplied
+// by the writer. Every activation carries its own Writer, so a Store can tell a
+// writer that retries its activation from another that races it.
+type Activated struct {
+	Writer string `json:"writer"`
+}
+
+func newActivation() Activated { return Activated{Writer: rand.Text()} }
 
 func (Activated) recordKind() RecordKind { return RecordKindActivated }
 func (Activated) process() ProcessID     { return ProcessID{} }
-func (Activated) valid() bool            { return true }
+func (a Activated) valid() bool          { return validIdentity(a.Writer) }
 
 type SignalAdmitted struct {
 	Process ProcessID `json:"process"`

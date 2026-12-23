@@ -18,7 +18,7 @@ func BenchmarkMessageReservations(b *testing.B) {
 		start := Started{Process: root, Program: program.Ref(), Input: input, Limits: limits, At: at}
 		measure := func(name string, effects []Effect, records []Record) {
 			step := Stepped{Process: root, Step: 1, Transition: must(Yield(effects)), At: at}
-			batch := must(NewBatch(root, 0, 0, append([]Record{start, Activated{}, step}, records...)...))
+			batch := must(NewBatch(root, 0, 0, append([]Record{start, newActivation(), step}, records...)...))
 			log := Log{Root: root, Entries: batch.Entries()}
 			b.Run(fmt.Sprintf("%s-%d", name, count), func(b *testing.B) {
 				b.ReportAllocs()

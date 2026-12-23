@@ -198,7 +198,7 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 	root := started.Process
 	state := newTreeState(started)
 	writer := newTreeWriter(work, r, state)
-	if err := writer.record(ctx, started, Activated{}); err != nil {
+	if err := writer.record(ctx, started, newActivation()); err != nil {
 		writer.cancel()
 		if isAppendConflict(err) {
 			if current, exists, loadErr := r.store.load(ctx, root); loadErr == nil && exists {
@@ -241,8 +241,10 @@ func (r *Runtime) reconnect(log Log, intent Digest) (*Handle[Payload], error) {
 }
 
 // Recover takes over the tree at root under a new writer Epoch, which fences
-// the previous writer. It returns [ErrTreeActive] while this Runtime still
-// writes the tree and [ErrTreeNotFound] when the Store holds no log for it.
+// the previous writer. Of several Runtimes that take over at once one succeeds
+// and the others get [ErrEpochConflict]. It returns [ErrTreeActive] while this
+// Runtime still writes the tree and [ErrTreeNotFound] when the Store holds no
+// log for it.
 // Every retained input, output and unaddressed Signal must satisfy its
 // Program's Descriptor before the writer changes; [Runtime.VerifyRecovery]
 // checks that without taking over.
@@ -273,7 +275,7 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 		return nil, err
 	}
 	writer := newTreeWriter(context.WithoutCancel(ctx), r, state)
-	if err = writer.record(ctx, Activated{}); err != nil {
+	if err = writer.record(ctx, newActivation()); err != nil {
 		writer.cancel()
 		return nil, writer.interrupted(err)
 	}
