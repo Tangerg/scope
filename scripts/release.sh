@@ -4,8 +4,9 @@
 # already tested this exact source as independent modules. That CI does not run
 # on macOS: run scripts/check-darwin.sh first. The release pins internal
 # requirements layer by layer, tags each layer's commit, pushes the branch and
-# every tag in one atomic push, and publishes the GitHub release. Rerunning a
-# pushed version republishes only the GitHub release.
+# every tag in one atomic push, and publishes the GitHub release, whose notes
+# are the commits since the previous release and the BREAKING CHANGE text of
+# each. Rerunning a pushed version republishes only the GitHub release.
 set -euo pipefail
 
 fail() {
@@ -34,8 +35,31 @@ git fetch --tags origin
 plan=$(env GOENV=off GOFLAGS= GOWORK=off go -C dev/repoarch run ./cmd/workspace release-plan "$root")
 remote_tags=$(git ls-remote --tags --refs origin)
 
+changes() {
+  local range=$anchor previous
+  if previous=$(git describe --tags --abbrev=0 --match 'core/v*' "$anchor^" 2>/dev/null); then
+    range=$previous..$anchor
+  fi
+  local log=(git log --reverse --invert-grep --grep='^chore(release): pin layer ')
+  "${log[@]}" --format='### %s%n%n%b' "$range" | awk '
+    /^### / { subject = $0; breaking = 0; next }
+    /^BREAKING CHANGE:/ {
+      if (!heading) print "## Breaking changes\n"
+      heading = 1
+      if (!breaking) print subject "\n"
+      breaking = 1
+      if (!sub(/^BREAKING CHANGE: +/, "- ")) next
+    }
+    /^[A-Z][A-Za-z-]*-[Bb]y: / { breaking = 0 }
+    breaking'
+  printf '## Changes\n\n'
+  "${log[@]}" --format='- %s (%h)' "$range"
+}
+
 publish() {
-  local notes="Every module is tagged \`<module directory>/$version\`."$'\n\n' module
+  local notes module
+  notes=$(changes)
+  notes+=$'\n\n## Modules\n\n'"Every module is tagged \`<module directory>/$version\`."$'\n\n'
   while IFS=$'\t' read -r _ module _ _; do
     notes+="- \`$module\`"$'\n'
   done <<< "$plan"
