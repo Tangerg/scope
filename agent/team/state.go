@@ -100,7 +100,9 @@ func (e *executionState) restore(ctx context.Context, process run.ProcessID) err
 			return err
 		}
 		task := &e.Tasks[index]
-		e.indexTask(task.Request.Key, index)
+		if !e.indexTask(task.Request.Key, index) {
+			return fmt.Errorf("%w: reused task key %q", run.ErrInvalidExecutionState, task.Request.Key)
+		}
 		if err := task.Invocation.Bind(process, task.Request.Key); err != nil {
 			return err
 		}
