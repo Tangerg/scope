@@ -304,7 +304,7 @@ func (p *protocolMessageMapper) mapMessages(messages []corechat.Message) ([]anth
 			return nil, nil, fmt.Errorf("anthropic: messages[%d]: unsupported role %q", i, message.Role)
 		}
 	}
-	return system, conversation, p.discovery.finished()
+	return system, conversation, p.discovery.finishRequest()
 }
 
 func (p *protocolMessageMapper) mapToolResult(result corechat.ToolResult) (anthropicsdk.ContentBlockParamUnion, error) {

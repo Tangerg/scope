@@ -169,3 +169,37 @@ func writeDiscoveryStream(w http.ResponseWriter, finish string, blocks []string)
 	_, _ = fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":%q}}\n\n", finish)
 	_, _ = fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 }
+
+func TestMessagesAnswersAnOpenSearchInTheNextResponse(t *testing.T) {
+	var requests atomic.Int32
+	model := discoveryMessages(t, func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			writeDiscoveryStream(w, "tool_use", []string{
+				nativeSearchStart, nativeSearchInput, closeDiscoveryBlock(0),
+				`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tool_clock","name":"clock","input":{}}}`, closeDiscoveryBlock(1),
+			})
+			return
+		}
+		writeDiscoveryStream(w, "tool_use", []string{
+			strings.Replace(nativeSearchLoad, `"index":1`, `"index":0`, 1), closeDiscoveryBlock(0),
+			strings.Replace(nativeLookup, `"index":2`, `"index":1`, 1), closeDiscoveryBlock(1),
+		})
+	})
+	request := anthropicDiscoveryRequest(chat.ToolDiscoveryHosted)
+	request.Tools = []tool.Definition{{Name: "clock", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}}
+	response, err := model.Call(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := response.Message.ToolCalls(); len(calls) != 1 || calls[0].Name != "clock" || response.FinishReason != chat.FinishReasonToolCalls {
+		t.Fatalf("a search beside a client call = %+v", response)
+	}
+	request.Messages = append(request.Messages, *response.Message, chat.NewToolMessage(chat.ToolResult{ID: "tool_clock", Name: "clock", Output: tool.NewTextOutput("noon")}))
+	response, err = model.Call(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parts := response.Message.Parts; len(parts) != 2 || !slices.Equal(parts[0].Discovery.Loaded, []string{"lookup"}) || parts[1].ToolCall.Name != "lookup" {
+		t.Fatalf("the answer to the open search = %+v", parts)
+	}
+}

@@ -434,7 +434,7 @@ func (p *protocolStreamState) mapMessageDelta(event anthropicsdk.MessageDeltaEve
 		return err
 	}
 	if finish != "" {
-		if err := p.discovery.finished(); err != nil {
+		if err := p.discovery.finishResponse(finish); err != nil {
 			return err
 		}
 		if p.finish != "" {

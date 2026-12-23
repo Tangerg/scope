@@ -168,8 +168,17 @@ func (m *messagesDiscovery) replay(item *corechat.ToolDiscoveryItem) (anthropics
 	return param.Override[anthropicsdk.ContentBlockParamUnion](mapped.Wire), nil
 }
 
-func (m *messagesDiscovery) finished() error {
-	if m != nil && len(m.pending) != 0 {
+func (m *messagesDiscovery) finishRequest() error {
+	if m != nil && m.mode == corechat.ToolDiscoveryClient && len(m.pending) != 0 {
+		return fmt.Errorf("%w: Anthropic client search has no result", corechat.ErrInvalidRequest)
+	}
+	return nil
+}
+
+// finishResponse leaves a hosted search open when the same turn also calls a
+// client tool: the API answers it at the start of the next response.
+func (m *messagesDiscovery) finishResponse(reason corechat.FinishReason) error {
+	if m != nil && len(m.pending) != 0 && reason != corechat.FinishReasonToolCalls {
 		return fmt.Errorf("%w: Anthropic hosted search has an unmatched call", corechat.ErrInvalidResponse)
 	}
 	return nil
