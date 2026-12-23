@@ -12,8 +12,6 @@ import (
 )
 
 const (
-	reasoningDetailsField = "reasoning_details"
-
 	OpenAIStreamChunkExtensionKey    = Provider + openai.CompatibleStreamExtensionSuffix
 	AnthropicRequestExtensionKey     = Provider + anthropic.CompatibleRequestExtensionSuffix
 	AnthropicStreamEventExtensionKey = Provider + anthropic.CompatibleStreamExtensionSuffix
@@ -46,13 +44,9 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 		return nil, err
 	}
 	dialect := openai.DialectConfig{
-		Provider:        Provider,
-		TokenLimitField: openai.TokenLimitMaxCompletionTokens,
-		Reasoning: openai.ReasoningDetailsConfig{
-			TextField:       openai.TextReasoningContent,
-			DetailsField:    reasoningDetailsField,
-			ReplayPlainText: true,
-		},
+		Provider:                   Provider,
+		TokenLimitField:            openai.TokenLimitMaxCompletionTokens,
+		Reasoning:                  openai.TextReasoningConfig{Fields: []openai.TextReasoningField{openai.TextReasoningContent}, Replay: openai.TextReasoningReplayAlways},
 		PrepareRequest:             prepareOpenAIRequest,
 		RequestStreamUsage:         true,
 		DisableRawRequestExtension: true,
