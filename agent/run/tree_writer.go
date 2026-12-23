@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -33,8 +34,7 @@ type treeWriter struct {
 	results              chan jobResult
 	events               treeEvents
 	done                 chan struct{}
-	stopRequested        chan struct{}
-	stopOnce             sync.Once
+	stopRequests         chan error
 	ready                readyQueue
 	jobs                 map[EffectID]*dispatchJob
 	steps                map[*processState]context.CancelFunc
@@ -42,7 +42,7 @@ type treeWriter struct {
 	childStarts          []*childStart
 	preparing            *childPreparation
 	group                commitGroup
-	stopping             bool
+	stopCause            error
 	failure              error
 	stepsSinceCheckpoint uint64
 	commits              commitSignal
@@ -50,21 +50,21 @@ type treeWriter struct {
 
 func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *treeWriter {
 	work, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	stopRequested := make(chan struct{})
+	stopRequests := make(chan error, 1)
 	return &treeWriter{
-		runtime:       runtime,
-		state:         state,
-		host:          ctx,
-		ctx:           work,
-		cancel:        func() { cancel(ErrWriterStopped) },
-		commands:      make(chan commandRequest, commandCapacity),
-		results:       make(chan jobResult, resultCapacity),
-		events:        treeEvents{host: ctx.Done(), stop: stopRequested},
-		done:          make(chan struct{}),
-		stopRequested: stopRequested,
-		jobs:          make(map[EffectID]*dispatchJob),
-		steps:         make(map[*processState]context.CancelFunc),
-		alarms:        make(map[*processState]struct{}),
+		runtime:      runtime,
+		state:        state,
+		host:         ctx,
+		ctx:          work,
+		cancel:       func() { cancel(ErrWriterStopped) },
+		commands:     make(chan commandRequest, commandCapacity),
+		results:      make(chan jobResult, resultCapacity),
+		events:       treeEvents{host: ctx.Done(), stop: stopRequests},
+		done:         make(chan struct{}),
+		stopRequests: stopRequests,
+		jobs:         make(map[EffectID]*dispatchJob),
+		steps:        make(map[*processState]context.CancelFunc),
+		alarms:       make(map[*processState]struct{}),
 	}
 }
 
@@ -81,26 +81,33 @@ func (t *treeWriter) stopped() bool {
 	}
 }
 
+func (t *treeWriter) epoch() Epoch {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.state.epoch
+}
+
 func (t *treeWriter) rootExited() bool {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.state.rootProcess.exited()
 }
 
-func (t *treeWriter) stop() { t.stopOnce.Do(func() { close(t.stopRequested); t.cancel() }) }
+func (t *treeWriter) stop(cause error) {
+	select {
+	case t.stopRequests <- cause:
+	default:
+	}
+	t.cancel()
+}
 
 func (t *treeWriter) stoppedError() error {
-	t.mu.RLock()
-	cause := t.failure
-	root := t.state.rootProcess
-	exited := root != nil && root.exited()
-	t.mu.RUnlock()
-	if cause == nil && exited {
+	if t.rootExited() {
 		return ErrProcessFinished
 	}
-	if cause == nil {
-		cause = ErrClosed
-	}
+	t.mu.RLock()
+	cause := cmp.Or(t.failure, t.stopCause)
+	t.mu.RUnlock()
 	return t.interrupted(cause)
 }
 
@@ -311,10 +318,10 @@ func (t *treeWriter) run() {
 
 type treeEvents struct {
 	host <-chan struct{}
-	stop <-chan struct{}
+	stop <-chan error
 }
 
-func (t *treeWriter) accepting() bool { return !t.stopping && t.failure == nil }
+func (t *treeWriter) accepting() bool { return t.stopCause == nil && t.failure == nil }
 
 func (t *treeWriter) idle() bool {
 	return len(t.jobs) == 0 && len(t.steps) == 0 && t.preparing == nil
@@ -329,8 +336,8 @@ func (t *treeWriter) finished() bool {
 
 func (t *treeWriter) servePending() bool {
 	select {
-	case <-t.events.stop:
-		t.handleStop()
+	case cause := <-t.events.stop:
+		t.handleStop(cause)
 		return true
 	default:
 	}
@@ -364,8 +371,8 @@ func (t *treeWriter) awaitEvent() {
 		t.handleCommand(command)
 	case result := <-t.results:
 		t.handleResults(result)
-	case <-t.events.stop:
-		t.handleStop()
+	case cause := <-t.events.stop:
+		t.handleStop(cause)
 	case <-t.events.host:
 		t.failOn(t.recordHostCancellation())
 	case <-t.nextRing():
@@ -397,11 +404,12 @@ func (t *treeWriter) advanceNext() bool {
 	return true
 }
 
-func (t *treeWriter) handleStop() {
+func (t *treeWriter) handleStop(cause error) {
 	t.events.stop = nil
 	t.failOn(t.recordHostCancellation())
-	t.stopping = true
-	t.cancel()
+	t.mu.Lock()
+	t.stopCause = cause
+	t.mu.Unlock()
 }
 
 func (t *treeWriter) failOn(err error) {
@@ -894,7 +902,7 @@ func (t *treeWriter) handleCommand(request commandRequest) {
 	p := t.state.lookup(request.process)
 	switch {
 	case !t.accepting():
-		request.reply <- commandResponse{err: ErrClosed}
+		request.reply <- commandResponse{err: t.stoppedError()}
 		return
 	case p == nil:
 		request.reply <- commandResponse{err: ErrProcessNotFound}

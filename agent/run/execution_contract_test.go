@@ -203,7 +203,7 @@ func TestLocalWorkerCancellationCannotInventHostControl(t *testing.T) {
 	if err := writer.record(t.Context(), started, newActivation()); err != nil {
 		t.Fatal(err)
 	}
-	writer.stop()
+	writer.stop(ErrClosed)
 	if err := writer.recordHostCancellation(); err != nil {
 		t.Fatal(err)
 	}

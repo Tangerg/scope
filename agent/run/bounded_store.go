@@ -11,6 +11,7 @@ const openEnded LSN = 0
 type boundedStore struct {
 	store   Store
 	timeout time.Duration
+	writers *writerRegistry
 }
 
 func (b boundedStore) append(ctx context.Context, batch Batch) error {
@@ -30,19 +31,24 @@ func (b boundedStore) load(ctx context.Context, root ProcessID) (Log, bool, erro
 		log, found, err := b.store.Load(ctx, root)
 		return loaded{log: log, found: found}, err
 	})
-	if err == nil && value.found && value.log.Root != root {
+	if err != nil || !value.found {
+		return Log{}, false, err
+	}
+	if value.log.Root != root {
 		return Log{}, false, fmt.Errorf("%w: the Store loaded %s for %s", ErrInvalidLog, value.log.Root, root)
 	}
-	return value.log, value.found, err
+	b.writers.fence(root, value.log.Epoch())
+	return value.log, true, nil
 }
 
-func (b boundedStore) scan(ctx context.Context, root ProcessID, after LSN, visit func(Entry) (reached bool, err error)) (reached bool, err error) {
+func (b boundedStore) scan(ctx context.Context, root ProcessID, after LSN, visit func(Entry) (reached bool, err error)) (bool, error) {
 	if !root.IsRoot() {
 		return false, ErrInvalidIdentity
 	}
 	ctx, cancel := context.WithTimeout(ctx, b.timeout)
 	defer cancel()
-	return invokeCallback("Store.Read", func() (bool, error) {
+	var epoch Epoch
+	reached, err := invokeCallback("Store.Read", func() (bool, error) {
 		next := after + 1
 		for entry, err := range b.store.Read(ctx, root, after) {
 			if err != nil {
@@ -51,6 +57,7 @@ func (b boundedStore) scan(ctx context.Context, root ProcessID, after LSN, visit
 			if err := entry.admitAt(root, next); err != nil {
 				return false, err
 			}
+			epoch = entry.Epoch
 			next++
 			if reached, err := visit(entry); err != nil || reached {
 				return reached, err
@@ -58,6 +65,8 @@ func (b boundedStore) scan(ctx context.Context, root ProcessID, after LSN, visit
 		}
 		return false, nil
 	})
+	b.writers.fence(root, epoch)
+	return reached, err
 }
 
 func (b boundedStore) entries(ctx context.Context, root ProcessID, after, through LSN) ([]Entry, error) {

@@ -10,7 +10,7 @@ import (
 func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 	state := must(integrityInitialLog(t).fold(nil))
 	writer := newTreeWriter(t.Context(), kernelRuntime(t, Config{CheckpointInterval: 1}), state)
-	defer writer.stop()
+	defer writer.cancel()
 	child := func(name string) *processState {
 		key := must(ParseChildKey(name))
 		start := state.rootProcess.started

@@ -53,7 +53,7 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			host, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			writer := newTreeWriter(host, runtime, state)
-			defer writer.stop()
+			defer writer.cancel()
 			writer.stepsSinceCheckpoint = 1
 			_, stopDispatch := context.WithCancel(writer.ctx)
 			defer stopDispatch()
@@ -65,13 +65,13 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 				cancel()
 			}
 			if test.stop {
-				writer.stop()
+				writer.stop(ErrClosed)
 			}
 			if !writer.servePending() || writer.failure != nil {
 				t.Fatalf("priority action failed: %v", writer.failure)
 			}
-			if len(writer.commands) != 1 || len(writer.results) != 1 || writer.stopping != test.stop {
-				t.Fatalf("mailbox displaced the priority action: commands=%d results=%d stopping=%v", len(writer.commands), len(writer.results), writer.stopping)
+			if len(writer.commands) != 1 || len(writer.results) != 1 || (writer.stopCause != nil) != test.stop {
+				t.Fatalf("mailbox displaced the priority action: commands=%d results=%d stop cause=%v", len(writer.commands), len(writer.results), writer.stopCause)
 			}
 			var records []RecordKind
 			for entry, err := range store.Read(t.Context(), root, log.Head()) {
@@ -105,7 +105,7 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	root := writer.state.rootProcess
 	writer.steps[root] = func() {}
 	cancel()
-	writer.stop()
+	writer.stop(ErrClosed)
 	writer.handleResults(stepResult{process: root, failure: failureOf(writer.ctx.Err(), failureExecutionStepFailed)})
 	writer.servePending()
 	if writer.failure != nil {

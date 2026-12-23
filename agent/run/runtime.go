@@ -89,7 +89,9 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Runtime{config: config, store: boundedStore{store: config.Store, timeout: config.StoreTimeout}}, nil
+	r := &Runtime{config: config}
+	r.store = boundedStore{store: config.Store, timeout: config.StoreTimeout, writers: &r.writers}
+	return r, nil
 }
 
 // Build returns the Build this Runtime runs, which binds the Programs it accepts.
@@ -212,12 +214,11 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 }
 
 func (r *Runtime) attach(writer *treeWriter) (*Handle[Payload], error) {
+	handle := writer.newHandle(writer.state.rootProcess)
 	if err := r.writers.add(writer); err != nil {
 		writer.cancel()
 		return nil, writer.interrupted(err)
 	}
-	handle := writer.newHandle(writer.state.rootProcess)
-	go writer.run()
 	return handle, nil
 }
 
@@ -260,12 +261,12 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 		return nil, err
 	}
 	defer release()
-	if previous := r.writers.lookup(root); previous != nil && !previous.stopped() {
-		return nil, ErrTreeActive
-	}
 	log, found, err := r.store.load(ctx, root)
 	if err != nil {
 		return nil, err
+	}
+	if previous := r.writers.lookup(root); previous != nil && !previous.stopped() {
+		return nil, ErrTreeActive
 	}
 	if !found {
 		return nil, ErrTreeNotFound

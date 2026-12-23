@@ -9,6 +9,7 @@ type writerRegistry struct {
 	mu      sync.RWMutex
 	writers map[ProcessID]*treeWriter
 	claims  map[ProcessID]*rootClaim
+	work    sync.WaitGroup
 	closed  chan struct{}
 }
 
@@ -44,6 +45,7 @@ func (w *writerRegistry) claim(ctx context.Context, root ProcessID) (context.Con
 				w.claims = make(map[ProcessID]*rootClaim)
 			}
 			w.claims[root] = claimed
+			w.work.Add(1)
 			w.mu.Unlock()
 			return work, func() { w.release(root, claimed) }, nil
 		}
@@ -57,6 +59,7 @@ func (w *writerRegistry) claim(ctx context.Context, root ProcessID) (context.Con
 }
 
 func (w *writerRegistry) release(root ProcessID, claimed *rootClaim) {
+	defer w.work.Done()
 	claimed.cancel()
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -74,6 +77,7 @@ func (w *writerRegistry) add(writer *treeWriter) error {
 		w.writers = make(map[ProcessID]*treeWriter)
 	}
 	w.writers[writer.state.root] = writer
+	w.work.Go(writer.run)
 	return nil
 }
 
@@ -87,25 +91,26 @@ func (w *writerRegistry) remove(writer *treeWriter) bool {
 	return true
 }
 
+func (w *writerRegistry) fence(root ProcessID, epoch Epoch) {
+	if writer := w.lookup(root); writer != nil && writer.epoch() < epoch && w.remove(writer) {
+		writer.stop(ErrEpochConflict)
+	}
+}
+
 func (w *writerRegistry) close(ctx context.Context) error {
 	w.mu.Lock()
 	closed := w.closed
 	if closed == nil {
 		closed = make(chan struct{})
 		w.closed = closed
-		var pending []<-chan struct{}
 		for _, claimed := range w.claims {
 			claimed.cancel()
-			pending = append(pending, claimed.done)
 		}
 		for _, writer := range w.writers {
-			writer.stop()
-			pending = append(pending, writer.done)
+			writer.stop(ErrClosed)
 		}
 		go func() {
-			for _, done := range pending {
-				<-done
-			}
+			w.work.Wait()
 			close(closed)
 		}()
 	}
