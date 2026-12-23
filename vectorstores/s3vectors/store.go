@@ -97,7 +97,7 @@ func (s *Store) readSchema(ctx context.Context) (indexSchema, error) {
 func (s *Store) Space() vectorstore.SpaceID { return s.space }
 
 func (s *Store) CheckDocument(doc *document.Document) error {
-	_, err := encodeDocument(doc)
+	_, err := encodeDocument(doc, s.schema.maxMetadataBytes)
 	return err
 }
 
@@ -114,7 +114,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		md, err := encodeDocument(r.Document)
+		md, err := encodeDocument(r.Document, s.schema.maxMetadataBytes)
 		if err != nil {
 			return err
 		}

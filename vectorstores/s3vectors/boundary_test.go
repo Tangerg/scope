@@ -74,6 +74,22 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 	}
 }
 
+func TestIndexModeSetsTheMetadataLimit(t *testing.T) {
+	for mode, limit := range map[string]int{"CLASSIC": 40 << 10, "ENHANCED": 100 << 10} {
+		t.Run(mode, func(t *testing.T) {
+			fixture := newProtocolFixture(t)
+			fixture.index["indexMode"] = mode
+			store := fixture.store()
+			if err := store.CheckDocument(&document.Document{ID: "below", Text: strings.Repeat("x", limit-1024)}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.CheckDocument(&document.Document{ID: "above", Text: strings.Repeat("x", limit)}); err == nil {
+				t.Fatal("accepted a document above the limit of the index")
+			}
+		})
+	}
+}
+
 func TestSearchPreflightRunsBeforeModelAndNativeTopK(t *testing.T) {
 	for _, test := range []string{"predicate", "malformed late record"} {
 		t.Run(test, func(t *testing.T) {

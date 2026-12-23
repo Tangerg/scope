@@ -12,9 +12,8 @@ import (
 )
 
 const (
-	contentMetaKey   = "scope_content"
-	metadataMetaKey  = "scope_metadata"
-	maxMetadataBytes = 40 * 1024
+	contentMetaKey  = "scope_content"
+	metadataMetaKey = "scope_metadata"
 )
 
 func validateKey(id string) error {
@@ -24,7 +23,7 @@ func validateKey(id string) error {
 	return nil
 }
 
-func encodeDocument(doc *document.Document) (s3vdoc.Interface, error) {
+func encodeDocument(doc *document.Document, maxMetadataBytes int) (s3vdoc.Interface, error) {
 	if err := validateKey(doc.ID); err != nil {
 		return nil, err
 	}

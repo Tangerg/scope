@@ -315,7 +315,7 @@ func TestUpsertPreflightsEveryRecordBeforeAnyWrite(t *testing.T) {
 			case "underflow":
 				rec.Values = []float64{1e-100, 0}
 			case "metadata":
-				rec.Document.Text = strings.Repeat("x", maxMetadataBytes)
+				rec.Document.Text = strings.Repeat("x", classicMetadataBytes)
 			}
 			if err := store.Upsert(t.Context(), b); err == nil || len(fixture.putCounts) != 0 {
 				t.Fatalf("late invalid record published: %v %v", err, fixture.putCounts)

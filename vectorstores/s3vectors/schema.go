@@ -10,9 +10,15 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
+const (
+	classicMetadataBytes  = 40 * 1024
+	enhancedMetadataBytes = 100 * 1024
+)
+
 type indexSchema struct {
-	dimensions int
-	metric     types.DistanceMetric
+	dimensions       int
+	metric           types.DistanceMetric
+	maxMetadataBytes int
 }
 
 // NonFilterableKeys returns the non-filterable metadata keys to create an index
@@ -32,7 +38,11 @@ func newIndexSchema(index *types.Index, space vectorstore.SpaceID) (indexSchema,
 	if !slices.Equal(keys, NonFilterableKeys(space)) {
 		return indexSchema{}, fmt.Errorf("%w: index does not carry the required content and coordinate-space binding", ErrIncompatibleIndex)
 	}
-	return indexSchema{dimensions: int(aws.ToInt32(index.Dimension)), metric: index.DistanceMetric}, nil
+	schema := indexSchema{dimensions: int(aws.ToInt32(index.Dimension)), metric: index.DistanceMetric, maxMetadataBytes: classicMetadataBytes}
+	if index.IndexMode == types.IndexModeEnhanced {
+		schema.maxMetadataBytes = enhancedMetadataBytes
+	}
+	return schema, nil
 }
 
 func (i indexSchema) narrow(values []float64) ([]float32, error) {
