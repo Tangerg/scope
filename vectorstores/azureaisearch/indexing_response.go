@@ -45,9 +45,6 @@ func (i indexingResponse) evidence(actions []indexingAction) (vectorstore.WriteO
 	}
 	keyed := make(map[string]indexingAcknowledgment, len(i.Value))
 	for _, acknowledgment := range i.Value {
-		if _, repeated := keyed[acknowledgment.Key]; repeated {
-			return uncertain(fmt.Errorf("azureaisearch: duplicate acknowledgment %q", acknowledgment.Key))
-		}
 		keyed[acknowledgment.Key] = acknowledgment
 	}
 	for _, action := range actions {

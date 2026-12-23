@@ -210,6 +210,7 @@ func TestWritesRequireCompleteAcknowledgments(t *testing.T) {
 			{"out of order", `{"value":[{"key":"two","status":true,"statusCode":200},{"key":"one","status":true,"statusCode":201}]}`, true},
 			{"partial", `{"value":[{"key":"one","status":true,"statusCode":201},{"key":"two","status":false,"statusCode":503,"errorMessage":"busy"}]}`, false},
 			{"missing", `{"value":[{"key":"one","status":true,"statusCode":201}]}`, false},
+			{"extra", `{"value":[{"key":"one","status":true,"statusCode":201},{"key":"two","status":true,"statusCode":200},{"key":"other","status":true,"statusCode":200}]}`, false},
 			{"duplicate", `{"value":[{"key":"one","status":true,"statusCode":201},{"key":"one","status":true,"statusCode":200}]}`, false},
 			{"unknown", `{"value":[{"key":"one","status":true,"statusCode":201},{"key":"other","status":true,"statusCode":200}]}`, false},
 			{"contradictory status", `{"value":[{"key":"one","status":true,"statusCode":503},{"key":"two","status":true,"statusCode":200}]}`, false},
