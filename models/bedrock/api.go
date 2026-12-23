@@ -91,7 +91,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 			bindingErr = err
 			return
 		}
-		options.HTTPClient = requestBodyClient{client: httpClient}
+		options.HTTPClient = boundedClient{client: httpClient}
 	})
 	if bindingErr != nil {
 		return nil, fmt.Errorf("bedrock: bind HTTP client: %w", bindingErr)
@@ -117,29 +117,21 @@ func newServiceHTTPClient(ctx context.Context, nativeClient aws.HTTPClient, endp
 	return &owned, nil
 }
 
-type requestBodyClient struct {
+type boundedClient struct {
 	client aws.HTTPClient
 }
 
 const converseStreamPathSuffix = "/converse-stream"
 
-func (r requestBodyClient) Do(request *http.Request) (*http.Response, error) {
-	// Smithy's closed WriterTo returns EOF where io.Copy expects nil. The
-	// transport can finish copying after response headers arrive, so expose
-	// only Read/Close to keep that EOF from closing the live response connection.
-	if request.Body != nil && request.Body != http.NoBody {
-		clone := request.Clone(request.Context())
-		clone.Body = struct{ io.ReadCloser }{request.Body}
-		request = clone
-	}
+func (b boundedClient) Do(request *http.Request) (*http.Response, error) {
 	limit := httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes)
 	streaming := strings.HasSuffix(request.URL.Path, converseStreamPathSuffix)
 	var response *http.Response
 	var err error
 	if streaming {
-		response, err = limit.ApplyErrors(request, r.client.Do)
+		response, err = limit.ApplyErrors(request, b.client.Do)
 	} else {
-		response, err = limit.Apply(request, r.client.Do)
+		response, err = limit.Apply(request, b.client.Do)
 	}
 	if err == nil && response != nil && response.Body != nil && (!streaming || response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices) {
 		response.Body = &boundedResponseBody{source: response.Body, closeBody: sync.OnceValue(response.Body.Close)}

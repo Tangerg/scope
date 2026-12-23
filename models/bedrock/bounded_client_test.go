@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/httpguard"
 )
 
-func TestRequestBodyClientLimitsJSONWithoutLimitingSuccessfulEventStreams(t *testing.T) {
+func TestBoundedClientLimitsJSONButNotEventStreams(t *testing.T) {
 	const limit = httpguard.DefaultMaxJSONResponseBytes
 	for _, test := range []struct {
 		path   string
@@ -25,7 +25,7 @@ func TestRequestBodyClientLimitsJSONWithoutLimitingSuccessfulEventStreams(t *tes
 		if err != nil {
 			t.Fatal(err)
 		}
-		client := requestBodyClient{client: oversizedResponseClient{status: test.status}}
+		client := boundedClient{client: oversizedResponseClient{status: test.status}}
 		response, err := client.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -47,35 +47,4 @@ type oversizedResponseClient struct{ status int }
 
 func (o oversizedResponseClient) Do(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: o.status, Body: io.NopCloser(strings.NewReader(strings.Repeat(" ", httpguard.DefaultMaxJSONResponseBytes+1)))}, nil
-}
-
-func TestRequestBodyClientPreservesEmptyRequests(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		body io.ReadCloser
-	}{{"nil", nil}, {"NoBody", http.NoBody}} {
-		t.Run(test.name, func(t *testing.T) {
-			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://bedrock.example.test", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			request.Body = test.body
-			client := requestBodyClient{client: emptyRequestClient{body: test.body}}
-			response, err := client.Do(request)
-			if err != nil || response == nil || response.StatusCode != http.StatusNoContent {
-				t.Fatalf("empty request response = %#v, %v", response, err)
-			}
-		})
-	}
-}
-
-type emptyRequestClient struct {
-	body io.ReadCloser
-}
-
-func (e emptyRequestClient) Do(request *http.Request) (*http.Response, error) {
-	if request.Body != e.body || request.ContentLength != 0 {
-		return nil, errors.New("empty request lost its body or length semantics")
-	}
-	return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
 }
