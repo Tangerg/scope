@@ -33,10 +33,12 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 			}
 		})
 	}
-	for _, test := range []string{"data type", "metric", "missing metadata configuration", "filterable content", "unknown nonfilterable key", "legacy record", "bad Core JSON"} {
+	for _, test := range []string{"no index", "data type", "metric", "missing metadata configuration", "filterable content", "unknown nonfilterable key", "legacy record", "bad Core JSON"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t, &document.Document{ID: "first", Text: "text"}, &document.Document{ID: "late", Text: "text"})
 			switch test {
+			case "no index":
+				fixture.index = nil
 			case "data type":
 				fixture.index["dataType"] = "float64"
 			case "metric":

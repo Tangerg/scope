@@ -88,6 +88,9 @@ func (s *Store) readSchema(ctx context.Context) (indexSchema, error) {
 	if err != nil {
 		return indexSchema{}, fmt.Errorf("s3vectors: GetIndex: %w", err)
 	}
+	if output.Index == nil {
+		return indexSchema{}, fmt.Errorf("%w: GetIndex returned no index", ErrIncompatibleIndex)
+	}
 	return newIndexSchema(output.Index, s.space)
 }
 

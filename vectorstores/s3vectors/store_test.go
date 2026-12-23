@@ -128,7 +128,11 @@ func (p *protocolFixture) serveHTTP(writer http.ResponseWriter, request *http.Re
 	var output any
 	switch request.URL.Path {
 	case "/GetIndex":
-		output = map[string]any{"index": p.index}
+		response := map[string]any{}
+		if p.index != nil {
+			response["index"] = p.index
+		}
+		output = response
 	case "/ListVectors":
 		if !input.ReturnMetadata || input.ReturnData {
 			p.t.Error("scan did not request exactly the stored documents")
