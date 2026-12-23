@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// The coordinator's output schema is its only guidance, so it must reject an
-// unknown mode and accept a completing Decision that omits the mode.
 func TestDecisionSchemaPublishesTheDecidedModes(t *testing.T) {
 	schema, err := jsonschema.For[Decision]()
 	if err != nil {
@@ -28,8 +26,6 @@ func TestDecisionSchemaPublishesTheDecidedModes(t *testing.T) {
 	}
 }
 
-// A control is validated by the same reason rule the Runtime applies to the
-// cancellation it declares, so an admitted decision never fails at declaration.
 func TestControlRequiresAReasonTheRuntimeCanCarry(t *testing.T) {
 	task := must(run.ParseChildKey("task"))
 	for _, reason := range []string{"", " padded ", strings.Repeat("x", 4097)} {

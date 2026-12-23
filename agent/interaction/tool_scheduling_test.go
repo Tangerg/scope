@@ -229,8 +229,6 @@ func (rejectingAdmissionTool) InputValidator() func([]byte) error {
 	}
 }
 
-// One inadmissible call rejects the whole proposal: no valid sibling runs and no
-// tool intent is committed, whatever the reason for the rejection.
 func TestProposalAdmissionRejectsTheWholeBatchBeforeAnyToolEffect(t *testing.T) {
 	for name, invalid := range map[string]chat.ToolCall{
 		"arguments outside the schema": {ID: "second", Name: "write", Arguments: `{"unexpected":true}`},

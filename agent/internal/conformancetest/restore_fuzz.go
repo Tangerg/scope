@@ -6,10 +6,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// FuzzRestoreRoundTrip requires every state Restore admits to survive its own
-// Snapshot. A member absent from a record never reaches its type's decoder, so
-// an admitted state that snapshots into one Restore refuses exposes a check the
-// Strategy left to a decoder that never ran.
 func FuzzRestoreRoundTrip(f *testing.F, definition run.Definition, kind string, seeds ...run.RestorePoint) {
 	f.Helper()
 	for index, seed := range seeds {

@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-// Records are the only input to this materialization. Scheduling, inspection and
-// recovery share this fold so none can advance membership or progress alone.
 type treeState struct {
 	root             ProcessID
 	limits           TreeLimits
@@ -17,13 +15,10 @@ type treeState struct {
 	rootProcess      *processState
 }
 
-// The root declaration fixes the tree's identity and limits, including
-// the byte budget of the first record itself.
 func newTreeState(started Started) *treeState {
 	return &treeState{root: started.Process, limits: started.Limits}
 }
 
-// fold advances the history by one entry read from a log.
 func (t *treeState) fold(entry Entry) (Inbox, error) {
 	if err := t.admit(entry); err != nil {
 		return Inbox{}, entry.rejected(err)
@@ -31,8 +26,6 @@ func (t *treeState) fold(entry Entry) (Inbox, error) {
 	return t.apply(entry), nil
 }
 
-// conform checks the value entry brings to a process against the contracts of
-// its bound Program. Reading history binds none and trusts the writer's check.
 func (t *treeState) conform(entry Entry) (Entry, error) {
 	p := t.lookup(entry.Record.process())
 	if p == nil {
@@ -49,12 +42,9 @@ func (t *treeState) conform(entry Entry) (Entry, error) {
 	return entry, err
 }
 
-// admit proves against the current state what the writer established before
-// it appended entry. It needs no bound Program.
 func (t *treeState) admit(entry Entry) error {
 	switch record := entry.Record.(type) {
 	case Started, Activated, Checkpoint:
-		// The position and epoch admitted with the entry decide these.
 		return nil
 	case Spawned:
 		return t.admitSpawn(record)
@@ -83,8 +73,6 @@ func (t *treeState) admit(entry Entry) error {
 	}
 }
 
-// verify holds a bound Definition to what the log already records of it, and
-// returns the operands its re-executed Step supplies.
 func (t *treeState) verify(ctx context.Context, entry Entry) (effectOperands, error) {
 	switch record := entry.Record.(type) {
 	case Stepped:
@@ -97,8 +85,6 @@ func (t *treeState) verify(ctx context.Context, entry Entry) (effectOperands, er
 	}
 }
 
-// apply is the only transition of the tree and cannot fail: a writer appends
-// what it admitted, and an entry read from a log passes admit first.
 func (t *treeState) apply(entry Entry) Inbox {
 	var consumed Inbox
 	switch record := entry.Record.(type) {
@@ -122,14 +108,11 @@ func (t *treeState) apply(entry Entry) Inbox {
 	case Exited:
 		t.exit(record)
 	case Activated, Checkpoint:
-		// The entry carries its epoch. A checkpoint adds nothing to its prefix.
 	}
 	t.head, t.epoch = entry.LSN, entry.Epoch
 	return consumed
 }
 
-// lookup follows the durable child keys from the root. Reaping removes the
-// single edge by which the runtime can reach that child.
 func (t *treeState) lookup(id ProcessID) *processState {
 	root, path, child := strings.Cut(id.path, pathSeparator)
 	if root != t.root.path {
@@ -193,7 +176,6 @@ func (t *treeState) spawn(spawned Spawned, lsn LSN) {
 	spec, _ := parent.pending[spawned.Position].effect.ChildStart()
 	child := newProcessState(spec.started(spawned.Process, spawned.At))
 	child.spawnLSN = lsn
-	// Admission proved that the grant fits.
 	parent.allocated, _ = parent.started.Budget.allocate(parent.allocated, spec.Budget)
 	parent.retain(spec.Key, child)
 	parent.complete(spawned.Position)
@@ -208,8 +190,6 @@ func (t *treeState) exit(exited Exited) {
 	}
 }
 
-// Each child start contributes one process and one grant. Only a reaped
-// subtree needs to carry history that its retained members cannot supply.
 func (t *treeState) restoreAccounting(head LSN) error {
 	claimedStarts := make(map[LSN]struct{})
 	t.startedProcesses = 1
@@ -220,7 +200,6 @@ func (t *treeState) restoreAccounting(head LSN) error {
 			return ErrInvalidLog
 		}
 		charge := func(start LSN, descendants uint64, budget Budget) bool {
-			// The root Start, activation, and spawning Step precede every child Start.
 			if start < 4 || start <= process.spawnLSN || start >= head || !claim(claimedStarts, start) {
 				return false
 			}
@@ -269,8 +248,6 @@ func (t *treeState) validExits(process *processState) bool {
 	return exits == uint64(len(process.children))-process.activeChildren
 }
 
-// snapshotError names the process whose Execution could not be captured, so
-// that its failure stays its own.
 type snapshotError struct {
 	process *processState
 	cause   error
@@ -294,8 +271,6 @@ func (t *treeState) checkpoint() (Checkpoint, error) {
 	return value, nil
 }
 
-// reapedSubtree finds the reaped ancestor-or-self of process whose parent is
-// still live, with the LSN at which that parent started it.
 func (t *treeState) reapedSubtree(process ProcessID) (ProcessID, LSN, bool) {
 	for subtree := process; ; {
 		parentID, child := subtree.Parent()
@@ -347,7 +322,6 @@ func (t *treeState) inspect() TreeInspection {
 	return view
 }
 
-// admitChild decides a child start for the writer and for its history.
 func (t *treeState) admitChild(parent *processState, spec ChildSpec) error {
 	if err := parent.admitProgram(spec.Program, spec.Capabilities); err != nil {
 		return err

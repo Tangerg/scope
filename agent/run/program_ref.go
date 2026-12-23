@@ -37,8 +37,6 @@ func (p ProgramRef) Build() Build   { return p.declaration.Build }
 func (p ProgramRef) Digest() Digest { return p.digest }
 func (p ProgramRef) Valid() bool    { return p.digest.Valid() }
 
-// A log can admit Effects from the declaration alone, even without the
-// implementation that will dispatch them during execution.
 func (p ProgramRef) admitEffect(effect Effect, granted CapabilitySet) error {
 	if err := granted.admit(effect.Policy().RequiredCapabilities); err != nil {
 		return err

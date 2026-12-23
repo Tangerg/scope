@@ -21,9 +21,6 @@ var ErrInvalidConfig = errors.New("postgres: invalid configuration")
 
 const rootLockSeed int64 = 0
 
-// rootLockSQL takes the transaction-scoped lock that serializes appends to one
-// root. The relation name scopes the key, so stores in different namespaces
-// never block each other.
 const rootLockSQL = "SELECT pg_advisory_xact_lock(hashtextextended(jsonb_build_array($1::text,$2::text)::text,$3))"
 
 // Execer runs the Host's statements in the transaction of an append.
@@ -146,10 +143,8 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 	}
 	op, done := s.operation(ctx)
 	defer done()
-	// The root lock serializes creation and every later CAS append. One round
-	// trip carries the begin, the lock and the head query, yet READ COMMITTED
-	// still gives each statement its own snapshot: the head query sees the head
-	// the previous lock holder wrote.
+	// READ COMMITTED gives each statement of the batch its own snapshot, so the head
+	// query sees the head the previous lock holder wrote.
 	var head run.LSN
 	var epoch run.Epoch
 	opening := new(pgx.Batch)
@@ -197,8 +192,6 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 	return tx.Commit(op)
 }
 
-// scanHead reads the coordinates of the last committed entry, which is the only
-// record of where the tree's log ends and which writer Epoch holds it.
 func scanHead(row pgx.Row) (run.LSN, run.Epoch, error) {
 	var lsn, epoch string
 	err := row.Scan(&lsn, &epoch)
@@ -216,15 +209,11 @@ func (s *Store) storedEntries(ctx context.Context, tx pgx.Tx, batch run.Batch) (
 	if err != nil {
 		return nil, err
 	}
-	// Matching the stored bytes precedes decoding. Decoding can erase
-	// differences in spelling and would acknowledge a distinct write.
 	return pgx.CollectRows(rows, scanEntry)
 }
 
-// entryColumns is the one row projection scanEntry reads, in its scan order. It
-// reads coordinates as text because numeric(20,0) holds the whole uint64 range.
-// Every query orders by the qualified numeric column: a bare ORDER BY lsn binds
-// to the text output column and sorts "10" before "9".
+// numeric(20,0) holds the whole uint64 range and is read as text. A bare ORDER BY
+// lsn would bind to that text output column and sort "10" before "9".
 const entryColumns = "l.lsn::text,l.epoch::text,l.kind,l.body"
 
 func scanEntry(row pgx.CollectableRow) (run.EncodedEntry, error) {

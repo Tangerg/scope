@@ -85,9 +85,8 @@ func (m *MemoryStore) lookup(ctx context.Context, root ProcessID) (*memoryLog, e
 }
 
 type memoryLog struct {
-	mu      sync.Mutex
-	entries []Entry
-	// checkpoint indexes the newest Checkpoint entry so Load never scans history.
+	mu         sync.Mutex
+	entries    []Entry
 	checkpoint int
 }
 
@@ -100,8 +99,6 @@ func (m *memoryLog) append(ctx context.Context, batch Batch) error {
 	head := LSN(len(m.entries))
 	var existing []EncodedEntry
 	if batch.after < head && batch.Head() <= head {
-		// Keep only typed facts in memory. A retry is the only operation
-		// that needs the committed records' byte representation.
 		stored := m.entries[batch.after:batch.Head()]
 		existing = make([]EncodedEntry, len(stored))
 		for i, entry := range stored {
@@ -142,7 +139,5 @@ func (m *memoryLog) after(position LSN) []Entry {
 	if position >= LSN(len(m.entries)) {
 		return nil
 	}
-	// Append freezes records and never changes the committed prefix. A fixed
-	// slice keeps one read's head without copying entries it may never consume.
 	return m.entries[position:len(m.entries):len(m.entries)]
 }

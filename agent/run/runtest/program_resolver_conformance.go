@@ -140,8 +140,6 @@ func verifyConcurrentResolution(config ProgramResolverConformanceConfig) error {
 	return errors.Join(failures...)
 }
 
-// Only an exact-reference resolver rejects a binding with the same name,
-// contract and implementation but different frozen configuration.
 func nameCollisionReference(program run.Program[run.Payload, run.Payload]) (run.ProgramRef, error) {
 	reference := program.Ref()
 	probe, err := reference.Build().Bind[run.Payload, run.Payload](run.BindingConfig{

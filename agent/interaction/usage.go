@@ -53,8 +53,6 @@ func (a *auxiliaryUsage) receipts() []metering.Receipt {
 	return receipts
 }
 
-// The receipt codec admits each call. The interaction additionally owns
-// the order and uniqueness of the complete set.
 func validateReceiptOrder(receipts []metering.Receipt) error {
 	for i := 1; i < len(receipts); i++ {
 		if receipts[i-1].ID >= receipts[i].ID {

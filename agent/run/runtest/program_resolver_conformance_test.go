@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// resolverTestDefinition supplies the Descriptor a Program freezes. The
-// resolver contract never runs an Execution, so Start and Restore stay unused.
 type resolverTestDefinition struct{ descriptor run.Descriptor }
 
 func (r resolverTestDefinition) Descriptor() run.Descriptor { return r.descriptor }
@@ -61,8 +59,6 @@ func (e exactResolver) Resolve(reference run.ProgramRef) (run.Program[run.Payloa
 	return program, nil
 }
 
-// nameFallbackResolver keys by name, which is exactly the mistake the contract
-// forbids and the suite exists to catch.
 type nameFallbackResolver struct {
 	bindings map[string]run.Program[run.Payload, run.Payload]
 }

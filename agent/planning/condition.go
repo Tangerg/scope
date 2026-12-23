@@ -58,7 +58,6 @@ type conditionWire struct {
 
 func (Condition) JSONSchemaModel() any { return conditionWire{} }
 
-// canonicalizeConditions owns the slice and can sort it in place.
 func canonicalizeConditions(values []Condition) ([]Condition, error) {
 	for index, condition := range values {
 		if !condition.Valid() {

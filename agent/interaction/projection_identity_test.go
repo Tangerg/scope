@@ -375,7 +375,6 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 		outcome := must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.ParsePayload([]byte(wire)))))
 		assertReplayRejection(t, runtime, program, replaceLoggedOutcome(t, log, invocation.ID, outcome))
 	}
-	// The encoder rejects duplicate call IDs, so the log is forged at the wire.
 	distinct := must((resultEnvelope{ModelResult: callResponse(requested("echo", "same"), requested("echo", "other"))}).settlement())
 	forged := bytes.ReplaceAll(distinct.Payload().JSON(), []byte(`"other"`), []byte(`"same"`))
 	duplicate := must(run.NewSettlement(run.SettlementStatusSucceeded, must(run.ParsePayload(forged))))

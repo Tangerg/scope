@@ -14,9 +14,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Each width uses one fully recovered, paused tree and the same number of
-// distinct admissions. Recovery and its garbage collection are outside the
-// measurement, so it measures the steady commit path rather than startup.
 func BenchmarkTreeSignalCommit(b *testing.B) {
 	for _, sample := range []struct {
 		name      string
@@ -100,8 +97,6 @@ func signalCommitFixture(b *testing.B, processes int, pendingMessages uint64) (P
 	return program, log
 }
 
-// A step can consume just one message. Replaying a backlog must not copy
-// the entire undelivered suffix on every step.
 func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 	runtime := kernelRuntime(b, Config{})
 	definition := &boundaryDefinition{
@@ -139,9 +134,6 @@ const benchmarkEffectCount = 10_000
 const benchmarkEarlyEffect = 100
 const benchmarkSampleWindow = 40
 
-// Step-to-dispatch samples include runtime admission, serialization, durable
-// append and publication, not merely the Store's inner write. Nearby samples
-// suppress scheduling noise while preserving the actual history sizes.
 func BenchmarkLongRunEffectCommit(b *testing.B) {
 	var early, late, exactEarly, exactLate []time.Duration
 	b.ReportAllocs()
@@ -237,9 +229,6 @@ func durationMedian(samples []time.Duration) time.Duration {
 	return ordered[len(ordered)/2]
 }
 
-// Siblings share one writer. A record is encoded once and by the process that
-// proposes it, so neither a larger payload nor a record bound may turn the
-// writer into the queue every sibling waits in.
 func BenchmarkSiblingEffectCommit(b *testing.B) {
 	const siblings, effects = 16, 20
 	for _, bytes := range []int{64, 16 << 10} {
@@ -279,8 +268,6 @@ func BenchmarkSiblingEffectCommit(b *testing.B) {
 	}
 }
 
-// Recovery reads the newest checkpoint and its suffix, so a tree ten times older
-// must not cost ten times more to load and fold.
 func BenchmarkRecoverySegmentIsBoundedByTheCheckpointInterval(b *testing.B) {
 	for _, effects := range []int{benchmarkEarlyEffect * 10, benchmarkEffectCount} {
 		b.Run(strconv.Itoa(effects), func(b *testing.B) {
@@ -354,8 +341,6 @@ func (b *boundedEffectExecution) Step(_ context.Context, turn Turn) (Transition,
 	return Yield(consumed, []Effect{must(NewDispatcherEffect(must(ParsePayload(json.RawMessage(`0`))), replayNever))})
 }
 
-// Each run crosses the public binding, Step and durable delivery boundaries.
-// The already encoded result isolates admission from user serialization.
 func BenchmarkOutputAdmission(b *testing.B) {
 	input := must(jsonschema.For[int]())
 	output := must(jsonschema.For[[]int]())

@@ -12,8 +12,6 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 	effect := must(NewDispatcherEffect(must(ParsePayload([]byte(`0`))), replayNever))
 	entered, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
-	// The dispatch ignores cancellation, so the canceled process drains until
-	// the job returns.
 	dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		close(entered)
 		<-release
@@ -143,9 +141,6 @@ func TestForegroundRunJoinsDispatchAndRetainsRecoveryIdentity(t *testing.T) {
 	}
 	view := must(runtime.Inspect(observation, id.Process))
 	process, found := view.Process(id.Process)
-	// Run's cancellation both records the Host cancellation and stops the
-	// writer, so the Exit of a process left with only an Unknown Effect may or
-	// may not commit first. Either way the Effect stays Unknown.
 	drained := process.Status == StatusCanceled && process.Termination.Cause() == TerminationCauseHostCancellation
 	if !found || process.Status != StatusDraining && !drained || len(process.PendingEffects) != 1 || process.PendingEffects[0].Request.ID() != id || process.PendingEffects[0].Outcome.Status() != SettlementStatusUnknown {
 		t.Fatalf("interrupted Run invented a definite result: %+v", process)
@@ -237,7 +232,6 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{worker.Erase()}, Revision: "one"}))
 
-	// The writer crashed immediately after committing the parent's completion.
 	root := must(ParseProcessID("finish"))
 	child := must(root.Child(key))
 	call := must(NewDispatcherEffect(input, replaySameIdentity))

@@ -4,8 +4,6 @@ import (
 	"testing"
 )
 
-// Hosts act through a Handle only while its writer committed the head they
-// read; a recovered tree or a closed writer must not look writable.
 func TestHandleOwnsOnlyTheHeadItsRunningWriterCommitted(t *testing.T) {
 	store := NewMemoryStore()
 	first := kernelRuntime(t, Config{Store: store})

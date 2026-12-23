@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/agent/workflow"
 )
 
-// A workflow computes in Transforms and leaves the external read to an
-// operation it calls.
 func ExampleCompile() {
 	ctx := context.Background()
 	runtime := must(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))

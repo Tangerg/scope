@@ -10,7 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// Each dispatch masks the enclosing interaction, including during preparation.
 type invocationKey struct{}
 
 // ModelInvocation identifies the committed Effect behind a model call.

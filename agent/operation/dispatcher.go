@@ -46,9 +46,6 @@ func (d *dispatcher[I, O]) call(ctx context.Context, request Request[I]) (run.Pa
 	return d.descriptor.AdmitOutput(payload)
 }
 
-// settleError leaves the outcome Unknown unless the error settles it. An error
-// that only reports the stopping local writer never does, even for a call
-// without side effects: recovery makes the call again.
 func (d *dispatcher[I, O]) settleError(ctx context.Context, cause error) (run.Settlement, error) {
 	if stopped := context.Cause(ctx); errors.Is(stopped, run.ErrWriterStopped) &&
 		(errors.Is(cause, ctx.Err()) || errors.Is(cause, stopped)) {

@@ -98,8 +98,6 @@ func BenchmarkProtocol(b *testing.B) {
 	})
 }
 
-// Measure construction with the initial admission as well as retrying
-// the same Signal. Replay of a stored record includes wire decoding.
 func BenchmarkSignalLifecycle(b *testing.B) {
 	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
 	root := hostStartID().Root()

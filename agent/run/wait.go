@@ -21,8 +21,6 @@ func (w Wait) Valid() bool {
 	return w.Key.Valid() && w.MaxAnswerBytes >= 0 && w.MaxAnswerBytes <= MaxPayloadBytes
 }
 
-// equal treats an absent answer schema as its own value: a wait that validates
-// answers is never the same promise as one that admits any payload.
 func (w Wait) equal(other Wait) bool {
 	if w.Key != other.Key || w.MaxAnswerBytes != other.MaxAnswerBytes || !w.Question.Equal(other.Question) {
 		return false

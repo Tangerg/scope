@@ -117,7 +117,6 @@ func TestSpawnGrantFollowsOnlyTheDurableStart(t *testing.T) {
 			fault := &lifecycleFaultStore{store: store, kind: RecordKindSpawned, cause: interrupted, commitFirst: committed}
 			config := Config{Store: fault, Budget: Budget{Messages: NewQuota(3)}}
 			runtime := kernelRuntime(t, config)
-			// One completion, one exit, and exactly one message granted to the child.
 			program := treeFixtureProgram(t, runtime, 1, false, false, Budget{Messages: NewQuota(1)})
 			h := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			if _, err := h.Await(ctx); !errors.Is(err, interrupted) {

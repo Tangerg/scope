@@ -21,7 +21,6 @@ func (s summarizer) PrepareContext(ctx context.Context, invocation interaction.C
 	if err != nil {
 		return interaction.PreparedContext{}, err
 	}
-	// Key host writes by the Effect identity, which is stable across recovery.
 	s.memory[invocation.Effect.ID()] = response.Text()
 	latest := request.Messages[len(request.Messages)-1]
 	return interaction.PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(response.Text())), latest}}, nil
@@ -86,8 +85,6 @@ func ExampleContextPolicy() {
 			panic(err)
 		}
 	}()
-	// keepRecent retains the newest two messages. It is deterministic and
-	// bounded, so the Step replays it on recovery without repeating any work.
 	keepRecent := func(request *chat.Request) ([]chat.Message, error) {
 		return request.Messages[max(0, len(request.Messages)-2):], nil
 	}
@@ -96,7 +93,6 @@ func ExampleContextPolicy() {
 	})
 	program := must(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.recent", Description: "Answer from the most recent messages.",
-		// Revision identifies keepRecent, a callback the Step replays.
 		Revision:      "recent/2",
 		Model:         interaction.CallModel(assistant),
 		ContextPolicy: keepRecent,

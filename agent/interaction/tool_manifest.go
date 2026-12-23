@@ -12,24 +12,17 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// toolManifest is the scheduling policy an Interaction retains: Tool
-// contracts and frozen classifiers, never the executable Tools.
 type toolManifest struct {
-	initial   []tool.Definition
-	entries   map[string]toolManifestEntry
-	discovery *chat.ToolDiscovery
-	// requiredCapabilities are the grants every tool call Effect requires.
+	initial              []tool.Definition
+	entries              map[string]toolManifestEntry
+	discovery            *chat.ToolDiscovery
 	requiredCapabilities run.CapabilitySet
 }
 
-// effectPolicy is the policy a call of the named Tool is declared under. An
-// unbound name is rejected at dispatch, so it is never repeated.
 func (t toolManifest) effectPolicy(name string) run.EffectPolicy {
 	return run.EffectPolicy{Replay: t.entries[name].replayPolicy(), RequiredCapabilities: t.requiredCapabilities}
 }
 
-// schedulesConcurrently reports whether a Tool declares a concurrency policy,
-// the classifier Steps run and replay.
 func (t toolManifest) schedulesConcurrently() bool {
 	for _, entry := range t.entries {
 		if entry.concurrent != nil {
@@ -44,7 +37,6 @@ func (t toolManifest) available(name string, disclosed bool) (toolManifestEntry,
 	return entry, found && (!entry.deferred() || disclosed)
 }
 
-// A deferred Tool names what loads it, so the model can recover in one step.
 func (t toolManifest) unavailable(name string) string {
 	entry, found := t.entries[name]
 	if !found || !entry.deferred() {
@@ -67,7 +59,6 @@ func (t toolManifest) completesDirectly(name string) bool {
 	return t.entries[name].direct
 }
 
-// toolNames is a transient membership index. The transcript owns disclosure order.
 type toolNames map[string]bool
 
 func (t *toolNames) add(names []string) {
@@ -117,7 +108,6 @@ func (t toolManifest) projectDiscovery(source string, output tool.Output) (disco
 	return new(discovery.Clone()), nil
 }
 
-// The bound projector owns both the disclosure and its possible failure.
 func (t toolManifest) validateProjection(name string, output tool.Output, recorded *chat.ToolDiscoveryResult, failure string) error {
 	projected, err := t.projectDiscovery(name, output)
 	if err != nil {
@@ -135,7 +125,6 @@ func (t toolManifest) validateProjection(name string, output tool.Output, record
 	return nil
 }
 
-// chat.Part owns the item shape. The binding owns which names it may disclose.
 func (t toolManifest) discloseHosted(item *chat.ToolDiscoveryItem, visible *toolNames) error {
 	if t.discovery == nil || t.discovery.Mode != chat.ToolDiscoveryHosted {
 		return fmt.Errorf("%w: hosted discovery was not configured", ErrInvalidProtocol)
@@ -147,8 +136,6 @@ func (t toolManifest) discloseHosted(item *chat.ToolDiscoveryItem, visible *tool
 	return nil
 }
 
-// An external transcript must prove that a reachable call produced each
-// disclosure. A stored search result cannot advertise itself.
 func (t toolManifest) visibility(messages []chat.Message) (toolNames, error) {
 	var visible toolNames
 	pending := make(map[string]string)
@@ -227,8 +214,6 @@ func (t toolManifest) validateDeferredNames(names []string) error {
 	return nil
 }
 
-// concurrentBatchEnd inspects only the next group and its first boundary.
-// Classifying later calls again at every boundary makes exclusive runs quadratic.
 func (t toolManifest) concurrentBatchEnd(ctx context.Context, calls []proposedCall) (int, error) {
 	claimed := make(map[string]struct{})
 	for index, call := range calls {
@@ -256,12 +241,10 @@ func (t toolManifest) concurrentBatchEnd(ctx context.Context, calls []proposedCa
 }
 
 type toolManifestEntry struct {
-	contract tool.Contract
-	index    int
-	loading  chat.ToolLoading
-	project  func(tool.Output) (*chat.ToolDiscoveryResult, error)
-	// direct marks a Tool whose successful result completes the Interaction
-	// without another model call.
+	contract   tool.Contract
+	index      int
+	loading    chat.ToolLoading
+	project    func(tool.Output) (*chat.ToolDiscoveryResult, error)
 	direct     bool
 	concurrent func(tool.Invocation) (string, bool)
 }

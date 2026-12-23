@@ -1,6 +1,3 @@
-// Package enum owns how agent vocabularies render. A value outside its
-// vocabulary prints as one fixed word, so an unvalidated string never reaches
-// a log or diagnostic verbatim.
 package enum
 
 const invalidName = "invalid"

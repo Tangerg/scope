@@ -32,7 +32,6 @@ type crashPoint struct {
 	cut  appendCut
 }
 
-// startLost reports a crash that leaves no durable Process to recover.
 func (c crashPoint) startLost() bool {
 	return c.kind == run.RecordKindStarted && c.cut == cutBeforeAppend
 }
@@ -42,8 +41,6 @@ func (c crashPoint) leavesUnknown() bool {
 		c.kind == run.RecordKindEffectSettled && c.cut == cutBeforeAppend
 }
 
-// dispatches is the number of dispatches the whole run performs: none when the
-// Program needs no dispatch, or when the cut Effect is resolved instead of run.
 func (c crashPoint) dispatches() int {
 	if c.kind == run.RecordKindStarted || c.kind == run.RecordKindStepped && c.cut == cutAfterAppend {
 		return 0
@@ -205,8 +202,6 @@ func recoverAfterCrash(t *testing.T, store run.Store, program run.Program[run.Pa
 	}
 }
 
-// awaitOriginalCrash requires the superseded writer to end with the simulated
-// acknowledgment loss, whether its Start or its Process observed it.
 func awaitOriginalCrash(t *testing.T, started <-chan startResult) {
 	t.Helper()
 	start := awaitStart(t, started)

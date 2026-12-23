@@ -12,8 +12,6 @@ import (
 
 const executionStateKind = "team"
 
-// definition coordinates background tasks through ordinary child Effects.
-// It owns decision policy, not a scheduler, mailbox, model client, or session.
 type definition struct {
 	descriptor         run.Descriptor
 	coordinator        run.ChildBinding

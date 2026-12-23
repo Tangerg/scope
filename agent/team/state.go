@@ -44,17 +44,11 @@ type executionState struct {
 	Tasks        []taskState      `json:"tasks,omitempty"`
 	Controls     []ControlReceipt `json:"controls,omitempty"`
 
-	// ReportedEnds counts the ended tasks the latest coordinator input showed.
-	// A continuing decision releases it as soon as it stops depending on it.
 	ReportedEnds *uint64 `json:"reported_ends,omitzero"`
 
-	// Task order is append-only. Indexes are projections, rebuilt
-	// from the declarations on restore and never part of a snapshot.
 	positions map[run.ChildKey]int
 }
 
-// accept applies a message to the one operation it answers. Controls are the
-// only Effects a decision declares besides child starts, and they come first.
 func (e *executionState) accept(message run.Message) bool {
 	target := &e.Coordinator
 	var answered run.ProcessID
@@ -162,7 +156,6 @@ func (e *executionState) restoreTasks(ctx context.Context, definition *definitio
 }
 
 func (e *executionState) restoreCoordinator(point run.RestorePoint) error {
-	// The first turn precedes every task.
 	if e.WorkingState.Valid() || len(e.Controls) != 0 || e.ReportedEnds == nil || e.TurnNumber == 1 && len(e.Tasks) != 0 {
 		return ErrInvalidExecutionState
 	}
@@ -176,7 +169,6 @@ func (e *executionState) restoreCoordinator(point run.RestorePoint) error {
 	return nil
 }
 
-// restoreControls matches each unanswered control to its outstanding Effect.
 func (e *executionState) restoreControls(ctx context.Context, point run.RestorePoint) error {
 	outstanding := make([]bool, len(e.Controls))
 	for id := range point.Effects {

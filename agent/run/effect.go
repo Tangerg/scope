@@ -33,10 +33,6 @@ type effectOperation interface {
 	equalOperation(effectOperation) bool
 }
 
-// dispatcherCall is an external operation together with the replay policy its
-// creator guarantees. The policy travels with the operation so that the Step
-// declaring it is its only owner: replay compares it, and nothing at dispatch
-// time can supply or change it.
 type dispatcherCall struct {
 	Payload Payload      `json:"payload"`
 	Policy  EffectPolicy `json:"policy"`

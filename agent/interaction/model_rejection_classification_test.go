@@ -102,8 +102,6 @@ func TestToolCallsWithoutAToolRoundHaveAPublicClassification(t *testing.T) {
 			t.Errorf("%s classification = %+v, want FailureToolCallsNotCompleted", source, classification)
 		}
 	}
-	// The Step commits as a failed Transition that consumes the model's
-	// Completion, so the Runtime records no rejected Step.
 	var failed []run.Stepped
 	for _, entry := range log.Entries {
 		switch record := entry.Record.(type) {

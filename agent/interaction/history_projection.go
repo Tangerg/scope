@@ -16,8 +16,7 @@ type HistoryProjection struct {
 	requests  map[run.EffectID]*chat.Request
 	rounds    []*RoundResults
 	delegates []DelegateAttribution
-	// A continuation and its initial Effect point at the same proposed call.
-	calls map[run.EffectID]projectedCall
+	calls     map[run.EffectID]projectedCall
 }
 
 // ProjectHistory reads the complete history of one tree and projects the
@@ -89,8 +88,6 @@ func (h *HistoryProjection) ToolAttribution(effect run.EffectID) (ToolAttributio
 	return call.attribution(), true
 }
 
-// projectedCall addresses one proposed call. Every continuation Effect of the
-// call resolves to the same address.
 type projectedCall struct {
 	round *RoundResults
 	index uint32
@@ -98,7 +95,6 @@ type projectedCall struct {
 
 func (p projectedCall) settle(result *toolCallResult) { p.round.calls[p.index].result = result }
 
-// answer settles a delegated call as the live execution does.
 func (p projectedCall) answer(delegated child.Invocation) error {
 	result, err := delegateResult(delegated)
 	if err == nil {
@@ -119,9 +115,8 @@ type historyFold struct {
 	interactions []run.ProgramRef
 	view         *HistoryProjection
 	processes    map[run.ProcessID]*recordedProcess
-	// starts holds the input of each declared child until its start settles.
-	starts    map[run.EffectID]run.Payload
-	delegates map[run.ProcessID]projectedCall
+	starts       map[run.EffectID]run.Payload
+	delegates    map[run.ProcessID]projectedCall
 }
 
 func (h *historyFold) apply(entry run.Entry, consumed run.Inbox) error {
@@ -221,8 +216,6 @@ func (h *historyFold) dispatched(process *recordedProcess, intent run.EffectInte
 	}
 }
 
-// claim gives an Effect the next proposed call. Calls start in proposal order
-// even when their settlements arrive out of order.
 func (h *historyFold) claim(process *recordedProcess, effect run.EffectID, executes func(chat.ToolCall) bool) error {
 	if process.round == nil {
 		return fmt.Errorf("%w: a call without a proposal", ErrInvalidProtocol)
@@ -284,22 +277,16 @@ func (h *historyFold) exited(exited run.Exited) error {
 	return call.answer(child.Exited(exited.Termination))
 }
 
-// recordedProcess folds one Interaction into the conversation its log
-// establishes, the base every dispatch records its change against.
 type recordedProcess struct {
-	messages []chat.Message
-	offering *offering
-	sequence uint64
-	steer    steerBatch
-	round    *RoundResults
-	// Only the next dispatch can use a settled preparation. Steering may discard
-	// it, and then that dispatch starts from the conversation it was offered.
+	messages  []chat.Message
+	offering  *offering
+	sequence  uint64
+	steer     steerBatch
+	round     *RoundResults
 	preparing run.EffectID
 	prepared  *PreparedContext
 }
 
-// advance adds the results and steering recorded since the latest dispatch,
-// then applies the change of the next one.
 func (r *recordedProcess) advance(sequence uint64, change contextChange, accepted *PreparedContext) error {
 	base := r.messages
 	if round := r.round; round != nil && round.calls[0].reference.Valid() {
@@ -341,7 +328,6 @@ func (r *recordedProcess) accept(record preparedRecord) error {
 	return nil
 }
 
-// request advances to a model call and returns the request it sent.
 func (r *recordedProcess) request(call modelDispatch) (*chat.Request, error) {
 	var accepted *PreparedContext
 	if call.PreparedBy.Valid() {
@@ -360,7 +346,6 @@ func (r *recordedProcess) request(call modelDispatch) (*chat.Request, error) {
 	return sent, nil
 }
 
-// respond adds a settled response and returns the round it proposes, if any.
 func (r *recordedProcess) respond(effect run.EffectID, response *chat.Response) *RoundResults {
 	if response.Message == nil {
 		return nil

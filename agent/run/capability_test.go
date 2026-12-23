@@ -73,7 +73,6 @@ func TestRuntimeEnforcesDispatcherEffectCapabilities(t *testing.T) {
 	}
 }
 
-// capabilityTestDefinition declares one required capability for its Effect.
 type capabilityTestDefinition struct {
 	descriptor Descriptor
 	required   Capability

@@ -43,7 +43,6 @@ func Compile(build run.Build, config Config) (run.Program[Message, Receipt], err
 	}
 	return operation.Compile(build, operation.Config[Message, Receipt]{
 		Name: config.Name, Description: config.Description,
-		// The recipient admits each SignalID once, and one delivery has one SignalID.
 		Safety: operation.Idempotent,
 		Perform: func(ctx context.Context, request operation.Request[Message]) (Receipt, error) {
 			signal, err := request.Input.signal(request.EffectID)

@@ -65,8 +65,6 @@ func (d Delegate) validateResultOutput(output tool.Output) error {
 	return err
 }
 
-// delegateResult is the result a delegated child gives its call by how it
-// ended, or by the refusal to start it.
 func delegateResult(delegated child.Invocation) (toolCallResult, error) {
 	if refusal := delegated.Rejection(); refusal.Valid() {
 		return rejectedCallResult(delegateDiagnostic("child start failed: " + refusal.String())), nil

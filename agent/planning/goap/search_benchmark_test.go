@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Each state has one applicable successor, so growth measures framework work
-// across a fixed route rather than an exponentially growing search space.
 func BenchmarkPlannerChain(b *testing.B) {
 	for _, count := range []int{8, 32, 128} {
 		b.Run(fmt.Sprintf("actions_%d", count), func(b *testing.B) {
@@ -72,8 +70,6 @@ func chainProblem(b *testing.B, count int) planning.Problem {
 	return problem
 }
 
-// All but one goal truth have producers. Search must stop before opening the
-// exponentially large frontier of partial solutions.
 func BenchmarkPlannerMissingProducer(b *testing.B) {
 	for _, count := range []int{4, 32, 128} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
@@ -97,7 +93,6 @@ func BenchmarkPlannerMissingProducer(b *testing.B) {
 	}
 }
 
-// Applicable actions can be idempotent on the current observation.
 func BenchmarkPlannerSatisfiedEffects(b *testing.B) {
 	for _, count := range []int{4, 32, 128} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
@@ -123,8 +118,6 @@ func BenchmarkPlannerSatisfiedEffects(b *testing.B) {
 	}
 }
 
-// Independent goal facts can be produced in any order, so the search visits
-// every subset of them before the last one completes the goal.
 func BenchmarkPlannerIndependentGoals(b *testing.B) {
 	for _, count := range []int{4, 8, 12} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {

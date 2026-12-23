@@ -76,8 +76,6 @@ func (w WorldState) Apply(effects ...Condition) (WorldState, error) {
 	return w.applyAdmitted(canonical), nil
 }
 
-// Both inputs already own sorted, unique conditions. Preserve that invariant
-// while constructing the successor instead of rebuilding an untrusted state.
 func (w WorldState) applyAdmitted(effects []Condition) WorldState {
 	if w.Satisfies(effects...) {
 		return w
@@ -108,7 +106,6 @@ func (w WorldState) Equal(other WorldState) bool {
 	if len(w.conditions) != len(other.conditions) {
 		return false
 	}
-	// Applying an already satisfied prediction preserves the immutable slice.
 	if len(w.conditions) == 0 || &w.conditions[0] == &other.conditions[0] {
 		return true
 	}
@@ -137,8 +134,6 @@ func (w WorldState) Key() string {
 }
 
 func (w *WorldState) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	// Marshal only reads conditions, and jsonv2 encodes a nil slice as [], so the
-	// "conditions":[] shape needs no defensive copy or nil normalization here.
 	return jsoncodec.Encode(encoder, &worldStateWire{Conditions: w.conditions})
 }
 

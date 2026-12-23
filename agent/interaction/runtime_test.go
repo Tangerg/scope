@@ -53,7 +53,6 @@ func (s scriptTool) DiscoveryProjection() func(tool.Output) (*chat.ToolDiscovery
 	return s.discover
 }
 
-// loggedIntents returns the Effects the log's Steps declared, in log order.
 func loggedIntents(log run.Log) []run.EffectIntent {
 	var intents []run.EffectIntent
 	for _, entry := range log.Entries {
@@ -87,8 +86,6 @@ func callResponse(calls ...chat.ToolCall) *chat.Response {
 	return &chat.Response{Message: new(chat.NewAssistantMessage(parts...)), FinishReason: chat.FinishReasonToolCalls}
 }
 
-// requested echoes the model call ID into the arguments, the only call data a
-// Tool receives, so scripted tools can tell sibling calls apart.
 func requested(name, id string) chat.ToolCall {
 	return chat.ToolCall{ID: id, Name: name, Arguments: `{"call":"` + id + `"}`}
 }
@@ -114,8 +111,6 @@ func compileTest(t testing.TB, runtime *run.Runtime, config Config) run.Program[
 	return program
 }
 
-// toolSetTest binds Tools that declare no concurrency policy, so the ToolSet
-// carries no Revision.
 func toolSetTest(t testing.TB, tools ...tool.Tool) ToolSet {
 	t.Helper()
 	set, err := NewToolSet(ToolSetConfig{Entries: eagerEntries(tools)})
@@ -125,8 +120,6 @@ func toolSetTest(t testing.TB, tools ...tool.Tool) ToolSet {
 	return set
 }
 
-// concurrentToolSetTest binds Tools of which at least one declares a concurrency
-// policy, identified by the ToolSet Revision.
 func concurrentToolSetTest(t testing.TB, maxConcurrentCalls int, tools ...tool.Tool) ToolSet {
 	t.Helper()
 	set, err := NewToolSet(ToolSetConfig{Revision: "test-tools", Entries: eagerEntries(tools), MaxConcurrentCalls: maxConcurrentCalls})

@@ -13,8 +13,6 @@ import (
 
 const maxIdentityBytes = 256
 
-// pathSeparator joins a ProcessID's segments and appends an EffectID's step
-// and index; validIdentity admits no segment that contains it.
 const pathSeparator = "/"
 
 var ErrInvalidIdentity = errors.New("run: invalid identity")
@@ -68,7 +66,6 @@ func ParseProcessID(value string) (ProcessID, error) {
 
 func (p ProcessID) String() string { return p.path }
 
-// compare orders paths lexically, which places every parent before its children.
 func (p ProcessID) compare(other ProcessID) int { return strings.Compare(p.path, other.path) }
 func (p ProcessID) Valid() bool                 { return p.path != "" }
 

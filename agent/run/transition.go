@@ -72,7 +72,6 @@ func (t Transition) Failure() (Failure, bool) { return t.failure, t.failure.Vali
 // Valid distinguishes the zero value from an admitted Transition.
 func (t Transition) Valid() bool { return t.kind != TransitionKindInvalid }
 
-// termination reports how the process ends when t is its last Step.
 func (t Transition) termination() (Termination, bool) {
 	switch t.kind {
 	case TransitionKindComplete:
@@ -88,7 +87,6 @@ func (t Transition) cancelsChild() bool {
 	return slices.ContainsFunc(t.effects, Effect.cancelsChild)
 }
 
-// admit is the one rule every constructed or decoded Transition passes.
 func (t Transition) admit() (Transition, error) {
 	if t.consumed < 0 {
 		return Transition{}, fmt.Errorf("%w: consumed %d messages", ErrInvalidTransition, t.consumed)
@@ -152,8 +150,6 @@ func (t *Transition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// equal compares the committed facts the wire form encodes; absent and empty
-// effect or wait lists encode identically and are therefore the same.
 func (t Transition) equal(other Transition) bool {
 	return t.Valid() && other.Valid() && t.kind == other.kind && t.consumed == other.consumed &&
 		slices.EqualFunc(t.effects, other.effects, Effect.Equal) &&

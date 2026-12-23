@@ -78,8 +78,6 @@ func (h *Handle[O]) admissionClosed() bool {
 	return finished || h.writer.stopped()
 }
 
-// A stopped writer can acknowledge an exact retry from committed facts. It has
-// no authority to admit another input, even if another writer has recovered it.
 func (h *Handle[O]) confirmCommitted(ctx context.Context, delivery signalCommand) error {
 	receipts, exited, err := h.runtime.store.receipts(ctx, h.id)
 	if err != nil {
@@ -240,8 +238,6 @@ func (h *Handle[O]) awaitLocal(ctx context.Context) (Result[O], error) {
 	return result, nil
 }
 
-// Only an idempotent Start on another writer returns a read-only Handle.
-// Its root's Exit and usage come from the same committed snapshot.
 func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
 	var result Result[O]
 	err := h.runtime.watch(ctx, h.id, func(state *treeState) bool {

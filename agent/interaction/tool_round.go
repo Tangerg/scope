@@ -11,9 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// toolCallRound is a proposal with calls in flight. Results answers the calls
-// before the open window, which holds either Tools in Batch or children in
-// Delegates; a round without an open window never outlives its Step.
 type toolCallRound struct {
 	Response  *chat.Response   `json:"response"`
 	Results   []toolCallResult `json:"results,omitempty"`
@@ -22,8 +19,6 @@ type toolCallRound struct {
 	calls     []proposedCall
 }
 
-// nextWindow derives the calls after Results that run together from the
-// proposal and bound scheduling policies, so recovery rebuilds the open window.
 func (t *toolCallRound) nextWindow(ctx context.Context, definition *definition) ([]proposedCall, error) {
 	remaining := t.calls[len(t.Results):]
 	if remaining[0].child != nil {
@@ -47,7 +42,6 @@ func (t *toolCallRound) nextWindow(ctx context.Context, definition *definition) 
 	return remaining[:count], nil
 }
 
-// restore admits the response before deriving the cursor any scheduling Step uses.
 func (t *toolCallRound) restore(ctx context.Context, definition *definition, sequence uint64, advertised toolNames, point run.RestorePoint) error {
 	if _, err := definition.settle(resultEnvelope{ModelResult: t.Response}); err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
@@ -105,7 +99,6 @@ func (t *toolCallRound) restoreDelegates(ctx context.Context, definition *defini
 	if err := t.Delegates.Bind(ctx, point.Process(), func(index int) (run.ChildKey, error) { return window[index].child.Key, nil }); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
-	// The Step that received the last answer already collected them.
 	if t.Delegates.Open() == 0 {
 		return ErrInvalidExecutionState
 	}

@@ -14,9 +14,6 @@ import (
 
 const executionStateKind = "planning"
 
-// Failed and unconfirmed Action names remain excluded for this definition's
-// entire execution, including after WorldState changes. Restore enforces this
-// admission policy; portable Output validation only checks attempt facts.
 type definition struct {
 	descriptor        run.Descriptor
 	goal              Goal

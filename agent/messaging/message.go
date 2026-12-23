@@ -17,11 +17,8 @@ type Receipt struct {
 	SignalID run.SignalID `json:"signal_id"`
 }
 
-// messageSignalPrefix is persisted in recipient receipts and replay identities.
 const messageSignalPrefix = "signal:message:"
 
-// signal derives the SignalID from the sending EffectID, so every replay
-// of one delivery presents the recipient with the same identity.
 func (m Message) signal(effectID run.EffectID) (run.Signal, error) {
 	id, err := run.ParseSignalID(messageSignalPrefix + run.ComputeDigest([]byte(effectID.String())).String())
 	if err != nil {

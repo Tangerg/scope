@@ -42,8 +42,6 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 				}()
 				synctest.Wait()
 
-				// Publication selects the terminal wake-up before cancellation,
-				// while the writer lock keeps the result snapshot unreadable.
 				writer.mu.Lock()
 				var commitErr error
 				for _, entry := range finished.Entries[len(log.Entries):] {

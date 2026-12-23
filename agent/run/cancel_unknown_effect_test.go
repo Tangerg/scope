@@ -48,8 +48,6 @@ func (e externalCallExecution) Step(_ context.Context, turn run.Turn) (run.Trans
 	return run.Complete(turn.Messages.Len(), output)
 }
 
-// blockingDispatcher never settles on its own, so the outcome of the Effect it
-// starts reaches the log only if the writer survives.
 type blockingDispatcher struct {
 	entered chan run.EffectID
 	calls   *atomic.Int32
@@ -62,8 +60,6 @@ func (b blockingDispatcher) Dispatch(ctx context.Context, request run.EffectRequ
 	return run.Settlement{}, ctx.Err()
 }
 
-// lostCancelAcknowledgement commits the first Host cancellation and then
-// reports the append as failed, as a transport that loses the acknowledgement.
 type lostCancelAcknowledgement struct {
 	run.Store
 	cause error
@@ -262,7 +258,6 @@ func TestExitedProcessAnswersEveryCommandWithProcessFinished(t *testing.T) {
 			t.Errorf("%s after Exit = %v, want ErrProcessFinished", name, err)
 		}
 	}
-	// Argument errors are decided at the Handle, before process state.
 	if err := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: " untrimmed "}); !errors.Is(err, run.ErrInvalidProcessControl) {
 		t.Errorf("invalid reason after Exit = %v, want ErrInvalidProcessControl", err)
 	}

@@ -74,7 +74,6 @@ func TestPlannerExpandsOnlyTheCheapestPathToAState(t *testing.T) {
 		action(t, "action.finish", []planning.Condition{resource}, []planning.Condition{done}, 10),
 	)
 
-	// The obsolete cost-9 route reaches the frontier head before the cost-12 goal.
 	planner := goap.New(goap.Config{MaxExpansions: run.NewQuota(4)})
 	plan, found, err := planner.Plan(t.Context(), problem)
 	if err != nil {
@@ -104,7 +103,6 @@ func TestPlannerPreservesDeclarationOrderForEqualCostRoutes(t *testing.T) {
 func TestPlannerDistinguishesSatisfiedUnreachableAndBoundedSearch(t *testing.T) {
 	done := condition(t, "world.done", planning.TruthTrue)
 	key := condition(t, "world.key", planning.TruthTrue)
-	// A one-node budget still answers both questions that need no expansion.
 	for _, config := range []goap.Config{{}, {MaxGeneratedNodes: run.NewQuota(1)}} {
 		t.Run("already satisfied", func(t *testing.T) {
 			problem := mustProblem(t, world(t, done), goal(t, done))
@@ -222,8 +220,6 @@ func TestPlannerCountsCheaperReplacementNodes(t *testing.T) {
 	}
 }
 
-// The Planner packs states its own way; the Action and WorldState rules decide
-// whether that packing lost or invented a route.
 func TestPlannerMatchesExhaustiveSearchOverActionPredictions(t *testing.T) {
 	const keys, problems = 5, 2000
 	planned, unreachable := 0, 0

@@ -15,7 +15,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// unusedPreparer configures a definition whose preparation never runs.
 var unusedPreparer = ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 	return PreparedContext{}, errors.New("must not prepare")
 })
@@ -139,8 +138,6 @@ func TestUnknownContextCanBeResolvedWithoutRepeatingPreparation(t *testing.T) {
 
 func TestInvalidContextFailsBeforeModelDispatch(t *testing.T) {
 	cause := errors.New("retrieval denied")
-	// The Step terminates with the Failure its settlement recorded: a Host
-	// refusal stays external, while a contract breach stays a contract defect.
 	for _, row := range []struct {
 		name     string
 		preparer ContextPreparerFunc

@@ -11,10 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// messageChange derives a message list from the one the log establishes before
-// it, so a log holds each message once.
 type messageChange struct {
-	// Keep counts the leading messages of the base that stay.
 	Keep     uint64         `json:"keep,omitzero"`
 	Messages []chat.Message `json:"messages,omitempty"`
 }
@@ -30,8 +27,6 @@ func changeMessages(base, next []chat.Message) messageChange {
 	return messageChange{Keep: uint64(keep), Messages: next[keep:]}
 }
 
-// Recovery compares the recorded change with one computed from restored
-// messages, so equality must be that of the canonical encoding.
 func sameMessage(a, b chat.Message) bool {
 	if reflect.DeepEqual(a, b) {
 		return true
@@ -51,7 +46,6 @@ func (m messageChange) apply(base []chat.Message) ([]chat.Message, error) {
 	return append(slices.Clip(base[:m.Keep]), m.Messages...), nil
 }
 
-// offering is what a model request carries besides its messages.
 type offering struct {
 	Options   chat.Options        `json:"options,omitzero"`
 	Tools     []tool.Definition   `json:"tools,omitempty"`
@@ -62,16 +56,11 @@ func (o offering) request(messages []chat.Message) *chat.Request {
 	return &chat.Request{Messages: messages, Tools: o.Tools, Discovery: o.Discovery, Options: o.Options}
 }
 
-// contextChange records how a dispatch moved the retained conversation from
-// its recordedContext. An absent offering is unchanged.
 type contextChange struct {
 	messageChange
 	Offering *offering `json:"offering,omitzero"`
 }
 
-// preparedRecord is a PreparedContext as its settlement holds it: Context
-// changes the conversation the preparation received, and Request changes the
-// resulting conversation for one call.
 type preparedRecord struct {
 	Context    *messageChange `json:"context,omitzero"`
 	Request    *requestChange `json:"request,omitzero"`
@@ -102,17 +91,12 @@ func (p preparedRecord) resolve(offered []chat.Message) (PreparedContext, error)
 	return prepared, nil
 }
 
-// recordedContext is the conversation the log establishes: what the latest
-// dispatch retained, then every response, result and steering message recorded
-// since. A reader folds the same facts into the same messages.
 type recordedContext struct {
 	messages []chat.Message
-	// visible is the disclosure behind the latest offering, if offered.
-	visible toolNames
-	offered bool
+	visible  toolNames
+	offered  bool
 }
 
-// declare records next as a change to r, which then holds next.
 func (r *recordedContext) declare(d *definition, next workingContext) contextChange {
 	change := contextChange{messageChange: changeMessages(r.messages, next.Messages)}
 	if !r.offered || d.tools.discovery == nil && !maps.Equal(r.visible, next.visible) {

@@ -66,7 +66,6 @@ type ChildSpec struct {
 
 func (c ChildSpec) Valid() bool { return c.Key.Valid() && c.Program.Valid() && c.Input.Valid() }
 
-// started declares the child process that c starts.
 func (c ChildSpec) started(process ProcessID, at time.Time) Started {
 	return Started{Process: process, Program: c.Program, Input: c.Input, Budget: c.Budget, Capabilities: c.Capabilities, At: at}
 }

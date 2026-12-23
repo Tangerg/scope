@@ -105,7 +105,6 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	root := writer.state.rootProcess
 	writer.steps[root] = func() {}
 	cancel()
-	// The canceled Step reports before the owner has looked at its Host.
 	writer.handleResults(stepResult{process: root, failure: failureOf(host.Err(), failureExecutionStepFailed)})
 	writer.servePending()
 	if writer.failure != nil {
@@ -134,7 +133,6 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 				slow := must(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_slow"), step: func(ctx context.Context, _ Turn) (Transition, error) {
 						close(slowEntered)
-						// The gate controls scheduling; it never selects transition data.
 						select {
 						case <-ctx.Done():
 							return Transition{}, ctx.Err()

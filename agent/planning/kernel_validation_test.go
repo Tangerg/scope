@@ -28,7 +28,6 @@ func validationDefinition(config Config) (*definition, error) {
 	return newDefinition(config, must(jsonschema.For[string]()))
 }
 
-// childOf binds a Program these tests never run: they deliver its messages.
 func childOf[I, O any](t testing.TB) run.ChildBinding {
 	t.Helper()
 	program := must(operation.Compile(conformancetest.Build, operation.Config[I, O]{
@@ -83,7 +82,6 @@ func termination(facts map[string]any) run.Termination {
 	return decoded
 }
 
-// ends delivers the exit of the child awaiting expects.
 func ends(awaiting run.Execution, termination run.Termination) run.Message {
 	return run.Exit{Child: awaiting.(*execution).state.Child.Process(), Termination: termination}
 }
@@ -251,7 +249,6 @@ func TestPlanningCompletionUsesTheObservationThatEndedSearch(t *testing.T) {
 	}
 }
 
-// observed starts an Execution and delivers its first observation.
 func observed(t *testing.T, config Config) (run.Execution, run.Transition, error) {
 	t.Helper()
 	execution := must(must(validationDefinition(config)).Start(must(run.EncodePayload("task"))))

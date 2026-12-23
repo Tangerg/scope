@@ -31,14 +31,10 @@ func (c Checkpoint) valid() bool {
 	return err == nil
 }
 
-// Keep the original record unless a queued answer gained a schema proof.
-// Only then does admission return a replacement process slice.
 func (c Checkpoint) admitProcesses() ([]ProcessCheckpoint, error) {
 	if len(c.Processes) == 0 || !c.Processes[0].Started.Process.IsRoot() {
 		return nil, ErrInvalidLog
 	}
-	// Children precede their parent in reverse canonical order. Count each
-	// resident child from its own identity when checking the parent's usage.
 	retained := make(map[ProcessID]uint64)
 	var owned []ProcessCheckpoint
 	for index, process := range slices.Backward(c.Processes) {
@@ -69,7 +65,6 @@ func (c Checkpoint) admitProcesses() ([]ProcessCheckpoint, error) {
 	return owned, nil
 }
 
-// tree attaches a checkpoint's canonically ordered processes parent first.
 func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 	state := newTreeState(c.Processes[0].Started)
 	state.head, state.epoch = head, epoch
@@ -129,8 +124,6 @@ func (r ReapedChild) valid(parent Started, limits TreeLimits) bool {
 		if i > 0 && r.Unknown[i-1].Process.compare(group.Process) >= 0 {
 			return false
 		}
-		// A path also proves the existence of intermediate processes, even
-		// when they left no unresolved work of their own.
 		for id := group.Process; id != child && claim(descendants, id); id, _ = id.Parent() {
 			if uint64(len(descendants)) > r.Descendants {
 				return false
@@ -216,8 +209,6 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(p))
 }
 
-// Exactly a live process that has stepped owns ExecutionState; only a
-// terminal process can have exited.
 func (p ProcessCheckpoint) valid(retained uint64, limits TreeLimits) bool {
 	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
@@ -269,13 +260,9 @@ func (p ProcessCheckpoint) validWaits(queuedAnswers map[WaitKey]struct{}, active
 	if p.Yielded {
 		return hasWakeSource(len(p.Pending), activeChildren, offered)
 	}
-	// Only a Yield can offer a wait. Without a subsequent delivery the
-	// process cannot both retain that offer and be runnable.
 	return !offered || p.Inbox.Len() != 0
 }
 
-// A position cannot reference a future Step or exceed the total number
-// of Effects this process prepared.
 func (p ProcessCheckpoint) prepared(pos EffectPosition) bool {
 	return pos.Step <= p.Progress.CommittedSteps && uint64(pos.Index) < p.Progress.preparedEffects(len(p.Pending))
 }
@@ -336,7 +323,6 @@ func (p ProcessCheckpoint) owns(child ProcessID) bool {
 	return ok && parent == p.Started.Process
 }
 
-// claim records key and reports whether it was not already present.
 func claim[K comparable](seen map[K]struct{}, key K) bool {
 	if _, duplicate := seen[key]; duplicate {
 		return false
@@ -381,8 +367,6 @@ func (p ProcessCheckpoint) validResources(retained, active, queuedSignals, unrea
 	reaped := uint64(len(p.ReapedChildren))
 	signals := uint64(len(p.PriorReceipts)) + queuedSignals
 	completed := p.Progress.CompletedEffects
-	// Each started child required a completed start. Even pending effects
-	// and children still running have reserved a future message.
 	if completed < retained+reaped+unreadSettlements || !sumFits(math.MaxUint64, completed, uint64(len(p.Pending)), signals) {
 		return false
 	}
@@ -402,8 +386,6 @@ func (p ProcessCheckpoint) validReapedChildren(limits TreeLimits) bool {
 func (p ProcessCheckpoint) process() *processState {
 	process := newProcessState(p.Started)
 	process.spawnLSN = p.SpawnLSN
-	// Recovery branches can share an immutable prefix, but each new writer
-	// must append to its own storage.
 	process.messages, process.progress = slices.Clip(p.Inbox.messages), p.Progress
 	process.paused, process.yielded = p.Paused, p.Yielded
 	process.receipts.restore(p.PriorReceipts, p.Inbox)

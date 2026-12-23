@@ -8,11 +8,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// toolCallResult is what executing one ToolCall adds: its output, disposition,
-// and advertisements. The call owns the ID and name that the model-facing
-// chat.ToolResult carries, and the frozen ToolSet owns whether a successful
-// result completes directly, so neither is stored here. Disposition is decided
-// once, where the outcome is classified; every rendering reads it.
 type toolCallResult struct {
 	Disposition ResultDisposition         `json:"disposition"`
 	Output      tool.Output               `json:"output"`
@@ -33,14 +28,10 @@ func invalidArguments(name, diagnostic string) string {
 	return fmt.Sprintf("invalid arguments for %q: %s", name, run.NormalizeDiagnostic(diagnostic))
 }
 
-// rejectedCallResult refuses a call before its Tool runs; diagnostic is the
-// complete model-visible explanation.
 func rejectedCallResult(diagnostic string) toolCallResult {
 	return toolCallResult{Disposition: ResultRejected, Output: tool.NewTextOutput(diagnostic)}
 }
 
-// settleToolCall projects only definite outcomes into model context. Unclassified
-// errors and invalid output retain uncertainty at the Effect boundary.
 func settleToolCall(outcome tool.Result, cause error) (toolDispatchResult, error) {
 	if cause == nil {
 		if err := outcome.Validate(); err != nil {
@@ -59,8 +50,6 @@ func settleToolCall(outcome tool.Result, cause error) (toolDispatchResult, error
 	return definiteToolResult(tool.Result{Output: failure.Output()}, disposition)
 }
 
-// The bound Tool or investigator admitted the output contract. Freeze the
-// receipt before an advertising callback can touch the original result.
 func definiteToolResult(result tool.Result, disposition ResultDisposition) (toolDispatchResult, error) {
 	if !disposition.Valid() {
 		return toolDispatchResult{}, fmt.Errorf("%w: invalid Tool disposition", ErrInvalidProtocol)
@@ -74,7 +63,6 @@ func definiteToolResult(result tool.Result, disposition ResultDisposition) (tool
 	return toolDispatchResult{Completion: &toolCallResult{Disposition: disposition, Output: result.Output.Clone()}}, nil
 }
 
-// toolResult renders the result the model sees for call.
 func (t toolCallResult) toolResult(call chat.ToolCall) chat.ToolResult {
 	return chat.ToolResult{ID: call.ID, Name: call.Name, Output: t.Output, IsError: t.Disposition != ResultSucceeded, Discovery: t.Discovery}
 }
@@ -97,14 +85,10 @@ func (t toolCallResult) validate() error {
 	return nil
 }
 
-// toolDispatchResult is the result of one tool call Effect: the answer to the
-// call, or the input the Tool asks for before it can answer.
 type toolDispatchResult struct {
-	Completion   *toolCallResult    `json:"completion,omitzero"`
-	InputRequest *tool.InputRequest `json:"input_request,omitzero"`
-	// The external call completed before this local projection failed. Keeping
-	// both facts lets Step fail without inventing external uncertainty.
-	AdvertisementFailure string `json:"advertisement_failure,omitzero"`
+	Completion           *toolCallResult    `json:"completion,omitzero"`
+	InputRequest         *tool.InputRequest `json:"input_request,omitzero"`
+	AdvertisementFailure string             `json:"advertisement_failure,omitzero"`
 }
 
 func (t toolDispatchResult) settlement() (run.Settlement, error) {

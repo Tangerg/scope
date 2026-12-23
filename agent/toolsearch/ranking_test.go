@@ -12,8 +12,6 @@ import (
 	"github.com/Tangerg/scope/agent/toolsearch"
 )
 
-// Score each candidate directly and sort every match. This reference has
-// no postings, score windows, or early termination.
 func rankAll(candidates []interaction.ToolCandidate, query string, limit int) []string {
 	words := func(text string) []string {
 		return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })

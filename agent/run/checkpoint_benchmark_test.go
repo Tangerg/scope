@@ -55,8 +55,6 @@ func BenchmarkCheckpointDelivery(b *testing.B) {
 	}
 }
 
-// The host still owns every Unknown. Recovery must preserve these effects
-// for resolution without dispatching or scheduling any of them.
 func BenchmarkSuspendedEffects(b *testing.B) {
 	for _, count := range []int{1, 128, 2048} {
 		build := kernelRuntime(b, Config{})

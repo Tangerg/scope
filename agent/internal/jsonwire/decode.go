@@ -13,13 +13,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// requiredTag marks a struct member that must be present and non-null. Its
-// zero value is a meaningful fact, so a missing member must not silently
-// supply it. The declaration owns the rule; callers never restate the names.
 const requiredTag = "required"
 
-// Only missing names need storage. Skip complete values (possibly entire
-// snapshots) and leave unknown-member and type checking to the typed decode.
 type missingMembers []string
 
 func (m *missingMembers) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
@@ -48,10 +43,6 @@ func (m *missingMembers) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return endErr
 }
 
-// Decode strictly decodes data into T: unknown and duplicate members are
-// rejected, and every member of T tagged `jsonwire:"required"` must be present
-// and non-null. Tags of a nested struct bind only when that struct's own
-// UnmarshalJSON decodes through Decode; Decode never descends into it.
 func Decode[T any](data []byte) (T, error) {
 	var value T
 	if len(data) == 0 {
@@ -69,7 +60,6 @@ func Decode[T any](data []byte) (T, error) {
 	return jsoncodec.Unmarshal[T](data)
 }
 
-// DecodeInto replaces dst only after the complete wire value is admitted.
 func DecodeInto[T any](data []byte, dst *T) error {
 	value, err := Decode[T](data)
 	if err == nil {
@@ -80,8 +70,6 @@ func DecodeInto[T any](data []byte, dst *T) error {
 
 var requiredByType sync.Map
 
-// requiredMembers lists the JSON names of t's required members, including
-// those of embedded structs whose members JSON inlines.
 func requiredMembers(t reflect.Type) []string {
 	if cached, found := requiredByType.Load(t); found {
 		return cached.([]string)
@@ -110,8 +98,6 @@ func requiredFields(t reflect.Type) []string {
 	return names
 }
 
-// ExactlyOne checks the presence of the mutually exclusive members of a
-// union before the decoder publishes its single value.
 func ExactlyOne(present ...bool) bool {
 	found := false
 	for _, set := range present {

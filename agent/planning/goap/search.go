@@ -10,8 +10,6 @@ import (
 	"github.com/Tangerg/scope/agent/planning"
 )
 
-// A node is one route to a state. Nodes outlive the frontier, so each holds the
-// packed state and never a WorldState.
 type node struct {
 	previous   *node
 	transition *transition

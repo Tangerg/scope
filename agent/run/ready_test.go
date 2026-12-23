@@ -28,8 +28,6 @@ func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 		t.Fatal("started a step while the checkpoint was waiting")
 	}
 
-	// Cancellation can make an existing queue member eligible, including
-	// the last one. Rescheduling it must not change its position.
 	stop := Termination{cause: TerminationCauseHostCancellation, reason: "stop"}
 	for _, p := range []*processState{last, middle} {
 		p.terminate(stop)
@@ -39,8 +37,6 @@ func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 		t.Fatal("terminal processes did not drain once in queue order")
 	}
 	after := child("after")
-	// The last running callback of a draining process can finish after
-	// the writer has already scanned the whole queue.
 	writer.enqueue(last)
 	if writer.next() != last || writer.next() != nil {
 		t.Fatal("missed a terminal wake behind a deferred prefix")

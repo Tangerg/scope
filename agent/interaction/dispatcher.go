@@ -14,19 +14,13 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// dispatcher executes the effects emitted by an Interaction Execution. It is
-// immutable after construction and may serve Processes concurrently when the
-// supplied model capability supports concurrent use.
 type dispatcher struct {
-	tools ToolSet
-	model ModelSource
-	// definition owns the Tool manifest and Delegates the model may call.
+	tools           ToolSet
+	model           ModelSource
 	definition      *definition
 	contextPreparer ContextPreparer
 }
 
-// newDispatcher takes the executable half of config; definition already holds
-// its declarations.
 func newDispatcher(definition *definition, config Config) (*dispatcher, error) {
 	if lo.IsNil(config.Model) {
 		return nil, fmt.Errorf("%w: Model is required", ErrInvalidConfig)
@@ -74,10 +68,6 @@ func (d *dispatcher) configuration() any {
 	}
 }
 
-// Dispatch executes one validated Interaction protocol operation and returns an
-// owner-defined settlement payload. An error means the external outcome
-// is not provable; Runtime therefore records an unknown settlement instead of
-// retrying the operation.
 func (d *dispatcher) Dispatch(ctx context.Context, request run.EffectRequest, emit run.DeltaEmitter) (run.Settlement, error) {
 	envelope, answer, err := decodeDispatch(request.Effect().Payload())
 	if err != nil {
@@ -112,8 +102,6 @@ func (d *dispatcher) Dispatch(ctx context.Context, request run.EffectRequest, em
 	}
 }
 
-// Neither operation may repeat, so its operand always comes from the Step that
-// declared it.
 var errOperandRequired = errors.New("interaction: the effect has no conversation in this process")
 
 func (d *dispatcher) dispatchModel(ctx context.Context, sent *chat.Request, emit run.DeltaEmitter) (run.Settlement, error) {
@@ -125,8 +113,6 @@ func (d *dispatcher) dispatchModel(ctx context.Context, sent *chat.Request, emit
 	}
 	if response != nil {
 		if err := response.Validate(); err != nil {
-			// A rejected generation leaves the call unknown. Middleware receipts
-			// remain evidence even when the response cannot be recorded.
 			cause = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: invalid model response: %w", errors.Join(cause, err))}
 			observed.Response = nil
 		}

@@ -29,7 +29,6 @@ func (i Input) Validate() error {
 	return nil
 }
 
-// The caller must clone this borrowed request before handing it to a callback.
 func (i Input) view() *chat.Request {
 	return &chat.Request{Messages: i.Messages, Options: i.Options}
 }

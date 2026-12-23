@@ -11,7 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// echoRoundModel calls the echo Tool once and then answers.
 func echoRoundModel() chat.Model {
 	calls := 0
 	return chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {

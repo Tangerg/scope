@@ -194,8 +194,6 @@ func mustTermination(t *testing.T, wire string) run.Termination {
 	return termination
 }
 
-// Every Step below runs on an execution restored from the previous one, so the
-// same table holds a batch's scheduling and its recovery.
 func TestBatchRefillsUntilAChildEndsWithoutAnOutput(t *testing.T) {
 	leaf := run.ChildBinding{Program: mustProgram(t, mustDefinition(t, "test.leaf", mustTransform(t, "identity", func(value int) (int, error) { return value, nil })), "leaf")}
 	mapped, mapErr := Map(MapConfig[int, int]{ID: "work", Child: leaf, MaxItems: 3, MaxConcurrency: 2})

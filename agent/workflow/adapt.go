@@ -6,8 +6,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Stage IDs of an adapted Program. They are fixed so the topology of every
-// adaptation reads the same and restoration never depends on caller naming.
 const (
 	adaptInputStage  = "input"
 	adaptChildStage  = "child"

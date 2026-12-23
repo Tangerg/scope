@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// firstSuccessState holds one call per candidate, in the order of the process
-// input that proposes them.
 type firstSuccessState struct {
 	Calls      child.Group `json:"calls"`
 	Winner     *uint32     `json:"winner,omitzero"`
@@ -48,7 +46,6 @@ func (f *firstSuccessState) restore(ctx context.Context, accept SuccessPredicate
 	if err := f.Calls.Bind(ctx, point.Process(), func(index int) (run.ChildKey, error) { return f.candidates[index].Key, nil }); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
-	// The Step that received the last answer already returned the result.
 	if f.Calls.Open() == 0 {
 		return ErrInvalidExecutionState
 	}
@@ -58,7 +55,6 @@ func (f *firstSuccessState) restore(ctx context.Context, accept SuccessPredicate
 		}
 	}
 	for index := range f.candidates {
-		// Another accepted candidate may have finished while cancellation drained.
 		if f.Winner != nil && *f.Winner != uint32(index) {
 			continue
 		}

@@ -155,9 +155,6 @@ func (c *conformanceCaseNames) claim(index int, name string) error {
 	return nil
 }
 
-// verifyRejectedStep opens a fresh Execution per attempt because a failed
-// Step discards its instance. Repeating the attempt proves the classification
-// is a function of the captured state and input rather than of one instance.
 func verifyRejectedStep(
 	ctx context.Context,
 	definition run.Definition,
@@ -203,8 +200,6 @@ func validateConformanceTurns(first run.Turn, following ...run.Turn) error {
 	return nil
 }
 
-// callConcurrently runs call twice at once so a Definition that shares
-// unsynchronized state is exposed to the race detector and to divergence.
 func callConcurrently[T any](call func() (T, error)) ([2]T, error) {
 	var values [2]T
 	var errs [2]error
@@ -298,9 +293,6 @@ func verifyExecutionPair(ctx context.Context, definition run.Definition, left, r
 	return nil
 }
 
-// verifyExecutionStep reports whether the Step terminated. The Runtime never
-// snapshots, restores or steps an Execution after a terminal Transition, so a
-// Definition owes no state beyond it and the comparison ends there.
 func verifyExecutionStep(
 	ctx context.Context,
 	definition run.Definition,
@@ -383,8 +375,6 @@ func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Tr
 	return remaining
 }
 
-// stepIsolatedPair steps right after left has settled into its resulting state,
-// so a Step that mutates state shared with its sibling changes left again.
 func stepIsolatedPair(ctx context.Context, left, right run.Execution, turn run.Turn) (run.Transition, run.ExecutionState, error) {
 	fail := func(err error) (run.Transition, run.ExecutionState, error) {
 		return run.Transition{}, run.ExecutionState{}, err
@@ -421,7 +411,6 @@ func stepIsolatedPair(ctx context.Context, left, right run.Execution, turn run.T
 	return transition, state, nil
 }
 
-// requireState compares want with the state execution captures now.
 func requireState(label string, want run.ExecutionState, execution run.Execution) error {
 	state, err := callSnapshot(execution)
 	if err != nil {
@@ -469,8 +458,6 @@ func requireEquivalent(label string, left, right any) error {
 	return nil
 }
 
-// contain runs one Host callback the way the Runtime does, so a panic reaches
-// the suite as the CallbackPanicError a Runtime would report.
 func contain[T any](operation string, call func() (T, error)) (value T, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -503,7 +490,6 @@ func callStart(definition run.Definition, input run.Payload) (run.Execution, err
 	return execution, nil
 }
 
-// openExecution mirrors recovery: a process without State starts again.
 func openExecution(ctx context.Context, definition run.Definition, point run.RestorePoint) (run.Execution, error) {
 	if !point.State.Valid() {
 		return callStart(definition, point.Input)

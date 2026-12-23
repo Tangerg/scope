@@ -100,8 +100,6 @@ func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 	if unknownAt == 0 || exitedAt <= unknownAt {
 		t.Fatalf("unknown=%d exited=%d, want the Unknown recorded before the Exit", unknownAt, exitedAt)
 	}
-	// The Exit closes the process history: no later record can settle the
-	// Effect the exited process still reports as Unknown.
 	late := log
 	late.Entries = append(slices.Clone(log.Entries), Entry{LSN: log.Head() + 1, Epoch: log.Entries[len(log.Entries)-1].Epoch, Record: EffectSettled{ID: effect, Outcome: must(NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))), At: recordedNow()}})
 	if err := late.Validate(); !errors.Is(err, ErrInvalidLog) {
@@ -526,7 +524,6 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		{"second answer", replace(childAnswered+1, second), second.Signal.Payload()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			// Load still proves the child was reaped. Only the historical read is corrupt.
 			source := &integrityStore{log: Log{Root: history.Root, Entries: test.entries}}
 			reader := kernelRuntime(t, Config{Store: &publicObservationStore{store: store, read: source.Read}})
 			if answered, err := reader.Answered(t.Context(), childID, admitted.Signal.Wait(), test.answer); answered || !errors.Is(err, ErrInvalidLog) {
@@ -536,8 +533,6 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	}
 }
 
-// readSpanStore records the LSN range of the latest history read, so a test
-// can prove a lookup stopped where its facts end instead of at the head.
 type readSpanStore struct {
 	Store
 	span atomic.Pointer[readSpan]
@@ -756,7 +751,6 @@ func (c *childControlExecution) Snapshot() (ExecutionState, error) {
 	return NewExecutionState("test.child_control", c.started)
 }
 
-// The control is declared with the start it depends on, before either settles.
 func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, error) {
 	consumed := turn.Messages.Len()
 	if !c.started {
@@ -1013,8 +1007,6 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 		if calls.Add(1) == 1 {
 			return NewSettlement(SettlementStatusUnknown, must(ParsePayload([]byte(`null`))))
 		}
-		// The replay ignores cancellation, so its settlement arrives only after
-		// the Host has terminated the process.
 		close(replaying)
 		<-release
 		return NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`))))

@@ -46,7 +46,6 @@ func (k KeywordSearcher) Search(ctx context.Context, query string, directory int
 		terms[term] = struct{}{}
 	}
 	index, err := k.cache.load(ctx, directory, func(ctx context.Context, directory interaction.ToolDirectory) (keywordIndex, error) {
-		// A one-shot search only needs postings for the requested terms.
 		var filter map[string]struct{}
 		if k.cache == nil {
 			filter = terms
@@ -91,8 +90,6 @@ func indexKeywords(ctx context.Context, directory interaction.ToolDirectory, fil
 	return index, nil
 }
 
-// Each tool contributes at most once per term. Visit its name first so a
-// description containing the same word cannot boost or replace that weight.
 func (k keywordIndex) add(candidate int, text string, weight int, filter map[string]struct{}) {
 	for word := range strings.FieldsFuncSeq(strings.ToLower(text), isWordSeparator) {
 		if _, wanted := filter[word]; filter != nil && !wanted {
@@ -107,7 +104,6 @@ func (k keywordIndex) add(candidate int, text string, weight int, filter map[str
 }
 
 func (k keywordIndex) rank(ctx context.Context, directory interaction.ToolDirectory, terms map[string]struct{}, limit int) ([]string, error) {
-	// Keep the cursors for a one- or two-word query on the stack.
 	lists := make([][]posting, 0, 2)
 	next := directory.Len()
 	for term := range terms {
@@ -119,9 +115,6 @@ func (k keywordIndex) rank(ctx context.Context, directory interaction.ToolDirect
 	if len(lists) == 0 {
 		return []string{}, ctx.Err()
 	}
-	// Posting lists follow the directory's name order. Score one bounded
-	// window at a time, skipping ranges that have no hits. Ties are already
-	// in order so no score needs more than the first limit names.
 	buckets := make([][]string, nameWeight*len(lists)+1)
 	for next < directory.Len() {
 		if err := ctx.Err(); err != nil {

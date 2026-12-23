@@ -80,8 +80,6 @@ func FuzzPayloadJSONRoundTrip(f *testing.F) {
 	})
 }
 
-// Custom codecs remain responsible for their data; the wire boundary must still
-// reject malformed bytes returned by them instead of repairing their output.
 type malformedWireString struct{}
 
 func (malformedWireString) MarshalJSON() ([]byte, error) { return []byte{'"', 0xff, '"'}, nil }
@@ -156,9 +154,6 @@ func TestCanonicalPayloadBytes(t *testing.T) {
 }
 
 func TestPayloadClassifiesOversizeWithSentinel(t *testing.T) {
-	// Both the supplied-size and normalized-size guards tag oversize with the
-	// sentinel so a caller reusing this encoding as an admission bound can tell an
-	// undeliverable payload from an otherwise invalid one.
 	for _, data := range []string{`"abcdef"`, `"<"`} {
 		if _, err := normalizePayload(nil, []byte(data), 3); !errors.Is(err, ErrInvalidPayload) || !errors.Is(err, ErrPayloadTooLarge) {
 			t.Fatalf("oversize input %s = %v, want ErrPayloadTooLarge", data, err)

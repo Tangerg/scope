@@ -26,9 +26,6 @@ func (d Delta) Valid() bool {
 	return d.effect.Valid() && d.epoch > 0 && d.sequence > 0 && d.payload.Valid()
 }
 
-// One emitter serializes its producers. The channel is Host-owned and must stay
-// open until Runtime.Close returns. Full channels drop increments, never facts;
-// so do oversized or invalid payloads, which a Delta never needs to explain.
 type deltaEmitter struct {
 	mu       sync.Mutex
 	effect   EffectID

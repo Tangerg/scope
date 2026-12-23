@@ -37,8 +37,6 @@ func withoutChildInvocation(t testing.TB, encoded run.ExecutionState) run.Execut
 	return stripped
 }
 
-// A null member never reaches its type's decoder, so a child without its
-// invocation must still be refused.
 func TestRestoreRejectsAChildWithoutItsInvocation(t *testing.T) {
 	definition, state := callRecord(t)
 	encoded, err := run.NewExecutionState(executionStateKind, state)

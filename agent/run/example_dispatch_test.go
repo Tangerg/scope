@@ -11,7 +11,6 @@ import (
 
 func ExampleDispatchMiddleware() {
 	ctx := context.Background()
-	// A Runtime-wide middleware sees every dispatcher Effect of every Program.
 	logDispatch := func(next run.Dispatcher) run.Dispatcher {
 		return run.DispatcherFunc(func(ctx context.Context, request run.EffectRequest, emit run.DeltaEmitter) (run.Settlement, error) {
 			fmt.Println("dispatching", request.ProgramRef().Name(), "under", request.Effect().Policy().Replay)

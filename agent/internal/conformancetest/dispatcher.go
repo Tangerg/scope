@@ -10,8 +10,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// CheckDispatcherRejection verifies that malformed protocol input settles at
-// the Runtime boundary and can be consumed without host adjudication.
 func CheckDispatcherRejection(t *testing.T, dispatcher run.Dispatcher, effect run.Effect) {
 	t.Helper()
 	recorder := &rejectionDispatcher{next: dispatcher, outcome: make(chan dispatchOutcome, 1)}

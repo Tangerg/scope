@@ -350,8 +350,6 @@ func TestVerifyRejectedStepRequiresAStableClassification(t *testing.T) {
 	}
 }
 
-// terminalDefinition completes on its first Step, so the Runtime never asks for
-// its state: neither before that Step nor after it.
 type terminalDefinition struct{ descriptor run.Descriptor }
 
 func (t terminalDefinition) Descriptor() run.Descriptor             { return t.descriptor }

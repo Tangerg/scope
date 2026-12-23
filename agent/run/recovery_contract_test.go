@@ -74,7 +74,6 @@ func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
 	}))
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	var pending []EffectID
-	// Settlements may commit while a parent Step still holds up the checkpoint.
 	var checkpointed bool
 	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
@@ -130,7 +129,6 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		}
 		return child.Erase(), nil
 	})})
-	// The grandchild outlives its first Step, so one checkpoint retains it.
 	grandchild := must(runtime.Build().Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grandchild"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return Continue(0)
@@ -565,7 +563,6 @@ func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 	}
 }
 
-// resumeDefinition reports how recovery created its Execution.
 type resumeDefinition struct {
 	descriptor Descriptor
 	origins    chan string

@@ -8,9 +8,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// A response fitting its settlement envelope can still exceed the deliverable
-// payload size once wrapped in the final Output; completion must then fail
-// definitely, not with an opaque encode error that strands the Interaction.
 func TestCompleteFailsDefinitelyWhenFinalOutputExceedsDeliverableSize(t *testing.T) {
 	definition, err := newDefinition(Config{
 		Name: "interaction.oversize", Description: "Check the deliverable output bound.",
@@ -23,7 +20,6 @@ func TestCompleteFailsDefinitelyWhenFinalOutputExceedsDeliverableSize(t *testing
 		executionProgress: executionProgress{ModelCallCount: 1},
 	}}
 
-	// Structurally valid, but the final Output wrapper pushes it past the bound.
 	message := chat.NewAssistantMessage(chat.NewTextPart(strings.Repeat("x", run.MaxPayloadBytes)))
 	output := Output{
 		ModelResponse: &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop},

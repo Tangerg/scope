@@ -136,8 +136,6 @@ func TestTypedCodecFailuresCannotPublishWorkflowOutput(t *testing.T) {
 	}
 }
 
-// A Map runs no Host code, so its Program needs no Revision for one. The codecs
-// of I and O belong to whoever holds a typed value.
 func TestMapHandsItemsOnWithoutTheirCodecs(t *testing.T) {
 	stage, err := Map(MapConfig[refusingDecode, refusingEncode]{
 		ID: "items", Child: run.ChildBinding{Program: codecProgram[refusingDecode, refusingEncode](t)}, MaxConcurrency: 2, MaxItems: 3,

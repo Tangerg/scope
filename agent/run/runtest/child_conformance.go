@@ -73,7 +73,6 @@ func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 func checkReapRecovery(t *testing.T, store run.Store) {
 	gate := newAppendBarrier(store, func(batch run.Batch) bool {
 		for _, entry := range batch.Entries() {
-			// Only the Step that consumes the child's Exit continues.
 			if step, ok := entry.Record.(run.Stepped); ok && step.Process.IsRoot() && step.Transition.Kind() == run.TransitionKindContinue {
 				return true
 			}
@@ -149,7 +148,6 @@ func checkChildExitOrder(t *testing.T, store run.Store) {
 	}
 }
 
-// A Step that names one child twice fails its Process before any start.
 func checkDuplicateChildKey(t *testing.T, store run.Store) {
 	if children := runRejectedChildKey(t, store, childScenario{Depth: 1, Duplicate: true}); children != 0 {
 		t.Fatalf("a rejected Step started %d children", children)
@@ -183,8 +181,6 @@ func runRejectedChildKey(t *testing.T, store run.Store, scenario childScenario) 
 	return children
 }
 
-// childScenario starts a chain of Depth processes over one leaf. The leaf's
-// parent alone violates the key contract, in its first Step or after reaping.
 type childScenario struct {
 	Depth     int
 	Duplicate bool

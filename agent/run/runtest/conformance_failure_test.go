@@ -24,8 +24,6 @@ type conformanceFailure struct {
 	run     func(*testing.T)
 }
 
-// A real failed test process proves that the public suites report violations;
-// catching an internal verifier error alone cannot establish that contract.
 func TestPublicConformanceRejectsBrokenImplementations(t *testing.T) {
 	cases := publicConformanceFailures()
 	if selected := os.Getenv(conformanceProbeEnvironment); selected != "" {
@@ -218,8 +216,6 @@ func dropFirstHistoryEntry(probe *storeProbe, store run.Store) {
 	}
 }
 
-// hideCheckpoint serves the whole history from Load, leaving recovery cost
-// proportional to the tree's age.
 func hideCheckpoint(probe *storeProbe, store run.Store) {
 	probe.load = func(ctx context.Context, root run.ProcessID) (run.Log, bool, error) {
 		entries, err := readStoreHistory(ctx, store, root, 0)

@@ -42,8 +42,8 @@ type Signal struct {
 }
 
 func NewSignal(config SignalConfig) (Signal, error) {
-	// A composite payload at the JSON nesting limit may not fit in the
-	// Signal envelope. Decoded signals have already passed that boundary.
+	// jsontext limits nesting depth, so a composite payload it accepts may not fit
+	// inside the Signal envelope.
 	switch jsontext.Value(config.Payload.data).Kind() {
 	case jsontext.KindBeginArray, jsontext.KindBeginObject:
 		if err := jsonv2.MarshalWrite(io.Discard, &config); err != nil {
@@ -126,8 +126,6 @@ func (s signalReceipts) confirmAnswer(wait WaitKey, digest Digest) (bool, error)
 	return true, nil
 }
 
-// An exact retry is acknowledged without appending. A second committed
-// record for the same ID or wait is therefore invalid regardless of payload.
 func (s signalReceipts) admit(signal Signal) error {
 	if _, exists := s.byID[signal.ID()]; exists || s.answered(signal.Wait()) {
 		return ErrSignalConflict
@@ -148,8 +146,6 @@ func (s *signalReceipts) add(receipt SignalReceipt, sizeHint int) {
 	}
 }
 
-// A queued signal carries its own receipt. A checkpoint needs separate
-// receipts only for signals that have already left the inbox.
 func (s signalReceipts) prior(inbox Inbox) []SignalReceipt {
 	if len(s.byID) == 0 {
 		return nil
@@ -212,8 +208,6 @@ type StartRejection struct {
 func (StartRejection) message()      {}
 func (s StartRejection) Valid() bool { return s.Child.Valid() && s.Failure.Valid() }
 
-// Message has value receivers, so pointers also satisfy the interface.
-// Only the value forms can be delivered or retained in an inbox.
 func validMessage(message Message) bool {
 	switch value := message.(type) {
 	case Signal:
@@ -259,8 +253,6 @@ func (i Inbox) conform(conformSignal func(Signal) (Signal, error)) (Inbox, error
 	return conformed, nil
 }
 
-// A decoded or borrowed checkpoint can be inspected and recovered in
-// parallel. Detach the message slice only on the first new schema proof.
 func (i *Inbox) retainCheck(original Inbox, index int, checked Signal) {
 	if original.messages[index].(Signal).payload.checked == checked.payload.checked {
 		return
@@ -276,7 +268,6 @@ func (i Inbox) shares(other Inbox) bool {
 }
 
 func (i Inbox) prefix(count int) Inbox {
-	// A zero-length slice would still retain every queued payload.
 	if count == 0 {
 		return Inbox{}
 	}

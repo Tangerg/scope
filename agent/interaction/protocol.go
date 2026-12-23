@@ -18,8 +18,6 @@ const (
 	operationToolCall  operation = "tool_call"
 )
 
-// soleOperation names the one member an envelope holds, or none when it holds
-// several or no member at all.
 func soleOperation(prepare, model, call bool) operation {
 	switch {
 	case !jsonwire.ExactlyOne(prepare, model, call):
@@ -33,8 +31,6 @@ func soleOperation(prepare, model, call bool) operation {
 	}
 }
 
-// effectEnvelope carries exactly one request; the member present names its
-// operation.
 type effectEnvelope struct {
 	Preparation *preparationDispatch `json:"prepare_context,omitzero"`
 	ModelCall   *modelDispatch       `json:"model_call,omitzero"`
@@ -45,8 +41,6 @@ func (e effectEnvelope) operation() operation {
 	return soleOperation(e.Preparation != nil, e.ModelCall != nil, e.ToolCall != nil)
 }
 
-// The payloads below record a change to the conversation. The Dispatcher
-// receives the conversation itself as the Effect's operand.
 type preparationDispatch struct {
 	Sequence uint64        `json:"model_call_sequence"`
 	Context  contextChange `json:"context"`
@@ -64,15 +58,11 @@ type modelDispatch struct {
 	Context contextChange `json:"context"`
 }
 
-// modelRequest is the retained conversation at one model call. It is the
-// immutable operand of a preparation.
 type modelRequest struct {
 	sequence uint64
 	context  workingContext
 }
 
-// offer is the request m sends. A one-time input inherits the retained
-// conversation's tool offering and output binding.
 func (m modelRequest) offer(d *definition, once *Input) *chat.Request {
 	sent := d.offering(m.context).request(m.context.Messages)
 	if once != nil {
@@ -101,7 +91,6 @@ func (m modelRequest) applyPolicy(d *definition) (modelRequest, error) {
 	return m, nil
 }
 
-// accept applies a settled preparation and returns its one-time input, if any.
 func (m modelRequest) accept(d *definition, record preparedRecord) (modelRequest, *Input, error) {
 	prepared, err := record.resolve(m.context.Messages)
 	if err != nil {
@@ -133,13 +122,10 @@ func (t toolDispatch) admit() (*tool.Continuation, error) {
 	return &answer, nil
 }
 
-// effect declares the call under the policy of the Tool it names.
 func (t toolDispatch) effect(tools toolManifest) (run.Effect, error) {
 	return effectEnvelope{ToolCall: &t}.effect(tools.effectPolicy(t.Call.Name))
 }
 
-// toolResume continues the Tool with the input it requested, carrying the
-// originating request and the response delivered to it.
 type toolResume struct {
 	InputRequest  tool.InputRequest `json:"input_request"`
 	Reference     run.EffectID      `json:"reference"`
@@ -159,12 +145,8 @@ func (e effectEnvelope) admit() (*tool.Continuation, error) {
 	}
 }
 
-// unrepeatable is the policy of a model call and a context preparation: each is
-// an external operation whose output and cost recovery cannot reproduce.
 var unrepeatable = run.EffectPolicy{Replay: run.ReplayPolicyNever}
 
-// effect admits an envelope by the rule set the decode path also enforces, so
-// the Execution can never emit an Effect its Dispatcher would reject.
 func (e effectEnvelope) effect(policy run.EffectPolicy) (run.Effect, error) {
 	if _, err := e.admit(); err != nil {
 		return run.Effect{}, err
@@ -181,8 +163,6 @@ func decodeEffect(payload run.Payload) (effectEnvelope, error) {
 	return envelope, err
 }
 
-// Dispatch consumes the validated continuation directly. Observers must
-// reject the same invalid answers even when they need only the call identity.
 func decodeDispatch(payload run.Payload) (effectEnvelope, *tool.Continuation, error) {
 	envelope, err := payload.Decode[effectEnvelope]()
 	if err != nil {

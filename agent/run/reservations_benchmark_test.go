@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// The parent has exactly enough budget for each grant, completion and exit.
-// The second workload delivers external signals before any calls settle.
 func BenchmarkMessageReservations(b *testing.B) {
 	runtime := kernelRuntime(b, Config{})
 	program := lifecycleCallProgram(b, runtime, replaySameIdentity, DispatcherFunc(unknownDispatch))

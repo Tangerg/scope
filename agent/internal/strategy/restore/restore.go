@@ -1,6 +1,3 @@
-// Package restore owns the Restore protocol shared by built-in strategies:
-// strict state decoding, Definition-consistency validation, and cooperative
-// cancellation around that validation.
 package restore
 
 import (
@@ -10,8 +7,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Decode requires a non-null strategy state. Admission may rebuild transient
-// indexes on that private value. Only the fully admitted state is published.
 func Decode[S any](
 	ctx context.Context,
 	state run.ExecutionState,

@@ -9,9 +9,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// CheckRestoreCancellation interrupts a built-in validator after each observed
-// cancellation checkpoint. Sampling Err before canceling models cancellation
-// arriving just after a successful check, without timing or scheduler races.
 func CheckRestoreCancellation(t *testing.T, definition run.Definition, point run.RestorePoint) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())

@@ -8,13 +8,10 @@ import (
 	"github.com/Tangerg/scope/agent/planning"
 )
 
-// truths numbers each truth by its index, so a state fits one byte per variable.
 var truths = [...]planning.Truth{planning.TruthUnknown, planning.TruthFalse, planning.TruthTrue}
 
 func truthIndex(truth planning.Truth) byte { return byte(slices.Index(truths[:], truth)) }
 
-// A variable is a condition key at least one Action changes. Its effects hold
-// the predicted Condition per truth; the zero Condition has no producer.
 type variable struct {
 	initial byte
 	effects [len(truths)]planning.Condition
@@ -34,34 +31,25 @@ func holds(state string, assignments []assignment) bool {
 	return true
 }
 
-// A transition is one Action over the variables. The Action still owns what its
-// conditions mean: Problem.EvaluatePlan judges the plan a search returns.
 type transition struct {
 	action        planning.Action
 	preconditions []assignment
 	effects       []assignment
 }
 
-// A state no effect changes is its own successor, which never shortens a route.
 func (t *transition) advances(state string) bool {
 	return holds(state, t.preconditions) && !holds(state, t.effects)
 }
 
-// A searchSpace is a Problem reduced to what a search can change. A state is a
-// string with one truth per variable; every other key keeps its initial truth,
-// so two states are equal exactly when their world states are.
 type searchSpace struct {
 	initial     planning.WorldState
 	index       map[string]int
 	variables   []variable
 	transitions []transition
 	goal        []assignment
-	changed     []planning.Condition // reused by world, which copies what it keeps
+	changed     []planning.Condition
 }
 
-// newSearchSpace reports false when a goal condition neither holds initially nor
-// has a producer. Actions with such a precondition can never apply and are
-// dropped; the remaining ones can still be unreachable.
 func newSearchSpace(ctx context.Context, problem planning.Problem) (searchSpace, bool, error) {
 	s := searchSpace{initial: problem.InitialState(), index: make(map[string]int)}
 	actions := 0
@@ -104,8 +92,6 @@ func (s *searchSpace) addEffect(effect planning.Condition) {
 	s.variables[index].effects[truthIndex(effect.Truth())] = effect
 }
 
-// resolve drops a condition no Action can change once its initial truth meets
-// it, and reports false when a condition can never hold.
 func (s *searchSpace) resolve(conditions iter.Seq[planning.Condition]) ([]assignment, bool) {
 	var assignments []assignment
 	for condition := range conditions {
@@ -133,7 +119,6 @@ func (s *searchSpace) start() string {
 	return string(state)
 }
 
-// world restores the WorldState a Cost callback reads.
 func (s *searchSpace) world(state string) (planning.WorldState, error) {
 	s.changed = s.changed[:0]
 	for index := range s.variables {

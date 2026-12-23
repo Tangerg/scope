@@ -12,8 +12,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// phase names the next protocol step. It is derived from the recovery facts
-// and never stored, so no persisted marker can disagree with them.
 type phase uint8
 
 const (
@@ -24,22 +22,15 @@ const (
 )
 
 type contextPreparation struct {
-	// The policy projection is reproducible from WorkingContext. Keep the
-	// original conversation for steering that invalidates this preparation.
 	offer   modelRequest
 	Applied []run.SignalID `json:"applied,omitempty"`
 }
 
-// executionRecord is the complete Strategy-owned recovery state. The process
-// input owns the options and the messages the conversation started from; the
-// Program owns Tools.
 type executionRecord struct {
 	Conversation messageChange `json:"conversation"`
 	executionProgress
 }
 
-// executionProgress is what a Step decided besides the conversation. ToolRound
-// owns each pending round.
 type executionProgress struct {
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
@@ -50,20 +41,15 @@ type executionProgress struct {
 
 type executionState struct {
 	executionProgress
-	// initial is the message list the process input declares.
 	initial        []chat.Message
 	WorkingContext workingContext
 
-	// A model call or its preparation can span several steering Steps. Only the
-	// kernel persists its identity, and only this process holds what it sent.
 	pending run.EffectID
 	sent    *chat.Request
 
 	recorded recordedContext
 }
 
-// phase relies on every model request advancing ModelCallCount in the Step
-// that emits it: without a round, a counted call is in flight.
 func (e executionState) phase() phase {
 	switch {
 	case e.Preparation != nil:
@@ -95,8 +81,6 @@ func (a artifactRecord) validate(definition *definition, modelCallCount uint64) 
 	return nil
 }
 
-// follows keeps records in model-call order; within one model call the slice
-// keeps the ToolCall order in which the round recorded them.
 func (a artifactRecord) follows(previous artifactRecord) bool {
 	return a.ModelCallSequence >= previous.ModelCallSequence
 }
@@ -159,15 +143,11 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	}
 }
 
-// appendRecorded adds messages that the log holds as settlements or signals,
-// so the next dispatch only counts them.
 func (e *executionState) appendRecorded(messages ...chat.Message) {
 	e.WorkingContext.append(messages...)
 	e.recorded.messages = append(e.recorded.messages, messages...)
 }
 
-// appendDeclared adds messages that only the next dispatch can record. It
-// leaves the array the two conversations share to the recorded one.
 func (e *executionState) appendDeclared(messages ...chat.Message) {
 	e.WorkingContext.Messages = slices.Clip(e.WorkingContext.Messages)
 	e.WorkingContext.append(messages...)
@@ -192,8 +172,6 @@ func (e executionState) validateArtifacts(ctx context.Context, definition *defin
 		toolCallID        string
 	}
 	seen := make(map[artifactIdentity]struct{}, len(e.ArtifactRecords))
-	// ModelCallCount advances at dispatch. Only preparation for the next
-	// call leaves the most recently counted round fully settled.
 	latest := e.ModelCallCount
 	if latest > 0 && e.Preparation == nil {
 		latest--
@@ -217,7 +195,6 @@ func (e executionState) validateArtifacts(ctx context.Context, definition *defin
 	return ctx.Err()
 }
 
-// Only a CompletionValidator consumes Delegate evidence beyond the current round.
 func (e *executionState) recordArtifacts(definition *definition, round *toolCallRound) error {
 	if definition.completionValidator == nil {
 		return nil

@@ -18,8 +18,6 @@ func testTurn(step uint64) run.Turn {
 
 func testPayload() run.Payload { return must(run.EncodePayload(testInput())) }
 
-// recordedProgress is the record of an Interaction started with testInput that
-// has added no message since.
 func recordedProgress(progress executionProgress) executionRecord {
 	return executionRecord{Conversation: messageChange{Keep: uint64(len(testInput().Messages))}, executionProgress: progress}
 }
@@ -32,8 +30,6 @@ func statePoint(state run.ExecutionState, effects ...run.EffectPosition) run.Res
 	return runtest.RestorePoint(testPayload(), state, testTurn(1).Process, effects...)
 }
 
-// sentRequest is what current hands its Dispatcher for the model call it
-// declared as effect.
 func sentRequest(t testing.TB, current run.Execution, effect run.EffectID) *chat.Request {
 	t.Helper()
 	sent, ok := current.(run.OperandSource).Operand(effect).(*chat.Request)

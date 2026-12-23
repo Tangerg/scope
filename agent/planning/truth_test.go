@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// The JSON codec and the generated schema must admit exactly the same tokens:
-// TruthUnknown is absence, never a serialized value, so every schema token must
-// round-trip and no other token may decode.
 func TestTruthWireContractMatchesSchema(t *testing.T) {
 	schema := TruthFalse.JSONSchemaEnum()
 	if want := []string{"false", "true"}; !slices.Equal(schema, want) {
@@ -30,9 +27,6 @@ func TestTruthWireContractMatchesSchema(t *testing.T) {
 	}
 }
 
-// TruthUnknown stays a valid in-memory three-valued state but has no wire form,
-// so both directions of the codec reject the "unknown" token, and the rejected
-// decode leaves the receiver's known value in place.
 func TestTruthUnknownHasNoWireForm(t *testing.T) {
 	if !TruthUnknown.Valid() {
 		t.Fatal("TruthUnknown must remain a valid in-memory truth")

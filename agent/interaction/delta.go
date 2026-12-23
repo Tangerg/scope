@@ -65,8 +65,6 @@ func encodeToolProgressDelta(progress tool.Progress) (run.Payload, error) {
 	return payload, nil
 }
 
-// deltaWire names its variant by its single member. Deltas are never
-// persisted, so the shape carries no compatibility obligation.
 type deltaWire struct {
 	ResponseDelta *chat.ResponseDelta `json:"response_delta,omitzero"`
 	Progress      *tool.Progress      `json:"progress,omitzero"`

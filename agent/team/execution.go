@@ -35,8 +35,6 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	return e.advance(turn, nil)
 }
 
-// followCoordinator waits for the current turn's coordinator and applies its
-// decision; a coordinator that ends without one ends the collaboration.
 func (e *execution) followCoordinator(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	if !e.state.Coordinator.Done() {
 		return run.Yield(turn.Messages.Len(), nil)
@@ -52,7 +50,6 @@ func (e *execution) followCoordinator(ctx context.Context, turn run.Turn) (run.T
 	return e.applyDecision(ctx, turn, decision)
 }
 
-// advance starts the next turn beside effects once nothing holds it back.
 func (e *execution) advance(turn run.Turn, effects []run.Effect) (run.Transition, error) {
 	progress := e.state.progress()
 	if e.state.awaitsControls() || e.state.awaitsTasks(progress) {
@@ -96,8 +93,6 @@ func (e *execution) startTurn(process run.ProcessID, ended uint64) (run.Effect, 
 	if err != nil {
 		return run.Effect{}, err
 	}
-	// The committed coordinator input now owns this turn's state and receipts.
-	// Task history still feeds later turns and can advance during this one.
 	e.state = executionState{
 		TurnNumber: number, Coordinator: invocation, ReportedEnds: new(ended),
 		Tasks: e.state.Tasks, positions: e.state.positions,
@@ -154,8 +149,6 @@ func (e *execution) validateActions(decision Decision) error {
 	}
 }
 
-// declareActions puts controls first: they can only target tasks the
-// coordinator saw, and each receipt then has the index of its control.
 func (e *execution) declareActions(ctx context.Context, process run.ProcessID, decision Decision) ([]run.Effect, error) {
 	state := &e.state
 	effects := make([]run.Effect, 0, len(decision.Controls)+len(decision.Tasks)+1)

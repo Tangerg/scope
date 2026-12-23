@@ -7,19 +7,13 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// callBatch runs one window of tool calls that may overlap.
 type callBatch struct {
-	// Only calls that have acquired an Effect own recovery state. The window
-	// is a view of the immutable proposal, rebuilt once when opening or restoring.
 	Invocations []callInvocation `json:"invocations"`
 	window      []proposedCall
 }
 
 func (c callBatch) limit(d *definition) int { return min(len(c.window), d.maxConcurrentToolCalls) }
 
-// inPlace reports whether the call at index holds a reference scheduling could
-// have given it. The first Step fills the available slots in proposal order,
-// and later Steps fill freed ones in increasing order.
 func (c callBatch) inPlace(index, limit int) bool {
 	reference := c.Invocations[index].reference
 	if index < limit {
@@ -28,15 +22,11 @@ func (c callBatch) inPlace(index, limit int) bool {
 	return uint64(reference.Index) < uint64(limit) && c.Invocations[index-1].reference.Compare(reference) < 0
 }
 
-// validate proves that scheduling could have left this batch at point, and that
-// every outstanding Effect is awaited by exactly one of its calls.
 func (c callBatch) validate(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	limit, started := c.limit(definition), len(c.Invocations)
 	if started == 0 || started < limit || started > len(c.window) {
 		return ErrInvalidExecutionState
 	}
-	// A call owns its reference and the continuation that replaced it. The value
-	// tells which of them still awaits a settlement.
 	owned := make(map[run.EffectPosition]bool, started)
 	active, outstanding := 0, 0
 	for index, invocation := range c.Invocations {
@@ -98,7 +88,6 @@ func (c callBatch) obligations() (int, []run.Wait, error) {
 	return active, waits, nil
 }
 
-// settle gives a settlement to the one call that awaits it.
 func (c callBatch) settle(completion run.Completion, d *definition) (run.Failure, error) {
 	settled := completion.Effect.Position()
 	for index := range c.Invocations {

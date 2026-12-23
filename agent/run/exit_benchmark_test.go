@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// A completed child must not scan the calls still running in its parent.
 func BenchmarkExitReadiness(b *testing.B) {
 	for _, count := range []int{0, 16, 512, 4096} {
 		b.Run(strconv.Itoa(count), func(b *testing.B) {

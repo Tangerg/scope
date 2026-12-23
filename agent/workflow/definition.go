@@ -12,7 +12,6 @@ import (
 
 const executionStateKind = "workflow"
 
-// definition is an immutable managed Workflow Strategy.
 type definition struct {
 	descriptor run.Descriptor
 	stages     []Stage
@@ -57,7 +56,6 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	return &execution{definition: d, input: input}, nil
 }
 
-// Restore rejects progress inconsistent with the exact definition bindings.
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
 		return decoded.restore(ctx, d, point)
@@ -78,7 +76,6 @@ func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
 	return programs
 }
 
-// Topology returns a fresh, function-free projection of this definition.
 func (d *definition) Topology() Topology {
 	stages := make([]StageTopology, len(d.stages))
 	for index, stage := range d.stages {

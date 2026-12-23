@@ -37,7 +37,6 @@ func TestAChildStartOwesOneMessageWhicheverWayItSettles(t *testing.T) {
 				"started":  integrityAppend(log, Spawned{Process: must(initial.Root.Child(key)), Position: EffectPosition{Step: 1}, Program: parent.Program, At: parent.At}),
 				"rejected": integrityAppend(log, EffectSettled{ID: EffectID{Process: initial.Root, Step: 1}, Outcome: rejected, At: parent.At}),
 			} {
-				// The start and the unresolved call leave one of three slots.
 				free := integrityAppend(settled, signal("free"))
 				if err := free.Validate(); err != nil {
 					t.Fatalf("%s start held more than one message: %v", state, err)

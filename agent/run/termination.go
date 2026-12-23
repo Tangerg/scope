@@ -103,8 +103,7 @@ func (t Termination) Failure() (Failure, bool) {
 	return t.failure, t.failure.Valid()
 }
 
-// Valid rejects the zero Termination. The Runtime builds every other value
-// from admitted parts and the decoder admits only wellFormed values.
+// Valid rejects the zero Termination.
 func (t Termination) Valid() bool {
 	return t.cause != TerminationCauseInvalid || t.failure.Valid() || t.output.Valid()
 }
@@ -162,8 +161,6 @@ func (t Termination) equal(other Termination) bool {
 	return t.Cause() == other.Cause() && t.reason == other.reason && t.correlationID == other.correlationID && t.failure == other.failure && t.output.Equal(other.output)
 }
 
-// A Step outcome ends the owner's remaining work. A Host control also
-// carries its reason and correlation through the entire subtree.
 func (t Termination) descendant() Termination {
 	switch t.cause {
 	case TerminationCauseInvalid:

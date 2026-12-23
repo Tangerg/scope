@@ -21,7 +21,6 @@ const DefaultMaxStreamBytes = 64 << 20
 type ModelSource interface {
 	respond(ctx context.Context, request *chat.Request, emit run.DeltaEmitter) (*chat.Response, error)
 	validate() error
-	// streamLimit is zero for a source that does not stream.
 	streamLimit() int
 	supportsDiscovery(chat.ToolDiscoveryMode) bool
 }
@@ -98,8 +97,6 @@ func (s streamModel) respond(ctx context.Context, request *chat.Request, emit ru
 	})
 }
 
-// The byte budget applies before Core retains a delta. Observation follows
-// admission so an invalid or over-budget frame never reaches a consumer.
 func (s streamModel) forward(ctx context.Context, request *chat.Request, emit run.DeltaEmitter, admit func(*chat.ResponseDelta, error) bool) (err error) {
 	defer recoverModelPanic("chat.Streamer.Stream", &err)
 	sequence := s.streamer.Stream(ctx, request)

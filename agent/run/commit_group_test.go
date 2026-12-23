@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// heldStore blocks the first append that holds the given record kind, so a
-// test can let results arrive behind it.
 type heldStore struct {
 	*MemoryStore
 	kind    RecordKind
@@ -147,7 +145,7 @@ func TestASettlementThatWaitedCommitsAsItWasAdmitted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		id := hostStartID()
 		outcome := must(NewSettlement(SettlementStatusSucceeded, must(EncodePayload(strings.Repeat("x", 8<<10)))))
-		// The clock starts on a whole second, so any later time encodes longer.
+		// The synctest clock starts on a whole second, so any later time encodes longer.
 		_, admitted, err := encodeAdmittedRecord(EffectSettled{ID: EffectID{Process: id.Root(), Step: 1}, Outcome: outcome, At: recordedNow()})
 		if err != nil {
 			t.Fatal(err)

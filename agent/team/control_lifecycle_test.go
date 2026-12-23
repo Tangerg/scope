@@ -31,7 +31,6 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 			first := must(execution.Step(t.Context(), testTurn(1)))
 			coordinatorID := must(testTurn(1).Process.Child(childStart(t, first.Effects()[0]).Key))
 			firstDecision := Decision{Mode: ModeContinue, State: input("working"), Tasks: []TaskRequest{request("task", "test.worker", "value")}}
-			// Nothing holds the next turn back, so it starts beside the task.
 			started := must(execution.Step(t.Context(), testTurn(2, run.Exit{Child: coordinatorID, Termination: completed(firstDecision)}))).Effects()
 			if len(started) != 2 {
 				t.Fatalf("continuing declared %d effects", len(started))

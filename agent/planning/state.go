@@ -9,21 +9,13 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// executionState awaits exactly one child once a Step has requested the
-// initial observation. Observations and Actions alternate, so the pair of
-// Action and Sensing alone says what the child does and what follows it.
 type executionState struct {
-	WorldState WorldState `json:"world_state" jsonwire:"required"`
-	Attempts   []Attempt  `json:"attempts,omitempty"`
-	// Action names the Action the child performs or, while Sensing, the
-	// completed Action whose effects the observation confirms. It is empty for
-	// the initial observation and for the one after a failed attempt.
-	Action  string           `json:"action,omitempty"`
-	Sensing bool             `json:"sensing,omitzero"`
-	Child   child.Invocation `json:"child" jsonwire:"required"`
+	WorldState WorldState       `json:"world_state" jsonwire:"required"`
+	Attempts   []Attempt        `json:"attempts,omitempty"`
+	Action     string           `json:"action,omitempty"`
+	Sensing    bool             `json:"sensing,omitzero"`
+	Child      child.Invocation `json:"child" jsonwire:"required"`
 
-	// Attempts own the history. Only failed or unconfirmed attempts
-	// contribute to this index, rebuilt in order when restoring.
 	excluded map[string]bool
 }
 
@@ -42,9 +34,6 @@ func (e *executionState) indexAttempt(attempt Attempt) {
 	e.excluded[string(attempt.ActionName)] = true
 }
 
-// childKey numbers Actions by attempt and observations by the attempts they
-// follow. An observation that confirms an Action follows the attempt it is
-// about to record.
 func (e *executionState) childKey() (run.ChildKey, error) {
 	ordinal := uint64(len(e.Attempts))
 	if e.Action != "" {

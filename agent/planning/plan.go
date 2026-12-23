@@ -33,8 +33,6 @@ func planFromOwned(actions []string) (Plan, error) {
 // Actions returns an independently owned slice of Action names in execution order.
 func (p Plan) Actions() []string { return slices.Clone(p.actions) }
 
-// jsonv2 encodes a nil slice as [], so the "actions":[] empty-set shape needs no
-// defensive copy or nil normalization here.
 func (p *Plan) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &planWire{Actions: p.actions})
 }

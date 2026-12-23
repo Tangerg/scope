@@ -241,7 +241,6 @@ func TestCorruptDatabaseRecordsCannotBecomeAcceptedHistory(t *testing.T) {
 func TestStorageDeadlineInterruptsRootLockWait(t *testing.T) {
 	fixture := newPostgresFixture(t)
 	store := fixture.store(t, nil)
-	// Schema validation must finish before the deliberately short lock deadline.
 	store.timeout = 50 * time.Millisecond
 	batch := postgresInitialBatch(t)
 	tx, err := fixture.pool.Begin(t.Context())

@@ -9,23 +9,16 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// executionState is one visit to one Stage: where it stands and how the
-// children it opened have answered.
 type executionState struct {
-	StageIndex uint32 `json:"stage_index" jsonwire:"required"`
-	// Input is what the previous Stage produced, for a Stage that retains it. The
-	// first Stage reads the process input instead.
-	Input    run.Payload `json:"input,omitzero"`
-	At       cursor      `json:"at,omitzero"`
-	Children child.Group `json:"children"`
+	StageIndex uint32      `json:"stage_index" jsonwire:"required"`
+	Input      run.Payload `json:"input,omitzero"`
+	At         cursor      `json:"at,omitzero"`
+	Children   child.Group `json:"children"`
 
-	// batch and failed are projections that a snapshot omits: what the Stage
-	// opens here, and whether a child has ended without an output.
 	batch  batch
 	failed bool
 }
 
-// accept applies message to the open child it answers.
 func (e *executionState) accept(message run.Message) bool {
 	position := e.Children.Accept(message)
 	if position < 0 {
@@ -41,14 +34,10 @@ func (e *executionState) settle(position int) {
 	}
 }
 
-// refillable reports whether another member may start now. A failed batch
-// starts no more, and ends once the running ones have answered.
 func (e *executionState) refillable() bool {
 	return !e.failed && e.Children.Open() < e.batch.parallel && e.Children.Len() < len(e.batch.members)
 }
 
-// restore accepts only a state some Step could have yielded: a Stage of
-// definition with at least one child open and none left to start.
 func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	if uint64(e.StageIndex) >= uint64(len(definition.stages)) {
 		return fmt.Errorf("%w: stage index %d is out of range", ErrInvalidExecutionState, e.StageIndex)

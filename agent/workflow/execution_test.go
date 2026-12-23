@@ -61,8 +61,6 @@ func TestTransformAndCallRunAsManagedChildProcess(t *testing.T) {
 	}
 }
 
-// A Step costs a durable commit, so finishing one Stage and starting the next
-// share it.
 func TestNoStepOnlyMovesToTheNextStage(t *testing.T) {
 	increment := func(id string) Stage {
 		return mustTransform(t, id, func(value int) (int, error) { return value + 1, nil })
@@ -141,8 +139,6 @@ func mustProgram(t testing.TB, definition *definition, identity string) run.Prog
 	return program
 }
 
-// A Workflow's identity must follow its child bindings on its own: the Host
-// configuration below is identical, only the bound child differs.
 func TestDefinitionChildBindingsDistinguishPrograms(t *testing.T) {
 	identity := func(input numberInput) (numberInput, error) { return input, nil }
 	root := func(child run.Program[run.Payload, run.Payload]) run.Program[run.Payload, run.Payload] {
@@ -160,8 +156,6 @@ func TestDefinitionChildBindingsDistinguishPrograms(t *testing.T) {
 	}
 }
 
-// The same input flows through a typed transform, a bound child and the
-// runtime. Include startup and recovery checks in each operation.
 func BenchmarkBoundChildInput(b *testing.B) {
 	leaf := mustProgram(b, mustDefinition(b, "test.count",
 		mustTransform(b, "count", func(input []numberInput) (int, error) { return len(input), nil }),

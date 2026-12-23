@@ -14,7 +14,6 @@ import (
 )
 
 func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
-	// The payload fits JSON's nesting limit in isolation, but not inside a Signal.
 	const depth = 10_000
 	payload := must(ParsePayload([]byte(strings.Repeat("[", depth) + "0" + strings.Repeat("]", depth))))
 	config := SignalConfig{ID: must(ParseSignalID("deep")), Payload: payload}
@@ -537,7 +536,6 @@ func integrityInitialLog(t *testing.T) Log {
 }
 
 func integrityAppend(log Log, records ...Record) Log {
-	// Recovery fixtures deliberately include records no live batch could admit.
 	previous := Entry{Epoch: log.Epoch(), LSN: log.Head()}
 	entries := slices.Clone(log.Entries)
 	for _, record := range records {
@@ -737,7 +735,6 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 			assertCheckpointRejected(t, log.Root, invalid)
 		})
 	}
-	// Neither the input nor a previous reader owns the frozen groups.
 	checkpoint.Processes[0].ReapedChildren[0].Unknown[0].Effects[0] = EffectCheckpoint{}
 	cut := Log{Root: log.Root, Entries: batch.Entries()}
 	got := must(cut.Inspect()).Processes[0].ReapedEffects

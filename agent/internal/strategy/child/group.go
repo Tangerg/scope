@@ -10,19 +10,13 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Group is the children one strategy awaits together, in the order it started
-// them.
 type Group struct {
 	members []Invocation
-	// open finds the children still awaited. It is a projection of members that
-	// a snapshot omits and Bind rebuilds.
-	open map[run.ProcessID]int
+	open    map[run.ProcessID]int
 }
 
-// NewGroup holds invocations that Bind has yet to name.
 func NewGroup(invocations ...Invocation) Group { return Group{members: invocations} }
 
-// Start opens one more child under parent and returns its start Effect.
 func (g *Group) Start(parent run.ProcessID, spec run.ChildSpec) (run.Effect, error) {
 	invocation, effect, err := Start(parent, spec)
 	if err != nil {
@@ -40,8 +34,6 @@ func (g *Group) track(id run.ProcessID, position int) {
 	g.open[id] = position
 }
 
-// Accept applies message to the open child it answers and returns the child's
-// position, or -1 for a message that answers none of them.
 func (g *Group) Accept(message run.Message) int {
 	id, answered := answer(message)
 	position, open := g.open[id]
@@ -55,14 +47,12 @@ func (g *Group) Accept(message run.Message) int {
 
 func (g Group) Len() int { return len(g.members) }
 
-// Open counts the children that have yet to answer.
 func (g Group) Open() int { return len(g.open) }
 
 func (g Group) Member(position int) Invocation { return g.members[position] }
 
 func (g Group) All() iter.Seq2[int, Invocation] { return slices.All(g.members) }
 
-// Bind names every open child of a restored group by the strategy's keys.
 func (g *Group) Bind(ctx context.Context, parent run.ProcessID, key func(position int) (run.ChildKey, error)) error {
 	g.open = nil
 	for position := range g.members {

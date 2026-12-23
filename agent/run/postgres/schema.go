@@ -40,7 +40,6 @@ func SchemaSQL(name string) (string, error) {
 	return strings.NewReplacer(schemaMarker, schema, checkpointMarker, checkpointKind).Replace(schemaTemplate), nil
 }
 
-// checkpointKind is the SQL literal of the checkpoint record kind. The partial
-// index and the recovery query must spell it identically: a bound parameter
-// would let a generic plan miss the index predicate and scan the whole log.
+// A bound parameter would let a generic plan miss the partial index predicate
+// and scan the whole log.
 const checkpointKind = "'" + string(run.RecordKindCheckpoint) + "'"

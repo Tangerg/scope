@@ -25,8 +25,6 @@ func (b Branch) topology() BindingTopology {
 	}
 }
 
-// admitBranches detaches declared once every Branch is uniquely named and has
-// exactly the given contract.
 func admitBranches(declared []Branch, input, output jsonschema.Schema) ([]Branch, error) {
 	names := make(map[string]struct{}, len(declared))
 	for index, branch := range declared {

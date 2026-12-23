@@ -139,12 +139,10 @@ func TestToolSetRejectsMissingBindingsAndCapabilityDefects(t *testing.T) {
 	}
 }
 
-// decoratedTool is a host-written decorator that makes no declaration itself.
 type decoratedTool struct{ tool.Tool }
 
 func (d decoratedTool) Unwrap() tool.Tool { return d.Tool }
 
-// exclusiveTool assigns exclusive scheduling to a Tool the host does not own.
 type exclusiveTool struct{ tool.Tool }
 
 func (e exclusiveTool) Unwrap() tool.Tool { return e.Tool }

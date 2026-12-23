@@ -32,8 +32,6 @@ type RoundResults struct {
 	calls    []roundCall
 }
 
-// A committed intent gives a proposed call its reference before the outcome is
-// known. A refused proposal leaves every call without one.
 type roundCall struct {
 	chat.ToolCall
 	reference run.EffectID

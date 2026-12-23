@@ -28,8 +28,6 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	return transition, nil
 }
 
-// advance runs Stages until one waits for a child, so a Step ends only with
-// child work to wait for or the outcome of the graph.
 func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	for _, message := range turn.Messages.All {
 		if !e.state.accept(message) {
@@ -73,7 +71,6 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 
 func (e *execution) stage() Stage { return e.definition.stages[e.state.StageIndex] }
 
-// enter begins the Stage at index on input.
 func (e *execution) enter(index uint32, input run.Payload) error {
 	e.state = executionState{StageIndex: index}
 	begin := e.stage().begin
@@ -87,7 +84,6 @@ func (e *execution) enter(index uint32, input run.Payload) error {
 	return e.visit(at, input)
 }
 
-// visit opens the batch the current Stage runs at one cursor.
 func (e *execution) visit(at cursor, input run.Payload) error {
 	stage := e.stage()
 	opened, err := stage.visit(at, input)
@@ -101,7 +97,6 @@ func (e *execution) visit(at cursor, input run.Payload) error {
 	return nil
 }
 
-// refill starts members until the batch runs as many as it may.
 func (e *execution) refill(ctx context.Context, parent run.ProcessID) ([]run.Effect, error) {
 	var starts []run.Effect
 	for e.state.refillable() {
@@ -126,8 +121,6 @@ func (e *execution) refill(ctx context.Context, parent run.ProcessID) ([]run.Eff
 	return starts, ctx.Err()
 }
 
-// outputs reads a drained batch in member order, so the earliest declared
-// failure is the one the Workflow reports.
 func (e *execution) outputs() ([]run.Payload, run.Failure) {
 	outputs := make([]run.Payload, e.state.Children.Len())
 	for position, invocation := range e.state.Children.All() {

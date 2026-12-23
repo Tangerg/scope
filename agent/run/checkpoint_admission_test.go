@@ -277,8 +277,6 @@ func TestCheckpointAnswerAdmissionLeavesTheBorrowedInboxUnchanged(t *testing.T) 
 func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)
-	// The one available inbox slot already holds the exit. Restoring the
-	// child must not reserve another slot for that same exit.
 	parent.Limits.MaxPendingMessages = 1
 	key := must(ParseChildKey("child"))
 	child := parent

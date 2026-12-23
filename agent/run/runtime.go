@@ -126,8 +126,6 @@ func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], inpu
 		return zero, err
 	}
 	result, err := (*Handle[O])(handle).Await(ctx)
-	// Run owns the anonymous writer; only Start and Recover transfer that
-	// lifetime to a Handle. The durable log remains available for recovery.
 	if handle.writer != nil {
 		handle.writer.stop()
 		<-handle.writer.done
@@ -320,8 +318,6 @@ func (r *Runtime) Watch(ctx context.Context, root ProcessID) iter.Seq2[TreeInspe
 	}
 }
 
-// watch publishes only complete, admitted snapshots. The projection borrows
-// the fold until it returns; subsequent committed entries advance that fold.
 func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeState) bool) error {
 	state, err := r.store.committedState(ctx, root)
 	if err != nil {

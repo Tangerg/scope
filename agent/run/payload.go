@@ -36,9 +36,7 @@ var ErrPayloadTooLarge = errors.New("run: payload exceeds the maximum encoded si
 // schemas define its role as Process input or final output; streamed Deltas
 // never become final output implicitly.
 type Payload struct {
-	data json.RawMessage
-	// Only a value with these exact immutable bytes may reuse this check.
-	// The wire carries no proof, and a log must not pin the validator.
+	data    json.RawMessage
 	checked jsonschema.WeakSchema
 }
 
@@ -66,8 +64,6 @@ func EncodePayload[T any](value T) (Payload, error) {
 // Decode rejects unknown struct fields. Numbers in any retain their exact
 // spelling as [json.Number]. Failure returns the zero value of T.
 func (p Payload) Decode[T any]() (T, error) {
-	// Only an exact Payload target can share storage. An interface such as
-	// any must still decode to ordinary JSON values.
 	var result T
 	if target, ok := any(&result).(*Payload); ok {
 		if !p.Valid() {
@@ -76,7 +72,6 @@ func (p Payload) Decode[T any]() (T, error) {
 		*target = p
 		return result, nil
 	}
-	// Nested codecs, including TextUnmarshalers, receive writable slices.
 	value, err := jsonwire.Decode[T](p.JSON())
 	if err != nil {
 		return value, fmt.Errorf("%w: decode: %w", ErrInvalidPayload, err)
@@ -116,8 +111,6 @@ func (p Payload) Size() int { return len(p.data) }
 
 func (Payload) JSONSchemaModel() any { return json.RawMessage{} }
 
-// MarshalJSONTo lets the encoder read the immutable bytes directly. Only
-// callers taking ownership of a byte slice need an independent copy.
 func (p *Payload) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !p.Valid() {
 		return ErrInvalidPayload

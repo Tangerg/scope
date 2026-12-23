@@ -42,7 +42,6 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 	}
 }
 
-// race proposes size candidates and the exits that finish them, in order.
 func race(b *testing.B, size int) ([]run.ChildSpec, []run.Message) {
 	ref := must(CompileDeadline(conformancetest.Build, DeadlineConfig{Name: "test.candidate", Description: "Wait."})).Ref()
 	argument := must(run.EncodePayload(time.Unix(0, 0).UTC()))
@@ -55,7 +54,6 @@ func race(b *testing.B, size int) ([]run.ChildSpec, []run.Message) {
 	return candidates, exits
 }
 
-// Include both the restored drain and the result that ends the competition.
 func BenchmarkFirstSuccessRecovery(b *testing.B) {
 	for _, size := range []int{2, 64, 512} {
 		b.Run(fmt.Sprintf("candidates_%d", size), func(b *testing.B) {

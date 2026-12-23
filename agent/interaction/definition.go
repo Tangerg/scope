@@ -20,8 +20,6 @@ import (
 
 const executionStateKind = "interaction"
 
-// The definition retains immutable declarations and pure validators. Executable
-// models and tools belong exclusively to the dispatcher.
 type definition struct {
 	descriptor             run.Descriptor
 	maxResponseBytes       int
@@ -86,8 +84,6 @@ func newDefinition(config Config) (*definition, error) {
 	}, nil
 }
 
-// responseLimit resolves MaxResponseBytes once, at construction: a limit no
-// complete model response fits would otherwise fail every model call alike.
 func responseLimit(configured int) (int, error) {
 	if configured < 0 || configured > run.MaxPayloadBytes {
 		return 0, fmt.Errorf("%w: invalid MaxResponseBytes", ErrInvalidConfig)
@@ -95,8 +91,6 @@ func responseLimit(configured int) (int, error) {
 	if configured == 0 {
 		return run.MaxPayloadBytes, nil
 	}
-	// A content-free stop is the smallest complete chat response, measured with
-	// the same owner and representation as every model settlement.
 	minimum, err := (resultEnvelope{ModelResult: &chat.Response{FinishReason: chat.FinishReasonStop}}).settlement()
 	if err != nil {
 		return 0, err
@@ -208,8 +202,6 @@ func (d *definition) delegate(name string) (Delegate, bool) {
 
 var _ run.Definition = (*definition)(nil)
 
-// definitionOf returns the definition an Interaction Program binds; any other
-// Program is run.ErrInvalidProgram.
 func definitionOf[I, O any](program run.Program[I, O]) (*definition, error) {
 	definition, bound := program.Definition().(*definition)
 	if !program.Valid() || !bound {
@@ -218,8 +210,6 @@ func definitionOf[I, O any](program run.Program[I, O]) (*definition, error) {
 	return definition, nil
 }
 
-// The bound prefix is shared. Extending one offer must never write into
-// the slice another process reads. Native discovery uses its own directory.
 func (d *definition) modelDefinitions(visible toolNames) []tool.Definition {
 	if d.tools.discovery != nil {
 		visible = nil
@@ -246,8 +236,6 @@ func (d *definition) offering(current workingContext) offering {
 	}
 }
 
-// recordPrepared describes prepared against the messages its preparation was
-// offered. A Host settling without them records every message.
 func (d *definition) recordPrepared(offered []chat.Message, prepared PreparedContext) preparedRecord {
 	record := preparedRecord{Annotation: prepared.Annotation}
 	if prepared.Messages != nil {
@@ -260,7 +248,6 @@ func (d *definition) recordPrepared(offered []chat.Message, prepared PreparedCon
 	return record
 }
 
-// settle records a successful model call or preparation.
 func (d *definition) settle(result resultEnvelope) (run.Settlement, error) {
 	settled, err := result.settlement()
 	if err == nil {
@@ -272,9 +259,6 @@ func (d *definition) settle(result resultEnvelope) (run.Settlement, error) {
 	return settled, nil
 }
 
-// settleFailure records a model call or preparation that returned cause under
-// the failure cause establishes. Work it is known to have done contradicts a
-// claim that it never ran.
 func (d *definition) settleFailure(op operation, cause error, observed observedWork) (run.Settlement, error) {
 	if observed.confirmsExecution() {
 		cause = invocation.OutputObserved.Reconcile(cause)
@@ -293,8 +277,6 @@ func (d *definition) settleFailureAs(op operation, class run.FailureClassificati
 	return settled, nil
 }
 
-// admitSize bounds a model call and a preparation, whose content enters the
-// conversation, by the configured response limit. A Tool bounds its own output.
 func (d *definition) admitSize(op operation, settled run.Settlement) error {
 	if op != operationToolCall && settled.Payload().Size() > d.maxResponseBytes {
 		return ErrModelResponseTooLarge
@@ -302,10 +284,6 @@ func (d *definition) admitSize(op operation, settled run.Settlement) error {
 	return nil
 }
 
-// readDelivered reads the settlement a Completion carries for an Effect of op.
-// A delivered settlement is always definite. A failure keeps the classification
-// its dispatcher recorded, so the Step that ends on it terminates with that
-// same Failure.
 func (d *definition) readDelivered(op operation, settled run.Settlement) (attempt, error) {
 	if settled.Status() == run.SettlementStatusUnknown {
 		return attempt{}, ErrInvalidProtocol
@@ -328,14 +306,12 @@ func (d *definition) ValidateResolution(effect run.Effect, operand any, unknown,
 	}
 	switch result := resolved.result; {
 	case resolved.failure.Classification() == FailureModelNotExecuted && unknown.Valid():
-		// Only a claim of non-execution can contradict the earlier attempt.
 		previous, err := op.read(unknown)
 		if err != nil {
 			return err
 		}
 		return op.admit(FailureModelNotExecuted, previous.observedWork)
 	case result.Prepared != nil:
-		// A terminated process has no conversation left to change.
 		offered, live := operand.(modelRequest)
 		if !live {
 			return nil
@@ -355,16 +331,10 @@ func (d *definition) ValidateResolution(effect run.Effect, operand any, unknown,
 	}
 }
 
-// settlePreparedContext records a validated preparation against the messages it
-// was offered. The settlement is encoded before return, so it borrows the
-// prepared values.
 func (d *definition) settlePreparedContext(offered []chat.Message, prepared PreparedContext, receipts []metering.Receipt) (run.Settlement, error) {
 	return d.settle(resultEnvelope{Prepared: new(d.recordPrepared(offered, prepared)), Receipts: receipts})
 }
 
-// A committed settlement or checkpoint can carry an outcome supplied by the
-// Host. Its successful output must satisfy the original Tool or child contract
-// before the Interaction can expose it to a consumer.
 func (d *definition) validateCallResult(name string, result toolCallResult, advertisementFailure string) error {
 	if err := d.validateResultOutput(name, result); err != nil {
 		return err

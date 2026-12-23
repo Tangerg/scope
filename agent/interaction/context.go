@@ -94,8 +94,6 @@ func (p PreparedContext) validate(d *definition) error {
 	return nil
 }
 
-// admit proves that p keeps the replay records of the conversation it was
-// offered and returns that conversation with p applied.
 func (p PreparedContext) admit(d *definition, offered modelRequest) (modelRequest, error) {
 	if p.Messages != nil {
 		replaced, err := offered.context.replace(d.tools, p.Messages)

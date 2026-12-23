@@ -6,10 +6,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// Only the messages are durable. A replacement derives its own visibility from the
-// retained messages, so dropping an exchange also drops its disclosures.
-// Copies are immutable snapshots: append only writes past their messages and
-// replaces their visibility.
 type workingContext struct {
 	Input
 	visible toolNames
@@ -34,8 +30,6 @@ func (w *workingContext) indexTools(tools toolManifest) error {
 	return nil
 }
 
-// Appended messages have already passed proposal, result or steering
-// admission. A Step never calls a projector again for an admitted result.
 func (w *workingContext) append(messages ...chat.Message) {
 	var disclosed []string
 	for _, message := range messages {

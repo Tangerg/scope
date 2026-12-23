@@ -33,8 +33,6 @@ func restoreExecution(ctx context.Context, definition Definition, point RestoreP
 	return execution, err
 }
 
-// The operands belong to the Step that declares their Effects, so a source
-// that fails rejects the Step before anything commits.
 func stepExecution(ctx context.Context, execution Execution, turn Turn) (Transition, effectOperands, error) {
 	transition, err := invokeCallback("Execution.Step", func() (Transition, error) {
 		return execution.Step(withoutValuesContext{ctx}, turn)

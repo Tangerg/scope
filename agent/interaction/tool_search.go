@@ -76,7 +76,6 @@ func newSearchTool(manifest toolManifest, searcher ToolSearcher) (searchTool, er
 	if len(candidates) == 0 {
 		return searchTool{}, errors.New("tool search requires a deferred entry")
 	}
-	// Binding has already admitted unique model names and UTF-8 descriptions.
 	directory := sortedToolDirectory(candidates)
 	call, err := tool.NewFunc(tool.FuncConfig{
 		Name: chat.ToolSearchName, Description: "Find deferred tools by their purpose. Matching tools become available after the search result.",
@@ -124,7 +123,6 @@ func searchCatalog(ctx context.Context, query string, searcher ToolSearcher, dir
 	return output, nil
 }
 
-// The count and the model name grammar together bound the encoded reply.
 func validateSearchReply(names []string) error {
 	if names == nil {
 		return errors.New("tool search result requires an explicit loaded array")

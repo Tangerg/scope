@@ -8,7 +8,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// The admission shape excludes dispatcher results and Tool input responses.
 type steerSignal struct {
 	Steer steerInput `json:"steer"`
 }
@@ -39,9 +38,6 @@ func (s steerBatch) validate() error {
 	return validateSteerSignalIDs(s.SignalIDs)
 }
 
-// collect adds the guidance of an unaddressed Signal; one addressed to a Wait
-// answers a Tool instead. The Runtime admits a SignalID once per Process, so a
-// batch needs no further check until a stored one is restored.
 func (s *steerBatch) collect(signal run.Signal) error {
 	if signal.Wait().Valid() {
 		return fmt.Errorf("%w: Signal answers Wait %q", ErrInvalidSteer, signal.Wait())

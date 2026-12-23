@@ -78,8 +78,6 @@ func TestRuntimeOwnsExactRestoreBindingForCompatibleWorkflows(t *testing.T) {
 	if _, joinErr := root.Await(t.Context()); joinErr != nil {
 		t.Fatal(joinErr)
 	}
-	// Await establishes the process exit; Close joins the writer before a
-	// replacement can acquire ownership of the same durable tree.
 	if closeErr := runtime.Close(t.Context()); closeErr != nil {
 		t.Fatal(closeErr)
 	}

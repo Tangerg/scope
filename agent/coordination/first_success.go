@@ -128,7 +128,6 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	var answered []int
 	for _, message := range turn.Messages.All {
 		if _, ok := message.(run.Completion); ok && f.state.Winner != nil {
-			// A canceled candidate's own answer says how it ended.
 			continue
 		}
 		index := f.state.Calls.Accept(message)
@@ -139,7 +138,6 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	}
 	var effects []run.Effect
 	if f.state.Winner == nil {
-		// Exits within one turn compete in proposal order regardless of delivery order.
 		slices.Sort(answered)
 		winner, err := f.state.firstAccepted(ctx, f.definition.accept, answered)
 		if err != nil {

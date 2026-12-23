@@ -38,47 +38,31 @@ func (s StageKind) String() string { return enum.String(s) }
 // outputs into the next one. Only this package constructs a Stage, which keeps
 // the execution algebra closed.
 type Stage struct {
-	// shape owns what the Stage declares about itself. Its Bindings stay empty,
-	// because children owns them.
-	shape    StageTopology
-	children []Branch
-	// callbacks marks opaque Host code, whose identity a Program's Revision must
-	// cover.
-	callbacks bool
-	// retainsInput marks a batch that reads the input after its first Step, to
-	// start a later member or to finish. Other Stages leave it to their child.
+	shape        StageTopology
+	children     []Branch
+	callbacks    bool
 	retainsInput bool
-	// begin places a Stage that has more than one place to start. Nil is the
-	// zero cursor.
-	begin func(input run.Payload) (cursor, error)
-	open  func(at cursor, input run.Payload) (batch, error)
+	begin        func(input run.Payload) (cursor, error)
+	open         func(at cursor, input run.Payload) (batch, error)
 }
 
-// cursor is where within its Stage an execution stands: the Branch a Switch
-// selected, or the Iteration a Loop runs, counted from one.
 type cursor struct {
 	Branch    string `json:"branch,omitempty"`
 	Iteration uint64 `json:"iteration,omitzero"`
 }
 
-// batch is the children one visit to a Stage runs, and what their outputs in
-// member order become.
 type batch struct {
-	members []member
-	// parallel bounds the members running at once.
+	members  []member
 	parallel int
 	finish   func(ctx context.Context, outputs []run.Payload) (outcome, error)
 }
 
-// member is one child of a batch. Its id is unique among all the members its
-// Stage ever opens, so it names the child across restoration.
 type member struct {
 	id    string
 	child *run.ChildBinding
 	input run.Payload
 }
 
-// outcome hands value to the next Stage, or to this one at again.
 type outcome struct {
 	value run.Payload
 	again *cursor
@@ -95,7 +79,6 @@ func forward(output run.Payload) (outcome, error) { return outcome{value: output
 
 func (s Stage) Valid() bool { return s.open != nil }
 
-// visit opens the batch the Stage runs at one cursor.
 func (s Stage) visit(at cursor, input run.Payload) (batch, error) {
 	if s.begin == nil && at != (cursor{}) {
 		return batch{}, fmt.Errorf("%w: a %s Stage has one place to start", ErrInvalidExecutionState, s.shape.Kind)
@@ -153,8 +136,6 @@ func Transform[I, O any](id string, transform TransformFunc[I, O]) (Stage, error
 	}, nil
 }
 
-// conclude encodes what a callback returned and holds it to the schema derived
-// for its type, which a custom codec can still produce outside of.
 func conclude[T any](schema jsonschema.Schema, value T) (outcome, error) {
 	payload, err := run.EncodePayload(value)
 	if err != nil {

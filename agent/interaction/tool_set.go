@@ -102,8 +102,6 @@ func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 // Valid rejects the zero ToolSet, which binds no Tool.
 func (t ToolSet) Valid() bool { return t.bindings != nil }
 
-// concurrencyLimit is one when no Tool can overlap another, including for a
-// zero ToolSet whose Delegates still run as calls.
 func (t ToolSet) concurrencyLimit() int { return max(1, t.maxConcurrentCalls) }
 
 func (t ToolSet) configuration() toolConfiguration {
@@ -146,8 +144,6 @@ type toolConfigurationEntry struct {
 	Direct, Concurrent, Advertises bool
 }
 
-// Validator diagnostics may contain private details, so only a fixed defect
-// category crosses into the run's failure.
 var errToolInputValidatorDefect = errors.New("interaction: tool input validation failed")
 
 func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, answer *tool.Continuation, emit run.DeltaEmitter) (run.Settlement, error) {
@@ -178,8 +174,6 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, answer 
 	return (resultEnvelope{ToolResult: &outcome, Receipts: usage.receipts()}).settlement()
 }
 
-// A declaration defect follows a completed external call. It must preserve the
-// result and must never turn that call into an unknown outcome.
 func callBoundTool(ctx context.Context, binding tool.Binding, input tool.Invocation, manifest toolManifest, name string) (outcome toolDispatchResult, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -194,7 +188,6 @@ func callBoundTool(ctx context.Context, binding tool.Binding, input tool.Invocat
 	return outcome, err
 }
 
-// Only the dispatcher retains the executable at each manifest index.
 type toolBindings struct {
 	manifest    toolManifest
 	executables []tool.Binding
@@ -238,10 +231,6 @@ func (t *toolBindings) bind(offering ToolEntry) error {
 	return nil
 }
 
-// toolCapability reads a consumer-owned declaration through any decorators of
-// the Tool. Declarations are read once at binding, so a panic there is a
-// defect of the Tool that must reject construction rather than surface during
-// recovery.
 func toolCapability[C, V any](executable tool.Tool, declaration string, read func(C) V) (value V, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {

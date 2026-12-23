@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// A callback takes no context, so a process canceled while one runs ends
-// once the callback returns, and the Runtime discards that Step's result.
 func TestCancellationDuringACallbackDiscardsItsStep(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -95,8 +93,6 @@ func TestCancellationDuringACallbackDiscardsItsStep(t *testing.T) {
 	}
 }
 
-// workflowCallbackGate holds a callback until the test has canceled its
-// process.
 type workflowCallbackGate struct {
 	entered chan struct{}
 	release chan struct{}

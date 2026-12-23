@@ -84,8 +84,6 @@ func (i *inputGateDefinition) Restore(ctx context.Context, point run.RestorePoin
 	return &inputGateExecution{definition: i, question: point.Input}, nil
 }
 
-// inputGateState is empty: a gate that has stepped awaits the answer to the
-// Wait it published.
 type inputGateState struct{}
 
 type inputGateExecution struct {

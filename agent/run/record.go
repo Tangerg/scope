@@ -11,8 +11,6 @@ import (
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
-// recordedNow is the instant a record or delta carries: UTC without a
-// monotonic reading, so equal instants encode, and therefore digest, identically.
 func recordedNow() time.Time { return time.Now().Round(0).UTC() }
 
 // RecordKind is the storage discriminator of a Record; a Store persists it
@@ -37,7 +35,6 @@ const (
 // implements it, so a Store can rely on EncodeRecord and DecodeRecord alone.
 type Record interface {
 	recordKind() RecordKind
-	// process names the process the record is about, zero for the whole tree.
 	process() ProcessID
 	valid() bool
 }
@@ -167,8 +164,6 @@ func (s Stepped) valid() bool {
 	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Transition.consumed <= s.Delivered && !s.At.IsZero()
 }
 
-// conform holds the Transition a Strategy returned to the turn it answers and
-// to the Program that ran it.
 func (s Stepped) conform(program Descriptor) (Stepped, error) {
 	if !s.Transition.Valid() {
 		return Stepped{}, fmt.Errorf("%w: the Step returned none", ErrInvalidTransition)
@@ -187,8 +182,6 @@ func (s Stepped) conform(program Descriptor) (Stepped, error) {
 	return s, nil
 }
 
-// Delivery does not consume the inbox. Only an arrival after this turn's
-// snapshot can make a Yield immediately runnable.
 func (s Stepped) suspends(inbox Inbox) bool {
 	return s.Transition.kind == TransitionKindYield && s.Delivered == inbox.Len()
 }
@@ -274,9 +267,6 @@ func (c ControlKind) Valid() bool {
 
 func (c ControlKind) String() string { return enum.String(c) }
 
-// admits validates the host-controlled payload. Host commands apply it at the Handle
-// boundary and record validation applies it again: Resume carries no reason,
-// and every other control carries a termination reason.
 func (c ControlKind) admits(reason, correlationID string) bool {
 	if correlationID != "" && (c != ControlKindCancel || !validIdentity(correlationID)) {
 		return false
@@ -315,15 +305,11 @@ func (c ControlRequested) termination() Termination {
 	return Termination{cause: cause, reason: c.Reason, correlationID: c.CorrelationID}
 }
 
-// frozenRecord is an admitted record together with the exact bytes its log
-// entry will hold, so that nothing after freezing derives either one again.
 type frozenRecord struct {
 	record Record
 	body   []byte
 }
 
-// Only concrete value variants can be frozen. A pointer or an embedding
-// can satisfy Record without providing the corresponding value semantics.
 func knownRecord(record Record) bool {
 	switch record.(type) {
 	case Started, Spawned, ChildCanceled, Activated, SignalAdmitted, Stepped, EffectSettled,
@@ -352,7 +338,6 @@ func admitRecord(record Record) (Record, error) {
 	return record, nil
 }
 
-// A checkpoint is the only admitted record with mutable containers.
 func detachRecord(record Record) Record {
 	if checkpoint, ok := record.(Checkpoint); ok {
 		return checkpoint.clone()
@@ -374,8 +359,6 @@ func EncodeRecord(record Record) (RecordKind, []byte, error) {
 	return encodeAdmittedRecord(record)
 }
 
-// Structural admission precedes this encoding so a batch or byte-budget check
-// does not traverse a checkpoint's process tree a second time.
 func encodeAdmittedRecord(record Record) (RecordKind, []byte, error) {
 	encoded, err := jsonv2.Marshal(record, jsonv2.Deterministic(true))
 	if err != nil {
@@ -393,8 +376,6 @@ func DecodeRecord(kind RecordKind, data []byte) (Record, error) {
 }
 
 func decodeRecord(kind RecordKind, data []byte) (Record, error) {
-	// All record bodies are objects. In particular, null cannot stand in
-	// for an empty activation, even though both decode to a zero struct.
 	if jsontext.Value(data).Kind() != '{' {
 		return nil, ErrInvalidLog
 	}

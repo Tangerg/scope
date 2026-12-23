@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// Each child wakes twice. A due checkpoint can release terminal siblings
-// before it lets any other process start a Step.
 func BenchmarkReadySiblings(b *testing.B) {
 	for _, sample := range []struct {
 		width   int
@@ -67,7 +65,6 @@ func BenchmarkReadySiblings(b *testing.B) {
 	}
 }
 
-// Include durable dispatch, completion and joining the children in a fresh tree.
 func BenchmarkReadyTree(b *testing.B) {
 	for _, width := range []int{1, 16, 128} {
 		b.Run(strconv.Itoa(width), func(b *testing.B) {

@@ -60,9 +60,6 @@ func TestCatalogHandlesEmptySearchAndAuthorizationDenial(t *testing.T) {
 	}
 }
 
-// BenchmarkCatalog compares four real Interaction shapes using deterministic
-// responses. It measures local execution and Core request bytes. Provider
-// prefill tokens and remote latency require a separate live run.
 func BenchmarkCatalog(b *testing.B) {
 	for _, size := range []int{20, 100, 500} {
 		for _, mode := range []string{"eager", "portable", "hosted", "client"} {

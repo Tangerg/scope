@@ -2,11 +2,6 @@ package run
 
 import "errors"
 
-// callbackError seals the classifications consumed by the runtime while still
-// retaining the original error chain for explicit Host inspection. The runtime
-// must never traverse that chain after leaving the callback boundary.
-// panicked records that this boundary recovered a panic; the classifications
-// follow from it and the cause when the error is sealed.
 type callbackError struct {
 	cause          error
 	message        string
@@ -22,8 +17,6 @@ func sealCallbackError(err error) error {
 	if err == nil {
 		return nil
 	}
-	// An error carrying a contained panic is a panic for every consumer, so
-	// the boundary decides it once here.
 	_, panicked := errors.AsType[*CallbackPanicError](err)
 	c := &callbackError{cause: err, message: err.Error(), panicked: panicked}
 	c.step, _ = StepFailure(err)
@@ -36,9 +29,6 @@ func callbackPanic(operation string, value any) error {
 	return &callbackError{cause: cause, message: cause.Error(), panicked: true}
 }
 
-// invokeCallback is the single Host callback boundary. A panic becomes a
-// CallbackPanicError and every returned error is sealed, so the runtime never
-// classifies a Host error chain after this call returns.
 func invokeCallback[T any](operation string, call func() (T, error)) (value T, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {

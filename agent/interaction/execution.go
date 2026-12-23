@@ -50,8 +50,6 @@ func (e *execution) Snapshot() (run.ExecutionState, error) {
 	return e.state.snapshot()
 }
 
-// Operand supplies the conversation a model call or its preparation works on.
-// After Restore a model call in flight has none, because it may not repeat.
 func (e *execution) Operand(effect run.EffectID) any {
 	switch {
 	case effect != e.state.pending:
@@ -98,8 +96,6 @@ func (e *execution) emitModel(turn run.Turn, request modelRequest, sent *chat.Re
 	return run.Yield(turn.Messages.Len(), []run.Effect{effect})
 }
 
-// emitPreparation asks the ContextPreparer to prepare the next model call's
-// context before that call is counted.
 func (e *execution) emitPreparation(turn run.Turn, request modelRequest, applied []run.SignalID) (run.Transition, error) {
 	effect, err := effectEnvelope{Preparation: &preparationDispatch{
 		Sequence: request.sequence, Context: e.state.recorded.declare(e.definition, request.context),
@@ -126,15 +122,12 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	pending := e.state.Preparation
 	e.state.Preparation = nil
 	if !e.state.PendingSteer.empty() {
-		// The completed preparation belongs to the earlier input. Re-plan from
-		// the retained conversation so policy and retrieval apply once to the revised input.
 		return e.requestModel(turn, append(pending.Applied, e.state.applyPendingSteer()...))
 	}
 	request, once, err := pending.offer.accept(e.definition, *arrival.result.Prepared)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	// The settlement already records the messages the preparation retained.
 	e.state.recorded.messages = request.context.Messages
 	return e.emitModel(turn, request, request.offer(e.definition, once), ModelCallIntent{
 		PreparedBy: arrival.position, AppliedSteerSignalIDs: pending.Applied, Annotation: arrival.result.Prepared.Annotation,
@@ -195,10 +188,6 @@ func (e *execution) acceptFinalModelResponse(turn run.Turn, response *chat.Respo
 	return e.requestModel(turn, e.state.applyPendingSteer())
 }
 
-// complete admits an Output by the canonical payload encoding the Runtime
-// delivers, so a response too large to deliver becomes a definite failure here
-// rather than an opaque encode error that strands the Interaction. finishOrRetry
-// already validated the Output, so size is the only encode failure left.
 func (e *execution) complete(turn run.Turn, output Output) (run.Transition, error) {
 	encoded, err := run.EncodePayload(output)
 	if err != nil {
@@ -210,8 +199,6 @@ func (e *execution) complete(turn run.Turn, output Output) (run.Transition, erro
 	return run.Complete(turn.Messages.Len(), encoded)
 }
 
-// finishOrRetry receives an Output both producers assemble from admitted
-// evidence, so it already satisfies Output.Validate.
 func (e *execution) finishOrRetry(turn run.Turn, output Output, completionContext []chat.Message) (run.Transition, error) {
 	decision, err := e.definition.output.decide(output.ModelResponse)
 	if validate := e.definition.completionValidator; err == nil && decision.Accepted() && validate != nil {
@@ -235,8 +222,6 @@ func (e *execution) finishOrRetry(turn run.Turn, output Output, completionContex
 	return e.requestModel(turn, nil)
 }
 
-// advanceRound opens the round's next window in the Step that settled the
-// previous one, so only a round with calls in flight outlives a Step.
 func (e *execution) advanceRound(ctx context.Context, turn run.Turn, round *toolCallRound) (run.Transition, error) {
 	if len(round.Results) == len(round.calls) {
 		e.state.ToolRound = nil
@@ -280,8 +265,6 @@ func (e *execution) finishToolRound(turn run.Turn, round *toolCallRound) (run.Tr
 	return e.requestModel(turn, e.state.applyPendingSteer())
 }
 
-// effectArrival is what one Step received while awaiting a pending Effect.
-// Steering may arrive without the settlement; position is valid only with it.
 type effectArrival struct {
 	attempt
 	position run.EffectPosition

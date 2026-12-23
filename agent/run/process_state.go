@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// The pending map owns the position. A declared Effect needs no mutable
-// dispatch state until it streams across retries or has an Unknown outcome.
 type effectState struct {
 	effect   Effect
 	operand  any
@@ -34,27 +32,23 @@ func (e effectState) checkpoint(pos EffectPosition) EffectCheckpoint {
 	return EffectCheckpoint{Position: pos, Effect: e.effect, Outcome: e.unknownOutcome()}
 }
 
-// A withdrawn key stays bound to the first contract until its answer
-// leaves the inbox. Only the last committed Step can offer the key.
 type waitBinding struct {
 	wait      Wait
 	offeredAt uint64
 }
 
 type processState struct {
-	done        chan struct{}
-	nextReady   *processState
-	started     Started
-	messages    []Message
-	nextMessage int
-	receipts    signalReceipts
-	spawnLSN    LSN
-	children    map[ChildKey]*processState
-	reaped      map[ChildKey]ReapedChild
-	waits       map[WaitKey]waitBinding
-	pending     map[EffectPosition]effectState
-	// Admission reads this count on every Step and signal. Recovery
-	// rebuilds it from the retained children.
+	done           chan struct{}
+	nextReady      *processState
+	started        Started
+	messages       []Message
+	nextMessage    int
+	receipts       signalReceipts
+	spawnLSN       LSN
+	children       map[ChildKey]*processState
+	reaped         map[ChildKey]ReapedChild
+	waits          map[WaitKey]waitBinding
+	pending        map[EffectPosition]effectState
 	activeChildren uint64
 	progress       ProcessProgress
 	allocated      allocation
@@ -70,7 +64,6 @@ func newProcessState(started Started) *processState {
 	return &processState{done: make(chan struct{}), started: started}
 }
 
-// start creates the Execution of a process that has not stepped.
 func (p *processState) start() error {
 	execution, err := startExecution(p.program.definition, p.started.Input)
 	if err != nil {
@@ -109,7 +102,6 @@ func (p *processState) control(control ControlRequested) {
 	}
 }
 
-// An exited process answers every control with ErrProcessFinished.
 func (p *processState) admitControl(kind ControlKind) error {
 	if p.exited() {
 		return ErrProcessFinished
@@ -129,11 +121,6 @@ func (p *processState) admitControl(kind ControlKind) error {
 	return nil
 }
 
-// drained reports whether nothing p started can delay its Exit: every child
-// has exited, and every Effect it still holds settled Unknown. Only the Host
-// can learn an Unknown outcome, and no later Step can consume it, so the
-// Unknown stays on the exited process as evidence instead of withholding the
-// Exit its recorded termination already decided.
 func (p *processState) drained() bool {
 	if p.activeChildren != 0 {
 		return false
@@ -146,14 +133,10 @@ func (p *processState) drained() bool {
 	return true
 }
 
-// A pause prevents dispatch but cannot invalidate a Step already in flight.
 func (p *processState) canStep() bool { return !p.terminal.Valid() && !p.yielded }
 
 func (p *processState) ready() bool { return !p.paused && p.canStep() }
 
-// conformSignal checks a payload against the contract that receives it: the
-// Wait it answers, or the bound Program's signal schema. The result carries
-// that check, so neither admission nor the Step repeats it.
 func (p *processState) conformSignal(signal Signal) (Signal, error) {
 	var payload Payload
 	var err error
@@ -162,7 +145,6 @@ func (p *processState) conformSignal(signal Signal) (Signal, error) {
 	} else if binding, bound := p.waits[key]; bound {
 		payload, err = binding.wait.AdmitAnswer(signal.payload)
 	} else {
-		// Admission rejects an answer to a Wait the process does not offer.
 		return signal, nil
 	}
 	if err != nil {
@@ -232,9 +214,6 @@ func (p *processState) deliver(message Message) {
 	p.yielded = false
 }
 
-// Strategies can retain a delivery, so a consumed slot cannot be cleared
-// or reused. Compact geometrically while running and release the whole
-// prefix before the process stops running or publishes a durable snapshot.
 func (p *processState) compactInbox() {
 	if p.nextMessage == 0 {
 		return
@@ -259,9 +238,6 @@ func (p *processState) consume(messages Inbox) {
 	}
 }
 
-// verifyStep re-executes a committed Step against the restored Execution. A
-// different Transition proves the Definition is not deterministic over its
-// inputs, so continuing would diverge from what the log already promised.
 func (p *processState) verifyStep(ctx context.Context, stepped Stepped) (effectOperands, error) {
 	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: p.inbox().prefix(stepped.Delivered)}
 	transition, operands, err := stepExecution(ctx, p.execution, turn)
@@ -296,9 +272,6 @@ func (p *processState) advance(stepped Stepped) Inbox {
 	return consumed
 }
 
-// The runtime fails a process whose Step it rejected or whose state it could
-// not capture, which can also happen while the process waits. The process then
-// drains its children and pending Effects before it can exit.
 func (p *processState) admitFailure() error {
 	if p.terminal.Valid() {
 		return ErrInvalidLog
@@ -306,9 +279,6 @@ func (p *processState) admitFailure() error {
 	return nil
 }
 
-// The whole subtree enters draining in the same fold. A crash cannot
-// leave a runnable descendant behind a terminal parent. Natural completion
-// preserves outcomes that children already decided before their owner.
 func (p *processState) terminate(termination Termination) {
 	descendant := termination.descendant()
 	for member := range p.subtree {
@@ -370,8 +340,6 @@ func (p *processState) confirmSignal(effect Effect, outcome Settlement) error {
 	return nil
 }
 
-// A Step and a restored checkpoint introduce each pending identity once.
-// Repeated Unknown outcomes update that identity without reserving it again.
 func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settlement, sizeHint int) {
 	if p.pending == nil {
 		p.pending = make(map[EffectPosition]effectState, sizeHint)
@@ -411,8 +379,6 @@ func (p *processState) settleable(pos EffectPosition) (effectState, error) {
 	return pending, nil
 }
 
-// Recorded settlements must prove their origin before a Definition sees
-// the evidence. The writer establishes these facts when it runs each Effect.
 func (p *processState) admitSettlement(settled EffectSettled) error {
 	pending, err := p.settleable(settled.ID.Position())
 	if err != nil {
@@ -459,7 +425,6 @@ func (p *processState) settle(settled EffectSettled) {
 	if p.terminal.Valid() {
 		return
 	}
-	// The only settlement of a start is its failure; Spawned records success.
 	if start, ok := effect.ChildStart(); ok {
 		child, _ := p.started.Process.Child(start.Key)
 		failure, _ := settled.Outcome.Failure()
@@ -474,14 +439,10 @@ func (p *processState) complete(pos EffectPosition) {
 	p.progress.CompletedEffects++
 }
 
-// startedChildren counts every child this process has started, reaped or not,
-// because each one permanently claimed a key.
 func (p *processState) startedChildren() uint64 {
 	return uint64(len(p.children)) + uint64(len(p.reaped))
 }
 
-// A child key is local to a parent. A matching key from another subtree
-// gives the caller no control over the retained child.
 func (p *processState) child(id ProcessID) (*processState, error) {
 	key, _ := id.Key()
 	child := p.children[key]
@@ -526,7 +487,6 @@ func (p *processState) admitProgram(program ProgramRef, capabilities CapabilityS
 	return p.started.Capabilities.admit(capabilities)
 }
 
-// A child grant is charged for the life of the tree, even after reaping.
 func (p *processState) admitGrant(requested Budget) error {
 	allocated, ok := p.started.Budget.allocate(p.allocated, requested)
 	if !ok || !p.started.Budget.covers(p.usage(), allocated, p.reservedMessages()) {
@@ -547,7 +507,6 @@ func (p *processState) exit(at time.Time) {
 	close(p.done)
 }
 
-// Checkpoints can also retain children whose Exit is already in the inbox.
 func (p *processState) retain(key ChildKey, child *processState) {
 	if p.children == nil {
 		p.children = make(map[ChildKey]*processState)
@@ -568,7 +527,6 @@ func (p *processState) acceptExit(child *processState) {
 	p.deliver(Exit{Child: child.started.Process, Termination: child.terminal})
 }
 
-// subtree includes p and its unreaped descendants. A missing root has no members.
 func (p *processState) subtree(yield func(*processState) bool) {
 	if p == nil {
 		return
@@ -596,8 +554,6 @@ func (p *processState) orderedSubtree() []*processState {
 
 func (p *processState) reapChild(key ChildKey) {
 	child := p.children[key]
-	// An exited child has already reaped every child of its own, and every
-	// Effect it still holds settled Unknown.
 	descendants := uint64(len(child.reaped))
 	var unknown []UnknownEffects
 	for _, reaped := range child.reaped {
@@ -715,8 +671,6 @@ func (p *processState) orderedPending() []EffectCheckpoint {
 	return ordered
 }
 
-// A suspended process needs a future completion, exit or wait answer.
-// An already delivered message cannot wake it a second time.
 func hasWakeSource(effects int, children uint64, offered bool) bool {
 	return effects != 0 || children != 0 || offered
 }
@@ -750,7 +704,6 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 	return nil
 }
 
-// admitWaits keeps each wait key bound to one contract and one answer.
 func (p *processState) admitWaits(waits []Wait, delivered int) error {
 	answered := 0
 	for _, wait := range waits {
@@ -764,8 +717,6 @@ func (p *processState) admitWaits(waits []Wait, delivered int) error {
 	if answered == 0 {
 		return nil
 	}
-	// A Step may still offer a key answered after its delivery snapshot.
-	// Each key and each admitted answer occur at most once.
 	for _, message := range p.inbox().messages[delivered:] {
 		if signal, ok := message.(Signal); ok {
 			if _, offered := slices.BinarySearchFunc(waits, signal.Wait(), Wait.compareKey); offered {
@@ -790,14 +741,10 @@ func (p *processState) usage() Usage {
 	return p.progress.usage(len(p.pending), uint64(len(p.receipts.byID)), p.activeChildren)
 }
 
-// Every pending Effect owes one message. A successful start transfers that
-// obligation to the active child until its Exit.
 func (p *processState) reservedMessages() uint64 {
 	return uint64(len(p.pending)) + p.activeChildren
 }
 
-// Check the projected usage before committing a Step or signal batch.
-// Recovery applies the same limits to the restored obligations with zero charge.
 func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed int) error {
 	usage, err := p.usage().add(charge)
 	if err != nil {

@@ -209,7 +209,6 @@ func TestYieldOrdersWaitsByKeyAndOnlyReoffersUnseenAnswers(t *testing.T) {
 		return SignalAdmitted{Process: log.Root, Signal: must(answerSignal(wait.Key, must(EncodePayload(42)))), At: recordedNow()}
 	}
 	log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: offer, At: recordedNow()}, answer(first), answer(second))
-	// Only the first answer was in the Step's snapshot.
 	next := func(wait Wait) Log {
 		return integrityAppend(log, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: must(Yield(1, nil, wait)), At: recordedNow()})
 	}

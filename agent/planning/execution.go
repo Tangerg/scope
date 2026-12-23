@@ -43,8 +43,6 @@ func (e *execution) Snapshot() (run.ExecutionState, error) {
 	return e.state.snapshot()
 }
 
-// sense observes the world, confirming the named completed Action when
-// confirms is not empty.
 func (e *execution) sense(turn run.Turn, confirms string) (run.Transition, error) {
 	e.state.Action, e.state.Sensing = confirms, true
 	return e.start(turn, e.definition.sensor, e.input)
@@ -55,8 +53,6 @@ func (e *execution) start(turn run.Turn, binding run.ChildBinding, input run.Pay
 	if err != nil {
 		return run.Transition{}, err
 	}
-	// The key and binding were checked at construction, so Spec can only reject
-	// the input: absent, or outside the child's input schema.
 	spec, err := binding.Spec(key, input)
 	if err != nil {
 		return run.Fail(turn.Messages.Len(), failureChildInputInvalid.Failure(err.Error()))
@@ -80,7 +76,6 @@ func (e *execution) acceptObservation(ctx context.Context, turn run.Turn) (run.T
 	}
 	e.state.WorldState = observed
 	if e.state.Action != "" {
-		// Restore and acceptAction only record a bound Action here.
 		binding, _ := e.definition.action(e.state.Action)
 		status := AttemptSucceeded
 		if !observed.Satisfies(binding.Action.effects...) {
@@ -91,8 +86,6 @@ func (e *execution) acceptObservation(ctx context.Context, turn run.Turn) (run.T
 	return e.decide(ctx, turn)
 }
 
-// acceptAction observes the world after an Action. A completed one stays
-// unconfirmed until that observation; a failed one is already an attempt.
 func (e *execution) acceptAction(turn run.Turn) (run.Transition, error) {
 	_, failure := e.state.Child.Outcome(failureActionNotCompleted, "Action")
 	if !failure.Valid() {
@@ -133,7 +126,6 @@ func (e *execution) decide(ctx context.Context, turn run.Turn) (run.Transition, 
 	if _, err := problem.EvaluatePlan(ctx, plan); err != nil {
 		return e.failPlanning(turn, failurePlanInvalid, err)
 	}
-	// EvaluatePlan admitted the plan against this definition's Actions.
 	binding, _ := e.definition.action(plan.actions[0])
 	return e.act(turn, binding)
 }
@@ -150,7 +142,6 @@ func (e *execution) act(turn run.Turn, binding ActionBinding) (run.Transition, e
 	return e.start(turn, binding.Child, input)
 }
 
-// failPlanning keeps cancellation a Step error rather than a Planner Failure.
 func (e *execution) failPlanning(turn run.Turn, classification run.FailureClassification, err error) (run.Transition, error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return run.Transition{}, err

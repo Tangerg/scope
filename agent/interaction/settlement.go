@@ -11,9 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// resultEnvelope is the payload of a successful settlement: exactly one result
-// and the auxiliary calls made for it. It never carries external guidance,
-// because only a settled Effect may advance the operation that emitted it.
 type resultEnvelope struct {
 	Prepared    *preparedRecord     `json:"prepared_context,omitzero"`
 	ModelResult *chat.Response      `json:"model_result,omitzero"`
@@ -31,7 +28,6 @@ func (r resultEnvelope) validate() error {
 	}
 	switch r.operation() {
 	case operationPrepare, operationModelCall:
-		// Messages and Responses admit themselves at the JSON boundary.
 		return nil
 	case operationToolCall:
 		return r.ToolResult.validate()
@@ -51,9 +47,6 @@ func (r resultEnvelope) settlement() (run.Settlement, error) {
 	return run.NewSettlement(run.SettlementStatusSucceeded, payload)
 }
 
-// observedWork is what an attempt without a result is known to have done: the
-// generation it completed, the output its Tool could not confirm, and the
-// auxiliary calls it made. A definite failure carries it as its payload.
 type observedWork struct {
 	Response *chat.Response     `json:"response,omitzero"`
 	Evidence *tool.Output       `json:"evidence,omitzero"`
@@ -76,17 +69,12 @@ func (o observedWork) confirmsExecution() bool {
 	return false
 }
 
-// uncertainty is the payload of an unknown settlement that observed some work.
-// With nothing observed the outcome is only an interruption, which the Runtime
-// records from the dispatch error.
 type uncertainty struct {
 	Operation  operation `json:"operation"`
 	Diagnostic string    `json:"diagnostic"`
 	observedWork
 }
 
-// attempt is one settlement read back: the result of a success, the failure of
-// a definite end, and in every case the work that is known to have happened.
 type attempt struct {
 	observedWork
 	result     resultEnvelope
@@ -120,8 +108,6 @@ func (a attempt) toolOutcome() ToolOutcome {
 	}
 }
 
-// admits reports whether an attempt at o can end under class with this work
-// observed. The zero class stands for an unknown outcome.
 func (o operation) admit(class run.FailureClassification, observed observedWork) error {
 	modelClass := class == FailureModelFailed || class == FailureModelNotExecuted
 	switch {
@@ -135,9 +121,6 @@ func (o operation) admit(class run.FailureClassification, observed observedWork)
 	}
 }
 
-// classify returns the failure that cause establishes for o, or the zero class
-// when it leaves the outcome unknown. A Tool reports its definite failures as
-// results, so an error from one never establishes any.
 func (o operation) classify(cause error) run.FailureClassification {
 	kind := invocation.ClassifyFailure(cause)
 	switch {
@@ -152,9 +135,6 @@ func (o operation) classify(cause error) run.FailureClassification {
 	}
 }
 
-// settleFailure records an attempt that returned cause instead of a result. An
-// unknown outcome with nothing observed is the Runtime's fact to record, so
-// cause is returned to it.
 func (o operation) settleFailure(class run.FailureClassification, cause error, observed observedWork) (run.Settlement, error) {
 	if !class.Valid() && observed.empty() {
 		return run.Settlement{}, cause
@@ -187,7 +167,6 @@ func (o operation) encodeFailure(class run.FailureClassification, cause error, o
 	return run.NewFailedSettlement(class.Failure(cause.Error()), details)
 }
 
-// read admits a settlement only for the operation that issued it.
 func (o operation) read(settled run.Settlement) (attempt, error) {
 	switch settled.Status() {
 	case run.SettlementStatusSucceeded:
@@ -251,8 +230,6 @@ func (o operation) readUnknown(settled run.Settlement) (attempt, error) {
 	return attempt{diagnostic: unknown.Diagnostic, observedWork: unknown.observedWork}, nil
 }
 
-// failedSettlement settles a dispatcher Effect the Interaction protocol
-// itself rejects: a malformed Effect or an unconfigured collaborator.
 func failedSettlement(cause error) (run.Settlement, error) {
 	return run.NewFailedSettlement(FailureDispatchRejected.Failure(cause.Error()), run.Payload{})
 }

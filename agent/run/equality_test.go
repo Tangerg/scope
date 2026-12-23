@@ -7,9 +7,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// Log validation proves an intent matches its committed declaration through
-// these comparisons, so each must distinguish every fact the wire form records
-// and must never accept an invalid value as evidence.
 func TestEqualityFollowsTheWireForm(t *testing.T) {
 	definition := newTypedFixtureDefinition[int](t, "test.leaf")
 	bind := func(revision string) ProgramRef {

@@ -119,8 +119,6 @@ func TestPlanningAlreadySatisfiedAndBoundedAttempts(t *testing.T) {
 	}
 }
 
-// An Action whose child cannot tell whether it ran holds the plan until a Host
-// resolves that child, even across recovery, and is never performed again.
 func TestPlanningWaitsForAnUncertainActionAcrossRecovery(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})

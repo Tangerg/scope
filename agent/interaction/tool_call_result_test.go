@@ -16,9 +16,6 @@ func completedDispatch(result toolCallResult) toolDispatchResult {
 	return toolDispatchResult{Completion: &result}
 }
 
-// A tool error settles the call only through a valid tool.Failure; any other
-// cause, including a joined independent error, leaves the outcome unknown.
-// A Failure's own cause is a diagnostic and never changes its disposition.
 func TestSettleToolCallPolicy(t *testing.T) {
 	structured := must(tool.NewJSONOutput(json.RawMessage(`{"value":42}`)))
 	refused := tool.NewTextOutput("current call refused")

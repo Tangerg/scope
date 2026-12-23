@@ -130,7 +130,6 @@ type settlementWire struct {
 	Failure Failure          `json:"failure,omitzero"`
 }
 
-// Both child controls acknowledge success with the canonical empty object.
 func appliedSettlement() Settlement {
 	return Settlement{status: SettlementStatusSucceeded, payload: Payload{data: []byte(`{}`)}}
 }

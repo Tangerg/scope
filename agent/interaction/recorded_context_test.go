@@ -15,7 +15,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// receivedRequests is what the model was sent, by the Effect that sent it.
 type receivedRequests struct {
 	mu       sync.Mutex
 	requests map[run.EffectID]run.Payload
@@ -172,8 +171,6 @@ func TestTheLogHoldsEachMessageOnce(t *testing.T) {
 	_, program, log := toolRoundHistory(t, rounds)
 	body := string(must(run.EncodePayload(log)).JSON())
 	for round := range rounds {
-		// The response proposes the call, its own Effect names it, and the
-		// result echoes it. No later dispatch repeats any of them.
 		if got := strings.Count(body, fmt.Sprintf(`"call-%d"`, round+1)); got != 3 {
 			t.Errorf("round %d appears %d times in the log", round+1, got)
 		}
@@ -210,8 +207,6 @@ func TestAContextChangeMustFitTheConversationItFollows(t *testing.T) {
 	}
 }
 
-// The log holds a conversation once however many model calls repeat it, so
-// both the bytes per round and the cost of reading it back stay flat.
 func BenchmarkRecordedConversation(b *testing.B) {
 	for _, rounds := range []int{16, 64} {
 		b.Run(fmt.Sprint(rounds), func(b *testing.B) {

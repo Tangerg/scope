@@ -93,8 +93,6 @@ func (c CapabilitySet) admit(requested CapabilitySet) error {
 	return nil
 }
 
-// Construction and decode already guarantee valid, sorted, unique grants, and a
-// nil slice encodes as the empty-set array the contract requires.
 func (c *CapabilitySet) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &c.values)
 }

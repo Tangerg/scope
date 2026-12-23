@@ -36,8 +36,6 @@ func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.E
 	return resumed, nil
 }
 
-// ValidateResolution holds a Host's evidence of success to the output contract,
-// because that evidence becomes the output.
 func (d *definition) ValidateResolution(_ run.Effect, _ any, _, resolution run.Settlement) error {
 	if resolution.Status() != run.SettlementStatusSucceeded {
 		return nil
@@ -46,12 +44,8 @@ func (d *definition) ValidateResolution(_ run.Effect, _ any, _, resolution run.S
 	return err
 }
 
-// executionState is empty: an operation that has stepped awaits its only call,
-// and the log already owns the input.
 type executionState struct{}
 
-// declaredCall is the Effect payload. The Program identifies the call and the
-// input reaches the dispatcher as its operand, so the Effect repeats neither.
 type declaredCall struct{}
 
 type execution struct {

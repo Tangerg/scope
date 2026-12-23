@@ -69,8 +69,6 @@ func Map[I, O any](config MapConfig[I, O]) (Stage, error) {
 	}, nil
 }
 
-// splitItems reads the elements of a JSON array. It stops at the limit, so an
-// oversized input costs no more than an admissible one.
 func splitItems(array run.Payload, limit uint32) ([]run.Payload, error) {
 	decoder := jsontext.NewDecoder(bytes.NewReader(array.JSON()))
 	if opening, err := decoder.ReadToken(); err != nil || opening.Kind() != jsontext.KindBeginArray {
@@ -94,8 +92,6 @@ func splitItems(array run.Payload, limit uint32) ([]run.Payload, error) {
 	return items, nil
 }
 
-// joinItems needs no contract check: every output already met the item schema
-// at its child's completion.
 func joinItems(_ context.Context, outputs []run.Payload) (outcome, error) {
 	array, err := run.EncodePayload(outputs)
 	return outcome{value: array}, err

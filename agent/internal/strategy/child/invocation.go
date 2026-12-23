@@ -10,9 +10,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Invocation owns exactly one obligation: an open child whose answer its parent
-// awaits, or that answer. A copy can advance independently: the value behind
-// current is immutable, including across projections.
 type Invocation struct {
 	current obligation
 }
@@ -35,8 +32,8 @@ type Rejection struct {
 	Failure run.Failure `json:"rejection"`
 }
 
-// invocationWire embeds the two answers, so exactly one of their members is
-// present. Both are exported only because JSON sets no unexported embedded field.
+// JSON cannot set an embedded pointer to an unexported struct, so Exit and
+// Rejection are exported.
 type invocationWire struct {
 	*Exit
 	*Rejection
@@ -52,7 +49,6 @@ func (unboundChild) valid() bool { return true }
 func (e *Exit) valid() bool      { return e.Termination.Valid() }
 func (r *Rejection) valid() bool { return r.Failure.Valid() }
 
-// Start opens the child spec names under parent and returns its start Effect.
 func Start(parent run.ProcessID, spec run.ChildSpec) (Invocation, run.Effect, error) {
 	effect, err := run.NewChildStartEffect(spec)
 	if err != nil {
@@ -77,7 +73,6 @@ func Rejected(failure run.Failure) Invocation {
 	return Invocation{current: &Rejection{Failure: failure}}
 }
 
-// Process names the child while it is open.
 func (i Invocation) Process() run.ProcessID {
 	if open, ok := i.current.(openChild); ok {
 		return open.id
@@ -143,8 +138,6 @@ func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// Bind names a restored open child by its strategy's key. A child that has
-// already answered needs no identity.
 func (i *Invocation) Bind(parent run.ProcessID, key run.ChildKey) error {
 	if !i.Valid() {
 		return errInvalidObligation
@@ -160,8 +153,6 @@ func (i *Invocation) Bind(parent run.ProcessID, key run.ChildKey) error {
 	return nil
 }
 
-// Restore binds a lone child, whose parent has no other work outstanding. Its
-// answer would already have advanced the enclosing execution beyond this phase.
 func (i *Invocation) Restore(point run.RestorePoint, key run.ChildKey) error {
 	if i.Done() {
 		return errInvalidObligation
@@ -181,7 +172,6 @@ func (i Invocation) Done() bool {
 	}
 }
 
-// answer reads which child message answers, and how.
 func answer(message run.Message) (run.ProcessID, Invocation) {
 	switch value := message.(type) {
 	case run.Exit:
@@ -193,7 +183,6 @@ func answer(message run.Message) (run.ProcessID, Invocation) {
 	}
 }
 
-// Accept applies message if it answers the open child.
 func (i *Invocation) Accept(message run.Message) bool {
 	id, answered := answer(message)
 	if !id.Valid() || i.Process() != id {
@@ -203,10 +192,6 @@ func (i *Invocation) Accept(message run.Message) bool {
 	return true
 }
 
-// Outcome reads a finished invocation: the Output it completed with, or the
-// Failure that denied one. A rejected start and a failed child carry their own.
-// A child ended by a control has none, so its parent classifies that as
-// controlled.
 func (i Invocation) Outcome(controlled run.FailureClassification, subject string) (run.Payload, run.Failure) {
 	if rejection := i.Rejection(); rejection.Valid() {
 		return run.Payload{}, rejection

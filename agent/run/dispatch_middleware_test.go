@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// dispatchJournal records, in order, which decorator saw which Effect.
 type dispatchJournal struct {
 	mu      sync.Mutex
 	entries []string
@@ -58,8 +57,6 @@ func TestDispatchMiddlewareDecoratesChildDispatchesOutermostFirst(t *testing.T) 
 	if output := must(runtime.Run(ctx, parent, 0)); output != 1 {
 		t.Fatalf("output = %d, want one child exit", output)
 	}
-	// The parent's child start is a framework Effect, so only the child's call
-	// is dispatched.
 	entries := journal.snapshot()
 	if len(entries) != 3 {
 		t.Fatalf("dispatches = %v, want one decorated child dispatch", entries)

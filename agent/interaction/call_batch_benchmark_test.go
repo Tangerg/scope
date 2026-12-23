@@ -38,7 +38,6 @@ func BenchmarkCallBatchAdmission(b *testing.B) {
 func BenchmarkReversedToolCompletions(b *testing.B) {
 	for _, n := range []int{4, 64, 256, 1024} {
 		b.Run(fmt.Sprintf("calls_%d", n), func(b *testing.B) {
-			// One call never settles, so each iteration measures matching alone.
 			tools := concurrentToolSetTest(b, n+1, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
 			d := must(newDefinition(Config{Name: "test.completions", Description: "Consume a reversed batch.", Tools: tools}))
 			calls := make([]chat.ToolCall, n+1)

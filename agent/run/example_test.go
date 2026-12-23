@@ -36,7 +36,6 @@ func must[T any](value T, err error) T {
 	return value
 }
 
-// A process that ends in its first Step is never captured, so it has no state.
 var errEchoHasNoState = errors.New("example: echo ends in its first Step")
 
 type echoDefinition struct{ descriptor run.Descriptor }

@@ -23,7 +23,6 @@ func CompileDeadline(build run.Build, config DeadlineConfig) (run.Program[time.T
 	})
 }
 
-// errZeroDeadline separates a missing deadline from one that has passed.
 var errZeroDeadline = errors.New("coordination: an absolute deadline is required")
 
 func waitUntil(ctx context.Context, request operation.Request[time.Time]) (time.Time, error) {

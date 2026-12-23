@@ -163,7 +163,6 @@ var (
 	replaySameIdentity = EffectPolicy{Replay: ReplayPolicySameIdentity}
 )
 
-// hostStartID gives each test start a fresh identity in a Host-owned scope.
 func hostStartID() StartID { return StartID{Scope: "test", Key: rand.Text()} }
 
 type typedFixtureDefinition struct {

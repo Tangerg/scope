@@ -7,9 +7,6 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// AssertNoProcessAuthority checks that a Strategy's retained types and ports
-// cannot own or control managed Processes. Names and source files do not confer
-// authority; Runtime, Process, committer, and resolution capabilities do.
 func AssertNoProcessAuthority(t *testing.T, value reflect.Type) {
 	t.Helper()
 	if path := processAuthorityPath(value, make(map[reflect.Type]bool)); path != "" {
@@ -45,8 +42,6 @@ type typeEdge struct {
 	value reflect.Type
 }
 
-// reachableTypes includes the methods of the pointer type because a value
-// stored by a Strategy can still expose pointer-receiver capabilities.
 func reachableTypes(value reflect.Type) []typeEdge {
 	var edges []typeEdge
 	switch value.Kind() {

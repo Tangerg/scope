@@ -74,9 +74,6 @@ func (f FailureClassification) Failure(diagnostic string) Failure {
 	return Failure{classification: f, message: NormalizeDiagnostic(diagnostic)}
 }
 
-// causedBy records err. A contained callback panic keeps the code but reports
-// FailureKindPanic, so the boundary that recovered it, not the classification,
-// decides the kind.
 func (f FailureClassification) causedBy(err error) Failure {
 	if sealed, ok := errors.AsType[*callbackError](err); ok && sealed != nil && sealed.panicked {
 		f.kind = FailureKindPanic
@@ -141,7 +138,6 @@ func (f *Failure) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if err != nil {
 		return err
 	}
-	// Normalizing persisted text would change what the log recorded.
 	if !ValidDiagnostic(wire.Message) {
 		return fmt.Errorf("%w: message must be non-empty, trimmed UTF-8 within %d bytes", ErrInvalidFailure, MaxDiagnosticBytes)
 	}
@@ -161,8 +157,6 @@ func (f Failure) termination() Termination {
 	return Termination{failure: f}
 }
 
-// The kernel's classifications: each code is reported with the kind of the
-// boundary that owns it. A sentinel in this package owns its own.
 var (
 	failureChildAdmissionRejected = NewFailureClassification(FailureKindExternal, "runtime.child.admission.rejected")
 	failureChildRequestCanceled   = NewFailureClassification(FailureKindExecution, "runtime.child.request.canceled")

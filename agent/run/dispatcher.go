@@ -104,9 +104,6 @@ func (d DispatcherFunc) Dispatch(ctx context.Context, request EffectRequest, emi
 // again, so observing middleware tolerates repeated calls for one EffectID.
 type DispatchMiddleware func(next Dispatcher) Dispatcher
 
-// decorate composes middlewares around dispatcher, the first outermost; nil
-// entries are skipped, as in every Scope composition. A middleware returning
-// no Dispatcher fails the dispatch explicitly rather than through a nil call.
 func decorate(dispatcher Dispatcher, middlewares []DispatchMiddleware) Dispatcher {
 	for index, middleware := range slices.Backward(middlewares) {
 		if middleware == nil {

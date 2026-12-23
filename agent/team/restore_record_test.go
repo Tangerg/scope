@@ -33,8 +33,6 @@ func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.Executi
 	return must(run.NewExecutionState(executionStateKind, record))
 }
 
-// An absent member never reaches its type's decoder, so a task record without
-// its invocation must still be refused.
 func TestTeamRestoreRejectsATaskWithoutItsInvocation(t *testing.T) {
 	definition, encoded := openTaskRecord(t)
 	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), encoded, testTurn(1).Process)); err != nil {

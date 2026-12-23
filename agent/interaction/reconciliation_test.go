@@ -387,7 +387,6 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 	}
 }
 
-// Archived logs can predate resolution admission. Exercise their independent read boundary.
 func historyWithOutcome(t *testing.T, history run.Log, id run.EffectID, outcome run.Settlement) run.Log {
 	t.Helper()
 	for _, entry := range history.Entries {

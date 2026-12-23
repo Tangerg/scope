@@ -32,7 +32,6 @@ func start[I, O any](t *testing.T, runtime *run.Runtime, program run.Program[I, 
 	return must(runtime.Start(t.Context(), program, run.StartRequest[I]{ID: run.StartID{Scope: "operation", Key: "call"}, Input: input}))
 }
 
-// pendingUnknown waits for the tree to go idle and reports its only Unknown.
 func pendingUnknown(t *testing.T, runtime *run.Runtime, root run.ProcessID) (run.EffectID, bool) {
 	t.Helper()
 	synctest.Wait()
@@ -92,7 +91,7 @@ func TestSafetyDecidesWhatAnErrorProves(t *testing.T) {
 		name   string
 		safety operation.Safety
 		err    error
-		code   string // empty when the outcome stays Unknown
+		code   string
 	}{
 		{"at most once", operation.AtMostOnce, cause, ""},
 		{"idempotent", operation.Idempotent, cause, ""},

@@ -11,8 +11,6 @@ import (
 	"testing"
 )
 
-// A failure code is a wire value. Every classification in this module is a
-// package-level declaration that spells its code, and no two share one.
 func TestFailureCodesAreDeclaredOnce(t *testing.T) {
 	declared := make(map[string]token.Position)
 	files := token.NewFileSet()

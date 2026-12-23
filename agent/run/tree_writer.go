@@ -11,7 +11,6 @@ import (
 const commandCapacity = 32
 const resultCapacity = 32
 
-// Reasons for the controls the runtime originates rather than a Host.
 const (
 	reasonContextCanceled         = "execution context canceled"
 	reasonContextDeadlineExceeded = "execution context deadline exceeded"
@@ -118,7 +117,6 @@ func (t *treeWriter) record(ctx context.Context, records ...Record) error {
 	return t.append(ctx, frozen)
 }
 
-// append keeps admission order: records staged before these commit first.
 func (t *treeWriter) append(ctx context.Context, records []frozenRecord) error {
 	if err := t.flush(); err != nil {
 		return err
@@ -126,8 +124,6 @@ func (t *treeWriter) append(ctx context.Context, records []frozenRecord) error {
 	return t.commit(ctx, records)
 }
 
-// flush makes the staged group durable, then starts the work its Steps
-// declared. Starting work can append, so the group is taken first.
 func (t *treeWriter) flush() error {
 	group := t.group
 	t.group = commitGroup{}
@@ -142,8 +138,6 @@ func (t *treeWriter) flush() error {
 	return nil
 }
 
-// commit is the writer's only append. A writer that failed no longer knows
-// what the log holds, so it appends nothing more.
 func (t *treeWriter) commit(ctx context.Context, records []frozenRecord) error {
 	if len(records) == 0 {
 		return nil
@@ -165,8 +159,6 @@ func (t *treeWriter) commit(ctx context.Context, records []frozenRecord) error {
 	return nil
 }
 
-// Schedule from committed changes. Only a termination interrupts work in
-// a live tree. Rejected controls settle the caller's Effect alone.
 func (t *treeWriter) wake(record Record) {
 	id := record.process()
 	switch record.(type) {
@@ -272,7 +264,6 @@ func (t *treeWriter) servePending() bool {
 		return true
 	default:
 	}
-	// An always-busy mailbox must not postpone a quiescent snapshot forever.
 	if t.checkpointDue() && len(t.steps) == 0 {
 		t.failOn(t.checkpoint())
 		return true
@@ -326,8 +317,6 @@ func (t *treeWriter) advanceNext() bool {
 	return true
 }
 
-// A Host cancellation that came first ends the computation, so stopping this
-// writer must not leave it unrecorded.
 func (t *treeWriter) handleStop() {
 	t.events.stop = nil
 	t.failOn(t.recordHostCancellation())
@@ -354,7 +343,6 @@ func (t *treeWriter) advance(p *processState) error {
 	if p.terminal.Valid() {
 		return t.exit(p)
 	}
-	// A Host may pause the process after it was queued.
 	if p.paused {
 		return nil
 	}
@@ -409,16 +397,11 @@ func (t *treeWriter) handleResult(result jobResult) {
 	}
 }
 
-// commitGroup holds what results that arrived together settle. A member never
-// ends another Process, so each is admitted as if it committed alone. A Step
-// that ends live descendants commits after the group; one that cancels a child
-// closes it, because the child's own Step may be the next result.
 type commitGroup struct {
 	records []frozenRecord
 	steps   []admittedStep
 }
 
-// admittedStep starts its Effects once its record is durable.
 type admittedStep struct {
 	process  *processState
 	stepped  Stepped
@@ -438,7 +421,6 @@ func (t *treeWriter) handleStep(result stepResult) {
 		return
 	}
 	if result.failure.Valid() {
-		// A Step that failed once its context ended says nothing of its own.
 		if t.ctx.Err() != nil {
 			t.failOn(t.recordHostCancellation())
 			return
@@ -501,8 +483,6 @@ func (t *treeWriter) exit(p *processState) error {
 	return t.record(t.ctx, Exited{Process: p.started.Process, Termination: p.terminal, At: recordedNow()})
 }
 
-// A replay can still resolve an Unknown. Only this process's pending
-// identities can block its Exit, regardless of work in the rest of the tree.
 func (t *treeWriter) readyToExit(p *processState) bool {
 	if !p.drained() {
 		return false
@@ -536,7 +516,6 @@ func (t *treeWriter) checkpointDue() bool {
 func (t *treeWriter) checkpoint() error {
 	checkpoint, err := t.state.checkpoint()
 	if failed, ok := errors.AsType[*snapshotError](err); ok {
-		// The checkpoint stays due and follows once this process has ended.
 		return t.reject(failed.process, failureProcessSnapshotFailed.causedBy(failed.cause))
 	}
 	if err != nil {
@@ -549,8 +528,6 @@ func (t *treeWriter) checkpoint() error {
 	return nil
 }
 
-// Queue every member before resuming work. A framework effect can wake
-// another member immediately, but must not move it ahead of its siblings.
 func (t *treeWriter) activate() error {
 	members := t.state.rootProcess.orderedSubtree()
 	for _, p := range members {
@@ -575,8 +552,6 @@ func (t *treeWriter) activate() error {
 	return nil
 }
 
-// resumeEffect cancels a child start its finished parent no longer wants,
-// settles Unknown an Effect that may not repeat, and redispatches the rest.
 func (t *treeWriter) resumeEffect(p *processState, intent EffectIntent) error {
 	switch {
 	case intent.Effect.Target() == EffectTargetFramework && p.terminal.Valid():
@@ -608,7 +583,6 @@ func (t *treeWriter) dispatch(p *processState, intent EffectIntent, reply chan c
 		settled := EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}
 		frozen, err := limits.freeze(settled)
 		if err != nil {
-			// The work happened even though the log cannot hold its outcome.
 			settled.Outcome = interruptedSettlement(failureOf(err, ErrInvalidSettlement.Classification()))
 			frozen, err = limits.freeze(settled)
 		}
@@ -638,7 +612,6 @@ func (t *treeWriter) commitReplay(result dispatchResult) error {
 	outcome := result.settled.record.(EffectSettled).Outcome
 	process := t.state.lookup(result.effect.Process)
 	if err := process.validateResolution(process.pending[result.effect.Position()], outcome); err != nil {
-		// A terminating process may have been waiting for this job to finish.
 		t.enqueue(process)
 		return err
 	}
@@ -652,8 +625,6 @@ func (t *treeWriter) commitReplay(result dispatchResult) error {
 	return nil
 }
 
-// A live Step and recovery both supply the committed declaration. Only
-// external calls can leave a job the Host may later replay.
 func (t *treeWriter) perform(p *processState, intent EffectIntent) error {
 	switch operation := intent.Effect.operation.(type) {
 	case *dispatcherCall:
@@ -683,8 +654,6 @@ func (t *treeWriter) perform(p *processState, intent EffectIntent) error {
 	}
 }
 
-// control acts on a child this parent started. The parent can name a child
-// before its start settles, so a control declared after that start waits for it.
 func (t *treeWriter) control(p *processState, intent EffectIntent, id ProcessID, act func(*processState) ([]Record, error)) error {
 	child, err := p.child(id)
 	if err != nil {
@@ -813,7 +782,6 @@ func (t *treeWriter) rejectChild(id EffectID, failure Failure) error {
 
 func (t *treeWriter) commitChild(result childResult) error {
 	start := t.preparing
-	// The parent could spend or end while the callbacks ran.
 	rejection := t.admitStart(start.childStart)
 	if !rejection.Valid() {
 		rejection = result.failure
@@ -882,8 +850,6 @@ func (t *treeWriter) quiesce(request commandRequest, operation quiesceCommand) {
 	request.reply <- commandResponse{head: t.state.head, err: err}
 }
 
-// commitRequested appends a Handle's records. Records the log cannot hold are
-// the caller's error; a failed append stops this writer.
 func (t *treeWriter) commitRequested(ctx context.Context, records []Record) error {
 	frozen, err := t.state.limits.freezeAll(records)
 	if err != nil {
@@ -894,7 +860,6 @@ func (t *treeWriter) commitRequested(ctx context.Context, records []Record) erro
 	return err
 }
 
-// A Host may investigate a settled Unknown only while no replay owns it.
 func (t *treeWriter) unknownEffect(p *processState, id EffectID) (effectState, error) {
 	pending, err := p.settleable(id.Position())
 	if err != nil {
@@ -906,8 +871,6 @@ func (t *treeWriter) unknownEffect(p *processState, id EffectID) (effectState, e
 	return pending, nil
 }
 
-// replay redispatches an Unknown Effect that its policy allows to repeat; the
-// reply waits for the new settlement.
 func (t *treeWriter) replay(request commandRequest, p *processState, id EffectID) {
 	pending, err := t.unknownEffect(p, id)
 	switch {
@@ -975,7 +938,6 @@ type childPreparation struct {
 	cancel context.CancelFunc
 }
 
-// childResult is a child ready to run, or the Failure that rejects its start.
 type childResult struct {
 	program   Program[Payload, Payload]
 	execution Execution

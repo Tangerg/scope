@@ -341,7 +341,6 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	input := must(run.EncodePayload(candidates))
 	execution := must(definition.Start(input))
 	must(execution.Step(t.Context(), turn(1)))
-	// The other candidates are canceled although their starts may still be pending.
 	won := must(execution.Step(t.Context(), turn(2, run.Exit{Child: processes[1], Termination: ended(1)})))
 	cancellations := []run.Effect{
 		must(run.NewChildCancelEffect(processes[0], competitionLostReason)),
@@ -361,7 +360,6 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 			t.Fatal("a late exit reopened or finished the competition")
 		}
 		snapshot := must(restored.Snapshot())
-		// The last exit completes the competition with a cancellation still unanswered.
 		resumed := must(definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, parent, receipts[1])))
 		transition := must(resumed.Step(t.Context(), turn(4, run.Exit{Child: processes[2], Termination: ended(-1)})))
 		output, ok := transition.Output()

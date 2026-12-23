@@ -64,7 +64,6 @@ func (l Log) rootStarted() (Started, error) {
 	}
 	switch first := l.Entries[0].Record.(type) {
 	case Started:
-		// Creation commits the Start and its activation together.
 		if first.Process == l.Root && len(l.Entries) >= 2 {
 			return first, nil
 		}
@@ -76,8 +75,6 @@ func (l Log) rootStarted() (Started, error) {
 	return Started{}, ErrInvalidLog
 }
 
-// base is the state a Log starts from: the tree its leading Checkpoint
-// materialized, or an empty tree when the Log begins with the tree's Start.
 func (l Log) base() (*treeState, []Entry, error) {
 	started, err := l.rootStarted()
 	if err != nil {

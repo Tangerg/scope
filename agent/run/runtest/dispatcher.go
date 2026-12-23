@@ -71,10 +71,8 @@ type ScriptedDispatcherConfig struct {
 // records every request that reaches script consumption and fails calls made
 // beyond or contrary to the configured script.
 type ScriptedDispatcher struct {
-	mu    sync.Mutex
-	calls []ScriptedCall
-	// requests records every consumed request; the next scripted call is the
-	// one at its length.
+	mu       sync.Mutex
+	calls    []ScriptedCall
 	requests []run.EffectRequest
 }
 

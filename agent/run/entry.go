@@ -59,8 +59,6 @@ func (e Entry) startsTree(root ProcessID) bool {
 	return ok && started.Process == root && e.LSN == 1 && e.Epoch == 0
 }
 
-// belongsTo checks that an admitted record names root's tree and may occupy
-// the entry's coordinates.
 func (e Entry) belongsTo(root ProcessID) bool {
 	if process := e.Record.process(); process.Valid() && process.Root() != root {
 		return false
@@ -74,9 +72,6 @@ func (e Entry) belongsTo(root ProcessID) bool {
 	if _, ok := e.Record.(Started); ok {
 		return false
 	}
-	// The first two entries are the root Start and its activation. Each later
-	// epoch needs a distinct activation after them. A non-activation needs
-	// one additional position of its own, even when its prefix is unavailable.
 	if _, ok := e.Record.(Activated); ok {
 		if e.Epoch == 1 {
 			return e.LSN == 2
@@ -86,12 +81,10 @@ func (e Entry) belongsTo(root ProcessID) bool {
 	return uint64(e.Epoch) < uint64(e.LSN)-1
 }
 
-// next assigns coordinates when a writer appends record after e.
 func (e Entry) next(record Record) Entry {
 	return Entry{LSN: e.LSN + 1, Epoch: e.Epoch.after(record), Record: record}
 }
 
-// admitAfter checks the writer and byte budgets of an already validated entry.
 func (e Entry) admitAfter(previous Epoch, limits TreeLimits) error {
 	if e.Epoch != previous.after(e.Record) {
 		return ErrInvalidLog
@@ -99,7 +92,6 @@ func (e Entry) admitAfter(previous Epoch, limits TreeLimits) error {
 	return limits.admitRecord(e.Record)
 }
 
-// Each log segment admits its root once, then every entry against that root.
 func (e *Entry) admitMember(root ProcessID) error {
 	record, err := admitRecord(e.Record)
 	if err != nil {
@@ -179,8 +171,6 @@ func (e *EncodedEntry) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 
 func (EncodedEntry) JSONSchemaModel() any { return entryWire[Epoch, json.RawMessage]{} }
 
-// The first entry has epoch zero. Only the decoding shape needs a pointer
-// to distinguish this explicit coordinate from a missing or null member.
 type entryWire[E Epoch | *Epoch, T any] struct {
 	LSN   LSN        `json:"lsn"`
 	Epoch E          `json:"epoch"`

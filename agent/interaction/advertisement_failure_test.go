@@ -70,9 +70,6 @@ func TestAdvertisementDefectPreservesCompletedExternalWork(t *testing.T) {
 	}
 }
 
-// A Host may resolve a pending tool Effect with any settlement, so its
-// advertisements are admitted when the settlement arrives, not when the round
-// later closes.
 func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
 	tools := must(NewToolSet(ToolSetConfig{
 		Entries: []ToolEntry{{Tool: scriptTool{name: "write", discover: discoveryFromSearch}}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}},

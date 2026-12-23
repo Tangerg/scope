@@ -317,7 +317,6 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 	}
 }
 
-// Replay alone decides whether a Program wrote a log.
 func assertReplayRejection(t *testing.T, runtime *run.Runtime, program run.Program[Input, Output], log run.Log) {
 	t.Helper()
 	if err := runtime.VerifyRecovery(t.Context(), program, log); err == nil {

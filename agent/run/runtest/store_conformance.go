@@ -324,9 +324,6 @@ func checkStoreHistoryRead(t *testing.T, store run.Store, batch run.Batch) error
 	return nil
 }
 
-// checkStoreNumericOrder crosses the 9→10 boundary inside one batch, where a
-// store that orders positions as text would read, retry, and find its head
-// out of order.
 func checkStoreNumericOrder(t *testing.T, store run.Store, batch run.Batch) error {
 	history := batch.Entries()
 	if err := store.Append(t.Context(), batch); err != nil {
@@ -382,8 +379,6 @@ func readStoreHistory(ctx context.Context, store run.Store, root run.ProcessID, 
 	return entries, nil
 }
 
-// storeCheckpoint materializes only the root's Start; a Store treats the
-// record as opaque, so its fidelity to the prefix is not under test here.
 func storeCheckpoint(t *testing.T, batch run.Batch) run.Checkpoint {
 	t.Helper()
 	state, err := run.NewExecutionState(fixtureKind, fixtureState{})

@@ -267,8 +267,6 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 						t.Fatal(err)
 					}
 				} else {
-					// Two message slots answer the two starts. This answer spends one
-					// of the two that the first grant needs.
 					if err := handle.Pause(ctx, "hold deliveries"); err != nil {
 						t.Fatal(err)
 					}

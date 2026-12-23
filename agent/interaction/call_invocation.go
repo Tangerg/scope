@@ -11,16 +11,11 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// The reference alone awaits the settlement of the original request. Progress
-// replaces that obligation, never the reference used to resume the call. All
-// positions are relative to the enclosing process.
 type callInvocation struct {
 	reference run.EffectPosition
 	progress  callProgress
 }
 
-// awaited is the Effect whose settlement advances the call, or zero when none
-// does: the call has its result or needs an answer first.
 func (c *callInvocation) awaited() run.EffectPosition {
 	if c.progress == nil {
 		return c.reference
@@ -31,7 +26,6 @@ func (c *callInvocation) awaited() run.EffectPosition {
 	return run.EffectPosition{}
 }
 
-// continuation is the latest Effect that resumed the call, if any did.
 func (c *callInvocation) continuation() run.EffectPosition {
 	switch progress := c.progress.(type) {
 	case resumedCall:
@@ -86,7 +80,6 @@ func newInputWait(reference, settled run.EffectPosition, request tool.InputReque
 	return wait
 }
 
-// A continuation that asks again must not accept a retry of an old answer.
 func (i inputWait) key(reference run.EffectPosition) (run.WaitKey, error) {
 	if i.Continuation.Valid() {
 		reference = i.Continuation
@@ -167,8 +160,6 @@ func (c *callInvocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// A Host may resolve the Effect with any settlement. Admit the result against
-// the bound program before advancing the call.
 func (c *callInvocation) settle(call chat.ToolCall, completion run.Completion, definition *definition) (run.Failure, error) {
 	settled, err := definition.readDelivered(operationToolCall, completion.Outcome)
 	if err != nil || settled.failure.Valid() {

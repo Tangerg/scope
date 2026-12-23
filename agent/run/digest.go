@@ -35,8 +35,6 @@ func ComputeDigest(data []byte) Digest {
 	return digestFromSum(sum[:])
 }
 
-// digestJSON hashes a deterministic wire value without retaining its encoded
-// bytes. Callers with canonical Payload bytes use ComputeDigest directly.
 func digestJSON(value any) (Digest, error) {
 	hash := sha256.New()
 	if err := jsonv2.MarshalWrite(hash, value, jsonv2.Deterministic(true)); err != nil {
