@@ -1,6 +1,7 @@
 package interaction
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -57,36 +58,40 @@ func admittedRound(t testing.TB, d *definition, response *chat.Response) *toolRo
 	return newToolRound(response, calls)
 }
 
+func wideRound(t testing.TB, build run.Build, kind string, count int) (ToolSet, *chat.Response) {
+	t.Helper()
+	calls := make([]chat.ToolCall, count)
+	if kind == "delegate" {
+		for i := range calls {
+			calls[i] = chat.ToolCall{ID: fmt.Sprint(i), Name: "worker", Arguments: fmt.Sprintf("{\"value\":%d}", i)}
+		}
+		worker := compiledDelegate(t, build, "worker", func(input delegateValue) (delegateValue, error) { return input, nil })
+		return delegateSetTest(t, worker), callResponse(calls...)
+	}
+	for i := range calls {
+		calls[i] = requested("echo", fmt.Sprint(i))
+	}
+	echo := scriptTool{name: "echo", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		return tool.Result{Output: tool.NewTextOutput("done")}, nil
+	}}
+	if kind == "serial" {
+		return toolSetTest(t, echo), callResponse(calls...)
+	}
+	echo.classify = func(tool.Invocation) (string, bool) {
+		if kind == "shared" {
+			return "shared", true
+		}
+		return "", true
+	}
+	return concurrentToolSetTest(t, count, echo), callResponse(calls...)
+}
+
 func BenchmarkProposalScheduling(b *testing.B) {
 	for _, kind := range []string{"independent", "shared", "serial", "delegate"} {
 		for _, count := range []int{4, 64} {
 			b.Run(fmt.Sprintf("%s/%d", kind, count), func(b *testing.B) {
-				config := Config{Name: "test.schedule", Description: "Admit a proposal and start its calls."}
-				calls := make([]chat.ToolCall, count)
-				if kind == "delegate" {
-					config.Tools = delegateSetTest(b, compiledDelegate(b, conformancetest.Build, "worker", func(input delegateValue) (delegateValue, error) { return input, nil }))
-					for i := range calls {
-						calls[i] = chat.ToolCall{ID: fmt.Sprint(i), Name: "worker", Arguments: fmt.Sprintf("{\"value\":%d}", i)}
-					}
-				} else {
-					script := scriptTool{name: "echo"}
-					if kind == "serial" {
-						config.Tools = toolSetTest(b, script)
-					} else {
-						script.classify = func(tool.Invocation) (string, bool) {
-							if kind == "shared" {
-								return "shared", true
-							}
-							return "", true
-						}
-						config.Tools = concurrentToolSetTest(b, count, script)
-					}
-					for i := range calls {
-						calls[i] = requested("echo", fmt.Sprint(i))
-					}
-				}
-				d := must(newDefinition(config))
-				response := callResponse(calls...)
+				tools, response := wideRound(b, conformancetest.Build, kind, count)
+				d := must(newDefinition(Config{Name: "test.schedule", Description: "Admit a proposal and start its calls.", Tools: tools}))
 				turn := testTurn(2)
 				b.ReportAllocs()
 				var launched run.Transition

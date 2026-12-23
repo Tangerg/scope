@@ -42,19 +42,23 @@ func TestConversationIsWhatTheModelReadAndAnswered(t *testing.T) {
 			return tool.Result{}, ctx.Err()
 		}
 	}}
+	publish := scriptTool{name: "publish", direct: true, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		return tool.Result{Output: tool.NewTextOutput("published")}, nil
+	}}
 	truncated := callResponse(requested("echo", "truncated"))
 	truncated.FinishReason = chat.FinishReasonLength
 	replies := []*chat.Response{
 		callResponse(requested("echo", "beside"), requested("absent", "unknown")),
 		truncated,
 		callResponse(requested("echo", "first"), requested("echo", "second")),
+		callResponse(requested("publish", "report")),
 		finalResponse("draft"),
 		finalResponse("done"),
 	}
 	var exchanged []chat.Message
 	runtime := conformancetest.Runtime(t, run.Config{Store: run.NewMemoryStore()})
 	program := compileTest(t, runtime, Config{
-		Tools: toolSetTest(t, echo), Revision: "refuse the draft",
+		Tools: toolSetTest(t, echo, publish), Revision: "refuse the report and the draft",
 		Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 			reply := replies[0]
 			replies = replies[1:]
@@ -62,7 +66,7 @@ func TestConversationIsWhatTheModelReadAndAnswered(t *testing.T) {
 			return reply, nil
 		})),
 		CompletionValidator: func(candidate CompletionCandidate) (CompletionDecision, error) {
-			if candidate.Output().ModelResponse.Text() == "draft" {
+			if output := candidate.Output(); output.ModelResponse == nil || output.ModelResponse.Text() == "draft" {
 				return RejectCompletion("finish the answer")
 			}
 			return AcceptCompletion(), nil
@@ -92,10 +96,11 @@ func TestConversationIsWhatTheModelReadAndAnswered(t *testing.T) {
 		"2/0 truncated rejected, started false",
 		"3/0 first succeeded, started true",
 		"3/1 second succeeded, started true",
+		"4/0 report succeeded, started true",
 	}; !slices.Equal(settled, want) {
 		t.Fatalf("settled calls = %q, want %q", settled, want)
 	}
-	if calls := history.ToolCalls(); len(calls) != 2 {
+	if calls := history.ToolCalls(); len(calls) != 3 {
 		t.Fatalf("a call the interaction rejected acquired a Tool Effect: %+v", calls)
 	}
 	for length := 2; length <= len(log.Entries); length++ {

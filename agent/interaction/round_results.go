@@ -2,6 +2,7 @@ package interaction
 
 import (
 	"slices"
+	"sort"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/run"
@@ -56,8 +57,8 @@ func (r RoundResults) settled() bool {
 	return slices.ContainsFunc(r.calls, func(c roundCall) bool { return c.result != nil })
 }
 
-func (r RoundResults) started() bool {
-	return slices.ContainsFunc(r.calls, func(c roundCall) bool { return c.reference.Valid() })
+func (r RoundResults) started() int {
+	return sort.Search(len(r.calls), func(index int) bool { return !r.calls[index].reference.Valid() })
 }
 
 func (r RoundResults) reject(reason string) {

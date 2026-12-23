@@ -229,10 +229,11 @@ func TestHistoryProjectionReportsEveryCallWithItsLastOutcome(t *testing.T) {
 	}
 }
 
-func TestHistoryProjectionRefusesAContinuationOfNoRecordedCall(t *testing.T) {
+func TestHistoryProjectionRefusesADispatchOfNothingRecorded(t *testing.T) {
 	recorded := recordApprovedCall(t)
 	programs := []run.ProgramRef{recorded.program, recorded.researcher}
 	history := must(ProjectHistory(recorded.log, programs...))
+	models := history.ModelCalls()
 	var foreign, continuation ToolCall
 	for _, call := range history.ToolCalls() {
 		if call.EffectID.Process != recorded.log.Root {
@@ -241,29 +242,40 @@ func TestHistoryProjectionRefusesAContinuationOfNoRecordedCall(t *testing.T) {
 			continuation = call
 		}
 	}
+	resume := func(reference run.EffectID) run.Effect {
+		resumed := toolDispatch{ToolCallIntent: continuation.ToolCallIntent, Resume: &toolResume{
+			InputRequest:  must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`))),
+			InputResponse: []byte(`true`),
+		}}
+		resumed.ContinuationOf = reference
+		return must(resumed.effect(toolManifest{}))
+	}
+	unproposed := must((toolDispatch{ToolCallIntent: ToolCallIntent{ModelCallSequence: 1, Call: requested("ask", "unproposed")}}).effect(toolManifest{}))
+	unprepared := must((effectEnvelope{ModelCall: &modelDispatch{
+		ModelCallIntent: ModelCallIntent{Sequence: 1, PreparedBy: run.EffectPosition{Step: 1}}, Context: wholeContext(testInput()),
+	}}).effect(unrepeatable))
 	for _, row := range []struct {
-		name      string
-		reference run.EffectID
+		name       string
+		at         run.EffectID
+		dispatched run.Effect
 	}{
-		{"a model call", history.ModelCalls()[0].EffectID},
-		{"a delegated child", history.DelegateAttributions()[0].Reference()},
-		{"a call of another process", foreign.EffectID},
-		{"itself", continuation.EffectID},
+		{"a continuation of a model call", continuation.EffectID, resume(models[0].EffectID)},
+		{"a continuation of a delegated child", continuation.EffectID, resume(history.DelegateAttributions()[0].Reference())},
+		{"a continuation of a call of another process", continuation.EffectID, resume(foreign.EffectID)},
+		{"a continuation of itself", continuation.EffectID, resume(continuation.EffectID)},
+		{"a call before any response", models[0].EffectID, unproposed},
+		{"a call after the last one its response proposed", models[len(models)-1].EffectID, unproposed},
+		{"a model call without its preparation", models[0].EffectID, unprepared},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			resumed := toolDispatch{ToolCallIntent: continuation.ToolCallIntent, Resume: &toolResume{
-				InputRequest:  must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`))),
-				InputResponse: []byte(`true`),
-			}}
-			resumed.ContinuationOf = row.reference
-			broken := replaceLoggedEffect(t, recorded.log, continuation.EffectID, must(resumed.effect(toolManifest{})))
-			dispatched := slices.IndexFunc(broken.Entries, func(entry run.Entry) bool {
+			broken := replaceLoggedEffect(t, recorded.log, row.at, row.dispatched)
+			last := slices.IndexFunc(broken.Entries, func(entry run.Entry) bool {
 				step, ok := entry.Record.(run.Stepped)
-				return ok && step.Process == continuation.EffectID.Process && step.Step == continuation.EffectID.Step
+				return ok && step.Process == row.at.Process && step.Step == row.at.Step
 			})
-			broken.Entries = broken.Entries[:dispatched+1]
+			broken.Entries = broken.Entries[:last+1]
 			if _, err := ProjectHistory(broken, programs...); !errors.Is(err, ErrInvalidProtocol) {
-				t.Fatalf("the continuation was attributed to %s: %v", row.reference, err)
+				t.Fatalf("the projection invented what %s belongs to: %v", row.at, err)
 			}
 		})
 	}
@@ -281,6 +293,32 @@ func BenchmarkSettledResultsReread(b *testing.B) {
 		results := projection.SettledResults()
 		if len(results) != rounds {
 			b.Fatalf("reread returned %d rounds", len(results))
+		}
+	}
+}
+
+func BenchmarkWideRoundProjection(b *testing.B) {
+	for _, kind := range []string{"independent", "delegate"} {
+		for _, count := range []int{4, 64} {
+			b.Run(fmt.Sprintf("%s/%d", kind, count), func(b *testing.B) {
+				runtime := conformancetest.Runtime(b, run.Config{Store: run.NewMemoryStore()})
+				tools, proposal := wideRound(b, runtime.Build(), kind, count)
+				replies := []*chat.Response{proposal, finalResponse("done")}
+				program := compileTest(b, runtime, Config{Tools: tools, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+					reply := replies[0]
+					replies = replies[1:]
+					return reply, nil
+				}))})
+				handle := startInteraction(b, runtime, program)
+				awaitOutput(b, handle)
+				log := must(runtime.History(b.Context(), handle.ID()))
+				b.ReportAllocs()
+				for b.Loop() {
+					if rounds := must(ProjectHistory(log, program.Ref())).SettledResults(); len(rounds) != 1 || len(rounds[0].Entries()) != count {
+						b.Fatal("the projection lost part of the round")
+					}
+				}
+			})
 		}
 	}
 }

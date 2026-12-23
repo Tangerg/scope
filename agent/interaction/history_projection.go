@@ -222,11 +222,8 @@ func (h *historyFold) stepped(record run.Stepped, consumed run.Inbox) error {
 }
 
 func (h *historyFold) declared(process *recordedProcess, intent run.EffectIntent, steers []chat.Message) error {
-	if spec, start := intent.Effect.ChildStart(); start {
-		return h.claim(process.round, intent.ID, nil, func(proposed ToolCallIntent) bool {
-			key, err := DelegateChildKey(proposed.ModelCallSequence, proposed.Call)
-			return err == nil && key == spec.Key
-		})
+	if _, start := intent.Effect.ChildStart(); start {
+		return h.claim(process.round, intent.ID, nil)
 	}
 	envelope, err := decodeEffect(intent.Effect.Payload())
 	if err != nil {
@@ -234,7 +231,7 @@ func (h *historyFold) declared(process *recordedProcess, intent run.EffectIntent
 	}
 	switch {
 	case envelope.Preparation != nil:
-		return process.prepare(intent.ID, *envelope.Preparation, steers)
+		return process.advance(envelope.Preparation.Sequence, envelope.Preparation.Context, steers, nil)
 	case envelope.ModelCall != nil:
 		call, callErr := process.call(intent.ID, *envelope.ModelCall, steers)
 		if callErr != nil {
@@ -251,7 +248,7 @@ func (h *historyFold) dispatchedTool(process *recordedProcess, effect run.Effect
 	call := &ToolCall{EffectID: effect, ToolCallIntent: intent}
 	h.view.tools = append(h.view.tools, call)
 	if !intent.ContinuationOf.Valid() {
-		return h.claim(process.round, effect, call, func(proposed ToolCallIntent) bool { return proposed == intent })
+		return h.claim(process.round, effect, call)
 	}
 	resumed := h.view.calls[intent.ContinuationOf]
 	if resumed.dispatch == nil || !intent.ContinuationOf.Precedes(effect) {
@@ -262,15 +259,11 @@ func (h *historyFold) dispatchedTool(process *recordedProcess, effect run.Effect
 	return nil
 }
 
-func (h *historyFold) claim(round *RoundResults, effect run.EffectID, dispatch *ToolCall, executes func(ToolCallIntent) bool) error {
-	if round == nil {
-		return fmt.Errorf("%w: a call without a proposal", ErrInvalidProtocol)
+func (h *historyFold) claim(round *RoundResults, effect run.EffectID, dispatch *ToolCall) error {
+	if round == nil || round.started() == len(round.calls) {
+		return fmt.Errorf("%w: a call no model response proposed", ErrInvalidProtocol)
 	}
-	index := slices.IndexFunc(round.calls, func(call roundCall) bool { return executes(call.ToolCallIntent) })
-	if index < 0 {
-		return fmt.Errorf("%w: a call its model response did not propose", ErrInvalidProtocol)
-	}
-	call := &round.calls[index]
+	call := &round.calls[round.started()]
 	call.reference = effect
 	h.view.calls[effect] = projectedCall{roundCall: call, model: round.model, dispatch: dispatch}
 	return nil
@@ -366,19 +359,15 @@ type recordedProcess struct {
 	sequence     uint64
 	calling      *recordedModelCall
 	round        *RoundResults
-	preparing    run.EffectID
 	prepared     *PreparedContext
 }
 
 func (r *recordedProcess) advance(sequence uint64, change contextChange, steers []chat.Message, accepted *PreparedContext) error {
 	base, correction := r.messages, change.Correction
 	if round := r.round; round != nil {
-		if correction != "" && !round.started() {
+		if correction != "" && round.started() == 0 {
 			round.reject(correction)
 			correction = ""
-		}
-		if !round.Complete() {
-			return fmt.Errorf("%w: a dispatch before its tool round settled", ErrInvalidProtocol)
 		}
 		base = append(base, round.toolMessage())
 	}
@@ -405,12 +394,6 @@ func (r *recordedProcess) advance(sequence uint64, change contextChange, steers 
 	return nil
 }
 
-func (r *recordedProcess) prepare(effect run.EffectID, dispatch preparationDispatch, steers []chat.Message) error {
-	err := r.advance(dispatch.Sequence, dispatch.Context, steers, nil)
-	r.preparing = effect
-	return err
-}
-
 func (r *recordedProcess) accept(record preparedRecord) error {
 	prepared, err := record.resolve(r.messages)
 	if err != nil {
@@ -423,9 +406,8 @@ func (r *recordedProcess) accept(record preparedRecord) error {
 func (r *recordedProcess) call(effect run.EffectID, dispatch modelDispatch, steers []chat.Message) (*recordedModelCall, error) {
 	var accepted *PreparedContext
 	if dispatch.PreparedBy.Valid() {
-		accepted = r.prepared
-		if accepted == nil || dispatch.PreparedBy != r.preparing.Position() || dispatch.Sequence != r.sequence || len(steers) != 0 {
-			return nil, fmt.Errorf("%w: model call does not consume its preparation", ErrInvalidProtocol)
+		if accepted = r.prepared; accepted == nil {
+			return nil, fmt.Errorf("%w: a model call prepared by nothing recorded", ErrInvalidProtocol)
 		}
 	}
 	if err := r.advance(dispatch.Sequence, dispatch.Context, steers, accepted); err != nil {
