@@ -192,7 +192,7 @@ func TestProviderAdmissionOwnsCorrectableFailuresBeforeIO(t *testing.T) {
 			case "tavily":
 				searchCases = append(searchCases,
 					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "tavily: web: search filter is not supported by provider: hour recency"},
-					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 401)}, web.ErrInvalidQuery, "tavily: web: invalid search query: query must contain at most 400 characters"})
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 1501)}, web.ErrInvalidQuery, "tavily: web: invalid search query: query must contain at most 1500 characters"})
 			case "jina":
 				searchCases = append(searchCases,
 					searchAdmission{&web.SearchRequest{Query: "scope", BlockedDomains: []string{"example.com"}}, web.ErrUnsupportedFilter, "jina: web: search filter is not supported by provider: blocked_domains"},

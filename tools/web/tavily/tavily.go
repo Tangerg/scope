@@ -24,7 +24,7 @@ const (
 	depthBasic               = "basic"
 	topicGeneral             = "general"
 	defaultSearchResultCount = 5
-	maximumQueryCharacters   = 400
+	maximumQueryCharacters   = 1500
 	timeRangeDay             = "day"
 	timeRangeWeek            = "week"
 	timeRangeMonth           = "month"
