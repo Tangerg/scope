@@ -153,7 +153,7 @@ func (f fixtureWeatherTool) Call(ctx context.Context, _ tool.Invocation) (tool.R
 	return tool.Result{Output: tool.NewTextOutput("sunny")}, nil
 }
 
-func newRuntime(t *testing.T, store run.Store) *run.Runtime {
+func newRuntime(t testing.TB, store run.Store) *run.Runtime {
 	t.Helper()
 	runtime, err := run.New(t.Context(), run.Config{Store: store, Build: testBuild})
 	if err != nil {
