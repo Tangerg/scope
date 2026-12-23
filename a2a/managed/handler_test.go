@@ -273,9 +273,6 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	if done.Status.State != sdk.TaskStateCompleted || len(done.Artifacts) != 1 || done.Artifacts[0].Parts[0].Text() != "Ada" {
 		t.Fatal(done)
 	}
-	if err = owner.ReleaseTree(t.Context(), root); err != nil {
-		t.Fatal(err)
-	}
 	replay := send(t, replica, reply, false)
 	if replay.Status.State != sdk.TaskStateCompleted || replay.Artifacts[0].ID != done.Artifacts[0].ID {
 		t.Fatal("historical reply did not reconcile")

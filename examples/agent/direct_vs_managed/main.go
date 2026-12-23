@@ -64,9 +64,6 @@ func run(ctx context.Context, output io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	if err = runtime.ReleaseTree(ctx, process.ID()); err != nil {
-		return err
-	}
 	managed, err := result.Output()
 	if err != nil {
 		return err

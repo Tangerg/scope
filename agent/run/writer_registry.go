@@ -77,7 +77,12 @@ func (w *writerRegistry) add(writer *treeWriter) error {
 		w.writers = make(map[ProcessID]*treeWriter)
 	}
 	w.writers[writer.state.root] = writer
-	w.work.Go(writer.run)
+	w.work.Go(func() {
+		writer.run()
+		if writer.rootExited() {
+			w.remove(writer)
+		}
+	})
 	return nil
 }
 

@@ -133,26 +133,31 @@ func TestMissingTerminalRunCannotBecomeANewExecution(t *testing.T) {
 	}
 	var invocations atomic.Int32
 	ctx := t.Context()
-	logs := &retiringLog{MemoryStore: run.NewMemoryStore()}
-	runner, runtime, err := newRunner(ctx, new(inmemory.Store), logs, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+	turns, logs := new(inmemory.Store), &retiringLog{MemoryStore: run.NewMemoryStore()}
+	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		invocations.Add(1)
 		return finalResponse("done"), nil
-	}))
+	})
+	original, first, err := newRunner(ctx, turns, logs, model)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
 	intent := inputFor("finished", "Once")
-	handle, err := runner.Start(ctx, intent)
+	handle, err := original.Start(ctx, intent)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, waitErr := handle.Await(ctx); waitErr != nil {
 		t.Fatal(waitErr)
 	}
-	if releaseErr := runtime.ReleaseTree(ctx, handle.RuntimeHandle().ID()); releaseErr != nil {
-		t.Fatal(releaseErr)
+	if closeErr := first.Close(ctx); closeErr != nil {
+		t.Fatal(closeErr)
 	}
+	runner, runtime, err := newRunner(ctx, turns, logs, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
 	logs.retireAfterLoad = true
 	again, err := runner.Start(ctx, intent)
 	if err != nil {

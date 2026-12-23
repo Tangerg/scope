@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -239,58 +240,51 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 	}
 }
 
-func TestReleaseTreeDropsOnlyStoppedLocalOwnership(t *testing.T) {
+func TestFinishedTreeLeavesItsRuntime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runtime := kernelRuntime(t, Config{})
+		program := lifecycleEchoProgram(t, runtime, "test.finished")
+		request := StartRequest[int]{ID: hostStartID()}
+		handle := must(runtime.Start(t.Context(), program, request))
+		synctest.Wait()
+		if _, err := runtime.Recover(t.Context(), program, handle.ID()); !errors.Is(err, ErrTreeActive) {
+			t.Fatalf("recovered over an active local writer: %v", err)
+		}
+		if err := handle.Answer(t.Context(), kernelWait().Key, 42); err != nil {
+			t.Fatal(err)
+		}
+		for epoch := Epoch(1); epoch <= 2; epoch++ {
+			synctest.Wait()
+			if runtime.writers.lookup(handle.ID()) != nil {
+				t.Fatal("the Runtime retains a finished tree")
+			}
+			again := must(runtime.Start(t.Context(), program, request))
+			if output := must(must(again.Await(t.Context())).Output()); output != 42 {
+				t.Fatalf("output=%d", output)
+			}
+			if err := again.Cancel(t.Context(), Cancellation{Target: again.ID(), Reason: "late"}); !errors.Is(err, ErrProcessFinished) {
+				t.Fatalf("canceling a finished tree: %v", err)
+			}
+			if view := must(runtime.Inspect(t.Context(), handle.ID())); view.Epoch != epoch {
+				t.Fatalf("reconnecting activated epoch %d", view.Epoch)
+			}
+			must(runtime.Recover(t.Context(), program, handle.ID()))
+		}
+	})
+}
+
+func TestRecoverDoesNotWaitForAFinishedWriterToLeave(t *testing.T) {
 	store := NewMemoryStore()
+	original := kernelRuntime(t, Config{Store: store})
+	program := treeFixtureProgram(t, original, 0, false, false, Budget{})
+	handle := must(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	must(handle.Await(t.Context()))
 	runtime := kernelRuntime(t, Config{Store: store})
-	program := lifecycleEchoProgram(t, runtime, "test.release")
-	request := StartRequest[int]{ID: hostStartID()}
-	handle := must(runtime.Start(t.Context(), program, request))
-	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
-	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
-	if err := runtime.ReleaseTree(ctx, handle.ID()); !errors.Is(err, ErrTreeActive) {
-		t.Fatalf("released an active tree: %v", err)
-	}
-	if _, err := runtime.Recover(ctx, program, handle.ID()); !errors.Is(err, ErrTreeActive) {
-		t.Fatalf("recovered over an active local writer: %v", err)
-	}
-	if err := runtime.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := runtime.ReleaseTree(ctx, handle.ID()); err != nil {
-		t.Fatal(err)
-	}
-	if runtime.writers.lookup(handle.ID()) != nil {
-		t.Fatal("released tree retains its writer")
-	}
-	if err := runtime.ReleaseTree(ctx, handle.ID()); !errors.Is(err, ErrTreeNotFound) {
-		t.Fatalf("duplicate release=%v", err)
-	}
-	if _, err := runtime.Start(ctx, program, request); !errors.Is(err, ErrClosed) {
-		t.Fatalf("released closed runtime restarted work: %v", err)
-	}
-	if _, err := runtime.Inspect(ctx, handle.ID()); err != nil {
-		t.Fatalf("release erased durable observations: %v", err)
-	}
-	replacement := kernelRuntime(t, Config{Store: store})
-	replacementProgram := lifecycleEchoProgram(t, replacement, "test.release")
-	recovered := must(replacement.Recover(ctx, replacementProgram, handle.ID()))
-	if err := recovered.Answer(ctx, kernelWait().Key, 42); err != nil {
-		t.Fatal(err)
-	}
-	result := must(recovered.Await(ctx))
-	if output, err := result.Output(); err != nil || output != 42 {
-		t.Fatalf("released work did not recover: %d %v", output, err)
-	}
-	if err := replacement.ReleaseTree(ctx, handle.ID()); err != nil {
-		t.Fatal(err)
-	}
-	observer := must(replacement.Start(ctx, replacementProgram, request))
-	if replacement.writers.lookup(observer.ID()) != nil || must(replacement.Inspect(ctx, observer.ID())).Epoch != 2 {
-		t.Fatal("retry recreated local ownership after release")
-	}
-	if output, err := must(observer.Await(ctx)).Output(); err != nil || output != 42 {
-		t.Fatalf("released result disappeared: %d %v", output, err)
+	leaving := newTreeWriter(t.Context(), runtime, must(must(runtime.History(t.Context(), handle.ID())).fold(nil)))
+	defer leaving.cancel()
+	runtime.writers.writers = map[ProcessID]*treeWriter{handle.ID(): leaving}
+	if _, err := runtime.Recover(t.Context(), program, handle.ID()); err != nil {
+		t.Fatalf("a finished tree is still active: %v", err)
 	}
 }
 
@@ -446,9 +440,6 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 	}
 	if after := must(runtime.Inspect(ctx, handle.ID())).Head; after != before {
 		t.Fatal("terminal retry advanced the durable log")
-	}
-	if err := runtime.ReleaseTree(ctx, handle.ID()); err != nil {
-		t.Fatal(err)
 	}
 	observer := must(runtime.Start(ctx, program, request))
 	if err := observer.Answer(ctx, kernelWait().Key, 42); err != nil {
@@ -967,9 +958,6 @@ func TestStartAndRecoverUseTheContractAndChildrenFrozenAtBind(t *testing.T) {
 	}
 	if !childExited {
 		t.Fatal("the originally bound child did not complete")
-	}
-	if err := runtime.ReleaseTree(ctx, handle.ID()); err != nil {
-		t.Fatal(err)
 	}
 	recovered := must(runtime.Recover(ctx, program, handle.ID()))
 	if got := must(must(recovered.Await(ctx)).Output()); got != 1 {

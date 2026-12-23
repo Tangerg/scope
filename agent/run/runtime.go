@@ -247,7 +247,7 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	if err != nil {
 		return nil, err
 	}
-	if previous := r.writers.lookup(root); previous != nil && !previous.stopped() {
+	if previous := r.writers.lookup(root); previous != nil && previous.active() {
 		return nil, ErrTreeActive
 	}
 	if !found {
@@ -413,30 +413,6 @@ func (r *Runtime) terminalHead(ctx context.Context, root ProcessID, position LSN
 // Close stops every local writer and joins its work, leaving the logs to be
 // recovered. No tree can start here afterwards.
 func (r *Runtime) Close(ctx context.Context) error { return r.writers.close(ctx) }
-
-// ReleaseTree joins an exited root's local writer before relinquishing it. A
-// writer already stopped by Close can be released without a root Exit.
-func (r *Runtime) ReleaseTree(ctx context.Context, root ProcessID) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	writer := r.writers.lookup(root)
-	if writer == nil {
-		return ErrTreeNotFound
-	}
-	if !writer.stopped() && !writer.rootExited() {
-		return ErrTreeActive
-	}
-	select {
-	case <-writer.done:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	if !r.writers.remove(writer) {
-		return ErrTreeNotFound
-	}
-	return nil
-}
 
 func (r *Runtime) validateProgram(program Program[Payload, Payload]) error {
 	if !program.Valid() {

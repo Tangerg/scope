@@ -68,12 +68,12 @@ func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *tre
 	}
 }
 
-func (t *treeWriter) stopped() bool {
+func (t *treeWriter) active() bool {
 	select {
 	case <-t.done:
-		return true
-	default:
 		return false
+	default:
+		return !t.rootExited()
 	}
 }
 

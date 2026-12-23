@@ -137,10 +137,8 @@ func TestSpawnGrantFollowsOnlyTheDurableStart(t *testing.T) {
 			}
 			log := must(recovered.History(ctx, h.ID()))
 			replay := must(restoreTree(ctx, recovered.config.ProgramResolver, program.Erase(), log))
-			for _, p := range []*processState{recovered.writers.lookup(h.ID()).state.rootProcess, replay.rootProcess} {
-				if p.allocated != (allocation{Messages: 1}) || p.startedChildren() != 1 {
-					t.Fatalf("unexpected grant %v for %d children", p.allocated, p.startedChildren())
-				}
+			if p := replay.rootProcess; p.allocated != (allocation{Messages: 1}) || p.startedChildren() != 1 {
+				t.Fatalf("unexpected grant %v for %d children", p.allocated, p.startedChildren())
 			}
 		})
 	}

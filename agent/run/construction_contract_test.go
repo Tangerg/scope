@@ -221,9 +221,6 @@ func TestRejectedRootRequestsDoNotAcquireExecutionAuthority(t *testing.T) {
 	if _, err := runtime.Inspect(ctx, id.Root()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled inspection error=%v", err)
 	}
-	if err := runtime.ReleaseTree(ctx, id.Root()); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled release error=%v", err)
-	}
 	if err := runtime.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}

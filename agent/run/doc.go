@@ -47,7 +47,9 @@
 // it. Only the writer admits a command, so a [Handle] in another Runtime awaits
 // results and confirms what was already admitted, but changes nothing. A Runtime
 // learns that another one took a tree over when it next reads or appends to it;
-// until then it answers commands from the state it last wrote.
+// until then it answers commands from the state it last wrote. A Runtime keeps a
+// tree in memory until its root exits. After that its own Handles read the log
+// too, so there is nothing to release.
 //
 // [Runtime.Inspect] and [Runtime.Watch] report the newest committed state.
 // [Runtime.History], [Runtime.Follow] and [Runtime.Fold] read the entries a
