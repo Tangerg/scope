@@ -115,9 +115,6 @@ type DialectConfig struct {
 	// MaxTemperature is the highest temperature that the provider documents, if
 	// it is lower than OpenAI's. A higher one is an error.
 	MaxTemperature *float64
-	// ReasoningEfforts lists the reasoning efforts of the provider. Nil selects
-	// those of OpenAI.
-	ReasoningEfforts []corechat.ReasoningEffort
 	// Reasoning states how the provider sends reasoning. Nil means that it
 	// sends none.
 	Reasoning ReasoningWire
@@ -136,11 +133,6 @@ func (d DialectConfig) Validate() error {
 	if !d.TokenLimitField.Valid() {
 		return fmt.Errorf("token limit field %q is invalid", d.TokenLimitField)
 	}
-	for index, effort := range d.ReasoningEfforts {
-		if err := effort.Validate(); err != nil || effort == "" {
-			return fmt.Errorf("reasoning effort %d %q is invalid", index, effort)
-		}
-	}
 	if d.Reasoning == nil {
 		return nil
 	}
@@ -155,7 +147,6 @@ func (d DialectConfig) bind() (chatDialect, error) {
 		return chatDialect{}, err
 	}
 	d.IgnoredOptions = slices.Clone(d.IgnoredOptions)
-	d.ReasoningEfforts = slices.Clone(d.ReasoningEfforts)
 	if d.MaxTemperature != nil {
 		d.MaxTemperature = new(*d.MaxTemperature)
 	}
@@ -197,13 +188,6 @@ func (c chatDialect) validateOptions(options corechat.Options) error {
 	if limit := c.MaxTemperature; options.Temperature != nil && limit != nil && *options.Temperature > *limit {
 		return fmt.Errorf("openai: %s documents a temperature range up to %g, so %v is refused rather than sent out of range",
 			c.Provider, *limit, *options.Temperature)
-	}
-	efforts := c.ReasoningEfforts
-	if efforts == nil {
-		efforts = openAIReasoningEfforts
-	}
-	if err := validateReasoningEffort(options.ReasoningEffort, efforts); err != nil {
-		return err
 	}
 	if format := options.OutputFormat; format != nil {
 		if c.NativeOutputFormat != nil && !c.NativeOutputFormat(format.Type) {

@@ -6,8 +6,8 @@ import (
 	"unicode/utf8"
 )
 
-// ReasoningEffort is a level from the selected model's own vocabulary. The
-// empty value selects the model's default.
+// ReasoningEffort is a level from the selected model's own vocabulary, which
+// its provider checks. The empty value selects the model's default.
 type ReasoningEffort string
 
 func (r ReasoningEffort) Validate() error {

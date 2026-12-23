@@ -3,7 +3,6 @@ package anthropic
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
 
@@ -34,14 +33,6 @@ type Dialect struct {
 	PrepareRequest func(*corechat.Request, map[string]any) error
 }
 
-var reasoningEfforts = []corechat.ReasoningEffort{
-	corechat.ReasoningEffort(anthropicsdk.OutputConfigEffortLow),
-	corechat.ReasoningEffort(anthropicsdk.OutputConfigEffortMedium),
-	corechat.ReasoningEffort(anthropicsdk.OutputConfigEffortHigh),
-	corechat.ReasoningEffort(anthropicsdk.OutputConfigEffortXhigh),
-	corechat.ReasoningEffort(anthropicsdk.OutputConfigEffortMax),
-}
-
 func (d Dialect) validateOptions(options corechat.Options) error {
 	if options.FrequencyPenalty != nil {
 		return errors.New("anthropic: options.frequency_penalty is not supported")
@@ -60,9 +51,6 @@ func (d Dialect) validateOptions(options corechat.Options) error {
 		if sampling.set && !d.SupportsSampling {
 			return fmt.Errorf("anthropic: options.%s is not supported by %s Messages", sampling.name, d.Provider)
 		}
-	}
-	if options.ReasoningEffort != "" && !slices.Contains(reasoningEfforts, options.ReasoningEffort) {
-		return fmt.Errorf("anthropic: options.reasoning_effort has unsupported value %q", options.ReasoningEffort)
 	}
 	if err := mapProtocolOutputFormat(options.OutputFormat, d, &anthropicsdk.MessageNewParams{}); err != nil {
 		return err

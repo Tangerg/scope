@@ -9,9 +9,6 @@ import (
 )
 
 const (
-	reasoningEffortLow    = "low"
-	reasoningEffortHigh   = "high"
-	reasoningEffortMax    = "max"
 	thinkingField         = "thinking"
 	promptCacheKeyField   = "prompt_cache_key"
 	safetyIdentifierField = "safety_identifier"
@@ -81,11 +78,6 @@ func (c ChatRequestOptions) ValidateFor(request *corechat.Request) error {
 		if err := c.Thinking.Validate(); err != nil {
 			return err
 		}
-	}
-	switch options.ReasoningEffort {
-	case "", reasoningEffortLow, reasoningEffortHigh, reasoningEffortMax:
-	default:
-		return fmt.Errorf("options.reasoning_effort has unsupported value %q", options.ReasoningEffort)
 	}
 	return c.validateModel(options)
 }

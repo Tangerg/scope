@@ -3,33 +3,23 @@ package perplexity
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"strings"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
-	agentEffortFast                     = "fast"
-	agentEffortLow                      = "low"
-	agentEffortMedium                   = "medium"
-	agentEffortHigh                     = "high"
-	agentEffortXHigh                    = "xhigh"
-	agentEffortVersionSeparator         = "@"
-	agentEffortInvalidVersionCharacters = "@ \t\r\n"
-	agentEffortField                    = "effort"
-	agentMaxStepsField                  = "max_steps"
+	agentEffortField   = "effort"
+	agentMaxStepsField = "max_steps"
 )
 
 // RequestOptions holds the request fields of Perplexity that Core does not
 // have. It goes under [RequestExtensionKey].
 //
-// Effort is fast, low, medium, high, or xhigh, and can end in @latest or @ and
-// a version. It configures the agent loop, and Options.ReasoningEffort the
-// model. Tools holds Perplexity's built-in tools; an empty list that is not nil
-// turns them off. Store controls retrieval, not whether Perplexity keeps the
-// data.
+// Effort is a level of the agent loop, such as low or low@latest, and
+// Options.ReasoningEffort one of the model. Tools holds Perplexity's built-in
+// tools; an empty list that is not nil turns them off. Store controls
+// retrieval, not whether Perplexity keeps the data.
 type RequestOptions struct {
 	Effort   string            `json:"effort,omitzero"`
 	MaxSteps *int64            `json:"max_steps,omitzero"`
@@ -38,17 +28,6 @@ type RequestOptions struct {
 }
 
 func (r RequestOptions) Validate() error {
-	if r.Effort != "" {
-		name, version, versioned := strings.Cut(r.Effort, agentEffortVersionSeparator)
-		switch name {
-		case agentEffortFast, agentEffortLow, agentEffortMedium, agentEffortHigh, agentEffortXHigh:
-		default:
-			return fmt.Errorf("perplexity: unsupported agent effort %q", r.Effort)
-		}
-		if versioned && (version == "" || strings.ContainsAny(version, agentEffortInvalidVersionCharacters)) {
-			return fmt.Errorf("perplexity: invalid agent effort version %q", r.Effort)
-		}
-	}
 	if r.MaxSteps != nil && *r.MaxSteps <= 0 {
 		return errors.New("perplexity: max_steps must be positive")
 	}

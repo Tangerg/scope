@@ -45,8 +45,6 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 		RequestStreamUsage: true,
 		Reasoning:          openai.TextReasoningConfig{Fields: []openai.TextReasoningField{openai.TextReasoning}, Replay: openai.TextReasoningReplayNever},
 		NativeOutputFormat: nativeOutputFormat,
-		// Qwen adds none and default, and Muse Spark adds xhigh.
-		ReasoningEfforts: []corechat.ReasoningEffort{"none", "default", "low", "medium", "high", "xhigh"},
 	}
 	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), dialect)
 	if err != nil {

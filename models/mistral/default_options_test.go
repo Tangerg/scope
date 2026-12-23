@@ -7,12 +7,8 @@ import (
 )
 
 func TestChatConfigRefusesDefaultsNoRequestCouldSend(t *testing.T) {
-	for name, defaults := range map[string]corechat.Options{
-		"temperature":      {Temperature: new(1.6)},
-		"reasoning effort": {ReasoningEffort: "max"},
-	} {
-		if err := (ChatConfig{APIKey: "test", DefaultOptions: defaults}).Validate(); err == nil {
-			t.Errorf("Validate accepted %s defaults", name)
-		}
+	config := ChatConfig{APIKey: "test", DefaultOptions: corechat.Options{Temperature: new(1.6)}}
+	if err := config.Validate(); err == nil {
+		t.Error("Validate accepted a temperature that Mistral does not take")
 	}
 }

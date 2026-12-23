@@ -2,17 +2,14 @@ package protocol
 
 import (
 	"errors"
-	"strings"
 	"testing"
-
-	"google.golang.org/genai"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestProtocolRequestMapsCoreReasoningEffort(t *testing.T) {
-	request := validReasoningRequest(t, "high")
+	request := validReasoningRequest(t, "max")
 	if err := request.Options.Extensions.Set(RequestExtensionKey, map[string]any{
 		"thinkingConfig": map[string]any{"includeThoughts": true},
 	}); err != nil {
@@ -22,12 +19,12 @@ func TestProtocolRequestMapsCoreReasoningEffort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.ThinkingConfig == nil || config.ThinkingConfig.ThinkingLevel != genai.ThinkingLevelHigh || !config.ThinkingConfig.IncludeThoughts {
+	if config.ThinkingConfig == nil || config.ThinkingConfig.ThinkingLevel != "MAX" || !config.ThinkingConfig.IncludeThoughts {
 		t.Fatalf("thinking config = %#v", config.ThinkingConfig)
 	}
 }
 
-func TestProtocolRequestRejectsDuplicateOrUnknownReasoningEffort(t *testing.T) {
+func TestProtocolRequestRejectsDuplicateReasoningEffort(t *testing.T) {
 	request := validReasoningRequest(t, "high")
 	if err := request.Options.Extensions.Set(RequestExtensionKey, map[string]any{
 		"thinkingConfig": map[string]any{"thinkingLevel": "LOW"},
@@ -36,11 +33,6 @@ func TestProtocolRequestRejectsDuplicateOrUnknownReasoningEffort(t *testing.T) {
 	}
 	if _, _, _, err := mapProtocolRequest("google", corechat.Options{Model: "gemini-3-pro"}, request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
 		t.Fatalf("duplicate owner error = %v", err)
-	}
-
-	request = validReasoningRequest(t, "turbo")
-	if _, _, _, err := mapProtocolRequest("google", corechat.Options{Model: "gemini-3-pro"}, request); err == nil || !strings.Contains(err.Error(), "unsupported value") {
-		t.Fatalf("unknown effort error = %v", err)
 	}
 }
 

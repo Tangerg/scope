@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"strings"
 	"testing"
 
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
@@ -81,7 +80,7 @@ func TestOutputConfigExtensionKeepsNonFormatFields(t *testing.T) {
 
 func TestProtocolRequestMapsCoreReasoningEffort(t *testing.T) {
 	request := validNativeRequest(t)
-	request.Options.ReasoningEffort = "max"
+	request.Options.ReasoningEffort = "none"
 	projection, err := mapProtocolRequest(
 		corechat.Options{Model: "claude-opus-4-6"},
 		request,
@@ -90,12 +89,7 @@ func TestProtocolRequestMapsCoreReasoningEffort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if projection.params.OutputConfig.Effort != anthropicsdk.OutputConfigEffortMax {
+	if projection.params.OutputConfig.Effort != "none" {
 		t.Fatalf("output_config.effort = %q", projection.params.OutputConfig.Effort)
-	}
-
-	request.Options.ReasoningEffort = "turbo"
-	if _, err := mapProtocolRequest(corechat.Options{Model: "claude-opus-4-6"}, request, Dialect{Provider: "anthropic"}); err == nil || !strings.Contains(err.Error(), "unsupported value") {
-		t.Fatalf("unknown effort error = %v", err)
 	}
 }

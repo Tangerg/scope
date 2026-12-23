@@ -13,44 +13,18 @@ import (
 )
 
 func TestChatSendsThePortableReasoningEffort(t *testing.T) {
-	t.Parallel()
-
-	for _, effort := range []string{"none", "minimal", "low", "medium", "high", "xhigh"} {
-		t.Run(effort, func(t *testing.T) {
-			t.Parallel()
-
-			bodies := make(chan map[string]any, 1)
-			server := newRecordingServer(t, bodies)
-
-			model := newChatModel(t, server.URL)
-			if _, err := model.Call(t.Context(), &corechat.Request{
-				Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
-				Options:  corechat.Options{ReasoningEffort: corechat.ReasoningEffort(effort)},
-			}); err != nil {
-				t.Fatalf("Call: %v", err)
-			}
-
-			body := <-bodies
-			if got := body["reasoning_effort"]; got != effort {
-				t.Fatalf("reasoning_effort = %v, want %q", got, effort)
-			}
-		})
-	}
-}
-
-func TestChatRefusesAnUndocumentedReasoningEffort(t *testing.T) {
-	t.Parallel()
-
 	bodies := make(chan map[string]any, 1)
 	server := newRecordingServer(t, bodies)
 
 	model := newChatModel(t, server.URL)
-	_, err := model.Call(t.Context(), &corechat.Request{
+	if _, err := model.Call(t.Context(), &corechat.Request{
 		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
 		Options:  corechat.Options{ReasoningEffort: "max"},
-	})
-	if err == nil {
-		t.Fatal("Call() = nil error, want the undocumented effort refused")
+	}); err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if got := (<-bodies)["reasoning_effort"]; got != "max" {
+		t.Fatalf("reasoning_effort = %v, want max", got)
 	}
 }
 

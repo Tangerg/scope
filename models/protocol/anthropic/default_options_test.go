@@ -14,7 +14,6 @@ func TestNewMessagesRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 	for name, defaults := range map[string]corechat.Options{
 		"penalty":          {FrequencyPenalty: new(0.5)},
 		"sampling":         {Temperature: new(0.5)},
-		"reasoning effort": {ReasoningEffort: "minimal"},
 		"core-owned field": ownedField,
 	} {
 		config := MessagesConfig{APIKey: "test", DefaultOptions: defaults}

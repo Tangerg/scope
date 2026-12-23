@@ -2,7 +2,6 @@ package ollama
 
 import (
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"strings"
 	"testing"
 
@@ -10,7 +9,7 @@ import (
 )
 
 func TestNativeThinkOwnsBooleanAndLevelConfiguration(t *testing.T) {
-	for _, value := range []any{false, true, "low", "medium", "high", "max"} {
+	for _, value := range []any{false, true, "low", "xhigh"} {
 		options := corechat.Options{}
 		if err := options.Extensions.Set(RequestExtensionKey, map[string]any{"think": value}); err != nil {
 			t.Fatal(err)
@@ -32,18 +31,6 @@ func TestNativeThinkOwnsBooleanAndLevelConfiguration(t *testing.T) {
 		if string(encoded) != string(want) {
 			t.Fatalf("think = %s, want %s", encoded, want)
 		}
-	}
-}
-
-func TestNativeThinkRejectsUndocumentedLevel(t *testing.T) {
-	options := corechat.Options{}
-	if err := options.Extensions.Set(RequestExtensionKey, map[string]any{"think": "enormous"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := mapProtocolRequest(corechat.Options{Model: "qwen3"}, &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))}, Options: options,
-	}); err == nil || errors.Is(err, corechat.ErrInvalidRequest) {
-		t.Fatal("accepted an undocumented native thinking level")
 	}
 }
 

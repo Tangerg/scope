@@ -42,7 +42,7 @@ func TestAgentResponsesPreservesNativeSearchAndUsage(t *testing.T) {
 	}
 	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("question"))}, Options: corechat.Options{ReasoningEffort: "low"}}
 	request.Tools = []toolcontract.Definition{{Name: "local", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
-	if setErr := request.Options.Extensions.Set(perplexity.RequestExtensionKey, perplexity.RequestOptions{Effort: "high@latest", MaxSteps: new(int64(4)), Store: new(false), Tools: []json.RawMessage{json.RawMessage(`{"type":"web_search","filters":{"search_domain_filter":["example.com"]}}`)}}); setErr != nil {
+	if setErr := request.Options.Extensions.Set(perplexity.RequestExtensionKey, perplexity.RequestOptions{Effort: "ultra@latest", MaxSteps: new(int64(4)), Store: new(false), Tools: []json.RawMessage{json.RawMessage(`{"type":"web_search","filters":{"search_domain_filter":["example.com"]}}`)}}); setErr != nil {
 		t.Fatal(setErr)
 	}
 	var accumulator corechat.ResponseAccumulator
@@ -71,7 +71,7 @@ func TestAgentResponsesPreservesNativeSearchAndUsage(t *testing.T) {
 	if !strings.Contains(string(response.Metadata.Extra.Raw(perplexity.ResponseExtensionKey)), `9007199254740993`) {
 		t.Fatalf("native response=%s", response.Metadata.Extra.Raw(perplexity.ResponseExtensionKey))
 	}
-	if string(wire["effort"]) != `"high@latest"` || string(wire["max_steps"]) != "4" || string(wire["store"]) != "false" || !strings.Contains(string(wire["reasoning"]), `"effort":"low"`) {
+	if string(wire["effort"]) != `"ultra@latest"` || string(wire["max_steps"]) != "4" || string(wire["store"]) != "false" || !strings.Contains(string(wire["reasoning"]), `"effort":"low"`) {
 		t.Fatalf("wire=%v", wire)
 	}
 	if _, exists := wire["include"]; exists {
@@ -94,7 +94,7 @@ func TestAgentResponsesPreservesNativeSearchAndUsage(t *testing.T) {
 }
 
 func TestAgentResponsesRejectsSonarAndDuplicateOwnersBeforeIO(t *testing.T) {
-	for _, options := range []json.RawMessage{json.RawMessage(`{"search_mode":"web"}`), json.RawMessage(`{"reasoning_effort":"high"}`), json.RawMessage(`{"model":"sonar"}`), json.RawMessage(`{"models":["openai/gpt-6-sol"]}`), json.RawMessage(`{"tools":[{"type":"function","name":"local"}]}`), json.RawMessage(`{"effort":"unknown"}`)} {
+	for _, options := range []json.RawMessage{json.RawMessage(`{"search_mode":"web"}`), json.RawMessage(`{"reasoning_effort":"high"}`), json.RawMessage(`{"model":"sonar"}`), json.RawMessage(`{"models":["openai/gpt-6-sol"]}`), json.RawMessage(`{"tools":[{"type":"function","name":"local"}]}`)} {
 		t.Run(string(options), func(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; http.Error(w, "unexpected", 400) }))

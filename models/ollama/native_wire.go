@@ -14,40 +14,6 @@ import (
 	corevector "github.com/Tangerg/scope/core/vector"
 )
 
-const (
-	nativeThinkingHigh   = "high"
-	nativeThinkingMedium = "medium"
-	nativeThinkingLow    = "low"
-	nativeThinkingMax    = "max"
-)
-
-type nativeThinkValue struct {
-	value any
-}
-
-func (n *nativeThinkValue) UnmarshalJSON(data []byte) error {
-	var boolean bool
-	if err := jsonv2.Unmarshal(data, &boolean); err == nil {
-		n.value = boolean
-		return nil
-	}
-	var level string
-	if err := jsonv2.Unmarshal(data, &level); err != nil {
-		return errors.New("ollama: think must be a boolean or one of high, medium, low, max")
-	}
-	switch level {
-	case nativeThinkingHigh, nativeThinkingMedium, nativeThinkingLow, nativeThinkingMax:
-		n.value = level
-		return nil
-	default:
-		return fmt.Errorf("ollama: invalid think value %q, want one of high, medium, low, max", level)
-	}
-}
-
-func (n nativeThinkValue) MarshalJSON() ([]byte, error) {
-	return jsonv2.Marshal(n.value)
-}
-
 type nativeJSONObject struct {
 	raw json.RawMessage
 }
@@ -144,13 +110,13 @@ type nativeChatRequest struct {
 type chatOptions struct {
 	KeepAlive *nativeDuration `json:"keep_alive,omitzero"`
 	// Every model runner has its own options.
-	Options         metadata.Map      `json:"options,omitzero"`
-	Think           *nativeThinkValue `json:"think,omitzero"`
-	Truncate        *bool             `json:"truncate,omitzero"`
-	Shift           *bool             `json:"shift,omitzero"`
-	DebugRenderOnly bool              `json:"_debug_render_only,omitzero"`
-	Logprobs        bool              `json:"logprobs,omitzero"`
-	TopLogprobs     int               `json:"top_logprobs,omitzero"`
+	Options         metadata.Map    `json:"options,omitzero"`
+	Think           json.RawMessage `json:"think,omitzero"`
+	Truncate        *bool           `json:"truncate,omitzero"`
+	Shift           *bool           `json:"shift,omitzero"`
+	DebugRenderOnly bool            `json:"_debug_render_only,omitzero"`
+	Logprobs        bool            `json:"logprobs,omitzero"`
+	TopLogprobs     int             `json:"top_logprobs,omitzero"`
 }
 
 type nativeMetrics struct {

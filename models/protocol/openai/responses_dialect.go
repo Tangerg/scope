@@ -30,9 +30,6 @@ func (r ResponsesDialect) validateOptions(options corechat.Options) error {
 	if options.FrequencyPenalty != nil || options.PresencePenalty != nil || options.TopK != nil || len(options.Stop) != 0 {
 		return errors.New("openai responses: frequency_penalty, presence_penalty, top_k, and stop are not supported")
 	}
-	if err := validateReasoningEffort(options.ReasoningEffort, openAIReasoningEfforts); err != nil {
-		return err
-	}
 	if options.OutputFormat != nil {
 		if _, err := mapResponsesOutputFormat(options.OutputFormat); err != nil {
 			return err

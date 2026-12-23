@@ -81,7 +81,7 @@ func (r RequestOptions) ValidateFor(request *corechat.Request) error {
 
 func validateGeneration(generation corechat.Options, thinkingEnabled bool) error {
 	switch generation.ReasoningEffort {
-	// DeepSeek maps minimal to low, and medium and xhigh to high.
+	// DeepSeek runs its other levels as one of these, such as medium as high.
 	case "", reasoningEffortNone, reasoningEffortLow, reasoningEffortHigh, reasoningEffortMax:
 	default:
 		return fmt.Errorf("options.reasoning_effort has unsupported value %q", generation.ReasoningEffort)

@@ -12,7 +12,6 @@ func TestChatConfigRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, defaults := range map[string]corechat.Options{
-		"reasoning effort": {ReasoningEffort: "max"},
 		"token limit":      {MaxOutputTokens: new(int64(1) << 40)},
 		"core-owned field": ownedField,
 	} {

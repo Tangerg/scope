@@ -59,7 +59,7 @@ func TestChatUsesCurrentKimiWireContract(t *testing.T) {
 		corechat.NewAssistantMessage(previousThinking, corechat.NewTextPart("previous answer")),
 		corechat.NewUserMessage(corechat.NewTextPart("again")),
 	}}
-	request.Options.ReasoningEffort = "high"
+	request.Options.ReasoningEffort = "xhigh"
 	response, err := model.Call(t.Context(), request)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
@@ -70,7 +70,7 @@ func TestChatUsesCurrentKimiWireContract(t *testing.T) {
 	if _, found := body["max_tokens"]; found {
 		t.Fatalf("deprecated max_tokens sent: %#v", body)
 	}
-	if body["reasoning_effort"] != "high" {
+	if body["reasoning_effort"] != "xhigh" {
 		t.Fatalf("reasoning_effort = %#v", body["reasoning_effort"])
 	}
 	messages := body["messages"].([]any)

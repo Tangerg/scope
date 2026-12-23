@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"iter"
 	"net/http"
-	"slices"
 	"sync"
 
 	"github.com/Tangerg/sse"
@@ -18,8 +17,6 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
 )
-
-var reasoningEfforts = []corechat.ReasoningEffort{"none", "minimal", "low", "medium", "high", "xhigh"}
 
 const (
 	RequestExtensionKey     = Provider + "/request"
@@ -68,9 +65,6 @@ func (c ChatConfig) Validate() error {
 func mapChatOptions(options corechat.Options) (*chatCompletionRequest, error) {
 	if options.Temperature != nil && (*options.Temperature < 0 || *options.Temperature > maximumTemperature) {
 		return nil, fmt.Errorf("mistral: options.temperature must be between 0 and %g, got %v", maximumTemperature, *options.Temperature)
-	}
-	if options.ReasoningEffort != "" && !slices.Contains(reasoningEfforts, options.ReasoningEffort) {
-		return nil, fmt.Errorf("mistral: options.reasoning_effort has unsupported value %q", options.ReasoningEffort)
 	}
 	responseFormat, err := newResponseFormat(options.OutputFormat)
 	if err != nil {

@@ -16,17 +16,15 @@ import (
 func TestConstructionRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 	limit := 1.0
 	dialect := DialectConfig{
-		Provider:         "compatible",
-		TokenLimitField:  TokenLimitMaxTokens,
-		IgnoredOptions:   []ChatOption{ChatOptionPresencePenalty},
-		MaxTemperature:   &limit,
-		ReasoningEfforts: []corechat.ReasoningEffort{"default"},
+		Provider:        "compatible",
+		TokenLimitField: TokenLimitMaxTokens,
+		IgnoredOptions:  []ChatOption{ChatOptionPresencePenalty},
+		MaxTemperature:  &limit,
 	}
 	for name, defaults := range map[string]corechat.Options{
-		"ignored option":   {PresencePenalty: new(0.5)},
-		"top_k":            {TopK: new(int64(4))},
-		"temperature":      {Temperature: new(1.5)},
-		"reasoning effort": {ReasoningEffort: "high"},
+		"ignored option": {PresencePenalty: new(0.5)},
+		"top_k":          {TopK: new(int64(4))},
+		"temperature":    {Temperature: new(1.5)},
 	} {
 		config := ChatModelConfig{APIKey: "test", BaseURL: "https://compatible.example/v1", DefaultOptions: defaults}
 		if _, err := NewChatCompletions(t.Context(), config, dialect); err == nil {
@@ -34,14 +32,9 @@ func TestConstructionRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 		}
 	}
 
-	for name, defaults := range map[string]corechat.Options{
-		"stop":             {Stop: []string{"END"}},
-		"reasoning effort": {ReasoningEffort: "default"},
-	} {
-		config := ChatModelConfig{APIKey: "test", DefaultOptions: defaults}
-		if _, err := NewResponses(t.Context(), config, ResponsesDialect{Provider: Provider}); err == nil {
-			t.Errorf("NewResponses accepted %s defaults", name)
-		}
+	responsesConfig := ChatModelConfig{APIKey: "test", DefaultOptions: corechat.Options{Stop: []string{"END"}}}
+	if _, err := NewResponses(t.Context(), responsesConfig, ResponsesDialect{Provider: Provider}); err == nil {
+		t.Error("NewResponses accepted stop defaults")
 	}
 
 	imageConfig := ImageModelConfig{Provider: Provider, APIKey: "test", DefaultOptions: image.Options{Model: "gpt-image-2", Seed: new(int64(7))}}

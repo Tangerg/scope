@@ -2,17 +2,14 @@ package openai
 
 import (
 	"errors"
-	"strings"
 	"testing"
-
-	openaisdk "github.com/openai/openai-go/v4"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestChatMapsCoreReasoningEffort(t *testing.T) {
-	request := validReasoningRequest(t, "high")
+	request := validReasoningRequest(t, "adaptive")
 	model := &ChatCompletions{
 		api:      &api{},
 		defaults: corechat.Options{Model: "gpt-5"},
@@ -22,7 +19,7 @@ func TestChatMapsCoreReasoningEffort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params.ReasoningEffort != openaisdk.ReasoningEffortHigh {
+	if params.ReasoningEffort != "adaptive" {
 		t.Fatalf("reasoning_effort = %q", params.ReasoningEffort)
 	}
 
@@ -35,17 +32,17 @@ func TestChatMapsCoreReasoningEffort(t *testing.T) {
 }
 
 func TestResponsesMapsCoreReasoningEffortAndTokenProjection(t *testing.T) {
-	request := validReasoningRequest(t, "xhigh")
+	request := validReasoningRequest(t, "adaptive")
 	model := &Responses{api: &api{}, defaults: corechat.Options{Model: "gpt-5"}, dialect: ResponsesDialect{Provider: "openai"}}
 	params, _, err := model.buildResponsesRequest(request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params.Reasoning.Effort != openaisdk.ReasoningEffortXhigh {
+	if params.Reasoning.Effort != "adaptive" {
 		t.Fatalf("reasoning.effort = %q", params.Reasoning.Effort)
 	}
 	projected := projectResponsesInputTokenCount(params)
-	if projected.Reasoning.Effort != openaisdk.ReasoningEffortXhigh {
+	if projected.Reasoning.Effort != "adaptive" {
 		t.Fatalf("projected reasoning.effort = %q", projected.Reasoning.Effort)
 	}
 	if err := request.Options.Extensions.Set(ResponsesRequestExtensionKey, map[string]any{
@@ -55,14 +52,6 @@ func TestResponsesMapsCoreReasoningEffortAndTokenProjection(t *testing.T) {
 	}
 	if _, _, err := model.buildResponsesRequest(request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
 		t.Fatalf("duplicate owner error = %v", err)
-	}
-}
-
-func TestReasoningEffortRejectsUnknownProviderValue(t *testing.T) {
-	request := validReasoningRequest(t, "turbo")
-	model := &Responses{api: &api{}, defaults: corechat.Options{Model: "gpt-5"}, dialect: ResponsesDialect{Provider: "openai"}}
-	if _, _, err := model.buildResponsesRequest(request); err == nil || !strings.Contains(err.Error(), "unsupported value") {
-		t.Fatalf("error = %v", err)
 	}
 }
 

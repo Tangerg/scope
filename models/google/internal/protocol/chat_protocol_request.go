@@ -119,9 +119,8 @@ func float32Of[T float64 | int64](value *T) *float32 {
 }
 
 func mapProtocolThinking(effort corechat.ReasoningEffort, config *genai.GenerateContentConfig) error {
-	thinkingLevel, err := mapProtocolThinkingLevel(effort)
-	if err != nil || thinkingLevel == genai.ThinkingLevelUnspecified {
-		return err
+	if effort == "" {
+		return nil
 	}
 	if config.ThinkingConfig != nil && config.ThinkingConfig.ThinkingBudget != nil {
 		return errors.New("google: options.reasoning_effort and thinkingConfig.thinkingBudget are mutually exclusive")
@@ -129,7 +128,7 @@ func mapProtocolThinking(effort corechat.ReasoningEffort, config *genai.Generate
 	if config.ThinkingConfig == nil {
 		config.ThinkingConfig = &genai.ThinkingConfig{}
 	}
-	config.ThinkingConfig.ThinkingLevel = thinkingLevel
+	config.ThinkingConfig.ThinkingLevel = genai.ThinkingLevel(strings.ToUpper(string(effort)))
 	return nil
 }
 
@@ -193,19 +192,6 @@ func decodeProtocolConfig(provider string, extensions metadata.Extensions) (*gen
 		}
 	}
 	return config, nil
-}
-
-func mapProtocolThinkingLevel(effort corechat.ReasoningEffort) (genai.ThinkingLevel, error) {
-	if effort == "" {
-		return genai.ThinkingLevelUnspecified, nil
-	}
-	native := genai.ThinkingLevel(strings.ToUpper(string(effort)))
-	switch native {
-	case genai.ThinkingLevelMinimal, genai.ThinkingLevelLow, genai.ThinkingLevelMedium, genai.ThinkingLevelHigh, genai.ThinkingLevelXhigh:
-		return native, nil
-	default:
-		return genai.ThinkingLevelUnspecified, fmt.Errorf("google: options.reasoning_effort has unsupported value %q", effort)
-	}
 }
 
 func mapProtocolMessages(provider string, messages []corechat.Message) (*genai.Content, []*genai.Content, error) {
