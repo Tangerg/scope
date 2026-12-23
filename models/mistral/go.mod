@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/models/mistral
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.82.0
-	github.com/Tangerg/scope/httpguard v0.82.0
-	github.com/Tangerg/scope/jsonschema v0.82.0
+	github.com/Tangerg/scope/core v0.83.0
+	github.com/Tangerg/scope/httpguard v0.83.0
+	github.com/Tangerg/scope/jsonschema v0.83.0
 	github.com/Tangerg/sse v0.4.0
 	github.com/go-resty/resty/v2 v2.17.2
 )
