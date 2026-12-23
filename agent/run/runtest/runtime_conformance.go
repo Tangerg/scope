@@ -35,8 +35,8 @@ func checkStartRetry(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retry.ID() != first.ID() || retry.Epoch() != first.Epoch() {
-		t.Fatal("retry changed the root or its writer epoch")
+	if retry.ID() != first.ID() {
+		t.Fatal("retry changed the root")
 	}
 	after := loadStoreLog(t, store, first.ID())
 	assertStoreEntries(t, after.Entries, before.Entries)

@@ -1,7 +1,6 @@
 package messaging
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -27,7 +26,6 @@ func senderProgram(runtime *run.Runtime, deliverer Deliverer) run.Program[Messag
 
 type recipientDeliverer struct {
 	runtime   *run.Runtime
-	store     run.Store
 	mu        sync.Mutex
 	calls     []run.Signal
 	loseFirst bool
@@ -41,27 +39,7 @@ func (r *recipientDeliverer) Deliver(ctx context.Context, sender, recipient run.
 	r.calls = append(r.calls, signal)
 	first := len(r.calls) == 1
 	r.mu.Unlock()
-	log, found, err := r.store.Load(ctx, recipient.Root())
-	if err != nil {
-		return err
-	}
-	if found {
-		for _, entry := range log.Entries {
-			admission, ok := entry.Record.(run.SignalAdmitted)
-			if !ok || admission.Process != recipient || admission.Signal.ID() != signal.ID() {
-				continue
-			}
-			if admission.Signal.Wait() != signal.Wait() || !bytes.Equal(admission.Signal.Payload().JSON(), signal.Payload().JSON()) {
-				return run.ErrSignalConflict
-			}
-			return nil
-		}
-	}
-	target, found := r.runtime.Process(recipient)
-	if !found {
-		return run.ErrProcessNotFound
-	}
-	if _, err := target.DeliverSignals(ctx, signal); err != nil {
+	if _, err := r.runtime.Process(recipient).DeliverSignals(ctx, signal); err != nil {
 		return err
 	}
 	if first && r.loseFirst {
@@ -97,7 +75,7 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 	if !key.Valid() {
 		t.Fatal("tree exited before publishing the expected wait")
 	}
-	deliverer := &recipientDeliverer{runtime: runtime, store: store, loseFirst: true}
+	deliverer := &recipientDeliverer{runtime: runtime, loseFirst: true}
 	sender := senderProgram(runtime, deliverer)
 	message := Message{Recipient: recipient.ID(), WaitKey: key, Payload: must(run.EncodePayload("answer"))}
 	handle := must(runtime.Start(ctx, sender, run.StartRequest[Message]{ID: run.StartID{Scope: "sender", Key: t.Name()}, Input: message}))

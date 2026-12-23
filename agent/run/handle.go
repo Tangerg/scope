@@ -2,103 +2,43 @@ package run
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 )
 
+// Handle addresses one process. It holds nothing but that address, so it stays
+// usable across recovery, reaping and shutdown.
+//
+// A command needs the tree's writer in this Runtime. When there is none, or it
+// stops before it decides, the log answers: [ErrProcessFinished] for a finished
+// process, [ErrTreeNotFound] or [ErrProcessNotFound] for an unknown one, and
+// success for an exact retry of admitted Signals. A command the log leaves open
+// fails with [ErrProcessNotActive], a [WriterError] when the writer here stopped.
+// An error reading the log leaves open whether the command was admitted.
 type Handle[O any] struct {
 	runtime *Runtime
-	writer  *treeWriter
-	process *processState
 	id      ProcessID
-	program ProgramRef
-	epoch   Epoch
 }
 
-func (h *Handle[O]) ID() ProcessID          { return h.id }
-func (h *Handle[O]) ProgramRef() ProgramRef { return h.program }
-func (h *Handle[O]) Epoch() Epoch           { return h.epoch }
-
-// Owns reports whether this Handle's local writer owns the tree at head: the
-// same tree, at head's writer Epoch, with the writer still running. Only an
-// owner can admit input or controls for that head; a Handle whose tree another
-// Runtime recovered, or whose writer Close stopped, cannot.
-func (h *Handle[O]) Owns(head TreeInspection) bool {
-	if h.writer == nil || head.Root != h.id.Root() || head.Epoch != h.epoch {
-		return false
-	}
-	return !h.writer.stopped()
-}
+func (h *Handle[O]) ID() ProcessID { return h.id }
 
 // DeliverSignals admits signals to this process as one batch. It reports true
 // when the batch admitted at least one new Signal, and false with a nil error
 // when every Signal was already admitted with the same payload, so an exact
 // retry after a lost acknowledgment is confirmed rather than repeated. Reusing
-// a SignalID with a different wait or payload is ErrSignalConflict. Once this writer
-// can no longer admit input, only an exact retry succeeds.
+// a SignalID with a different wait or payload is ErrSignalConflict.
 func (h *Handle[O]) DeliverSignals(ctx context.Context, signals ...Signal) (bool, error) {
-	return h.deliver(ctx, signalBatch(slices.Clone(signals)).unadmitted)
-}
-
-func (h *Handle[O]) deliver(ctx context.Context, delivery signalCommand) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	if h.admissionClosed() {
-		err := h.confirmCommitted(ctx, delivery)
-		if err != nil && h.writer != nil {
-			h.writer.mu.RLock()
-			failed := h.writer.failure != nil
-			h.writer.mu.RUnlock()
-			if failed {
-				err = errors.Join(err, h.writer.stoppedError())
-			}
-		}
-		return false, err
-	}
-	response, err := h.request(ctx, h.id, delivery)
-	if err != nil && ctx.Err() == nil && h.admissionClosed() {
-		if confirmation := h.confirmCommitted(ctx, delivery); confirmation != nil {
-			return false, errors.Join(err, confirmation)
-		}
-		return false, nil
-	}
+	response, err := h.request(ctx, h.id, signalCommand(signalBatch(slices.Clone(signals)).unadmitted))
 	return response.accepted, err
-}
-
-func (h *Handle[O]) admissionClosed() bool {
-	if h.writer == nil {
-		return true
-	}
-	h.writer.mu.RLock()
-	process := h.writer.state.lookup(h.id)
-	finished := process == nil || process.exited()
-	h.writer.mu.RUnlock()
-	return finished || h.writer.stopped()
-}
-
-func (h *Handle[O]) confirmCommitted(ctx context.Context, delivery signalCommand) error {
-	receipts, exited, err := h.runtime.store.receipts(ctx, h.id)
-	if err != nil {
-		return err
-	}
-	fresh, err := delivery(receipts)
-	if err != nil || len(fresh) == 0 {
-		return err
-	}
-	if exited {
-		return ErrProcessFinished
-	}
-	return ErrProcessNotActive
 }
 
 // Answer delivers value to the pending Wait. An existing answer is confirmed
 // by WaitKey even when DeliverSignals supplied its own SignalID. Changing that
-// answer is ErrSignalConflict. A value the Wait rejects is ErrSignalRejected.
+// answer is ErrSignalConflict, a value the Wait rejects is ErrSignalRejected, and
+// a Wait the process does not offer is ErrWaitNotPending.
 func (h *Handle[O]) Answer[A any](ctx context.Context, wait WaitKey, value A) error {
 	if !wait.Valid() {
-		return ErrSignalRejected
+		return ErrWaitNotPending
 	}
 	payload, err := EncodePayload(value)
 	if err != nil {
@@ -108,12 +48,12 @@ func (h *Handle[O]) Answer[A any](ctx context.Context, wait WaitKey, value A) er
 	if err != nil {
 		return err
 	}
-	_, err = h.deliver(ctx, func(receipts signalReceipts) ([]Signal, error) {
+	_, err = h.request(ctx, h.id, signalCommand(func(receipts signalReceipts) ([]Signal, error) {
 		if answered, conflict := receipts.confirmAnswer(wait, signal.receipt.PayloadDigest); conflict != nil || answered {
 			return nil, conflict
 		}
 		return signalBatch{signal}.unadmitted(receipts)
-	})
+	}))
 	return err
 }
 
@@ -131,8 +71,8 @@ func (h *Handle[O]) Pause(ctx context.Context, reason string) error {
 // can still advance it.
 // Unknown effects remain unknown and need no synthetic settlement.
 func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, reason string) (Log, bool, error) {
-	if !h.id.IsRoot() || observed.Root != h.id || observed.Epoch != h.epoch {
-		return Log{}, false, fmt.Errorf("%w: quiescing needs a root Handle and an inspection of its own writer", ErrInvalidProcessControl)
+	if !h.id.IsRoot() || observed.Root != h.id {
+		return Log{}, false, fmt.Errorf("%w: quiescing needs a root Handle and an inspection of its tree", ErrInvalidProcessControl)
 	}
 	if !ControlKindPause.admits(reason, "") {
 		return Log{}, false, fmt.Errorf("%w: invalid pause reason", ErrInvalidProcessControl)
@@ -208,83 +148,43 @@ func (h *Handle[O]) ReplayUnknownEffect(ctx context.Context, id EffectID) error 
 	return err
 }
 
-// Await waits for the process to exit and its descendants to drain. It checks
-// ctx again before returning, so a concurrent completion cannot hide the
-// caller's cancellation.
+// Await waits for the process to exit and its descendants to drain. It follows
+// the log of a tree this Runtime does not write, including one it learns another
+// Runtime took over, and reads the result of a reaped process there. When the
+// writer here stops first, Await returns its [WriterError]. It checks ctx again
+// before returning, so a concurrent completion cannot hide the caller's
+// cancellation.
 func (h *Handle[O]) Await(ctx context.Context) (Result[O], error) {
 	if err := ctx.Err(); err != nil {
 		return Result[O]{}, err
 	}
-	var result Result[O]
-	var err error
-	if h.writer != nil {
-		result, err = h.awaitLocal(ctx)
-	} else {
-		result, err = h.awaitCommitted(ctx)
+	result, err := h.runtime.await(ctx, h.id)
+	if err == nil {
+		err = ctx.Err()
 	}
 	if err != nil {
-		return result, err
-	}
-	if err := ctx.Err(); err != nil {
 		return Result[O]{}, err
 	}
-	return result, nil
+	return Result[O](result), nil
 }
 
-func (h *Handle[O]) awaitLocal(ctx context.Context) (Result[O], error) {
-	select {
-	case <-h.process.done:
-	case <-h.writer.done:
-	case <-ctx.Done():
-		return Result[O]{}, ctx.Err()
-	}
-	h.writer.mu.RLock()
-	result := Result[O](h.process.result())
-	h.writer.mu.RUnlock()
-	if !result.Valid() {
-		return Result[O]{}, h.writer.stoppedError()
-	}
-	return result, nil
-}
-
-func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
-	var result Result[O]
-	err := h.runtime.watch(ctx, h.id, func(state *treeState) bool {
-		if !state.rootProcess.exited() {
-			return true
-		}
-		result = Result[O](state.rootProcess.result())
-		return false
-	})
-	return result, err
-}
-
-func (h *Handle[O]) request(ctx context.Context, process ProcessID, operation command) (commandResponse, error) {
+func (h *Handle[O]) request(ctx context.Context, target ProcessID, operation command) (commandResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return commandResponse{}, err
 	}
-	if h.writer == nil {
-		return commandResponse{}, ErrProcessNotActive
+	response := undecided(ErrProcessNotActive)
+	if writer := h.runtime.writers.lookup(h.id.Root()); writer != nil {
+		response = writer.request(ctx, target, operation)
 	}
-	request := commandRequest{process: process, command: operation, reply: make(chan commandResponse, 1), ctx: ctx}
-	select {
-	case h.writer.commands <- request:
-	case <-h.writer.done:
-		return commandResponse{}, h.writer.stoppedError()
-	case <-ctx.Done():
-		return commandResponse{}, ctx.Err()
-	}
-	select {
-	case response := <-request.reply:
+	if !response.undecided {
 		return response, response.err
-	case <-h.writer.done:
-		select {
-		case response := <-request.reply:
-			return response, response.err
-		default:
-			return commandResponse{}, h.writer.stoppedError()
-		}
-	case <-ctx.Done():
-		return commandResponse{}, ctx.Err()
 	}
+	process, err := h.runtime.store.process(ctx, target)
+	if err != nil {
+		return commandResponse{}, err
+	}
+	if decided, verdict := process.decides(operation); decided {
+		return commandResponse{}, verdict
+	}
+	return commandResponse{}, response.err
 }

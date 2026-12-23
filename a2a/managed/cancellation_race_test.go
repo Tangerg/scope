@@ -64,8 +64,8 @@ func TestCancelTaskClassifiesTheCommittedOutcomeAfterAdmissionRaces(t *testing.T
 		wantErrorCode int
 	}{
 		{name: "completed", complete: true, wantErrorCode: -32002},
-		{name: "writer-shutdown", wantErrorCode: -32002},
-		{name: "completed-but-unreadable", complete: true, unreadable: true, wantErrorCode: -32002},
+		{name: "writer-shutdown", wantErrorCode: -32603},
+		{name: "completed-but-unreadable", complete: true, unreadable: true, wantErrorCode: -32603},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -87,10 +87,7 @@ func TestCancelTaskClassifiesTheCommittedOutcomeAfterAdmissionRaces(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			local, found := runtime.Process(root)
-			if !found {
-				t.Fatal("no local writer")
-			}
+			local := runtime.Process(root)
 			key, _ := run.ParseWaitKey("author")
 			store.afterNextSnapshot(func() {
 				if scenario.complete {

@@ -163,7 +163,7 @@ func TestRecoveredCancellationExitsWithItsEffectStillUnknown(t *testing.T) {
 	for _, entry := range log.Entries {
 		switch record := entry.Record.(type) {
 		case run.Activated:
-			if entry.Epoch == recovered.Epoch() {
+			if entry.Epoch == 2 {
 				recovery = entry.LSN
 			}
 		case run.Stepped:

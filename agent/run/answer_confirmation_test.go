@@ -6,47 +6,37 @@ import (
 	"testing"
 )
 
-func TestAnsweredRejectsInvalidQueryBeforeReadingStore(t *testing.T) {
+func TestAnswerRejectsAnInvalidAnswerBeforeReadingTheStore(t *testing.T) {
 	store := &publicObservationStore{store: NewMemoryStore(), load: func(context.Context, ProcessID) (Log, bool, error) {
-		t.Error("invalid answer query reached storage")
+		t.Error("an invalid answer reached storage")
 		return Log{}, false, ErrInvalidLog
 	}}
-	runtime := kernelRuntime(t, Config{Store: store})
-	process := must(ParseProcessID("answer-query"))
-	wait := kernelWait().Key
-	payload := must(EncodePayload(42))
-	for _, sample := range []struct {
-		name    string
-		process ProcessID
-		wait    WaitKey
-		payload Payload
-		cause   error
-	}{
-		{"invalid process", ProcessID{}, wait, payload, ErrInvalidIdentity},
-		{"invalid wait", process, WaitKey{}, payload, ErrSignalRejected},
-		{"invalid payload", process, wait, Payload{}, ErrInvalidPayload},
-	} {
-		t.Run(sample.name, func(t *testing.T) {
-			answered, err := runtime.Answered(t.Context(), sample.process, sample.wait, sample.payload)
-			if answered || !errors.Is(err, sample.cause) {
-				t.Fatalf("invalid query: answered=%v error=%v", answered, err)
-			}
-		})
+	process := kernelRuntime(t, Config{Store: store}).Process(must(ParseProcessID("answered")))
+	if err := process.Answer(t.Context(), WaitKey{}, 42); !errors.Is(err, ErrWaitNotPending) {
+		t.Fatalf("absent wait: %v", err)
+	}
+	if err := process.Answer(t.Context(), kernelWait().Key, Payload{}); !errors.Is(err, ErrInvalidPayload) {
+		t.Fatalf("absent payload: %v", err)
 	}
 }
 
-func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
+func TestAnswerWithoutAWriterConfirmsOnlyTheAdmittedAnswer(t *testing.T) {
 	for _, delivery := range []string{"none", "ordinary signal", "answer", "caller-supplied answer ID"} {
 		t.Run(delivery, func(t *testing.T) {
-			runtime := kernelRuntime(t, Config{})
+			store := NewMemoryStore()
+			runtime := kernelRuntime(t, Config{Store: store})
 			program := lifecycleEchoProgram(t, runtime, "test.answer_confirmation")
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			waitForKernelStep(t, ctx, handle, 1)
+			remote := kernelRuntime(t, Config{Store: store}).Process(handle.ID())
 			wait, payload := kernelWait().Key, must(EncodePayload(42))
-			if answered, err := runtime.Answered(ctx, handle.ID(), wait, payload); answered || err != nil {
-				t.Fatalf("unanswered wait: answered=%v error=%v", answered, err)
+			if err := remote.Answer(ctx, wait, 42); !errors.Is(err, ErrProcessNotActive) {
+				t.Fatalf("unanswered wait: %v", err)
+			}
+			if err := remote.Answer(ctx, must(ParseWaitKey("another")), 42); !errors.Is(err, ErrWaitNotPending) {
+				t.Fatalf("unoffered wait: %v", err)
 			}
 			switch delivery {
 			case "ordinary signal":
@@ -68,16 +58,19 @@ func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if answered, err := runtime.Answered(ctx, handle.ID(), WaitKey{}, payload); answered || !errors.Is(err, ErrSignalRejected) {
-				t.Fatalf("absent wait matched a receipt: answered=%v error=%v", answered, err)
-			}
-			expectAnswer := delivery == "answer" || delivery == "caller-supplied answer ID"
-			if answered, err := runtime.Answered(ctx, handle.ID(), wait, payload); answered != expectAnswer || err != nil {
-				t.Fatalf("receipt confirmation: answered=%v error=%v", answered, err)
-			}
-			if expectAnswer {
-				if answered, err := runtime.Answered(ctx, handle.ID(), wait, must(EncodePayload(43))); answered || !errors.Is(err, ErrSignalConflict) {
-					t.Fatalf("different answer: answered=%v error=%v", answered, err)
+			same, different := remote.Answer(ctx, wait, 42), remote.Answer(ctx, wait, 43)
+			switch delivery {
+			case "none":
+				if !errors.Is(same, ErrProcessNotActive) || !errors.Is(different, ErrProcessNotActive) {
+					t.Fatalf("a wait nobody answered: %v, %v", same, different)
+				}
+			case "ordinary signal":
+				if !errors.Is(same, ErrProcessFinished) || !errors.Is(different, ErrProcessFinished) {
+					t.Fatalf("a Signal without a wait answered one: %v, %v", same, different)
+				}
+			default:
+				if same != nil || !errors.Is(different, ErrSignalConflict) {
+					t.Fatalf("the admitted answer: %v, %v", same, different)
 				}
 			}
 		})

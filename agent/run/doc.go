@@ -41,10 +41,14 @@
 // its parent consumes the Exit or terminates, or at its own Exit if the parent
 // has already terminated.
 //
-// # Observation
+// # Writers and readers
 //
-// A Runtime reads any tree in its Store by root, whichever Runtime writes it.
-// A [Handle] acts on one process and awaits its result; it reads nothing.
+// One Runtime writes a tree at a time and any Runtime over the same Store reads
+// it. Only the writer admits a command, so a [Handle] in another Runtime awaits
+// results and confirms what was already admitted, but changes nothing. A Runtime
+// learns that another one took a tree over when it next reads or appends to it;
+// until then it answers commands from the state it last wrote.
+//
 // [Runtime.Inspect] and [Runtime.Watch] report the newest committed state.
 // [Runtime.History], [Runtime.Follow] and [Runtime.Fold] read the entries a
 // Checkpoint no longer carries. Hosts own log retention.

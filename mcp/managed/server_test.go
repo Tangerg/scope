@@ -308,7 +308,7 @@ func TestReadOnlyNodeDoesNotAcquireManagedChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, active := node.runtime.Process(head.Root); active || s.starts.Load() != 1 {
+	if head.Epoch != 1 || s.starts.Load() != 1 {
 		t.Fatal("read-only reconciliation acquired or repeated work")
 	}
 }
@@ -372,10 +372,9 @@ func TestOldMCPWriterDoesNotRepublishReplacedWait(t *testing.T) {
 	t.Cleanup(func() {
 		clean, stop := context.WithTimeout(context.Background(), time.Second)
 		defer stop()
-		if old, ok := s.runtime.Process(before.Root); ok {
-			_ = old.Cancel(clean, run.Cancellation{Target: old.ID(), Reason: "finish superseded activation"})
-			_, _ = old.Await(clean)
-		}
+		old := s.runtime.Process(before.Root)
+		_ = old.Cancel(clean, run.Cancellation{Target: old.ID(), Reason: "finish superseded activation"})
+		_, _ = old.Await(clean)
 	})
 	next := must(run.New(ctx, run.Config{Build: "managed-test", Store: s.store}))
 	t.Cleanup(func() { _ = next.Close(context.Background()) })
@@ -383,11 +382,7 @@ func TestOldMCPWriterDoesNotRepublishReplacedWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answerer, ok := next.Process(owner)
-	if !ok {
-		t.Fatal("recovery lost pending child")
-	}
-	if err = answerer.Answer(ctx, wait.Key, map[string]string{"city": "Paris"}); err != nil {
+	if err = next.Process(owner).Answer(ctx, wait.Key, map[string]string{"city": "Paris"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = fresh.Await(ctx); err != nil {

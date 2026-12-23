@@ -151,7 +151,7 @@ func TestInputGateAdmittedMaximumAnswerCompletes(t *testing.T) {
 	if err != nil || output != answer {
 		t.Fatalf("admitted maximum answer was not delivered: status=%s error=%v", result.Termination().Status(), err)
 	}
-	if confirmed, err := runtime.Answered(ctx, handle.ID(), wait.Key, payload); !confirmed || err != nil {
-		t.Fatalf("completion lost its admitted identity: confirmed=%v error=%v", confirmed, err)
+	if err := handle.Answer(ctx, wait.Key, answer); err != nil {
+		t.Fatalf("completion lost its admitted answer: %v", err)
 	}
 }

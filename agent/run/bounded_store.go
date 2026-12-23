@@ -118,68 +118,25 @@ func (b boundedStore) history(ctx context.Context, root ProcessID, through LSN, 
 	return history, state, nil
 }
 
-func (b boundedStore) receipts(ctx context.Context, process ProcessID) (receipts signalReceipts, exited bool, err error) {
-	state, err := b.committedState(ctx, process.Root())
+func (b boundedStore) process(ctx context.Context, id ProcessID) (committedProcess, error) {
+	state, err := b.committedState(ctx, id.Root())
 	if err != nil {
-		return signalReceipts{}, false, err
+		return committedProcess{}, err
 	}
-	if live := state.lookup(process); live != nil {
-		return live.receipts, live.exited(), nil
+	if retained := state.lookup(id); retained != nil {
+		return committedProcess{retained: retained, limits: state.limits, receipts: retained.receipts, result: retained.result()}, nil
 	}
-	subtree, started, found := state.reapedSubtree(process)
-	if !found {
-		return signalReceipts{}, false, ErrProcessNotFound
+	subtree, spawnLSN, reaped := state.reapedSubtree(id)
+	if !reaped {
+		return committedProcess{}, ErrProcessNotFound
 	}
-	receipts, err = b.reapedReceipts(ctx, process, subtree, started)
-	return receipts, err == nil, err
-}
-
-func (b boundedStore) reapedReceipts(ctx context.Context, process, subtree ProcessID, started LSN) (signalReceipts, error) {
-	var receipts signalReceipts
-	spawned := false
-	exited, err := b.scan(ctx, process.Root(), started-1, func(entry Entry) (bool, error) {
-		if entry.LSN == started {
-			start, ok := entry.Record.(Spawned)
-			if !ok || start.Process != subtree {
-				return false, ErrInvalidLog
-			}
-		}
-		switch record := entry.Record.(type) {
-		case Spawned:
-			if record.Process == process {
-				if spawned {
-					return false, ErrInvalidLog
-				}
-				spawned = true
-			}
-		case SignalAdmitted:
-			if record.Process == process {
-				if !spawned {
-					return false, ErrInvalidLog
-				}
-				if err := receipts.admit(record.Signal); err != nil {
-					return false, entry.rejected(err)
-				}
-				receipts.add(record.Signal.receipt, 1)
-			}
-		case Exited:
-			if record.Process == process {
-				return true, nil
-			}
-			if record.Process == subtree {
-				if !spawned {
-					return false, ErrProcessNotFound
-				}
-				return false, ErrInvalidLog
-			}
-		}
-		return false, nil
-	})
+	process := reapedProcess{id: id, subtree: subtree, spawnLSN: spawnLSN}
+	exited, err := b.scan(ctx, id.Root(), spawnLSN-1, process.replay)
 	if err != nil {
-		return signalReceipts{}, err
+		return committedProcess{}, err
 	}
-	if !spawned || !exited {
-		return signalReceipts{}, ErrInvalidLog
+	if !exited {
+		return committedProcess{}, ErrInvalidLog
 	}
-	return receipts, nil
+	return committedProcess{receipts: process.receipts, result: process.result}, nil
 }

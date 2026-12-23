@@ -18,18 +18,14 @@ func TestReapedUnknownKeepsEvidenceWithoutDeltaStream(t *testing.T) {
 	parent := treeFixtureParent(t, rt, true, Budget{}, child.Erase())
 	handle := must(rt.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
 	id := lifecycleUnknown(t, ctx, handle)
-	writer := handle.writer
+	writer := rt.writers.lookup(handle.ID())
 	writer.mu.RLock()
 	stream := weak.Make(writer.state.lookup(id.Process).pending[id.Position()].dispatch.stream)
 	writer.mu.RUnlock()
 	if stream.Value() == nil {
 		t.Fatal("missing stream before replay")
 	}
-	ch, ok := rt.Process(id.Process)
-	if !ok {
-		t.Fatal("missing child")
-	}
-	if err := ch.Kill(ctx, "stop"); err != nil {
+	if err := rt.Process(id.Process).Kill(ctx, "stop"); err != nil {
 		t.Fatal(err)
 	}
 	for entry, err := range rt.Follow(ctx, handle.ID(), 0) {
@@ -49,5 +45,5 @@ func TestReapedUnknownKeepsEvidenceWithoutDeltaStream(t *testing.T) {
 	if stream.Value() != nil {
 		t.Fatal("live parent retained its reaped child's delta stream")
 	}
-	runtime.KeepAlive(handle)
+	runtime.KeepAlive(writer)
 }

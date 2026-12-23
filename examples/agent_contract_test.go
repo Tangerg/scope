@@ -127,11 +127,10 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			view := must(runtime.Inspect(ctx, handle.ID()))
 			for _, process := range view.Processes {
 				if process.Program == gate.Ref() {
-					owner, ok := runtime.Process(process.ID)
-					if !ok || len(process.Waits) != 1 {
-						t.Fatal("input gate owner missing")
+					if len(process.Waits) != 1 {
+						t.Fatal("the input gate asks nothing")
 					}
-					if err := owner.Answer(ctx, process.Waits[0].Key, "done"); err != nil {
+					if err := runtime.Process(process.ID).Answer(ctx, process.Waits[0].Key, "done"); err != nil {
 						t.Fatal(err)
 					}
 				}

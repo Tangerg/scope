@@ -132,7 +132,7 @@ func TestForegroundRunJoinsDispatchAndRetainsRecoveryIdentity(t *testing.T) {
 	case <-observation.Done():
 		t.Fatal(observation.Err())
 	}
-	if _, present := runtime.Process(id.Process); present {
+	if runtime.writers.lookup(id.Process) != nil {
 		t.Fatal("Run retained an interrupted anonymous tree")
 	}
 	log, found, err := store.Load(observation, id.Process)
@@ -158,7 +158,7 @@ func TestForegroundRunRetainsIdentityWhenTheInitialCommitAcknowledgmentIsLost(t 
 	if !errors.Is(err, cause) || !errors.As(err, &interrupted) || !interrupted.Root().Valid() || interrupted.Head() != 0 {
 		t.Fatalf("initial failure lost the unacknowledged tree identity: %v", err)
 	}
-	if _, present := runtime.Process(interrupted.Root()); present {
+	if runtime.writers.lookup(interrupted.Root()) != nil {
 		t.Fatal("failed launch acquired a local writer")
 	}
 	recovered := must(runtime.Recover(t.Context(), program, interrupted.Root()))
@@ -259,5 +259,18 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	parent, ok := final.Process(root)
 	if !ok || len(parent.ReapedEffects) != 1 || parent.ReapedEffects[0].Request.ID() != (EffectID{Process: child, Step: 1}) {
 		t.Fatalf("lost the interrupted child effect: %+v", parent.ReapedEffects)
+	}
+}
+
+func TestForegroundRunReportsAStoppedWriterOnce(t *testing.T) {
+	cause := errors.New("step was not stored")
+	runtime := kernelRuntime(t, Config{Store: &lifecycleFaultStore{store: NewMemoryStore(), kind: RecordKindStepped, cause: cause}})
+	_, err := runtime.Run(t.Context(), treeFixtureProgram(t, runtime, 0, false, false, Budget{}), 0)
+	stopped, ok := errors.AsType[*WriterError](err)
+	if !ok || !errors.Is(err, cause) {
+		t.Fatalf("Run lost its writer's failure: %v", err)
+	}
+	if _, nested := errors.AsType[*WriterError](errors.Unwrap(stopped)); nested {
+		t.Fatalf("Run reports one stop twice: %v", err)
 	}
 }

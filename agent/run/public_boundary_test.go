@@ -748,8 +748,8 @@ func TestColdHandlesProjectOnlyCommittedTerminalResults(t *testing.T) {
 	}
 	reader := kernelRuntime(t, Config{Store: store})
 	cold := must(reader.Start(ctx, treeFixtureProgram(t, reader, 0, false, false, Budget{}), request))
-	if cold.writer != nil || cold.Epoch() != active.Epoch() || cold.ProgramRef() != active.ProgramRef() {
-		t.Fatal("duplicate start acquired execution authority or changed its binding")
+	if cold.ID() != active.ID() || must(reader.Inspect(ctx, cold.ID())).Epoch != 1 {
+		t.Fatal("duplicate start took over the tree")
 	}
 	log, found, err := store.Load(ctx, cold.ID())
 	if err != nil || !found {

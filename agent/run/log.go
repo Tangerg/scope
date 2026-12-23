@@ -75,6 +75,21 @@ func (l Log) rootStarted() (Started, error) {
 	return Started{}, ErrInvalidLog
 }
 
+func (l Log) confirmStart(intent Digest) error {
+	state, err := l.fold(nil)
+	if err != nil {
+		return err
+	}
+	accepted, err := state.rootProcess.started.IntentDigest()
+	if err != nil {
+		return err
+	}
+	if accepted != intent {
+		return &StartConflictError{Root: l.Root, Intent: accepted}
+	}
+	return nil
+}
+
 func (l Log) base() (*treeState, []Entry, error) {
 	started, err := l.rootStarted()
 	if err != nil {

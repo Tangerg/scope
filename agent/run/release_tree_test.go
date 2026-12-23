@@ -41,7 +41,7 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 					t.Fatalf("release returned before the exited writer stopped: %v", err)
 				default:
 				}
-				if _, present := runtime.Process(log.Root); !present {
+				if runtime.writers.lookup(log.Root) == nil {
 					t.Fatal("release dropped ownership before the writer stopped")
 				}
 				if test.replace {
@@ -57,7 +57,7 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 				if err := <-returned; !errors.Is(err, test.want) {
 					t.Fatalf("release error=%v, want %v", err, test.want)
 				}
-				_, present := runtime.Process(log.Root)
+				present := runtime.writers.lookup(log.Root) != nil
 				if present != (test.cancel || test.replace) {
 					t.Fatalf("release changed the wrong ownership: present=%t", present)
 				}

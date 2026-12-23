@@ -67,11 +67,6 @@ func (p pendingQuestion) message(root run.ProcessID, task *sdk.Task, content con
 	}, nil
 }
 
-func terminalRoot(head run.TreeInspection) bool {
-	root, found := head.Process(head.Root)
-	return found && root.Status.Terminal()
-}
-
 func projectTask(k taskKey, head run.TreeInspection, content contentPolicy) (*sdk.Task, error) {
 	root, found := head.Process(head.Root)
 	if !found {

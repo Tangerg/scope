@@ -126,7 +126,7 @@ func TestSpawnGrantFollowsOnlyTheDurableStart(t *testing.T) {
 			if _, err := h.Await(ctx); !errors.Is(err, interrupted) {
 				t.Fatalf("missing store failure: %v", err)
 			}
-			if p := h.writer.state.rootProcess; p.allocated != (allocation{}) || p.startedChildren() != 0 {
+			if p := runtime.writers.lookup(h.ID()).state.rootProcess; p.allocated != (allocation{}) || p.startedChildren() != 0 {
 				t.Fatal("writer spent a grant before receiving acknowledgement")
 			}
 			config.Store = store
@@ -137,7 +137,7 @@ func TestSpawnGrantFollowsOnlyTheDurableStart(t *testing.T) {
 			}
 			log := must(recovered.History(ctx, h.ID()))
 			replay := must(restoreTree(ctx, recovered.config.ProgramResolver, program.Erase(), log))
-			for _, p := range []*processState{handle.writer.state.rootProcess, replay.rootProcess} {
+			for _, p := range []*processState{recovered.writers.lookup(h.ID()).state.rootProcess, replay.rootProcess} {
 				if p.allocated != (allocation{Messages: 1}) || p.startedChildren() != 1 {
 					t.Fatalf("unexpected grant %v for %d children", p.allocated, p.startedChildren())
 				}

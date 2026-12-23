@@ -188,9 +188,6 @@ func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params
 	if err != nil {
 		return nil, err
 	}
-	if destination.Owner.Root() != call.start.Root() {
-		return nil, errContinuation
-	}
 	reply, err := parseFormReply(params.InputResponses)
 	if err != nil {
 		return nil, err
@@ -198,48 +195,20 @@ func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params
 	if reply.action != elicitation.Accept {
 		return nil, reply.rejection(destination.pendingIn(head))
 	}
-	acknowledged, err := b.cfg.Runtime.Answered(ctx, destination.Owner, destination.Wait, reply.answer)
-	if err != nil {
+	if err := b.cfg.Runtime.Process(destination.Owner).Answer(ctx, destination.Wait, reply.answer); err != nil {
 		return nil, answerFailure(err)
-	}
-	root, active := b.cfg.Runtime.Process(head.Root)
-	owns := active && root.Owns(head)
-	if !acknowledged {
-		if !destination.pendingIn(head) {
-			return nil, errContinuation
-		}
-		if !owns {
-			return nil, errUnavailable
-		}
-		if err := b.answer(ctx, root, destination, reply.answer); err != nil {
-			return nil, err
-		}
-	} else if !owns {
-		return b.viewOnly(ctx, call.start, call.authority)
 	}
 	return b.observe(ctx, call.start, call.authority)
 }
 
-func (b *binding[I, O]) answer(ctx context.Context, root *run.Handle[run.Payload], destination target, answer run.Payload) error {
-	owner, ok := b.cfg.Runtime.Process(destination.Owner)
-	if !ok {
-		return errUnavailable
-	}
-	if owner.ID().Root() != root.ID() || root.ProgramRef() != b.cfg.Program.Ref() {
-		return errContinuation
-	}
-	if err := owner.Answer(ctx, destination.Wait, answer); err != nil {
-		return answerFailure(err)
-	}
-	return nil
-}
-
 func answerFailure(err error) error {
 	switch {
-	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
-	case errors.Is(err, run.ErrSignalConflict) || errors.Is(err, run.ErrSignalRejected) || errors.Is(err, run.ErrInvalidPayload):
+	case errors.Is(err, run.ErrSignalConflict), errors.Is(err, run.ErrSignalRejected), errors.Is(err, run.ErrInvalidPayload):
 		return errArguments
+	case errors.Is(err, run.ErrWaitNotPending), errors.Is(err, run.ErrProcessFinished):
+		return errContinuation
 	default:
 		return errUnavailable
 	}
@@ -255,18 +224,6 @@ func (b *binding[I, O]) observe(ctx context.Context, id run.StartID, auth []byte
 		}
 	}
 	return nil, errUnavailable
-}
-
-func (b *binding[I, O]) viewOnly(ctx context.Context, id run.StartID, auth []byte) (*sdk.CallToolResult, error) {
-	head, err := b.cfg.Runtime.Inspect(ctx, id.Root())
-	if err != nil {
-		return nil, errUnavailable
-	}
-	out, err := b.outcome(head, auth)
-	if out == nil && err == nil {
-		return nil, errUnavailable
-	}
-	return out, err
 }
 
 func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.CallToolResult, error) {

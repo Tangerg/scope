@@ -82,10 +82,11 @@ func TestTerminalRecoveryObservationsStopAtCommittedHead(t *testing.T) {
 			exited := must(original.Inspect(ctx, handle.ID())).Head
 			replacement := kernelRuntime(t, Config{Store: store})
 			recovered := must(replacement.Recover(ctx, program, handle.ID()))
-			head := must(replacement.Inspect(ctx, recovered.ID())).Head
-			if head != exited+1 || recovered.Epoch() != handle.Epoch()+1 {
+			view := must(replacement.Inspect(ctx, recovered.ID()))
+			if view.Head != exited+1 || view.Epoch != 2 {
 				t.Fatal("recovery did not commit a new writer epoch")
 			}
+			head := view.Head
 			for _, after := range []LSN{0, exited, head} {
 				cursor := after
 				for entry, err := range replacement.Follow(ctx, recovered.ID(), after) {
@@ -526,7 +527,7 @@ func TestWatchProjectsEachCommittedSnapshotOnceAcrossWriters(t *testing.T) {
 		}
 	}
 	second := pull()
-	if second.Epoch != recovered.Epoch() || second.Head < first.Head+21 || len(second.Processes[0].Waits) != 1 || second.Processes[0].Waits[0].Key != wait {
+	if second.Epoch != 2 || second.Head < first.Head+21 || len(second.Processes[0].Waits) != 1 || second.Processes[0].Waits[0].Key != wait {
 		t.Fatalf("watch published a partial or aliased snapshot: %+v", second)
 	}
 	if err := recovered.Answer(ctx, wait, 42); err != nil {
@@ -738,7 +739,7 @@ func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
 	for leafHandle == nil {
 		view := must(runtime.Inspect(ctx, handle.ID()))
 		if process, found := view.Process(childID); found && len(process.Waits) == 1 && len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == SettlementStatusUnknown {
-			leafHandle, _ = runtime.Process(childID)
+			leafHandle = runtime.Process(childID)
 		}
 	}
 	if err := leafHandle.Answer(ctx, kernelWait().Key, must(EncodePayload(1))); err != nil {

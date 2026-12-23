@@ -154,11 +154,7 @@ func TestChildWaitProjectsParentageAndEveryMessageVariant(t *testing.T) {
 			break
 		}
 	}
-	child, ok := runtime.Process(owner)
-	if !ok {
-		t.Fatal("child is absent")
-	}
-	if err := child.Answer(t.Context(), wait, "secret-answer"); err != nil {
+	if err := runtime.Process(owner).Answer(t.Context(), wait, "secret-answer"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(t.Context()); err != nil {

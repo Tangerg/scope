@@ -85,8 +85,13 @@ type commandRequest struct {
 	ctx     context.Context
 }
 
+// commandResponse is undecided when the writer stopped, could not append or held
+// no such process, which leaves the verdict to the log.
 type commandResponse struct {
-	head     LSN
-	accepted bool
-	err      error
+	head      LSN
+	accepted  bool
+	undecided bool
+	err       error
 }
+
+func undecided(err error) commandResponse { return commandResponse{undecided: true, err: err} }

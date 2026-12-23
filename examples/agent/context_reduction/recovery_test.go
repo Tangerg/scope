@@ -219,7 +219,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if _, awaitErr := restored.Await(ctx); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	recorded, err := captureContext(ctx, replacement, restored)
+	recorded, err := captureContext(ctx, replacement, restored.ID(), recoveredProgram.Ref())
 	if err != nil {
 		t.Fatal(err)
 	}

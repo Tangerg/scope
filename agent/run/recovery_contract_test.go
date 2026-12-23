@@ -339,8 +339,8 @@ func TestSeparateRuntimesResolveConcurrentStartAtTheLog(t *testing.T) {
 					conflicts++
 					continue
 				}
-				if response.handle.ID() != id.Root() || response.handle.Epoch() != 1 {
-					t.Fatal("duplicate submission created another root or writer epoch")
+				if response.handle.ID() != id.Root() {
+					t.Fatal("duplicate submission created another root")
 				}
 			}
 			if conflicting && conflicts != 1 || !conflicting && conflicts != 0 {
@@ -458,7 +458,7 @@ func TestCloseJoinsAnAcceptedStartBeforeLocalPublication(t *testing.T) {
 	if err != nil || log.Head() != 2 || log.Epoch() != 1 {
 		t.Fatalf("closing changed the accepted start: head=%d epoch=%d error=%v", log.Head(), log.Epoch(), err)
 	}
-	if _, found := runtime.Process(id.Root()); found {
+	if runtime.writers.lookup(id.Root()) != nil {
 		t.Fatal("closed Runtime retained an unpublished writer")
 	}
 	replacement := kernelRuntime(t, Config{Store: store.store})
@@ -491,7 +491,7 @@ func TestRecoveryActivationFailureDoesNotPublishAWriter(t *testing.T) {
 			if recovered, err := replacement.Recover(ctx, program, handle.ID()); !errors.Is(err, cause) || recovered != nil {
 				t.Fatalf("unacknowledged activation published a handle: %v", err)
 			}
-			if _, found := replacement.Process(handle.ID()); found {
+			if replacement.writers.lookup(handle.ID()) != nil {
 				t.Fatal("unacknowledged activation acquired local ownership")
 			}
 			log, _, err := store.Load(ctx, handle.ID())
@@ -506,7 +506,7 @@ func TestRecoveryActivationFailureDoesNotPublishAWriter(t *testing.T) {
 				t.Fatalf("activation failure changed the durable epoch: %d", log.Epoch())
 			}
 			recovered := must(replacement.Recover(ctx, program, handle.ID()))
-			if recovered.Epoch() != wantEpoch+1 {
+			if must(replacement.Inspect(ctx, handle.ID())).Epoch != wantEpoch+1 {
 				t.Fatal("retry reused an ambiguous writer epoch")
 			}
 			if err := recovered.Answer(ctx, kernelWait().Key, 9); err != nil {

@@ -193,7 +193,7 @@ func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
 		}
 		binding, found := p.waits[key]
 		if !found || !p.waitPending(binding) {
-			return fmt.Errorf("%w: the process offers no wait %q", ErrSignalRejected, key)
+			return fmt.Errorf("%w: the process offers no wait %q", ErrWaitNotPending, key)
 		}
 		if _, err := binding.wait.AdmitAnswer(signal.payload); err != nil {
 			return err

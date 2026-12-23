@@ -56,9 +56,6 @@ func TestCancellationOfCommittedDescendantSurvivesReplay(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			if _, visible := runtime.Process(child); visible {
-				t.Fatal("unacknowledged child already has a live handle")
-			}
 			foreign, err := run.ParseProcessID("foreign/root")
 			if err != nil {
 				t.Fatal(err)

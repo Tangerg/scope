@@ -60,7 +60,7 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 			t.Fatalf("quiesce parked tree: held=%t err=%v", held, err)
 		}
 		view := must(cut.Inspect())
-		if view.Epoch != handle.Epoch() || len(view.Processes) != 3 {
+		if view.Epoch != parked.Epoch || len(view.Processes) != 3 {
 			t.Fatalf("incomplete cut: %+v", view)
 		}
 		for _, process := range view.Processes {

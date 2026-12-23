@@ -20,7 +20,9 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 				writer := newTreeWriter(t.Context(), nil, state)
 				defer writer.cancel()
 				process := state.rootProcess
-				handle := &Handle[string]{writer: writer, process: process, id: log.Root, epoch: state.epoch}
+				runtime := new(Runtime)
+				runtime.writers.writers = map[ProcessID]*treeWriter{log.Root: writer}
+				handle := &Handle[string]{runtime: runtime, id: log.Root}
 				terminal := Termination{output: process.started.Input}
 				var decision Record = Stepped{Process: log.Root, Step: 1, Transition: must(Complete(terminal.output)), At: recordedNow()}
 				if canceled {

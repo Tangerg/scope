@@ -188,7 +188,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 			case <-observation.Done():
 				t.Fatal(observation.Err())
 			}
-			observer := &Handle[int]{runtime: runtime, id: root, program: program.Ref(), epoch: 1}
+			observer := &Handle[int]{runtime: runtime, id: root}
 			waitForKernelStep(t, observation, observer, 1)
 			if !deadline {
 				cancel()
@@ -202,7 +202,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 			case <-observation.Done():
 				t.Fatal("foreground execution ignored caller cancellation")
 			}
-			if _, present := runtime.Process(root); present {
+			if runtime.writers.lookup(root) != nil {
 				t.Fatal("Run retained its anonymous local writer")
 			}
 			recovered := must(runtime.Recover(observation, program, root))
@@ -260,8 +260,8 @@ func TestReleaseTreeDropsOnlyStoppedLocalOwnership(t *testing.T) {
 	if err := runtime.ReleaseTree(ctx, handle.ID()); err != nil {
 		t.Fatal(err)
 	}
-	if _, present := runtime.Process(handle.ID()); present {
-		t.Fatal("released tree retains a process authority")
+	if runtime.writers.lookup(handle.ID()) != nil {
+		t.Fatal("released tree retains its writer")
 	}
 	if err := runtime.ReleaseTree(ctx, handle.ID()); !errors.Is(err, ErrTreeNotFound) {
 		t.Fatalf("duplicate release=%v", err)
@@ -286,7 +286,7 @@ func TestReleaseTreeDropsOnlyStoppedLocalOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	observer := must(replacement.Start(ctx, replacementProgram, request))
-	if observer.writer != nil || observer.Epoch() != recovered.Epoch() {
+	if replacement.writers.lookup(observer.ID()) != nil || must(replacement.Inspect(ctx, observer.ID())).Epoch != 2 {
 		t.Fatal("retry recreated local ownership after release")
 	}
 	if output, err := must(observer.Await(ctx)).Output(); err != nil || output != 42 {
@@ -310,8 +310,8 @@ func TestStartReconnectionRequiresAnExistingMatchingIntent(t *testing.T) {
 	start.RequireExisting = false
 	original := must(runtime.Start(ctx, program, start))
 	attached := must(runtime.Start(ctx, program, request))
-	if attached.ID() != original.ID() || attached.Epoch() != original.Epoch() || admissions.Load() != 1 {
-		t.Fatalf("reconnected to %v at epoch %d with %d admissions", attached.ID(), attached.Epoch(), admissions.Load())
+	if epoch := must(runtime.Inspect(ctx, attached.ID())).Epoch; attached.ID() != original.ID() || epoch != 1 || admissions.Load() != 1 {
+		t.Fatalf("reconnected to %v at epoch %d with %d admissions", attached.ID(), epoch, admissions.Load())
 	}
 	request.Input++
 	failed, err := runtime.Start(ctx, program, request)
@@ -387,8 +387,8 @@ func TestConcurrentDuplicateStartSharesOneAdmissionAndEpoch(t *testing.T) {
 			if first == nil {
 				first = result.handle
 			}
-			if result.handle.ID() != first.ID() || result.handle.Epoch() != first.Epoch() || result.handle.writer != first.writer {
-				t.Fatal("duplicate start acquired another execution authority")
+			if result.handle.ID() != first.ID() {
+				t.Fatal("duplicate start created another root")
 			}
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
@@ -426,11 +426,12 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
+	writer := runtime.writers.lookup(handle.ID())
 	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
 	must(handle.Await(ctx))
-	<-handle.writer.done
+	<-writer.done
 	signal := must(answerSignal(kernelWait().Key, must(EncodePayload(42))))
 	if accepted, err := handle.DeliverSignals(ctx, signal); err != nil || accepted {
 		t.Fatalf("acknowledged signal could not be retried after Exit: accepted=%t error=%v", accepted, err)
@@ -477,16 +478,14 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 			break
 		}
 	}
-	childHandle, found := runtime.Process(childID)
-	if !found {
-		t.Fatal("admitted child not locally available")
-	}
+	childHandle := runtime.Process(childID)
 	if err := childHandle.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
+	writer := runtime.writers.lookup(handle.ID())
 	for {
-		nextCommit := handle.writer.commits.next()
-		if _, retained := runtime.Process(childID); !retained {
+		nextCommit := writer.commits.next()
+		if writer.process(childID) == nil {
 			break
 		}
 		select {
@@ -512,14 +511,14 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		t.Fatalf("receipt lookup read %+v, want the child's lifetime (%d, %d]", span, childStarted-1, childExited)
 	}
 	absent := must(handle.ID().Child(must(ParseChildKey("never-started"))))
-	if _, err := runtime.Answered(ctx, absent, kernelWait().Key, must(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
+	if err := runtime.Process(absent).Answer(ctx, kernelWait().Key, 42); !errors.Is(err, ErrProcessNotFound) {
 		t.Fatalf("unstarted child answered with %v", err)
 	}
 	if err := childHandle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
 		t.Fatalf("changed answer after reaping=%v", err)
 	}
 	missing := must(childID.Child(must(ParseChildKey("never-started"))))
-	if _, err := runtime.Answered(ctx, missing, kernelWait().Key, must(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
+	if err := runtime.Process(missing).Answer(ctx, kernelWait().Key, 42); !errors.Is(err, ErrProcessNotFound) {
 		t.Fatalf("unstarted descendant answered with %v", err)
 	}
 	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "test finished"}); err != nil {
@@ -554,8 +553,8 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			source := &integrityStore{log: Log{Root: history.Root, Entries: test.entries}}
 			reader := kernelRuntime(t, Config{Store: &publicObservationStore{store: store, read: source.Read}})
-			if answered, err := reader.Answered(t.Context(), childID, admitted.Signal.Wait(), test.answer); answered || !errors.Is(err, ErrInvalidLog) {
-				t.Fatalf("corrupt lifetime confirmed answer=%v, error=%v", answered, err)
+			if err := reader.Process(childID).Answer(t.Context(), admitted.Signal.Wait(), test.answer); !errors.Is(err, ErrInvalidLog) {
+				t.Fatalf("corrupt lifetime confirmed the answer: %v", err)
 			}
 		})
 	}
@@ -637,7 +636,7 @@ func TestWriterErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T) 
 				t.Fatalf("runtime lost underlying storage failure: %v", err)
 			}
 			pending := writerErr.PendingEffectIDs()
-			if writerErr.Root() != handle.ID() || writerErr.Epoch() != handle.Epoch() || len(pending) != 1 || pending[0].Process != handle.ID() || !strings.Contains(writerErr.Error(), handle.ID().String()) {
+			if writerErr.Root() != handle.ID() || writerErr.Epoch() != 1 || len(pending) != 1 || pending[0].Process != handle.ID() || !strings.Contains(writerErr.Error(), handle.ID().String()) {
 				t.Fatalf("runtime failure has misleading coordinates: %+v", writerErr)
 			}
 			pending[0] = EffectID{}
@@ -690,7 +689,7 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 		t.Fatalf("failed acknowledgment lost its storage cause: %v", err)
 	}
 	select {
-	case <-handle.writer.done:
+	case <-runtime.writers.lookup(handle.ID()).done:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
@@ -1143,10 +1142,7 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	child, found := runtime.Process(senderID)
-	if !found {
-		t.Fatal("requester did not start")
-	}
+	child := runtime.Process(senderID)
 	if err := child.Answer(ctx, kernelWait().Key, 1); err != nil {
 		t.Fatal(err)
 	}

@@ -235,9 +235,7 @@ func TestNativeUnconstrainedWaitSurvivesRecovery(t *testing.T) {
 	if err != nil || string(output.JSON()) != `"answered"` {
 		t.Fatalf("native answer failed: %s %v", output.JSON(), err)
 	}
-	payload, _ := run.EncodePayload("answered")
-	matched, err := second.Answered(ctx, handle.ID(), process.Waits[0].Key, payload)
-	if err != nil || !matched {
-		t.Fatal("durable answer receipt missing", err)
+	if err := second.Process(handle.ID()).Answer(ctx, process.Waits[0].Key, "answered"); err != nil {
+		t.Fatalf("durable answer receipt missing: %v", err)
 	}
 }

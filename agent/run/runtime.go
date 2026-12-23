@@ -109,13 +109,12 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 	if err != nil {
 		return nil, err
 	}
-	handle, err := r.startErased(ctx, context.WithoutCancel(ctx), program.Erase(), StartRequest[Payload]{
+	if _, err := r.startErased(ctx, context.WithoutCancel(ctx), program.Erase(), StartRequest[Payload]{
 		ID: request.ID, Input: input, Deadline: request.Deadline, RequireExisting: request.RequireExisting,
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
-	return (*Handle[O])(handle), nil
+	return &Handle[O]{runtime: r, id: request.ID.Root()}, nil
 }
 
 // Run waits for the result. When ctx is canceled the Runtime ends the process,
@@ -133,25 +132,26 @@ func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], inpu
 	if err != nil {
 		return zero, err
 	}
-	handle, err := r.startErased(ctx, ctx, program.Erase(), StartRequest[Payload]{ID: foregroundStartID(), Input: payload})
+	id := foregroundStartID()
+	writer, err := r.startErased(ctx, ctx, program.Erase(), StartRequest[Payload]{ID: id, Input: payload})
 	if err != nil {
 		return zero, err
 	}
-	result, err := (*Handle[O])(handle).Await(ctx)
-	if handle.writer != nil {
-		<-handle.writer.done
-		r.writers.remove(handle.writer)
+	result, err := (&Handle[O]{runtime: r, id: id.Root()}).Await(ctx)
+	if writer != nil {
+		<-writer.done
+		r.writers.remove(writer)
 	}
-	if err != nil {
-		if handle.writer != nil {
-			return zero, handle.writer.interrupted(err)
-		}
+	if err == nil {
+		return result.Output()
+	}
+	if _, stopped := errors.AsType[*WriterError](err); stopped || writer == nil {
 		return zero, err
 	}
-	return result.Output()
+	return zero, writer.interrupted(err)
 }
 
-func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload, Payload], request StartRequest[Payload]) (*Handle[Payload], error) {
+func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload, Payload], request StartRequest[Payload]) (*treeWriter, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 		return nil, err
 	}
 	if found {
-		return r.reconnect(log, intent)
+		return nil, log.confirmStart(intent)
 	}
 	if request.RequireExisting {
 		return nil, ErrTreeNotFound
@@ -196,49 +196,31 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 	return r.launch(ctx, work, program, execution, started, intent)
 }
 
-func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Payload], execution Execution, started Started, intent Digest) (*Handle[Payload], error) {
-	root := started.Process
+func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Payload], execution Execution, started Started, intent Digest) (*treeWriter, error) {
 	state := newTreeState(started)
 	writer := newTreeWriter(work, r, state)
 	if err := writer.record(ctx, started, newActivation()); err != nil {
 		writer.cancel()
 		if isAppendConflict(err) {
-			if current, exists, loadErr := r.store.load(ctx, root); loadErr == nil && exists {
-				return r.reconnect(current, intent)
+			if current, exists, loadErr := r.store.load(ctx, started.Process); loadErr == nil && exists {
+				return nil, current.confirmStart(intent)
 			}
 		}
 		return nil, writer.interrupted(err)
 	}
 	state.rootProcess.program, state.rootProcess.execution = program, execution
-	return r.attach(writer)
+	if err := r.attach(writer); err != nil {
+		return nil, err
+	}
+	return writer, nil
 }
 
-func (r *Runtime) attach(writer *treeWriter) (*Handle[Payload], error) {
-	handle := writer.newHandle(writer.state.rootProcess)
+func (r *Runtime) attach(writer *treeWriter) error {
 	if err := r.writers.add(writer); err != nil {
 		writer.cancel()
-		return nil, writer.interrupted(err)
+		return writer.interrupted(err)
 	}
-	return handle, nil
-}
-
-func (r *Runtime) reconnect(log Log, intent Digest) (*Handle[Payload], error) {
-	state, err := log.fold(nil)
-	if err != nil {
-		return nil, err
-	}
-	started := state.rootProcess.started
-	acceptedIntent, err := started.IntentDigest()
-	if err != nil {
-		return nil, err
-	}
-	if acceptedIntent != intent {
-		return nil, &StartConflictError{Root: log.Root, Intent: acceptedIntent}
-	}
-	if local, ok := r.Process(log.Root); ok && local.Epoch() == state.epoch {
-		return local, nil
-	}
-	return &Handle[Payload]{runtime: r, id: log.Root, program: started.Program, epoch: state.epoch}, nil
+	return nil
 }
 
 // Recover takes over the tree at root under a new writer Epoch, which fences
@@ -280,8 +262,10 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 		writer.cancel()
 		return nil, writer.interrupted(err)
 	}
-	handle, err := r.attach(writer)
-	return (*Handle[O])(handle), err
+	if err = r.attach(writer); err != nil {
+		return nil, err
+	}
+	return &Handle[O]{runtime: r, id: root}, nil
 }
 
 // VerifyRecovery reports whether Recover would accept log for program. It
@@ -298,22 +282,36 @@ func (r *Runtime) VerifyRecovery[I, O any](ctx context.Context, program Program[
 	return err
 }
 
-// Process returns a Handle for an unreaped process of a tree this Runtime
-// holds: one it started or recovered, until ReleaseTree or the end of Run
-// releases it. It reports false for any other tree; read such a tree through
-// Inspect or History instead.
-func (r *Runtime) Process(id ProcessID) (*Handle[Payload], bool) {
-	writer := r.writers.lookup(id.Root())
-	if writer == nil {
-		return nil, false
+// Process addresses any process in the Store, of a tree this Runtime writes or
+// not. It reads nothing, so it cannot tell whether the process exists;
+// [Runtime.Inspect] lists the processes a tree retains.
+func (r *Runtime) Process(id ProcessID) *Handle[Payload] {
+	return &Handle[Payload]{runtime: r, id: id}
+}
+
+func (r *Runtime) await(ctx context.Context, id ProcessID) (Result[Payload], error) {
+	if writer := r.writers.lookup(id.Root()); writer != nil {
+		if process := writer.process(id); process != nil {
+			result, err := writer.await(ctx, process)
+			if !isAppendConflict(err) {
+				return result, err
+			}
+		}
 	}
-	writer.mu.RLock()
-	defer writer.mu.RUnlock()
-	p := writer.state.lookup(id)
-	if p == nil {
-		return nil, false
+	var process *processState
+	err := r.watch(ctx, id.Root(), func(state *treeState) bool {
+		process = state.lookup(id)
+		return process != nil && !process.exited()
+	})
+	switch {
+	case err != nil:
+		return Result[Payload]{}, err
+	case process != nil:
+		return process.result(), nil
+	default:
+		reaped, err := r.store.process(ctx, id)
+		return reaped.result, err
 	}
-	return writer.newHandle(p), true
 }
 
 // Inspect projects the tree's recovery segment from the Store, so it reports the
@@ -490,29 +488,6 @@ func (r *Runtime) segments(ctx context.Context, root ProcessID, after, through L
 			}
 		}
 	}
-}
-
-// Answered reports whether wait already admitted exactly this answer, so a
-// caller can confirm a delivery whose acknowledgment was lost without sending
-// it twice. A different answer to the same wait is ErrSignalConflict.
-func (r *Runtime) Answered(ctx context.Context, process ProcessID, wait WaitKey, answer Payload) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	if !process.Valid() {
-		return false, ErrInvalidIdentity
-	}
-	if !wait.Valid() {
-		return false, ErrSignalRejected
-	}
-	if !answer.Valid() {
-		return false, ErrInvalidPayload
-	}
-	receipts, _, err := r.store.receipts(ctx, process)
-	if err != nil {
-		return false, err
-	}
-	return receipts.confirmAnswer(wait, answer.digest())
 }
 
 // History reads the complete log of root's tree, for projections that need

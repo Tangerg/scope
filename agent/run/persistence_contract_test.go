@@ -148,8 +148,9 @@ func TestDurableRecordCodecsPreserveRuntimeHistories(t *testing.T) {
 				t.Fatal("wire restoration changed terminal evidence")
 			}
 			if scenario == "answered wait" {
-				if answered, err := runtime.Answered(ctx, handle.ID(), kernelWait().Key, must(EncodePayload(42))); !answered || err != nil {
-					t.Fatalf("wire restoration lost the answer receipt: %t %v", answered, err)
+				reader := kernelRuntime(t, Config{Store: &integrityStore{log: restored}})
+				if err := reader.Process(handle.ID()).Answer(ctx, kernelWait().Key, 42); err != nil {
+					t.Fatalf("wire restoration lost the answer receipt: %v", err)
 				}
 			}
 		})

@@ -176,18 +176,7 @@ func (h *handler) answerWait(ctx context.Context, key taskKey, metadata map[stri
 	if err != nil {
 		return sdk.ErrInvalidParams
 	}
-	matched, err := h.runtime.Answered(ctx, process, wait, payload)
-	if err != nil {
-		return answerFailure(err)
-	}
-	if matched {
-		return nil
-	}
-	local, attached := h.runtime.Process(process)
-	if !attached || !local.Owns(head) {
-		return fmt.Errorf("%w: run writer is not attached here", sdk.ErrUnsupportedOperation)
-	}
-	if err = local.Answer(ctx, wait, payload); err != nil {
+	if err = h.runtime.Process(process).Answer(ctx, wait, payload); err != nil {
 		return answerFailure(err)
 	}
 	return nil
@@ -195,11 +184,12 @@ func (h *handler) answerWait(ctx context.Context, key taskKey, metadata map[stri
 
 func answerFailure(err error) error {
 	switch {
-	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
-	case errors.Is(err, run.ErrSignalConflict) || errors.Is(err, run.ErrSignalRejected) || errors.Is(err, run.ErrInvalidPayload):
+	case errors.Is(err, run.ErrSignalConflict), errors.Is(err, run.ErrSignalRejected), errors.Is(err, run.ErrWaitNotPending),
+		errors.Is(err, run.ErrInvalidPayload), errors.Is(err, run.ErrProcessNotFound):
 		return sdk.NewError(sdk.ErrInvalidRequest, "answer does not match the external wait")
-	case errors.Is(err, run.ErrEpochConflict):
+	case errors.Is(err, run.ErrProcessFinished):
 		return sdk.ErrUnsupportedOperation
 	default:
 		return sdk.NewError(sdk.ErrInternalError, "answer was not acknowledged; retry the same wait and answer")
@@ -236,22 +226,11 @@ func (h *handler) CancelTask(ctx context.Context, p *sdk.CancelTaskRequest) (*sd
 	if err != nil {
 		return nil, err
 	}
-	if terminalRoot(head) {
+	err = h.runtime.Process(head.Root).Cancel(ctx, run.Cancellation{Target: head.Root, Reason: cancellationReason})
+	if errors.Is(err, run.ErrProcessFinished) {
 		return nil, sdk.ErrTaskNotCancelable
 	}
-	local, ok := h.runtime.Process(head.Root)
-	if !ok || !local.Owns(head) {
-		return nil, sdk.ErrTaskNotCancelable
-	}
-	if err = local.Cancel(ctx, run.Cancellation{Target: local.ID(), Reason: cancellationReason}); err != nil {
-		if errors.Is(err, run.ErrProcessFinished) || errors.Is(err, run.ErrEpochConflict) {
-			return nil, sdk.ErrTaskNotCancelable
-		}
-		if errors.Is(err, run.ErrClosed) {
-			if current, readErr := h.load(ctx, k); readErr == nil && terminalRoot(current) {
-				return nil, sdk.ErrTaskNotCancelable
-			}
-		}
+	if err != nil {
 		return nil, sdk.NewError(sdk.ErrInternalError, "cancellation was not acknowledged; read the task status")
 	}
 	head, err = h.load(ctx, k)

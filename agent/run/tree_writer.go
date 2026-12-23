@@ -68,10 +68,6 @@ func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *tre
 	}
 }
 
-func (t *treeWriter) newHandle(p *processState) *Handle[Payload] {
-	return &Handle[Payload]{runtime: t.runtime, writer: t, process: p, id: p.started.Process, program: p.started.Program, epoch: t.state.epoch}
-}
-
 func (t *treeWriter) stopped() bool {
 	select {
 	case <-t.done:
@@ -85,6 +81,12 @@ func (t *treeWriter) epoch() Epoch {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.state.epoch
+}
+
+func (t *treeWriter) process(id ProcessID) *processState {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.state.lookup(id)
 }
 
 func (t *treeWriter) rootExited() bool {
@@ -109,6 +111,46 @@ func (t *treeWriter) stoppedError() error {
 	cause := cmp.Or(t.failure, t.stopCause)
 	t.mu.RUnlock()
 	return t.interrupted(cause)
+}
+
+func (t *treeWriter) request(ctx context.Context, process ProcessID, operation command) commandResponse {
+	request := commandRequest{process: process, command: operation, reply: make(chan commandResponse, 1), ctx: ctx}
+	select {
+	case t.commands <- request:
+	case <-t.done:
+		return undecided(t.stoppedError())
+	case <-ctx.Done():
+		return commandResponse{err: ctx.Err()}
+	}
+	select {
+	case response := <-request.reply:
+		return response
+	case <-t.done:
+		select {
+		case response := <-request.reply:
+			return response
+		default:
+			return undecided(t.stoppedError())
+		}
+	case <-ctx.Done():
+		return commandResponse{err: ctx.Err()}
+	}
+}
+
+func (t *treeWriter) await(ctx context.Context, p *processState) (Result[Payload], error) {
+	select {
+	case <-p.done:
+	case <-t.done:
+	case <-ctx.Done():
+		return Result[Payload]{}, ctx.Err()
+	}
+	t.mu.RLock()
+	result := p.result()
+	t.mu.RUnlock()
+	if !result.Valid() {
+		return Result[Payload]{}, t.stoppedError()
+	}
+	return result, nil
 }
 
 func (t *treeWriter) interrupted(cause error) error {
@@ -693,7 +735,7 @@ func (t *treeWriter) handleDispatch(result dispatchResult) {
 	job.cancel()
 	switch {
 	case job.reply != nil:
-		job.reply <- commandResponse{err: t.commitReplay(result)}
+		job.reply <- t.commitReplay(result)
 	case result.err != nil:
 		t.fail(result.err)
 	default:
@@ -701,25 +743,22 @@ func (t *treeWriter) handleDispatch(result dispatchResult) {
 	}
 }
 
-func (t *treeWriter) commitReplay(result dispatchResult) error {
+func (t *treeWriter) commitReplay(result dispatchResult) commandResponse {
 	if result.err != nil {
 		t.fail(result.err)
-		return result.err
+		return undecided(t.stoppedError())
 	}
 	outcome := result.settled.record.(EffectSettled).Outcome
 	process := t.state.lookup(result.effect.Process)
 	if err := process.validateResolution(process.pending[result.effect.Position()], outcome); err != nil {
 		t.enqueue(process)
-		return err
+		return commandResponse{err: err}
 	}
-	if err := t.append(t.ctx, []frozenRecord{result.settled}); err != nil {
-		t.fail(err)
-		return err
+	response := t.appendRequested(t.ctx, []frozenRecord{result.settled})
+	if response.err == nil && outcome.Status() == SettlementStatusUnknown {
+		response.err = ErrEffectOutcomeUnknown
 	}
-	if outcome.Status() == SettlementStatusUnknown {
-		return ErrEffectOutcomeUnknown
-	}
-	return nil
+	return response
 }
 
 func (t *treeWriter) perform(p *processState, intent EffectIntent) error {
@@ -902,10 +941,10 @@ func (t *treeWriter) handleCommand(request commandRequest) {
 	p := t.state.lookup(request.process)
 	switch {
 	case !t.accepting():
-		request.reply <- commandResponse{err: t.stoppedError()}
+		request.reply <- undecided(t.stoppedError())
 		return
 	case p == nil:
-		request.reply <- commandResponse{err: ErrProcessNotFound}
+		request.reply <- undecided(ErrProcessNotActive)
 		return
 	}
 	switch operation := request.command.(type) {
@@ -915,10 +954,11 @@ func (t *treeWriter) handleCommand(request commandRequest) {
 		t.replay(request, p, operation.position.ID(p.started.Process))
 	case recordingCommand:
 		records, err := operation.records(t, p)
-		if err == nil {
-			err = t.commitRequested(request.ctx, records)
+		if err != nil {
+			request.reply <- commandResponse{err: err}
+			return
 		}
-		request.reply <- commandResponse{accepted: err == nil && len(records) > 0, err: err}
+		request.reply <- t.commitRequested(request.ctx, records)
 	default:
 		request.reply <- commandResponse{err: ErrInvalidProcessControl}
 	}
@@ -950,18 +990,23 @@ func (t *treeWriter) quiesce(request commandRequest, operation quiesceCommand) {
 		}
 		records = append(records, member...)
 	}
-	err := t.commitRequested(request.ctx, records)
-	request.reply <- commandResponse{head: t.state.head, err: err}
+	request.reply <- t.commitRequested(request.ctx, records)
 }
 
-func (t *treeWriter) commitRequested(ctx context.Context, records []Record) error {
+func (t *treeWriter) commitRequested(ctx context.Context, records []Record) commandResponse {
 	frozen, err := t.state.limits.freezeAll(records)
 	if err != nil {
-		return err
+		return commandResponse{err: err}
 	}
-	err = t.append(ctx, frozen)
-	t.failOn(err)
-	return err
+	return t.appendRequested(ctx, frozen)
+}
+
+func (t *treeWriter) appendRequested(ctx context.Context, records []frozenRecord) commandResponse {
+	if err := t.append(ctx, records); err != nil {
+		t.fail(err)
+		return undecided(t.stoppedError())
+	}
+	return commandResponse{head: t.state.head, accepted: len(records) > 0}
 }
 
 func (t *treeWriter) unknownEffect(p *processState, id EffectID) (effectState, error) {

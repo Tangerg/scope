@@ -237,8 +237,8 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, owns := reader.Process(root); owns || same.ID != initial.ID || same.ContextID != initial.ContextID || same.Status.State != sdk.TaskStateInputRequired {
-		t.Fatal("GET claimed an existing task")
+	if same.ID != initial.ID || same.ContextID != initial.ContextID || same.Status.State != sdk.TaskStateInputRequired {
+		t.Fatal("another host reads a different task")
 	}
 	if same.Status.Message == nil || same.Status.Message.ID != initial.Status.Message.ID {
 		t.Fatal("reading a committed wait on another host changed the question identity")
@@ -259,6 +259,16 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	reply["taskId"] = initial.ID
 	reply["contextId"] = initial.ContextID
 	reply["metadata"] = map[string]any{a2a.WaitMetadataKey: pending[0].Address}
+	var refusal struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	if err = jsonv2.Unmarshal(rpc(t, replica, "alice", "SendMessage", map[string]any{"message": reply}).Error, &refusal); err != nil || refusal.Code != -32603 || !strings.Contains(refusal.Message, "retry the same wait and answer") {
+		t.Fatalf("a host without the writer answered: %+v %v", refusal, err)
+	}
+	if view, inspectErr := reader.Inspect(t.Context(), root); inspectErr != nil || view.Epoch != 1 {
+		t.Fatalf("reading or answering elsewhere took the task over: epoch %d, %v", view.Epoch, inspectErr)
+	}
 	done := send(t, primary, reply, false)
 	if done.Status.State != sdk.TaskStateCompleted || len(done.Artifacts) != 1 || done.Artifacts[0].Parts[0].Text() != "Ada" {
 		t.Fatal(done)
@@ -301,11 +311,7 @@ func TestWireCancellationIsAnIntentUntilExternalCallReturns(t *testing.T) {
 	}
 	close(d.release)
 	root, _ := run.ParseProcessID(started.Metadata[managed.RootKey].(string))
-	h, ok := rt.Process(root)
-	if !ok {
-		t.Fatal("lost handle")
-	}
-	if _, err = h.Await(t.Context()); err != nil {
+	if _, err = rt.Process(root).Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	actual := read(t, s, "GetTask", started.ID)
