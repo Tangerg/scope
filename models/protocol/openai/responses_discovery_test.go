@@ -1,6 +1,7 @@
 package openai_test
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
@@ -217,6 +219,150 @@ func TestResponsesClientSearchPreservesCorrelationAndLoadsFrozenDefinition(t *te
 	}
 	if calls := response.Message.ToolCalls(); len(calls) != 1 || calls[0].Name != "lookup" || requests.Load() != 2 {
 		t.Fatalf("discovered function = %+v", calls)
+	}
+}
+
+func TestResponsesReplaysASearchAfterItsToolsChanged(t *testing.T) {
+	const found = `{"type":"tool_search_output","id":"found","execution":"server","call_id":null,"status":"completed","tools":[{"type":"namespace","name":"reports","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}},{"type":"function","name":"archive","parameters":{"type":"object"}}]}]}`
+	loaded := chat.ToolDiscoveryResult{Loaded: []string{"lookup", "archive"}}
+	archive := chat.NewToolCallPart(chat.ToolCall{ID: "call_1", Name: "archive", Arguments: "{}"})
+	archived := chat.NewToolMessage(chat.ToolResult{ID: "call_1", Name: "archive", Output: tool.NewTextOutput("archived")})
+	hosted := []chat.Message{chat.NewAssistantMessage(
+		chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: openai.Provider, Kind: chat.ToolDiscoveryCall, Wire: []byte(hostedSearch)}),
+		chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: openai.Provider, Kind: chat.ToolDiscoveryOutput, Wire: []byte(found), ToolDiscoveryResult: loaded}),
+		archive,
+	), archived}
+	client := []chat.Message{
+		chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "search_1", Name: chat.ToolSearchName, Arguments: "{}"})),
+		chat.NewToolMessage(chat.ToolResult{ID: "search_1", Name: chat.ToolSearchName, Output: tool.NewTextOutput("lookup, archive"), Discovery: &loaded}),
+		chat.NewAssistantMessage(archive), archived,
+	}
+	for _, row := range []struct {
+		name    string
+		mode    chat.ToolDiscoveryMode
+		offered []string
+		history []chat.Message
+		want    []string
+	}{
+		{"hosted, unchanged", chat.ToolDiscoveryHosted, []string{"lookup", "archive"}, hosted, []string{
+			"tool_search_call null", "tool_search_output null [reports.lookup reports.archive]", `function_call "call_1" reports.archive`, `function_call_output "call_1"`,
+		}},
+		{"hosted, one tool left", chat.ToolDiscoveryHosted, []string{"lookup"}, hosted, []string{
+			"tool_search_call null", "tool_search_output null [reports.lookup]", `function_call "call_1" archive`, `function_call_output "call_1"`,
+		}},
+		{"hosted, search withdrawn", "", nil, hosted, []string{
+			"tool_search_call null", "tool_search_output null []", `function_call "call_1" archive`, `function_call_output "call_1"`,
+		}},
+		{"client, one tool left", chat.ToolDiscoveryClient, []string{"lookup"}, client, []string{
+			`tool_search_call "search_1"`, `tool_search_output "search_1" [reports.lookup]`, `function_call "call_1" archive`, `function_call_output "call_1"`,
+		}},
+		{"client, every tool left", chat.ToolDiscoveryClient, []string{"other"}, client, []string{
+			`tool_search_call "search_1"`, `tool_search_output "search_1" []`, `function_call "call_1" archive`, `function_call_output "call_1"`,
+		}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			var sent []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent = outlineResponsesInput(t, r)
+				writeResponsesCompletion(w)
+			}))
+			t.Cleanup(server.Close)
+			request := newResponsesChatRequest(t)
+			request.Messages = append(request.Messages, row.history...)
+			object := jsonschema.MustParse([]byte(`{"type":"object"}`))
+			request.Tools = []tool.Definition{{Name: "weather", InputSchema: object}}
+			if row.mode != "" {
+				request.Discovery = &chat.ToolDiscovery{Mode: row.mode, Groups: []chat.ToolGroup{{Name: "reports", Description: "Report readers", Tools: row.offered}}}
+				for _, name := range row.offered {
+					request.Discovery.Deferred = append(request.Discovery.Deferred, tool.Definition{Name: name, InputSchema: object})
+				}
+			}
+			if row.mode == chat.ToolDiscoveryClient {
+				request.Tools = append(request.Tools, tool.Definition{Name: chat.ToolSearchName, InputSchema: object})
+			}
+			if _, err := newResponsesModel(t, server.URL, "gpt-5.4").Call(t.Context(), request); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(sent[1:], row.want) {
+				t.Fatalf("sent %q, want %q", sent[1:], row.want)
+			}
+		})
+	}
+}
+
+func outlineResponsesInput(t *testing.T, r *http.Request) []string {
+	t.Helper()
+	var body struct {
+		Input []struct {
+			Type      string         `json:"type"`
+			CallID    jsontext.Value `json:"call_id"`
+			Name      string         `json:"name"`
+			Namespace string         `json:"namespace"`
+			Tools     *[]struct {
+				Name  string `json:"name"`
+				Tools []struct {
+					Name string `json:"name"`
+				} `json:"tools"`
+			} `json:"tools"`
+		} `json:"input"`
+	}
+	if err := jsonv2.UnmarshalRead(r.Body, &body); err != nil {
+		t.Error(err)
+	}
+	lines := make([]string, len(body.Input))
+	for i, item := range body.Input {
+		lines[i] = item.Type + " " + string(item.CallID)
+		if item.Name != "" {
+			lines[i] += " " + strings.TrimPrefix(item.Namespace+"."+item.Name, ".")
+		}
+		if item.Tools == nil {
+			continue
+		}
+		names := []string{}
+		for _, group := range *item.Tools {
+			for _, member := range group.Tools {
+				names = append(names, group.Name+"."+member.Name)
+			}
+		}
+		lines[i] += fmt.Sprintf(" %v", names)
+	}
+	return lines
+}
+
+func TestResponsesRefusesASearchItCannotReplay(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writeResponsesCompletion(w)
+	}))
+	t.Cleanup(server.Close)
+	search := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "search_1", Name: chat.ToolSearchName, Arguments: "{}"}))
+	result := chat.NewToolMessage(chat.ToolResult{ID: "search_1", Name: chat.ToolSearchName, Output: tool.NewTextOutput("nothing")})
+	for _, row := range []struct {
+		name    string
+		mode    chat.ToolDiscoveryMode
+		history []chat.Message
+		want    error
+	}{
+		{"issued by another provider", chat.ToolDiscoveryHosted, []chat.Message{chat.NewAssistantMessage(
+			chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: "another", Kind: chat.ToolDiscoveryCall, Wire: []byte(hostedSearch)}),
+		)}, errors.ErrUnsupported},
+		{"result without a search", chat.ToolDiscoveryClient, []chat.Message{result}, chat.ErrInvalidRequest},
+		{"result without a disclosure", chat.ToolDiscoveryClient, []chat.Message{search, result}, chat.ErrInvalidRequest},
+		{"search without a result", chat.ToolDiscoveryClient, []chat.Message{search}, chat.ErrInvalidRequest},
+	} {
+		request := hostedRequest(t)
+		request.Discovery.Mode = row.mode
+		if row.mode == chat.ToolDiscoveryClient {
+			request.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}}
+		}
+		request.Messages = append(request.Messages, row.history...)
+		if _, err := newResponsesModel(t, server.URL, "gpt-5.4").Call(t.Context(), request); !errors.Is(err, row.want) {
+			t.Errorf("%s: %v, want %v", row.name, err, row.want)
+		}
+	}
+	if sent := requests.Load(); sent != 0 {
+		t.Fatalf("sent %d requests the API cannot accept", sent)
 	}
 }
 

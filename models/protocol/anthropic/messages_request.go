@@ -473,10 +473,16 @@ func (p *protocolMessageMapper) mapAssistantPart(index int, part corechat.Part) 
 		if err := p.discovery.bindClientCall(*part.ToolCall); err != nil {
 			return anthropicsdk.ContentBlockParamUnion{}, false, err
 		}
-		return mapProtocolToolCall(*part.ToolCall), true, p.discovery.admitCall(part.ToolCall.Name)
+		return mapProtocolToolCall(*part.ToolCall), true, nil
 	case corechat.PartDiscovery:
+		if part.Discovery.Provider != p.provider {
+			return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: %w: discovery replay requires its original binding", index, errors.ErrUnsupported)
+		}
 		block, err := p.discovery.replay(part.Discovery)
-		return block, true, err
+		if err != nil {
+			return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: %w", index, err)
+		}
+		return block, true, nil
 	default:
 		return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: unsupported assistant part %q", index, part.Kind)
 	}

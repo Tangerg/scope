@@ -292,28 +292,22 @@ func TestRequestBudgetCountsFullShapeAndReportsProviderErrors(t *testing.T) {
 	}
 }
 
-func TestToolDiscoveryProjectionDistinguishesAnEmptySearchFromNoSearch(t *testing.T) {
-	var missing *chat.ToolDiscoveryResult
-	empty := &chat.ToolDiscoveryResult{}
-	if missing.SameDisclosure(empty) || empty.SameDisclosure(missing) || !missing.SameDisclosure(nil) || !empty.SameDisclosure(&chat.ToolDiscoveryResult{Loaded: []string{}}) {
-		t.Fatal("lost the distinction between no disclosure and an empty search")
-	}
-	original := chat.ToolDiscoveryItem{Provider: "test", Kind: chat.ToolDiscoveryOutput, ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{"read", "write"}}}
-	projected := original.Clone()
-	projected.Wire = []byte(`{"native":true}`)
-	if !projected.SameProjection(original) {
-		t.Fatal("wire bytes changed the portable projection")
-	}
-	for _, change := range []func(*chat.ToolDiscoveryItem){
-		func(item *chat.ToolDiscoveryItem) { item.Provider = "other" },
-		func(item *chat.ToolDiscoveryItem) { item.Kind = chat.ToolDiscoveryCall },
-		func(item *chat.ToolDiscoveryItem) { item.IsError = true },
-		func(item *chat.ToolDiscoveryItem) { slices.Reverse(item.Loaded) },
+func TestSameDisclosureComparesOrderedNamesAndTheirAbsence(t *testing.T) {
+	none, empty := (*chat.ToolDiscoveryResult)(nil), &chat.ToolDiscoveryResult{}
+	found, reversed := &chat.ToolDiscoveryResult{Loaded: []string{"read", "write"}}, &chat.ToolDiscoveryResult{Loaded: []string{"write", "read"}}
+	for _, tc := range []struct {
+		left, right *chat.ToolDiscoveryResult
+		same        bool
+	}{
+		{none, nil, true},
+		{none, empty, false},
+		{empty, none, false},
+		{empty, &chat.ToolDiscoveryResult{Loaded: []string{}}, true},
+		{found, new(found.Clone()), true},
+		{found, reversed, false},
 	} {
-		edited := original.Clone()
-		change(edited)
-		if edited.SameProjection(original) {
-			t.Errorf("accepted changed projection: %+v", edited)
+		if tc.left.SameDisclosure(tc.right) != tc.same {
+			t.Errorf("%+v and %+v: want same disclosure %t", tc.left, tc.right, tc.same)
 		}
 	}
 }

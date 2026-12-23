@@ -246,6 +246,9 @@ func mapResponsesAssistantItems(parts []corechat.Part, reasoning responsesReason
 				return nil, fmt.Errorf("parts[%d].reasoning state: %w", partIndex, err)
 			}
 		case corechat.PartDiscovery:
+			if part.Discovery.Provider != reasoning.provider {
+				return nil, fmt.Errorf("parts[%d]: %w: discovery item requires its original Responses protocol", partIndex, errors.ErrUnsupported)
+			}
 			item, err := discovery.replay(part.Discovery)
 			if err != nil {
 				return nil, fmt.Errorf("parts[%d]: %w", partIndex, err)
@@ -264,13 +267,11 @@ func mapResponsesAssistantItems(parts []corechat.Part, reasoning responsesReason
 				CallID: part.ToolCall.ID, Name: part.ToolCall.Name, Arguments: part.ToolCall.Arguments,
 			}
 			if discovery != nil {
-				offer := discovery.offers[function.Name]
-				if _, err := discovery.callName(offer.wireName, offer.namespace); err != nil {
-					return nil, fmt.Errorf("%w: replay tool call: %w", corechat.ErrInvalidRequest, err)
-				}
-				function.Name = offer.wireName
-				if offer.namespace != "" {
-					function.Namespace = openaisdk.String(offer.namespace)
+				if offer, offered := discovery.offers[function.Name]; offered {
+					function.Name = offer.wireName
+					if offer.namespace != "" {
+						function.Namespace = openaisdk.String(offer.namespace)
+					}
 				}
 			}
 			items = append(items, responses.ResponseInputItemUnionParam{OfFunctionCall: function})

@@ -150,18 +150,30 @@ func (r *responsesDiscovery) callName(wireName, namespace string) (string, error
 	return name, nil
 }
 
+func (r *responsesDiscovery) load(names []string) []tool.Definition {
+	if r == nil {
+		return nil
+	}
+	definitions := make([]tool.Definition, 0, len(names))
+	for _, name := range names {
+		if offer := r.offers[name]; offer.deferred {
+			definitions = append(definitions, offer.definition)
+			r.active[name] = true
+		}
+	}
+	return definitions
+}
+
 func (r *responsesDiscovery) replay(item *corechat.ToolDiscoveryItem) (responses.ResponseInputItemUnionParam, error) {
-	if r == nil || item.Provider != Provider {
-		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: discovery item requires its original Responses protocol", errors.ErrUnsupported)
+	definitions := r.load(item.Loaded)
+	if len(definitions) == len(item.Loaded) {
+		return param.Override[responses.ResponseInputItemUnionParam](item.Wire), nil
 	}
-	projected, err := r.item(jsontext.Value(item.Wire))
-	if err != nil {
-		return responses.ResponseInputItemUnionParam{}, err
+	var recorded discoveryWireItem
+	if err := jsonv2.Unmarshal(item.Wire, &recorded); err != nil {
+		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("decode recorded tool search: %w", err)
 	}
-	if !projected.SameProjection(*item) {
-		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: discovery replay changes the loaded tools", corechat.ErrInvalidRequest)
-	}
-	return param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(projected.Wire)), nil
+	return r.searchOutput(searchOutput{ID: recorded.ID, Execution: responsesSearchServer, Status: recorded.Status}, definitions)
 }
 
 type discoveryWireItem struct {
@@ -233,9 +245,7 @@ func (r *responsesDiscovery) item(raw jsontext.Value) (*corechat.ToolDiscoveryIt
 	if err := item.Validate(); err != nil {
 		return nil, err
 	}
-	for _, name := range item.Loaded {
-		r.active[name] = true
-	}
+	r.load(item.Loaded)
 	return item, nil
 }
 
@@ -273,46 +283,41 @@ func (r *responsesDiscovery) clientCall(part corechat.Part) (responses.ResponseI
 	return responses.ResponseInputItemUnionParam{OfToolSearchCall: &item}, nil
 }
 
-type clientSearchOutput struct {
-	Type      string                     `json:"type"`
-	Execution string                     `json:"execution"`
-	CallID    string                     `json:"call_id"`
-	Status    string                     `json:"status"`
-	Tools     []responses.ToolUnionParam `json:"tools"`
-}
-
 func (r *responsesDiscovery) clientResult(result corechat.ToolResult) (responses.ResponseInputItemUnionParam, error) {
 	if !r.pending[result.ID] || result.Discovery == nil && !result.IsError {
 		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: unpaired or incomplete client search result", corechat.ErrInvalidRequest)
 	}
-	item := clientSearchOutput{Type: responsesSearchOutput, Execution: responsesSearchClient, CallID: result.ID, Status: "completed"}
-	if result.IsError {
-		item.Status = "incomplete"
-	}
-	var definitions []tool.Definition
-	if result.Discovery != nil {
-		for _, name := range result.Discovery.Loaded {
-			offer, found := r.offers[name]
-			if !found || !offer.deferred {
-				return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: client search selected unknown deferred tool %q", corechat.ErrInvalidRequest, name)
-			}
-			definitions = append(definitions, offer.definition)
-			r.active[name] = true
-		}
-	}
-	var err error
-	item.Tools, err = r.projectTools(definitions)
-	if err != nil {
-		return responses.ResponseInputItemUnionParam{}, err
-	}
-	if item.Tools == nil {
-		item.Tools = []responses.ToolUnionParam{}
-	}
-	raw, err := jsonv2.Marshal(item)
-	if err != nil {
-		return responses.ResponseInputItemUnionParam{}, err
-	}
 	delete(r.pending, result.ID)
+	output := searchOutput{Execution: responsesSearchClient, CallID: &result.ID, Status: "completed"}
+	if result.IsError {
+		output.Status = "incomplete"
+		return r.searchOutput(output, nil)
+	}
+	return r.searchOutput(output, r.load(result.Discovery.Loaded))
+}
+
+type searchOutput struct {
+	ID        string                     `json:"id,omitzero"`
+	Type      string                     `json:"type"`
+	Execution string                     `json:"execution"`
+	CallID    *string                    `json:"call_id"`
+	Status    string                     `json:"status"`
+	Tools     []responses.ToolUnionParam `json:"tools"`
+}
+
+func (r *responsesDiscovery) searchOutput(output searchOutput, loaded []tool.Definition) (responses.ResponseInputItemUnionParam, error) {
+	output.Type = responsesSearchOutput
+	if len(loaded) != 0 {
+		tools, err := r.projectTools(loaded)
+		if err != nil {
+			return responses.ResponseInputItemUnionParam{}, err
+		}
+		output.Tools = tools
+	}
+	raw, err := jsonv2.Marshal(output)
+	if err != nil {
+		return responses.ResponseInputItemUnionParam{}, err
+	}
 	return param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(raw)), nil
 }
 

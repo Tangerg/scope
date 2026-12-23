@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -119,14 +120,159 @@ func testMessagesDiscovery(t *testing.T, mode chat.ToolDiscoveryMode, events []s
 	}
 }
 
-func TestMessagesDiscoveryRejectsPrematureCallAndForgedReference(t *testing.T) {
-	for _, events := range [][]string{
-		{nativeSearchStart, nativeSearchInput, closeDiscoveryBlock(0), nativeLookup, closeDiscoveryBlock(2), nativeSearchLoad, closeDiscoveryBlock(1)},
-		{nativeSearchStart, nativeSearchInput, closeDiscoveryBlock(0), strings.Replace(nativeSearchLoad, `"lookup"`, `"invented"`, 1), closeDiscoveryBlock(1)},
+func TestMessagesDiscoveryRejectsImpossibleResponses(t *testing.T) {
+	search := []string{nativeSearchStart, nativeSearchInput, closeDiscoveryBlock(0)}
+	for _, row := range []struct {
+		name, finish string
+		events       []string
+	}{
+		{"call before its disclosure", "tool_use", slices.Concat(search, []string{nativeLookup, closeDiscoveryBlock(2), nativeSearchLoad, closeDiscoveryBlock(1)})},
+		{"undeclared tool", "tool_use", slices.Concat(search, []string{strings.Replace(nativeSearchLoad, `"lookup"`, `"invented"`, 1), closeDiscoveryBlock(1)})},
+		{"finished with an open search", "end_turn", search},
 	} {
-		model := discoveryMessages(t, func(w http.ResponseWriter, _ *http.Request) { writeDiscoveryStream(w, "tool_use", events) })
+		model := discoveryMessages(t, func(w http.ResponseWriter, _ *http.Request) { writeDiscoveryStream(w, row.finish, row.events) })
 		if response, err := model.Call(t.Context(), anthropicDiscoveryRequest(chat.ToolDiscoveryHosted)); response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
-			t.Fatalf("invalid sequence returned %+v, %v", response, err)
+			t.Errorf("%s returned %+v, %v", row.name, response, err)
+		}
+	}
+}
+
+func TestMessagesAnswersAnOpenSearchInTheNextResponse(t *testing.T) {
+	var requests atomic.Int32
+	model := discoveryMessages(t, func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			writeDiscoveryStream(w, "tool_use", []string{
+				nativeSearchStart, nativeSearchInput, closeDiscoveryBlock(0),
+				`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tool_clock","name":"clock","input":{}}}`, closeDiscoveryBlock(1),
+			})
+			return
+		}
+		writeDiscoveryStream(w, "tool_use", []string{
+			strings.Replace(nativeSearchLoad, `"index":1`, `"index":0`, 1), closeDiscoveryBlock(0),
+			strings.Replace(nativeLookup, `"index":2`, `"index":1`, 1), closeDiscoveryBlock(1),
+		})
+	})
+	request := anthropicDiscoveryRequest(chat.ToolDiscoveryHosted)
+	request.Tools = []tool.Definition{{Name: "clock", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}}
+	response, err := model.Call(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := response.Message.ToolCalls(); len(calls) != 1 || calls[0].Name != "clock" || response.FinishReason != chat.FinishReasonToolCalls {
+		t.Fatalf("a search beside a client call = %+v", response)
+	}
+	request.Messages = append(request.Messages, *response.Message, chat.NewToolMessage(chat.ToolResult{ID: "tool_clock", Name: "clock", Output: tool.NewTextOutput("noon")}))
+	response, err = model.Call(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parts := response.Message.Parts; len(parts) != 2 || !slices.Equal(parts[0].Discovery.Loaded, []string{"lookup"}) || parts[1].ToolCall.Name != "lookup" {
+		t.Fatalf("the answer to the open search = %+v", parts)
+	}
+}
+
+func TestMessagesReplaysASearchAfterItsToolsChanged(t *testing.T) {
+	const call = `{"type":"server_tool_use","id":"srv","name":"tool_search_tool_bm25","input":{"query":"weather"}}`
+	found := func(names ...string) string {
+		references := make([]string, len(names))
+		for i, name := range names {
+			references[i] = fmt.Sprintf(`{"type":"tool_reference","tool_name":%q}`, name)
+		}
+		return `{"type":"tool_search_tool_result","tool_use_id":"srv","content":{"type":"tool_search_tool_search_result","tool_references":[` + strings.Join(references, ",") + `]}}`
+	}
+	loaded := chat.ToolDiscoveryResult{Loaded: []string{"lookup", "archive"}}
+	archive := chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: "archive", Arguments: "{}"})
+	archived := chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "archive", Output: tool.NewTextOutput("archived")})
+	hosted := []chat.Message{chat.NewAssistantMessage(
+		chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: Provider, Kind: chat.ToolDiscoveryCall, Wire: []byte(call)}),
+		chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: Provider, Kind: chat.ToolDiscoveryOutput, Wire: []byte(found("lookup", "archive")), ToolDiscoveryResult: loaded}),
+		archive,
+	), archived}
+	client := []chat.Message{
+		chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "search", Name: chat.ToolSearchName, Arguments: "{}"})),
+		chat.NewToolMessage(chat.ToolResult{ID: "search", Name: chat.ToolSearchName, Output: tool.NewTextOutput("lookup, archive"), Discovery: &loaded}),
+		chat.NewAssistantMessage(archive), archived,
+	}
+	for _, row := range []struct {
+		name    string
+		mode    chat.ToolDiscoveryMode
+		offered []string
+		history []chat.Message
+		want    string
+	}{
+		{"hosted, unchanged", chat.ToolDiscoveryHosted, []string{"lookup", "archive"}, hosted, found("lookup", "archive")},
+		{"hosted, one tool left", chat.ToolDiscoveryHosted, []string{"lookup"}, hosted, found("lookup")},
+		{"hosted, search withdrawn", "", nil, hosted, found()},
+		{"client, one tool left", chat.ToolDiscoveryClient, []string{"lookup"}, client, `{"type":"tool_result","tool_use_id":"search","is_error":false,"content":[{"type":"tool_reference","tool_name":"lookup"}]}`},
+		{"client, every tool left", chat.ToolDiscoveryClient, []string{"other"}, client, `{"type":"tool_result","tool_use_id":"search","is_error":false,"content":[{"type":"text","text":"No matching tools."}]}`},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			var sent []jsontext.Value
+			model := discoveryMessages(t, func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Messages []struct {
+						Content []jsontext.Value `json:"content"`
+					} `json:"messages"`
+				}
+				if err := jsonv2.UnmarshalRead(r.Body, &body); err != nil {
+					t.Error(err)
+				}
+				for _, message := range body.Messages[1:] {
+					sent = append(sent, message.Content...)
+				}
+				writeDiscoveryStream(w, "end_turn", []string{`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"noted"}}`, closeDiscoveryBlock(0)})
+			})
+			object := jsonschema.MustParse([]byte(`{"type":"object"}`))
+			request := &chat.Request{Messages: slices.Concat([]chat.Message{chat.NewUserMessage(chat.NewTextPart("Find the weather."))}, row.history)}
+			if row.mode != "" {
+				request.Discovery = &chat.ToolDiscovery{Mode: row.mode}
+				for _, name := range row.offered {
+					request.Discovery.Deferred = append(request.Discovery.Deferred, tool.Definition{Name: name, InputSchema: object})
+				}
+			}
+			if row.mode == chat.ToolDiscoveryClient {
+				request.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: object}}
+			}
+			if _, err := model.Call(t.Context(), request); err != nil {
+				t.Fatal(err)
+			}
+			if len(sent) != 4 {
+				t.Fatalf("replayed blocks = %s", sent)
+			}
+			want := jsontext.Value(row.want)
+			if err := errors.Join(sent[1].Canonicalize(), want.Canonicalize()); err != nil || string(sent[1]) != string(want) {
+				t.Errorf("search result = %s, want %s: %v", sent[1], want, err)
+			}
+			if !strings.Contains(string(sent[2]), `"name":"archive"`) {
+				t.Errorf("a past call lost its tool: %s", sent[2])
+			}
+		})
+	}
+}
+
+func TestMessagesRefusesASearchItCannotReplay(t *testing.T) {
+	search := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "search", Name: chat.ToolSearchName, Arguments: "{}"}))
+	result := chat.NewToolMessage(chat.ToolResult{ID: "search", Name: chat.ToolSearchName, Output: tool.NewTextOutput("nothing")})
+	for _, row := range []struct {
+		name    string
+		mode    chat.ToolDiscoveryMode
+		history []chat.Message
+		want    error
+	}{
+		{"issued by another provider", chat.ToolDiscoveryHosted, []chat.Message{chat.NewAssistantMessage(
+			chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: "another", Kind: chat.ToolDiscoveryCall, Wire: []byte(`{"type":"server_tool_use"}`)}),
+		)}, errors.ErrUnsupported},
+		{"result without a search", chat.ToolDiscoveryClient, []chat.Message{result}, chat.ErrInvalidRequest},
+		{"result without a disclosure", chat.ToolDiscoveryClient, []chat.Message{search, result}, chat.ErrInvalidRequest},
+		{"search without a result", chat.ToolDiscoveryClient, []chat.Message{search}, chat.ErrInvalidRequest},
+	} {
+		model := discoveryMessages(t, func(http.ResponseWriter, *http.Request) {
+			t.Errorf("%s: sent a request the API cannot accept", row.name)
+		})
+		request := anthropicDiscoveryRequest(row.mode)
+		request.Messages = append(request.Messages, row.history...)
+		if _, err := model.Call(t.Context(), request); !errors.Is(err, row.want) {
+			t.Errorf("%s: %v, want %v", row.name, err, row.want)
 		}
 	}
 }
@@ -168,38 +314,4 @@ func writeDiscoveryStream(w http.ResponseWriter, finish string, blocks []string)
 	}
 	_, _ = fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":%q}}\n\n", finish)
 	_, _ = fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
-}
-
-func TestMessagesAnswersAnOpenSearchInTheNextResponse(t *testing.T) {
-	var requests atomic.Int32
-	model := discoveryMessages(t, func(w http.ResponseWriter, _ *http.Request) {
-		if requests.Add(1) == 1 {
-			writeDiscoveryStream(w, "tool_use", []string{
-				nativeSearchStart, nativeSearchInput, closeDiscoveryBlock(0),
-				`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tool_clock","name":"clock","input":{}}}`, closeDiscoveryBlock(1),
-			})
-			return
-		}
-		writeDiscoveryStream(w, "tool_use", []string{
-			strings.Replace(nativeSearchLoad, `"index":1`, `"index":0`, 1), closeDiscoveryBlock(0),
-			strings.Replace(nativeLookup, `"index":2`, `"index":1`, 1), closeDiscoveryBlock(1),
-		})
-	})
-	request := anthropicDiscoveryRequest(chat.ToolDiscoveryHosted)
-	request.Tools = []tool.Definition{{Name: "clock", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}}
-	response, err := model.Call(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if calls := response.Message.ToolCalls(); len(calls) != 1 || calls[0].Name != "clock" || response.FinishReason != chat.FinishReasonToolCalls {
-		t.Fatalf("a search beside a client call = %+v", response)
-	}
-	request.Messages = append(request.Messages, *response.Message, chat.NewToolMessage(chat.ToolResult{ID: "tool_clock", Name: "clock", Output: tool.NewTextOutput("noon")}))
-	response, err = model.Call(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if parts := response.Message.Parts; len(parts) != 2 || !slices.Equal(parts[0].Discovery.Loaded, []string{"lookup"}) || parts[1].ToolCall.Name != "lookup" {
-		t.Fatalf("the answer to the open search = %+v", parts)
-	}
 }
