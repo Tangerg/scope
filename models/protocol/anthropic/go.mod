@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/models/protocol/anthropic
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.84.0
-	github.com/Tangerg/scope/httpguard v0.84.0
-	github.com/Tangerg/scope/jsonschema v0.84.0
+	github.com/Tangerg/scope/core v0.85.0
+	github.com/Tangerg/scope/httpguard v0.85.0
+	github.com/Tangerg/scope/jsonschema v0.85.0
 	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
 )
 
