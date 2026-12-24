@@ -3,15 +3,18 @@ package interaction
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -392,5 +395,43 @@ func TestSteeringWhileModelIsPendingSurvivesRecovery(t *testing.T) {
 	output := awaitOutput(t, restored)
 	if output.ModelResponse.Text() != "steered" || models.Load() != 2 {
 		t.Fatal("pending steering did not own the next model request")
+	}
+}
+
+func TestStoppedWriterDoesNotFailAnInteraction(t *testing.T) {
+	answer := CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return finalResponse("answered"), nil }))
+	for _, kind := range []invocation.FailureKind{invocation.FailureNotExecuted, invocation.FailureFailed} {
+		stopped := func(ctx context.Context) error {
+			<-ctx.Done()
+			return &invocation.Failure{Kind: kind, Cause: fmt.Errorf("send the request: %w", ctx.Err())}
+		}
+		for name, config := range map[string]Config{
+			"model call": {Model: CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
+				return nil, stopped(ctx)
+			}))},
+			"context preparation": {Model: answer, ContextPreparer: ContextPreparerFunc(func(ctx context.Context, _ ContextInvocation) (PreparedContext, error) {
+				return PreparedContext{}, stopped(ctx)
+			})},
+		} {
+			t.Run(name+"/"+string(kind), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					store := run.NewMemoryStore()
+					original := conformancetest.Runtime(t, run.Config{Store: store})
+					program := compileTest(t, original, config)
+					handle := startInteraction(t, original, program)
+					synctest.Wait()
+					if err := original.Close(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					replacement := conformancetest.Runtime(t, run.Config{Store: store})
+					recovered := must(replacement.Recover(t.Context(), program, handle.ID()))
+					synctest.Wait()
+					process, _ := must(replacement.Inspect(t.Context(), recovered.ID())).Process(recovered.ID())
+					if process.Status != run.StatusWaiting || len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
+						t.Fatalf("the stop of the writer became an outcome: %s %+v %+v", process.Status, process.Termination, process.PendingEffects)
+					}
+				})
+			})
+		}
 	}
 }

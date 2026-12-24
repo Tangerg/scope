@@ -23,7 +23,7 @@ func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
 		{name: "definite failure", cause: &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("provider refused completion")}, outcome: ModelOutcomeFailed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			settlement := must(DecodeModelSettlement(must(definition.settleFailure(operationModelCall, test.cause, observedWork{}))))
+			settlement := must(DecodeModelSettlement(must(definition.settleFailure(t.Context(), operationModelCall, test.cause, observedWork{}))))
 			if settlement.Outcome != test.outcome || settlement.Diagnostic != test.cause.Error() || settlement.Response != nil || settlement.Validate() != nil {
 				t.Fatalf("settlement=%+v, want %s", settlement, test.outcome)
 			}
@@ -34,7 +34,7 @@ func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
 func TestAnUnexplainedAttemptIsLeftToTheRuntime(t *testing.T) {
 	cause := errors.New("lost response")
 	for _, op := range []operation{operationPrepare, operationModelCall, operationToolCall} {
-		if settled, err := op.settleFailure(op.classify(cause), cause, observedWork{}); settled.Valid() || !errors.Is(err, cause) {
+		if settled, err := op.settleFailure(op.classify(t.Context(), cause), cause, observedWork{}); settled.Valid() || !errors.Is(err, cause) {
 			t.Fatalf("%s recorded an interruption of its own: %+v %v", op, settled, err)
 		}
 	}

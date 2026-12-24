@@ -1,6 +1,7 @@
 package interaction
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -140,10 +141,10 @@ func (o operation) admit(class run.FailureClassification, observed observedWork)
 	}
 }
 
-func (o operation) classify(cause error) run.FailureClassification {
+func (o operation) classify(ctx context.Context, cause error) run.FailureClassification {
 	kind := invocation.ClassifyFailure(cause)
 	switch {
-	case kind == invocation.FailureUnknown || o == operationToolCall:
+	case kind == invocation.FailureUnknown || o == operationToolCall || run.IsWriterStop(ctx, cause):
 		return run.FailureClassification{}
 	case o == operationPrepare:
 		return FailureContextRejected

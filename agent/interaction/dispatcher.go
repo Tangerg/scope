@@ -107,7 +107,7 @@ func (d *dispatcher) dispatchModel(ctx context.Context, sent *chat.Request, emit
 		}
 	}
 	if cause != nil {
-		return d.definition.settleFailure(operationModelCall, cause, observed)
+		return d.definition.settleFailure(ctx, operationModelCall, cause, observed)
 	}
 	return d.definition.settle(resultEnvelope{ModelResult: response, Receipts: observed.Receipts})
 }
@@ -122,7 +122,7 @@ func (d *dispatcher) prepareContext(ctx context.Context, request run.EffectReque
 	prepared, cause := d.contextPreparer.PrepareContext(ctx, preparation)
 	observed := observedWork{Receipts: usage.receipts()}
 	if cause != nil {
-		return d.definition.settleFailure(operationPrepare, cause, observed)
+		return d.definition.settleFailure(ctx, operationPrepare, cause, observed)
 	}
 	settled, err := d.settlePrepared(preparation, prepared, observed.Receipts)
 	if err != nil {

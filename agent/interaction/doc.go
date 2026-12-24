@@ -15,10 +15,12 @@
 //
 // # Outcomes
 //
-// A tool.Failure goes back to the model. Any other error, an invalid result, or
-// a panic leaves the Effect Unknown, because the work may have happened. A Host
-// resolves it through run.Handle.ResolveUnknownEffect with [SettleToolResult],
-// [SettleModelResult], or [SettlePreparedContext], or ends the Interaction with
+// A tool.Failure goes back to the model. A model call or a context preparation
+// ends the Interaction if its error is an [invocation.Failure] that proves that
+// it did not succeed. Any other error, an invalid result, or a panic leaves the
+// Effect Unknown, because the work may have happened. A Host resolves it through
+// run.Handle.ResolveUnknownEffect with [SettleToolResult], [SettleModelResult],
+// or [SettlePreparedContext], or ends the Interaction with
 // run.NewFailedSettlement. A model call that was observed to run cannot be
 // resolved as not executed. An interrupted tool call runs again only if the
 // Tool declares [tool.Definition.Effect].

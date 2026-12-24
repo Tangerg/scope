@@ -2,7 +2,6 @@ package operation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -47,10 +46,9 @@ func (d *dispatcher[I, O]) call(ctx context.Context, request Request[I]) (run.Pa
 }
 
 func (d *dispatcher[I, O]) settleError(ctx context.Context, cause error) (run.Settlement, error) {
-	if reportsWriterStop(ctx, cause) {
-		return run.Settlement{}, cause
-	}
 	switch kind := invocation.ClassifyFailure(cause); {
+	case run.IsWriterStop(ctx, cause):
+		return run.Settlement{}, cause
 	case kind == invocation.FailureNotExecuted:
 		return run.NewFailedSettlement(failureNotExecuted.Failure(cause.Error()), run.Payload{})
 	case kind == invocation.FailureFailed || d.readOnly:
@@ -58,9 +56,4 @@ func (d *dispatcher[I, O]) settleError(ctx context.Context, cause error) (run.Se
 	default:
 		return run.Settlement{}, cause
 	}
-}
-
-func reportsWriterStop(ctx context.Context, cause error) bool {
-	stopped := context.Cause(ctx)
-	return errors.Is(stopped, run.ErrWriterStopped) && (errors.Is(cause, ctx.Err()) || errors.Is(cause, stopped))
 }

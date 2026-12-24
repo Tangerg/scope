@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -79,9 +80,18 @@ func discardDelta(Payload) {}
 // it, also concurrently, only with Effects that Program declared.
 //
 // An error leaves the outcome Unknown. If the writer stops, the context is
-// canceled with the cause ErrWriterStopped, which is no outcome of the process.
+// canceled with the cause [ErrWriterStopped]. That is no outcome of the process,
+// so a Dispatcher never settles an error for which [IsWriterStop] is true as a
+// failure.
 type Dispatcher interface {
 	Dispatch(ctx context.Context, request EffectRequest, emit DeltaEmitter) (Settlement, error)
+}
+
+// IsWriterStop reports whether err comes from the end of ctx, the context of a
+// dispatch, because the writer stopped.
+func IsWriterStop(ctx context.Context, err error) bool {
+	stopped := context.Cause(ctx)
+	return errors.Is(stopped, ErrWriterStopped) && (errors.Is(err, ctx.Err()) || errors.Is(err, stopped))
 }
 
 type DispatcherFunc func(ctx context.Context, request EffectRequest, emit DeltaEmitter) (Settlement, error)

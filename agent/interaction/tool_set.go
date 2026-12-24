@@ -182,7 +182,7 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, answer 
 		if reported, ok := tool.ClassifyCallError(err); ok {
 			observed.Evidence = new(reported.Evidence())
 		}
-		return operationToolCall.settleFailure(operationToolCall.classify(err), err, observed)
+		return operationToolCall.settleFailure(operationToolCall.classify(ctx, err), err, observed)
 	}
 	return (resultEnvelope{ToolResult: &outcome, Receipts: usage.receipts()}).settlement()
 }

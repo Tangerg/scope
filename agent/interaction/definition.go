@@ -193,11 +193,11 @@ func (d *definition) settle(result resultEnvelope) (run.Settlement, error) {
 	return settled, nil
 }
 
-func (d *definition) settleFailure(op operation, cause error, observed observedWork) (run.Settlement, error) {
+func (d *definition) settleFailure(ctx context.Context, op operation, cause error, observed observedWork) (run.Settlement, error) {
 	if observed.confirmsExecution() {
 		cause = invocation.OutputObserved.Reconcile(cause)
 	}
-	return d.settleFailureAs(op, op.classify(cause), cause, observed)
+	return d.settleFailureAs(op, op.classify(ctx, cause), cause, observed)
 }
 
 func (d *definition) settleFailureAs(op operation, class run.FailureClassification, cause error, observed observedWork) (run.Settlement, error) {
