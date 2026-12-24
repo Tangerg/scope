@@ -19,6 +19,8 @@ func TestCheckpointDescribesOneConnectedTree(t *testing.T) {
 	}
 	top := ProcessCheckpoint{Started: root}
 	child, grandchild := log.Root.String()+"/child", log.Root.String()+"/child/grandchild"
+	exited := member(child)
+	exited.Terminal, exited.ExitedAt = Termination{output: root.Input}, root.At
 	for _, test := range []struct {
 		name      string
 		processes []ProcessCheckpoint
@@ -30,6 +32,8 @@ func TestCheckpointDescribesOneConnectedTree(t *testing.T) {
 		{"another tree", []ProcessCheckpoint{top, member("another-root/child")}, false},
 		{"missing parent", []ProcessCheckpoint{top, member(grandchild)}, false},
 		{"child before its parent", []ProcessCheckpoint{top, member(grandchild), member(child)}, false},
+		{"exited child", []ProcessCheckpoint{top, exited}, true},
+		{"parent exited before its child", []ProcessCheckpoint{top, exited, member(grandchild)}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cut := Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: Checkpoint{Processes: test.processes}}}}
@@ -45,9 +49,8 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 	root := log.Entries[0].Record.(Started)
 	live := root
 	live.Process, live.Limits = fixtureChild(log.Root, "live"), TreeLimits{}
-	reaped := fixtureChild(log.Root, "reaped")
 	liveKey, _ := live.Process.Key()
-	reapedKey, _ := reaped.Key()
+	reapedKey, leafKey := must(ParseChildKey("reaped")), must(ParseChildKey("leaf"))
 	unknown := EffectCheckpoint{
 		Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(root.Input, replayNever)),
 		Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)),
@@ -66,11 +69,14 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 	intact := func() Checkpoint {
 		return Checkpoint{Processes: []ProcessCheckpoint{{
 			Started: root, State: must(NewExecutionState("fixture", root.Input)), Inbox: must(NewInbox(completion, exit, rejection, queued)),
-			Progress:       ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
-			PriorReceipts:  []SignalReceipt{signal("answer", answered).receipt, signal("consumed", WaitKey{}).receipt},
-			ReapedChildren: []ReapedChild{{Key: reapedKey, SpawnLSN: 5, Unknown: []UnknownEffects{{Process: reaped, Program: root.Program, Effects: []EffectCheckpoint{unknown}}}}},
-			Waits:          []WaitCheckpoint{{Wait: asked, Pending: true}, {Wait: later}},
-			Pending:        []EffectCheckpoint{unknown},
+			Progress:      ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
+			PriorReceipts: []SignalReceipt{signal("answer", answered).receipt, signal("consumed", WaitKey{}).receipt},
+			ReapedChildren: []ReapedChild{{Key: reapedKey, SpawnLSN: 5, Descendants: 1, Unknown: []UnknownEffects{
+				{Program: root.Program, Effects: []UnknownEffect{UnknownEffect(unknown)}},
+				{Path: []ChildKey{leafKey}, Program: root.Program, Effects: []UnknownEffect{UnknownEffect(unknown)}},
+			}}},
+			Waits:   []WaitCheckpoint{{Wait: asked, Pending: true}, {Wait: later}},
+			Pending: []EffectCheckpoint{unknown},
 		}, {Started: live, SpawnLSN: 6}}}
 	}
 	store := new(integrityStore)
@@ -97,8 +103,10 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 	}
 	lists := make(map[string]bool)
 	repeatEachMember(wire, func(list string) {
-		lists[list] = true
-		refuse("a repeated member of "+list, wire)
+		if list != "path" {
+			lists[list] = true
+			refuse("a repeated member of "+list, wire)
+		}
 	})
 	if got, want := slices.Sorted(maps.Keys(lists)), []string{"effects", "inbox", "pending", "prior_receipts", "processes", "reaped_children", "unknown", "waits"}; !slices.Equal(got, want) {
 		t.Fatalf("repeated the members of %v, want %v", got, want)
@@ -118,8 +126,18 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 		"two answers to one wait": func(root *ProcessCheckpoint) {
 			root.Inbox = must(NewInbox(signal("another", answered)))
 		},
+		"two read answers to one wait": func(root *ProcessCheckpoint) {
+			root.PriorReceipts = slices.Insert(root.PriorReceipts, 0, signal("another", answered).receipt)
+		},
 		"a child both live and reaped": func(root *ProcessCheckpoint) {
 			root.ReapedChildren = []ReapedChild{{Key: liveKey, SpawnLSN: 5}}
+		},
+		"unknown groups out of order": func(root *ProcessCheckpoint) { slices.Reverse(root.ReapedChildren[0].Unknown) },
+		"a reaped process without unknown Effects": func(root *ProcessCheckpoint) {
+			root.ReapedChildren[0].Unknown[1].Effects = nil
+		},
+		"a definite outcome of a reaped process": func(root *ProcessCheckpoint) {
+			root.ReapedChildren[0].Unknown[1].Effects[0].Outcome = completion.Outcome
 		},
 		"a spawned root":                  func(root *ProcessCheckpoint) { root.SpawnLSN = 5 },
 		"an exit without its termination": func(root *ProcessCheckpoint) { root.ExitedAt = root.Started.At },
@@ -131,10 +149,16 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 		refuse(name, damaged)
 	}
 	refuse("no processes", Checkpoint{})
+	exited := intact()
+	child := &exited.Processes[1]
+	child.Terminal, child.ExitedAt, child.Pending = exit.Termination, live.At, []EffectCheckpoint{{Position: unknown.Position, Effect: unknown.Effect}}
+	refuse("an exit before an outcome", exited)
+	if child.Pending[0] = unknown; (Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: exited}}}).Validate() != nil {
+		t.Error("an exit with an Unknown Effect was refused")
+	}
 
 	optional := []string{
 		"checkpoint.processes.inbox.signal.wait", "checkpoint.processes.pending.outcome", "checkpoint.processes.prior_receipts.wait",
-		"checkpoint.processes.reaped_children.unknown", "checkpoint.processes.reaped_children.unknown.effects.outcome",
 		"checkpoint.processes.waits.wait.max_answer_bytes", "checkpoint.processes.waits.wait.question",
 	}
 	omitEachMember(wire, "checkpoint", func(member string) {

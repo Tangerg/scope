@@ -642,11 +642,13 @@ func (p *processState) reapChild(key ChildKey) {
 		return
 	}
 	var unknown []UnknownEffects
-	for _, reaped := range child.reaped {
-		unknown = append(unknown, reaped.Unknown...)
+	if len(child.pending) != 0 {
+		unknown = append(unknown, child.unknownEffects())
 	}
-	if len(child.pending) > 0 {
-		unknown = append(unknown, UnknownEffects{Process: child.started.Process, Program: child.started.Program, Effects: child.orderedPending()})
+	for _, grandchild := range child.reaped {
+		for _, effects := range grandchild.Unknown {
+			unknown = append(unknown, effects.below(grandchild.Key))
+		}
 	}
 	slices.SortFunc(unknown, UnknownEffects.compare)
 	if p.reaped == nil {
@@ -694,22 +696,16 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 	for pending := range p.effectCheckpoints {
 		inspected.PendingEffects = append(inspected.PendingEffects, pending.inspect(epoch, p.started.Process, p.started.Program))
 	}
-	var groups []*UnknownEffects
-	var count int
 	for _, child := range p.reaped {
-		for i := range child.Unknown {
-			group := &child.Unknown[i]
-			groups = append(groups, group)
-			count += len(group.Effects)
+		reaped, _ := p.started.Process.Child(child.Key)
+		for _, unknown := range child.Unknown {
+			process := unknown.process(reaped)
+			for _, effect := range unknown.Effects {
+				inspected.ReapedEffects = append(inspected.ReapedEffects, EffectCheckpoint(effect).inspect(epoch, process, unknown.Program))
+			}
 		}
 	}
-	slices.SortFunc(groups, func(a, b *UnknownEffects) int { return a.Process.compare(b.Process) })
-	inspected.ReapedEffects = slices.Grow(inspected.ReapedEffects, count)
-	for _, group := range groups {
-		for _, pending := range group.Effects {
-			inspected.ReapedEffects = append(inspected.ReapedEffects, pending.inspect(epoch, group.Process, group.Program))
-		}
-	}
+	slices.SortFunc(inspected.ReapedEffects, func(a, b PendingEffect) int { return a.Request.id.Compare(b.Request.id) })
 	return inspected
 }
 
@@ -764,6 +760,14 @@ func (p *processState) orderedPending() []EffectCheckpoint {
 		ordered = append(ordered, pending)
 	}
 	return ordered
+}
+
+func (p *processState) unknownEffects() UnknownEffects {
+	effects := make([]UnknownEffect, 0, len(p.pending))
+	for pending := range p.effectCheckpoints {
+		effects = append(effects, UnknownEffect(pending))
+	}
+	return UnknownEffects{Program: p.started.Program, Effects: effects}
 }
 
 func hasWakeSource(effects int, children uint64, offered bool, wakeAt time.Time) bool {

@@ -16,9 +16,12 @@ import (
 func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)
-	child := ReapedChild{Key: must(ParseChildKey("past")), SpawnLSN: 5}
+	pending := EffectCheckpoint{Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(nullPayload, replayNever))}
+	unknown := UnknownEffect(pending)
+	unknown.Outcome = must(NewSettlement(SettlementStatusUnknown, nullPayload))
+	child := ReapedChild{Key: must(ParseChildKey("past")), SpawnLSN: 5, Unknown: []UnknownEffects{{Program: parent.Program, Effects: []UnknownEffect{unknown}}}}
 	state := must(NewExecutionState("fixture", parent.Input))
-	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []EffectCheckpoint{{Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(nullPayload, replayNever))}}}}}
+	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []EffectCheckpoint{pending}}}}
 	kind, encoded, err := EncodeRecord(cut)
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +34,9 @@ func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 		{`"progress":{`, `"progress":{"prepared_effects":3,`},
 		{`"progress":{`, `"usage":{},"progress":{`},
 		{`"prior_receipts":`, `"receipts":[],"prior_receipts":`},
+		{`"path":[]`, `"path":[],"process":"another/past"`},
+		{`"path":[]`, `"path":[null]`},
+		{`"path":[]`, `"path":["../another"]`},
 	} {
 		changed := bytes.Replace(encoded, []byte(edit.from), []byte(edit.to), 1)
 		if bytes.Equal(encoded, changed) {

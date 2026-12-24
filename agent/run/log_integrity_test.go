@@ -617,25 +617,24 @@ func TestSettlementsAreLocalToTheirProcess(t *testing.T) {
 func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 	log := integrityInitialLog(t)
 	start := log.Entries[0].Record.(Started)
-	first := must(ParseChildKey("a"))
-	next := must(ParseChildKey("a-"))
-	child := must(log.Root.Child(first))
-	sibling := must(log.Root.Child(next))
-	nested := must(child.Child(must(ParseChildKey("worker"))))
-	unknown := func(id ProcessID) UnknownEffects {
-		return UnknownEffects{Process: id, Program: start.Program, Effects: []EffectCheckpoint{{
+	first, next, worker := must(ParseChildKey("a")), must(ParseChildKey("a-")), must(ParseChildKey("worker"))
+	child, sibling := must(log.Root.Child(first)), must(log.Root.Child(next))
+	nested := must(child.Child(worker))
+	unknown := func(path ...ChildKey) UnknownEffects {
+		return UnknownEffects{Path: path, Program: start.Program, Effects: []UnknownEffect{{
 			Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(start.Input, replayNever)), Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)),
 		}}}
 	}
 	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
 		Started: start, State: must(NewExecutionState("fixture", start.Input)), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
 		ReapedChildren: []ReapedChild{
-			{Key: first, SpawnLSN: 5, Descendants: 1, Unknown: []UnknownEffects{unknown(child), unknown(nested)}},
-			{Key: next, SpawnLSN: 8, Unknown: []UnknownEffects{unknown(sibling)}},
+			{Key: first, SpawnLSN: 5, Descendants: 1, Unknown: []UnknownEffects{unknown(), unknown(worker)}},
+			{Key: next, SpawnLSN: 8, Unknown: []UnknownEffects{unknown()}},
 		},
 	}}}
 	batch := must(NewBatch(log.Root, 1, 19, checkpoint))
-	checkpoint.Processes[0].ReapedChildren[0].Unknown[0].Effects[0] = EffectCheckpoint{}
+	reaped := checkpoint.Processes[0].ReapedChildren[0].Unknown
+	reaped[0].Effects[0], reaped[1].Path[0] = UnknownEffect{}, next
 	cut := Log{Root: log.Root, Entries: batch.Entries()}
 	got := must(cut.Inspect()).Processes[0].ReapedEffects
 	want := []ProcessID{child, sibling, nested}

@@ -3,7 +3,6 @@ package run
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
@@ -61,6 +60,9 @@ func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 		parent.retain(process)
 	}
 	for member := range state.rootProcess.subtree {
+		if member.exited() && !member.drained() {
+			return nil, fmt.Errorf("%w: process %s exited with work left", ErrInvalidLog, member.started.Process)
+		}
 		state.startedProcesses += 1 + member.reapedProcesses()
 	}
 	return state, nil
@@ -83,42 +85,78 @@ type ReapedChild struct {
 	SpawnLSN    LSN              `json:"spawn_lsn"`
 	Budget      Budget           `json:"budget" jsonwire:"required"`
 	Descendants uint64           `json:"descendants" jsonwire:"required"`
-	Unknown     []UnknownEffects `json:"unknown,omitempty"`
+	Unknown     []UnknownEffects `json:"unknown" jsonwire:"required"`
 }
 
 func (r ReapedChild) valid() bool {
 	return r.Key.Valid() && r.SpawnLSN != 0 && validSet(r.Unknown, UnknownEffects.compare)
 }
 
-func (r ReapedChild) compare(other ReapedChild) int {
-	return strings.Compare(r.Key.String(), other.Key.String())
-}
+func (r ReapedChild) compare(other ReapedChild) int { return r.Key.compare(other.Key) }
 
 func (r ReapedChild) clone() ReapedChild {
 	r.Unknown = slices.Clone(r.Unknown)
 	for i := range r.Unknown {
+		r.Unknown[i].Path = slices.Clone(r.Unknown[i].Path)
 		r.Unknown[i].Effects = slices.Clone(r.Unknown[i].Effects)
 	}
 	return r
 }
 
-// UnknownEffects are the Effects a process exited with Unknown.
-type UnknownEffects struct {
-	Process ProcessID          `json:"process"`
-	Program ProgramRef         `json:"program"`
-	Effects []EffectCheckpoint `json:"effects"`
-}
-
-func (u UnknownEffects) valid() bool {
-	return u.Process.Valid() && u.Program.Valid() && len(u.Effects) != 0 && validSet(u.Effects, EffectCheckpoint.compare)
-}
-
-func (u UnknownEffects) compare(other UnknownEffects) int { return u.Process.compare(other.Process) }
-
 func (r *ReapedChild) UnmarshalJSON(data []byte) error {
 	type wire ReapedChild
 	return jsonwire.DecodeInto(data, (*wire)(r))
 }
+
+// UnknownEffects are the Effects a process exited with Unknown. Path leads to
+// that process from the ReapedChild, and is empty for the ReapedChild itself.
+type UnknownEffects struct {
+	Path    []ChildKey      `json:"path" jsonwire:"required"`
+	Program ProgramRef      `json:"program"`
+	Effects []UnknownEffect `json:"effects"`
+}
+
+func (u UnknownEffects) valid() bool {
+	for _, key := range u.Path {
+		if !key.Valid() {
+			return false
+		}
+	}
+	return u.Program.Valid() && len(u.Effects) != 0 && validSet(u.Effects, UnknownEffect.compare)
+}
+
+func (u UnknownEffects) compare(other UnknownEffects) int {
+	return slices.CompareFunc(u.Path, other.Path, ChildKey.compare)
+}
+
+func (u UnknownEffects) below(parent ChildKey) UnknownEffects {
+	u.Path = slices.Concat([]ChildKey{parent}, u.Path)
+	return u
+}
+
+func (u UnknownEffects) process(reaped ProcessID) ProcessID {
+	for _, key := range u.Path {
+		reaped, _ = reaped.Child(key)
+	}
+	return reaped
+}
+
+func (u *UnknownEffects) UnmarshalJSON(data []byte) error {
+	type wire UnknownEffects
+	return jsonwire.DecodeInto(data, (*wire)(u))
+}
+
+// UnknownEffect is an Effect whose process has exited, so that its Unknown
+// Outcome is final.
+type UnknownEffect struct {
+	Position EffectPosition `json:"position"`
+	Effect   Effect         `json:"effect"`
+	Outcome  Settlement     `json:"outcome"`
+}
+
+func (u UnknownEffect) valid() bool { return u.Outcome.Valid() && EffectCheckpoint(u).valid() }
+
+func (u UnknownEffect) compare(other UnknownEffect) int { return u.Position.Compare(other.Position) }
 
 type ProcessCheckpoint struct {
 	Started Started `json:"started"`

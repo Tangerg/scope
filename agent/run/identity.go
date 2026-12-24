@@ -223,6 +223,8 @@ func ParseChildKey(value string) (ChildKey, error) {
 	return ChildKey{id}, err
 }
 
+func (c ChildKey) compare(other ChildKey) int { return strings.Compare(c.value, other.value) }
+
 // DeriveChildKey returns a key for parts within namespace. Different lists of
 // parts have different keys, whatever bytes the parts contain.
 func DeriveChildKey(namespace string, parts ...string) (ChildKey, error) {

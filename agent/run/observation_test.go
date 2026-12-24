@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"reflect"
 	"slices"
@@ -722,8 +723,8 @@ func TestReapedDescendantsLeaveTheirUnknownEffectsOnTheRoot(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: NewMemoryStore(), CheckpointInterval: 1})
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	unknown := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
-		return NewSettlement(SettlementStatusUnknown, nullPayload)
+	unknown := DispatcherFunc(func(_ context.Context, request EffectRequest, _ DeltaEmitter) (Settlement, error) {
+		return NewSettlement(SettlementStatusUnknown, must(EncodePayload(request.ID().String())))
 	})
 	bind := func(name string, effects []Effect, children ...Program[Payload, Payload]) Program[Payload, Payload] {
 		definition := &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: func(_ context.Context, turn Turn) (Transition, error) {
@@ -734,28 +735,44 @@ func TestReapedDescendantsLeaveTheirUnknownEffectsOnTheRoot(t *testing.T) {
 		}}
 		return must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: unknown, Children: children, Revision: "one"})).Erase()
 	}
-	call := must(NewDispatcherEffect(must(EncodePayload("call")), replayNever))
-	leaf := bind("test.leaf", []Effect{call})
-	start := must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("leaf")), Program: leaf.Ref(), Input: must(EncodePayload(0))}))
-	middle := bind("test.middle", []Effect{call, start}, leaf)
-	handle := must(runtime.Start(ctx, treeFixtureParent(t, runtime, false, Budget{}, middle), StartRequest[int]{ID: hostStartID()}))
-	middleID := fixtureChild(handle.ID(), "child-0")
-	leafID := fixtureChild(middleID, "leaf")
+	call := func(name string) Effect { return must(NewDispatcherEffect(must(EncodePayload(name)), replayNever)) }
+	start := func(key string, program Program[Payload, Payload]) Effect {
+		return must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey(key)), Program: program.Ref(), Input: must(EncodePayload(0))}))
+	}
+	leaf := bind("test.leaf", []Effect{call("test.leaf")})
+	effects := []Effect{call("test.middle")}
+	for i := range 16 {
+		effects = append(effects, start(fmt.Sprintf("leaf-%02d", i), leaf))
+	}
+	middle := bind("test.middle", effects, leaf)
+	top := bind("test.top", []Effect{call("test.top"), start("middle", middle)}, middle)
+	handle := must(runtime.Start(ctx, treeFixtureParent(t, runtime, false, Budget{}, top), StartRequest[int]{ID: hostStartID()}))
+	topID := fixtureChild(handle.ID(), "child-0")
+	middleID := fixtureChild(topID, "middle")
+	type caller struct {
+		process ProcessID
+		program Program[Payload, Payload]
+	}
+	callers := []caller{{topID, top}, {middleID, middle}}
+	for _, effect := range effects[1:] {
+		spec, _ := effect.ChildStart()
+		callers = append(callers, caller{must(middleID.Child(spec.Key)), leaf})
+	}
 	for view, err := range runtime.Watch(ctx, handle.ID()) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		uncertain := 0
-		for _, id := range []ProcessID{middleID, leafID} {
-			if process, found := view.Process(id); found && slices.ContainsFunc(process.PendingEffects, func(effect PendingEffect) bool { return effect.Outcome.Status() == SettlementStatusUnknown }) {
+		for _, caller := range callers {
+			if process, found := view.Process(caller.process); found && slices.ContainsFunc(process.PendingEffects, func(effect PendingEffect) bool { return effect.Outcome.Status() == SettlementStatusUnknown }) {
 				uncertain++
 			}
 		}
-		if uncertain == 2 {
+		if uncertain == len(callers) {
 			break
 		}
 	}
-	if err := handle.Answer(ctx, kernelWait().Key.ID(middleID), 1); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(topID), 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(ctx); err != nil {
@@ -774,15 +791,17 @@ func TestReapedDescendantsLeaveTheirUnknownEffectsOnTheRoot(t *testing.T) {
 			t.Fatalf("the exited descendants were not reaped: %+v", view.Processes)
 		}
 		reaped := view.Processes[0].ReapedEffects
-		if len(reaped) != 2 {
-			t.Fatalf("log from %d holds %d Unknown Effects of the reaped descendants, want 2", log.Entries[0].LSN, len(reaped))
+		if len(reaped) != len(callers) {
+			t.Fatalf("log from %d holds %d Unknown Effects of the reaped descendants, want %d", log.Entries[0].LSN, len(reaped), len(callers))
 		}
-		for index, want := range []struct {
-			process ProcessID
-			program ProgramRef
-		}{{middleID, middle.Ref()}, {leafID, leaf.Ref()}} {
-			if got := reaped[index]; got.Request.ID().Process != want.process || got.Request.ProgramRef() != want.program || got.Outcome.Status() != SettlementStatusUnknown {
-				t.Fatalf("log from %d attributes the Unknown Effect of %s to %+v", log.Entries[0].LSN, want.process, got)
+		for index, want := range callers {
+			id := EffectPosition{Step: 1}.ID(want.process)
+			got := reaped[index]
+			if got.Request.ID() != id || got.Request.ProgramRef() != want.program.Ref() || got.Outcome.Status() != SettlementStatusUnknown {
+				t.Fatalf("log from %d attributes the Unknown Effect %s to %+v", log.Entries[0].LSN, id, got)
+			}
+			if input, output := must(got.Request.Effect().Payload().Decode[string]()), must(got.Outcome.Payload().Decode[string]()); input != want.program.Descriptor().Name() || output != id.String() {
+				t.Fatalf("log from %d gives %s the call %q and the outcome %q", log.Entries[0].LSN, id, input, output)
 			}
 		}
 	}
