@@ -12,8 +12,13 @@ import (
 // starts at the newest one and does not read what precedes it.
 //
 // Its lists are sorted by the key of their members, and no key occurs twice.
+// Its counts include what its lists name and stay within its limits and
+// Budgets.
 type Checkpoint struct {
-	Processes []ProcessCheckpoint `json:"processes"`
+	// StartedProcesses counts every process the tree has started, also those
+	// that have left it.
+	StartedProcesses uint64              `json:"started_processes" jsonwire:"required"`
+	Processes        []ProcessCheckpoint `json:"processes"`
 }
 
 func (Checkpoint) recordKind() RecordKind { return RecordKindCheckpoint }
@@ -40,7 +45,7 @@ func validSet[T interface{ valid() bool }](members []T, compare func(a, b T) int
 
 func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 	state := newTreeState(c.Processes[0].Started)
-	state.head, state.epoch = head, epoch
+	state.head, state.epoch, state.startedProcesses = head, epoch, c.StartedProcesses
 	for index, captured := range c.Processes {
 		id := captured.Started.Process
 		process, err := captured.process()
@@ -59,11 +64,27 @@ func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 		}
 		parent.retain(process)
 	}
+	named := uint64(len(c.Processes))
 	for member := range state.rootProcess.subtree {
+		id := member.started.Process
 		if member.exited() && !member.drained() {
-			return nil, fmt.Errorf("%w: process %s exited with work left", ErrInvalidLog, member.started.Process)
+			return nil, fmt.Errorf("%w: process %s exited with work left", ErrInvalidLog, id)
 		}
-		state.startedProcesses += 1 + member.reapedProcesses()
+		if !member.accounted() {
+			return nil, fmt.Errorf("%w: process %s holds more than its progress counts", ErrInvalidLog, id)
+		}
+		if err := member.admitResources(state.limits, Usage{}, len(member.inbox.messages), len(member.inbox.signals)); err != nil {
+			return nil, fmt.Errorf("%w: process %s: %w", ErrInvalidLog, id, err)
+		}
+		for _, child := range member.reaped {
+			named += child.namedProcesses()
+		}
+	}
+	if c.StartedProcesses < named {
+		return nil, fmt.Errorf("%w: the tree names %d processes and counts %d", ErrInvalidLog, named, c.StartedProcesses)
+	}
+	if !state.limits.admitsTreeSize(c.StartedProcesses) {
+		return nil, fmt.Errorf("%w: %d processes started: %w", ErrInvalidLog, c.StartedProcesses, ErrResourceLimitExceeded)
 	}
 	return state, nil
 }
@@ -78,14 +99,12 @@ func (c Checkpoint) clone() Checkpoint {
 
 // ReapedChild is what a Checkpoint keeps of a child that has left the tree.
 // SpawnLSN is where the log starts to describe it. Budget stays charged to the
-// parent, and Descendants stay counted in TreeLimits.MaxTreeProcesses. Unknown
-// lists the Effects its subtree exited with Unknown.
+// parent. Unknown lists the Effects its subtree exited with Unknown.
 type ReapedChild struct {
-	Key         ChildKey         `json:"key"`
-	SpawnLSN    LSN              `json:"spawn_lsn"`
-	Budget      Budget           `json:"budget" jsonwire:"required"`
-	Descendants uint64           `json:"descendants" jsonwire:"required"`
-	Unknown     []UnknownEffects `json:"unknown" jsonwire:"required"`
+	Key      ChildKey         `json:"key"`
+	SpawnLSN LSN              `json:"spawn_lsn"`
+	Budget   Budget           `json:"budget" jsonwire:"required"`
+	Unknown  []UnknownEffects `json:"unknown" jsonwire:"required"`
 }
 
 func (r ReapedChild) valid() bool {
@@ -93,6 +112,20 @@ func (r ReapedChild) valid() bool {
 }
 
 func (r ReapedChild) compare(other ReapedChild) int { return r.Key.compare(other.Key) }
+
+func (r ReapedChild) namedProcesses() uint64 {
+	named := uint64(1)
+	var previous []ChildKey
+	for _, unknown := range r.Unknown {
+		shared := 0
+		for shared < min(len(previous), len(unknown.Path)) && previous[shared] == unknown.Path[shared] {
+			shared++
+		}
+		named += uint64(len(unknown.Path) - shared)
+		previous = unknown.Path
+	}
+	return named
+}
 
 func (r ReapedChild) clone() ReapedChild {
 	r.Unknown = slices.Clone(r.Unknown)
@@ -207,7 +240,7 @@ func (p ProcessCheckpoint) process() (*processState, error) {
 		process.reaped = make(map[ChildKey]ReapedChild, len(p.ReapedChildren))
 		for _, child := range p.ReapedChildren {
 			process.reaped[child.Key] = child.clone()
-			process.grant(child.Budget)
+			process.granted = process.granted.add(child.Budget)
 		}
 	}
 	if len(p.Waits) != 0 {

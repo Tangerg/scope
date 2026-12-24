@@ -61,14 +61,15 @@ func checkCheckpoints(t testing.TB, log Log) {
 	stride := 1 + len(log.Entries)/64
 	for index, entry := range log.Entries {
 		if recorded, ok := entry.Record.(Checkpoint); ok {
-			for position, process := range materialized(t, prefix).Processes {
-				if process.State.Valid() != recorded.Processes[position].State.Valid() {
+			expected := materialized(t, prefix)
+			for position := range min(len(expected.Processes), len(recorded.Processes)) {
+				if expected.Processes[position].State.Valid() != recorded.Processes[position].State.Valid() {
 					t.Fatalf("record %d of %s holds state for the wrong processes", entry.LSN, log.Root)
 				}
-				process.State = recorded.Processes[position].State
-				if !bytes.Equal(wireOf(t, process), wireOf(t, recorded.Processes[position])) {
-					t.Fatalf("record %d of %s:\n%s\nis not its prefix:\n%s", entry.LSN, log.Root, wireOf(t, recorded.Processes[position]), wireOf(t, process))
-				}
+				expected.Processes[position].State = recorded.Processes[position].State
+			}
+			if !bytes.Equal(wireOf(t, expected), wireOf(t, recorded)) {
+				t.Fatalf("record %d of %s:\n%s\nis not its prefix:\n%s", entry.LSN, log.Root, wireOf(t, recorded), wireOf(t, expected))
 			}
 		}
 		if _, err := prefix.fold(entry); err != nil {
@@ -92,10 +93,10 @@ func treeFacts(t testing.TB, state *treeState) [][]byte {
 	recorded := materialized(t, state)
 	for index, p := range state.rootProcess.orderedSubtree() {
 		facts = append(facts, wireOf(t, recorded.Processes[index]), wireOf(t, struct {
-			Status    string
-			Usage     Usage
-			Allocated allocation
-		}{p.status().String(), p.usage(), p.allocated}))
+			Status  string
+			Usage   Usage
+			Granted Budget
+		}{p.status().String(), p.usage(), p.granted}))
 	}
 	return facts
 }
@@ -111,7 +112,7 @@ func wireOf(t testing.TB, value any) []byte {
 
 func materialized(t testing.TB, state *treeState) Checkpoint {
 	t.Helper()
-	var checkpoint Checkpoint
+	checkpoint := Checkpoint{StartedProcesses: state.startedProcesses}
 	for _, p := range state.rootProcess.orderedSubtree() {
 		var opaque ExecutionState
 		if p.stateful() {

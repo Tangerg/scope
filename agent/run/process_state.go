@@ -50,7 +50,7 @@ type processState struct {
 	pending        map[EffectPosition]effectState
 	activeChildren uint64
 	progress       ProcessProgress
-	allocated      allocation
+	granted        Budget
 	paused         bool
 	yielded        bool
 	wakeAt         time.Time
@@ -63,7 +63,10 @@ type processState struct {
 }
 
 func newProcessState(started Started) *processState {
-	return &processState{done: make(chan struct{}), started: started}
+	return &processState{
+		done: make(chan struct{}), started: started,
+		granted: Budget{Steps: NewQuota(0), Effects: NewQuota(0), Messages: NewQuota(0)},
+	}
 }
 
 func (p *processState) start() error {
@@ -557,8 +560,7 @@ func (p *processState) admitProgram(program ProgramRef, capabilities CapabilityS
 }
 
 func (p *processState) admitGrant(requested Budget) error {
-	allocated, ok := p.started.Budget.allocate(p.allocated, requested)
-	if !ok || !p.started.Budget.covers(p.usage(), allocated, p.reservedMessages()) {
+	if !p.started.Budget.covers(p.usage(), p.granted.add(requested), p.reservedMessages()) {
 		return ErrResourceLimitExceeded
 	}
 	return nil
@@ -583,22 +585,28 @@ func (p *processState) retain(child *processState) {
 	key, _ := child.started.Process.Key()
 	p.children[key] = child
 	child.parent = p
-	p.grant(child.started.Budget)
+	p.granted = p.granted.add(child.started.Budget)
 	if !child.exited() {
 		p.activeChildren++
 	}
 }
 
-func (p *processState) grant(budget Budget) {
-	p.allocated, _ = p.started.Budget.allocate(p.allocated, budget)
-}
-
-func (p *processState) reapedProcesses() uint64 {
-	count := uint64(len(p.reaped))
-	for _, child := range p.reaped {
-		count += child.Descendants
+func (p *processState) accounted() bool {
+	steps, effects := p.request.Step, p.startedChildren()
+	for pos := range p.pending {
+		steps = max(steps, pos.Step)
 	}
-	return count
+	for _, message := range p.inbox.messages {
+		switch answer := message.(type) {
+		case Completion:
+			steps = max(steps, answer.Effect.Step)
+			effects++
+		case StartRejection:
+			effects++
+		}
+	}
+	return steps <= p.progress.CommittedSteps && effects <= p.progress.CompletedEffects &&
+		sumFits(math.MaxUint64, p.progress.CompletedEffects, uint64(len(p.receipts.byID)))
 }
 
 func (p *processState) acceptExit(child *processState) {
@@ -654,7 +662,7 @@ func (p *processState) reapChild(key ChildKey) {
 	if p.reaped == nil {
 		p.reaped = make(map[ChildKey]ReapedChild)
 	}
-	p.reaped[key] = ReapedChild{Key: key, SpawnLSN: child.spawnLSN, Budget: child.started.Budget, Descendants: child.reapedProcesses(), Unknown: unknown}
+	p.reaped[key] = ReapedChild{Key: key, SpawnLSN: child.spawnLSN, Budget: child.started.Budget, Unknown: unknown}
 	delete(p.children, key)
 }
 
@@ -857,7 +865,7 @@ func (p *processState) admitResources(limits TreeLimits, charge Usage, messages,
 	if !sumFits(math.MaxUint64, usage.AcceptedMessages, reserved) {
 		return ErrCounterExhausted
 	}
-	if !p.started.Budget.covers(usage, p.allocated, reserved) {
+	if !p.started.Budget.covers(usage, p.granted, reserved) {
 		return ErrResourceLimitExceeded
 	}
 	if !sumFits(limits.MaxPendingMessages, uint64(messages), reserved) || !sumFits(limits.MaxPendingMessages, uint64(signals)) {

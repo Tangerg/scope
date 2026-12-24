@@ -85,7 +85,7 @@ func TestRestoreDefectsNeverAcquireAWriter(t *testing.T) {
 			program := defectiveProgram(t, runtime, mode)
 			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: recordedNow()}
 			process := ProcessCheckpoint{Started: started, State: must(NewExecutionState("test.defective", 0)), Progress: ProcessProgress{CommittedSteps: 1}}
-			store.log = Log{Root: started.Process, Entries: []Entry{{LSN: 4, Epoch: 1, Record: Checkpoint{Processes: []ProcessCheckpoint{process}}}}}
+			store.log = Log{Root: started.Process, Entries: []Entry{{LSN: 4, Epoch: 1, Record: Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{process}}}}}
 			if handle, err := runtime.Recover(t.Context(), program, started.Process); err == nil || errors.Is(err, ErrInvalidLog) || handle != nil || store.appends != 0 {
 				t.Fatalf("defective restore resumed: handle=%v error=%v appends=%d", handle, err, store.appends)
 			}

@@ -170,9 +170,8 @@ func (s *snapshotError) Error() string { return s.cause.Error() }
 func (s *snapshotError) Unwrap() error { return s.cause }
 
 func (t *treeState) checkpoint() (Checkpoint, error) {
-	var value Checkpoint
 	members := t.rootProcess.orderedSubtree()
-	value.Processes = make([]ProcessCheckpoint, 0, len(members))
+	value := Checkpoint{StartedProcesses: t.startedProcesses, Processes: make([]ProcessCheckpoint, 0, len(members))}
 	for _, p := range members {
 		process, err := p.checkpoint()
 		if err != nil {

@@ -57,7 +57,7 @@ func TestStepConsumesTheSignalsItNames(t *testing.T) {
 	}
 	log = integrityAppend(log, step(1, 3, b))
 	captured := must(log.fold(nil)).rootProcess.materialize(must(NewExecutionState("fixture", 0)))
-	kind, data, err := EncodeRecord(Checkpoint{Processes: []ProcessCheckpoint{captured}})
+	kind, data, err := EncodeRecord(Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{captured}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestCheckpointForksAppendIndependently(t *testing.T) {
 		}
 	}
 	capture := tree.rootProcess.materialize(ExecutionState{})
-	cut := Log{Root: log.Root, Entries: []Entry{{LSN: tree.head + 1, Epoch: tree.epoch, Record: Checkpoint{Processes: []ProcessCheckpoint{capture}}}}}
+	cut := Log{Root: log.Root, Entries: []Entry{{LSN: tree.head + 1, Epoch: tree.epoch, Record: Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{capture}}}}}
 	left, right := must(cut.fold(nil)), must(cut.fold(nil))
 	for index, branch := range []*treeState{left, right} {
 		message := SignalAdmitted{Process: log.Root, Signal: inputSignal(fmt.Sprintf("fork-%d", index), must(EncodePayload(index))), At: started.At}

@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"testing"
 )
@@ -165,8 +166,8 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 			continue
 		}
 		children := checkpoint.Processes[0].ReapedChildren
-		if len(children) != 1 || children[0].Descendants != 1 || children[0].SpawnLSN != starts[must(handle.ID().Child(children[0].Key))] {
-			t.Fatalf("missing reaped grandchild: %+v", children)
+		if len(children) != 1 || checkpoint.StartedProcesses != 3 || children[0].SpawnLSN != starts[must(handle.ID().Child(children[0].Key))] {
+			t.Fatalf("missing reaped grandchild among %d processes: %+v", checkpoint.StartedProcesses, children)
 		}
 		kind, encoded, err := EncodeRecord(checkpoint)
 		if err != nil {
@@ -174,8 +175,8 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		}
 		entry.Record = must(DecodeRecord(kind, encoded))
 		restored := must((Log{Root: handle.ID(), Entries: []Entry{entry}}).fold(nil))
-		if restored.startedProcesses != 3 || restored.rootProcess.allocated.Steps != 8 {
-			t.Fatalf("restored processes=%d allocation=%+v", restored.startedProcesses, restored.rootProcess.allocated)
+		if restored.startedProcesses != 3 || restored.rootProcess.granted.Steps != NewQuota(8) {
+			t.Fatalf("restored processes=%d grants=%+v", restored.startedProcesses, restored.rootProcess.granted)
 		}
 		cut = entry.LSN
 		break
@@ -200,6 +201,98 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	}
 	if result := must(recovered.Await(ctx)); must(result.Output()) != 42 {
 		t.Fatal("live state did not resume from the checkpoint")
+	}
+}
+
+func TestARecoveredTreeHasTheRoomItsHistoryLeaves(t *testing.T) {
+	for _, recovered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("recovered=%t", recovered), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+			defer cancel()
+			config := Config{Store: NewMemoryStore(), CheckpointInterval: 1, TreeLimits: TreeLimits{MaxTreeProcesses: NewQuota(3)}}
+			runtime := kernelRuntime(t, config)
+			bind := func(name string, step func(context.Context, Turn) (Transition, error), children ...Program[Payload, Payload]) Program[int, int] {
+				definition := &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: step}
+				return must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: DispatcherFunc(unknownDispatch), Children: children, Revision: "one"}))
+			}
+			start := func(name string, program Program[int, int]) []Effect {
+				return []Effect{must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey(name)), Program: program.Ref(), Input: must(EncodePayload(0))}))}
+			}
+			leaf := bind("test.leaf", func(context.Context, Turn) (Transition, error) {
+				return Yield([]Effect{must(NewDispatcherEffect(nullPayload, replayNever))})
+			})
+			branch := bind("test.branch", func(_ context.Context, turn Turn) (Transition, error) {
+				if turn.Step == 1 {
+					return Yield(start("leaf", leaf), kernelWait())
+				}
+				return Complete(must(EncodePayload(0)))
+			}, leaf.Erase())
+			program := bind("test.root", func(_ context.Context, turn Turn) (Transition, error) {
+				if turn.Step == 1 {
+					return Yield(start("branch", branch), kernelWait())
+				}
+				for _, message := range turn.Inbox.Messages() {
+					switch message := message.(type) {
+					case Signal:
+						return Yield(start("another", leaf))
+					case StartRejection:
+						if message.Failure.Classification() == ErrResourceLimitExceeded.Classification() {
+							return Complete(must(EncodePayload(1)))
+						}
+					}
+				}
+				return Yield(nil, kernelWait())
+			}, leaf.Erase(), branch.Erase())
+			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+			branchID := fixtureChild(handle.ID(), "branch")
+			for view, err := range runtime.Watch(ctx, handle.ID()) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if process, found := view.Process(fixtureChild(branchID, "leaf")); found && len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Valid() {
+					break
+				}
+			}
+			if err := handle.Answer(ctx, kernelWait().Key.ID(branchID), 0); err != nil {
+				t.Fatal(err)
+			}
+			var cut Entry
+			var checkpoint Checkpoint
+			for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				captured, ok := entry.Record.(Checkpoint)
+				if ok && len(captured.Processes) == 1 && len(captured.Processes[0].ReapedChildren) == 1 && len(captured.Processes[0].Waits) == 1 {
+					cut, checkpoint = entry, captured
+					break
+				}
+			}
+			if checkpoint.StartedProcesses != 3 {
+				t.Fatalf("the checkpoint counts %d processes", checkpoint.StartedProcesses)
+			}
+			if recovered {
+				if err := runtime.Close(ctx); err != nil {
+					t.Fatal(err)
+				}
+				checkpoint.StartedProcesses = 2
+				damaged := &integrityStore{log: Log{Root: handle.ID(), Entries: []Entry{{LSN: cut.LSN, Epoch: cut.Epoch, Record: checkpoint}}}}
+				if _, err := kernelRuntime(t, Config{Store: damaged}).Recover(ctx, program, handle.ID()); !errors.Is(err, ErrInvalidLog) || damaged.appends != 0 {
+					t.Fatalf("a count below the processes named: %v after %d appends", err, damaged.appends)
+				}
+				runtime = kernelRuntime(t, config)
+				handle = must(runtime.Recover(ctx, program, handle.ID()))
+			}
+			if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 0); err != nil {
+				t.Fatal(err)
+			}
+			if refused := must(must(handle.Await(ctx)).Output()); refused != 1 {
+				t.Fatal("a fourth process started in a tree of three")
+			}
+			if history := must(runtime.History(ctx, handle.ID())); !history.Complete() {
+				t.Fatal("the history lost its start")
+			}
+		})
 	}
 }
 
@@ -648,7 +741,7 @@ func TestRecoveryStartsAProcessThatNeverSteppedAndRestoresOneThatDid(t *testing.
 			if test.progress.CommittedSteps != 0 {
 				records = append(records, Stepped{Process: started.Process, Step: 1, Transition: must(Continue()), At: started.At})
 			}
-			records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{Started: started, Progress: test.progress, State: test.state}}})
+			records = append(records, Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: started, Progress: test.progress, State: test.state}}})
 			if err := store.Append(t.Context(), must(NewBatch(started.Process, 0, 0, records...))); err != nil {
 				t.Fatal(err)
 			}

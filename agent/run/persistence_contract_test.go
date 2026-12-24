@@ -21,13 +21,14 @@ func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	unknown.Outcome = must(NewSettlement(SettlementStatusUnknown, nullPayload))
 	child := ReapedChild{Key: must(ParseChildKey("past")), SpawnLSN: 5, Unknown: []UnknownEffects{{Program: parent.Program, Effects: []UnknownEffect{unknown}}}}
 	state := must(NewExecutionState("fixture", parent.Input))
-	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []EffectCheckpoint{pending}}}}
+	cut := Checkpoint{StartedProcesses: 2, Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []EffectCheckpoint{pending}}}}
 	kind, encoded, err := EncodeRecord(cut)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, edit := range []struct{ from, to string }{
-		{`"processes":`, `"started_processes":9,"processes":`},
+		{`"processes":`, `"reaped_processes":1,"processes":`},
+		{`"spawn_lsn":`, `"descendants":1,"spawn_lsn":`},
 		{`"started":{`, `"allocated":{"steps":9},"started":{`},
 		{`"reaped_children":`, `"children":`},
 		{`"progress":{`, `"progress":{"accepted_messages":501,`},

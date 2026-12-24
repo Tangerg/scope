@@ -535,7 +535,7 @@ func publicBoundaryLog(t *testing.T, completed bool) Log {
 		state = must(NewExecutionState("fixture", started.Input))
 	}
 	projected := must(log.fold(nil))
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{projected.rootProcess.materialize(state)}}
+	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{projected.rootProcess.materialize(state)}}
 	log = integrityAppend(log, checkpoint)
 	if err := log.Validate(); err != nil {
 		t.Fatal(err)

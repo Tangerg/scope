@@ -43,7 +43,7 @@ func TestEntryValidationPreservesTheZeroEpochRootStart(t *testing.T) {
 func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started}}}
+	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: started}}}
 	entry := Entry{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: checkpoint}
 	if err := entry.ValidateFor(log.Root); err != nil {
 		t.Fatalf("valid checkpoint rejected: %v", err)
@@ -53,11 +53,11 @@ func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 	}
 	foreignStarted := started
 	foreignStarted.Process = must(ParseProcessID("foreign-tree"))
-	foreign := Checkpoint{Processes: []ProcessCheckpoint{{Started: foreignStarted}}}
+	foreign := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: foreignStarted}}}
 	if _, _, err := EncodeRecord(foreign); err != nil {
 		t.Fatal("foreign checkpoint is not structurally valid", err)
 	}
-	mixed := Checkpoint{Processes: append(slices.Clone(checkpoint.Processes), foreign.Processes...)}
+	mixed := Checkpoint{StartedProcesses: 2, Processes: append(slices.Clone(checkpoint.Processes), foreign.Processes...)}
 	slices.SortFunc(mixed.Processes, func(left, right ProcessCheckpoint) int { return left.Started.Process.compare(right.Started.Process) })
 	for _, test := range []struct {
 		name       string
@@ -95,7 +95,7 @@ func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 func TestCheckpointCannotSubstituteForTreeCreation(t *testing.T) {
 	history := integrityInitialLog(t)
 	started := history.Entries[0].Record.(Started)
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started}}}
+	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: started}}}
 	for _, sample := range []struct {
 		name     string
 		position LSN

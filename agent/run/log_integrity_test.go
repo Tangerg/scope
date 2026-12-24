@@ -625,10 +625,10 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 			Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(start.Input, replayNever)), Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)),
 		}}}
 	}
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
+	checkpoint := Checkpoint{StartedProcesses: 4, Processes: []ProcessCheckpoint{{
 		Started: start, State: must(NewExecutionState("fixture", start.Input)), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
 		ReapedChildren: []ReapedChild{
-			{Key: first, SpawnLSN: 5, Descendants: 1, Unknown: []UnknownEffects{unknown(), unknown(worker)}},
+			{Key: first, SpawnLSN: 5, Unknown: []UnknownEffects{unknown(), unknown(worker)}},
 			{Key: next, SpawnLSN: 8, Unknown: []UnknownEffects{unknown()}},
 		},
 	}}}

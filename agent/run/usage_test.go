@@ -23,7 +23,7 @@ func TestAChildStartOwesOneMessageWhicheverWayItSettles(t *testing.T) {
 		Transition: must(Yield([]Effect{start, call})), At: parent.At}, unknown)
 	state := must(prepared.fold(nil))
 	snapshot := must(NewExecutionState("fixture", parent.Input))
-	captured := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(snapshot)}}
+	captured := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{state.rootProcess.materialize(snapshot)}}
 	cut := Log{Root: initial.Root, Entries: []Entry{{LSN: prepared.Head() + 1, Epoch: prepared.Epoch(), Record: captured}}}
 	signal := func(name string) SignalAdmitted {
 		input := must(NewSignal(SignalConfig{ID: must(ParseSignalID(name)), Payload: parent.Input}))
@@ -61,7 +61,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	log = integrityAppend(log, signal,
 		Stepped{Process: log.Root, Step: 1, Signals: 1, Transition: consuming(must(Yield([]Effect{childStart, external})), signal.Signal), At: recordedNow()})
 	state := must(log.fold(nil))
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(must(NewExecutionState("fixture", parent.Input)))}}
+	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{state.rootProcess.materialize(must(NewExecutionState("fixture", parent.Input)))}}
 	checkpointIndex := len(log.Entries)
 	log = integrityAppend(log, checkpoint, Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At},
 		EffectSettled{ID: externalID, Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At})

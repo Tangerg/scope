@@ -22,7 +22,7 @@ func BenchmarkRuntimeHistory(b *testing.B) {
 				records = append(records, Stepped{Process: root, Step: step, Transition: must(Continue()), At: when})
 				if step%8 == 0 {
 					capture := ProcessCheckpoint{Started: started, State: state, Progress: ProcessProgress{CommittedSteps: step}}
-					records = append(records, Checkpoint{Processes: []ProcessCheckpoint{capture}})
+					records = append(records, Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{capture}})
 				}
 			}
 			if err := store.Append(b.Context(), must(NewBatch(root, 0, 0, records...))); err != nil {

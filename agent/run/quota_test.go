@@ -3,6 +3,7 @@ package run
 import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/Tangerg/scope/jsonschema"
@@ -59,57 +60,44 @@ func TestQuotaPreservesUnlimitedFiniteAndZero(t *testing.T) {
 	}
 }
 
-func TestBudgetAllocationIsIndependentPerDimension(t *testing.T) {
+func TestBudgetCoversEachDimensionOnItsOwn(t *testing.T) {
 	finite := Budget{Steps: NewQuota(10), Effects: NewQuota(10), Messages: NewQuota(10)}
 	child := Budget{Steps: NewQuota(3), Effects: NewQuota(4), Messages: NewQuota(5)}
 	for _, test := range []struct {
-		name          string
-		parent, child Budget
-		debit         allocation
-		allowed       bool
+		name            string
+		budget, granted Budget
+		usage           Usage
+		reserved        uint64
+		want            bool
 	}{
-		{"finite finite", finite, child, allocation{Steps: 3, Effects: 4, Messages: 5}, true},
-		{"unlimited finite", Budget{}, child, allocation{}, true},
-		{"unlimited unlimited", Budget{}, Budget{}, allocation{}, true},
-		{"finite unlimited", finite, Budget{}, allocation{}, false},
-		{"mixed", Budget{Effects: NewQuota(10)}, Budget{Effects: NewQuota(4)}, allocation{Effects: 4}, true},
-		{"mixed escalation", Budget{Effects: NewQuota(10)}, Budget{}, allocation{}, false},
+		{name: "finite grant", budget: finite, granted: child, want: true},
+		{name: "unlimited grant", budget: finite, granted: Budget{}},
+		{name: "finite grant of an unlimited Budget", granted: child, want: true},
+		{name: "unlimited grant of an unlimited Budget", want: true},
+		{name: "finite grant of the only finite dimension", budget: Budget{Effects: NewQuota(10)}, granted: Budget{Effects: NewQuota(4)}, want: true},
+		{name: "unlimited grant of the only finite dimension", budget: Budget{Effects: NewQuota(10)}, granted: Budget{}},
+		{name: "all that is left", budget: finite, granted: child, usage: Usage{CommittedSteps: 7, PreparedEffects: 6, AcceptedMessages: 2}, reserved: 3, want: true},
+		{name: "one Step too many", budget: finite, granted: child, usage: Usage{CommittedSteps: 8}},
+		{name: "one Effect too many", budget: finite, granted: child, usage: Usage{PreparedEffects: 7}},
+		{name: "one message too many", budget: finite, granted: child, usage: Usage{AcceptedMessages: 2}, reserved: 4},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			debit, ok := test.parent.allocate(allocation{}, test.child)
-			if ok != test.allowed || ok && debit != test.debit {
-				t.Fatalf("debit=%+v allowed=%t", debit, ok)
+			if got := test.budget.covers(test.usage, test.granted, test.reserved); got != test.want {
+				t.Fatalf("covers() = %t, want %t", got, test.want)
 			}
 		})
 	}
-	total, fits := finite.allocate(allocation{Steps: 1}, child)
-	if !fits || !finite.covers(Usage{CommittedSteps: 6}, total, 5) {
-		t.Fatal("prepared parent work was not reserved at the exact boundary")
-	}
-	if finite.covers(Usage{CommittedSteps: 7}, total, 0) || finite.covers(Usage{}, total, 6) {
-		t.Fatal("parent spent granted steps or reserved messages twice")
-	}
 }
 
-func TestChildGrantsAccumulateOnlyWithinEachFiniteQuota(t *testing.T) {
-	budget := Budget{Steps: NewQuota(^uint64(0)), Messages: NewQuota(5)}
-	first := Budget{Steps: NewQuota(^uint64(0) - 1), Messages: NewQuota(3)}
-	second := Budget{Steps: NewQuota(1), Effects: NewQuota(^uint64(0)), Messages: NewQuota(2)}
-	granted, ok := budget.allocate(allocation{}, first)
-	if !ok {
-		t.Fatal("first grant rejected")
+func TestGrantsNeverAddUpToLess(t *testing.T) {
+	first := Budget{Steps: NewQuota(math.MaxUint64 - 1), Effects: NewQuota(4), Messages: NewQuota(3)}
+	second := Budget{Steps: NewQuota(1), Messages: NewQuota(2)}
+	total := Budget{Steps: NewQuota(math.MaxUint64), Messages: NewQuota(5)}
+	if first.add(second) != total || second.add(first) != total {
+		t.Fatalf("the grants add up to %+v, want %+v", first.add(second), total)
 	}
-	total, ok := budget.allocate(granted, second)
-	if !ok || total != (allocation{Steps: ^uint64(0), Messages: 5}) {
-		t.Fatalf("exact grant=%+v allowed=%t", total, ok)
-	}
-	for _, extra := range []Budget{
-		{Steps: NewQuota(1), Messages: NewQuota(0)},
-		{Steps: NewQuota(0), Messages: NewQuota(1)},
-	} {
-		if invalid, allowed := budget.allocate(total, extra); allowed || invalid != (allocation{}) {
-			t.Fatalf("excess grant=%+v allowed=%t", invalid, allowed)
-		}
+	if overflow := total.add(Budget{Steps: NewQuota(1), Messages: NewQuota(0)}); overflow != (Budget{Messages: NewQuota(5)}) {
+		t.Fatalf("a sum beyond the counter is %+v", overflow)
 	}
 }
 

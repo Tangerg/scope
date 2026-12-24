@@ -112,26 +112,14 @@ func (b *Budget) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(b))
 }
 
-func (b Budget) allocate(granted allocation, child Budget) (allocation, bool) {
-	steps, stepsOK := b.Steps.allocate(granted.Steps, child.Steps)
-	effects, effectsOK := b.Effects.allocate(granted.Effects, child.Effects)
-	messages, messagesOK := b.Messages.allocate(granted.Messages, child.Messages)
-	if !stepsOK || !effectsOK || !messagesOK {
-		return allocation{}, false
-	}
-	return allocation{Steps: steps, Effects: effects, Messages: messages}, true
+func (b Budget) add(other Budget) Budget {
+	return Budget{Steps: b.Steps.add(other.Steps), Effects: b.Effects.add(other.Effects), Messages: b.Messages.add(other.Messages)}
 }
 
-func (b Budget) covers(usage Usage, granted allocation, reservedMessages uint64) bool {
-	return b.Steps.Allows(usage.CommittedSteps, granted.Steps) &&
-		b.Effects.Allows(usage.PreparedEffects, granted.Effects) &&
-		b.Messages.Allows(usage.AcceptedMessages, granted.Messages, reservedMessages)
-}
-
-type allocation struct {
-	Steps    uint64
-	Effects  uint64
-	Messages uint64
+func (b Budget) covers(usage Usage, granted Budget, reservedMessages uint64) bool {
+	return b.Steps.covers(granted.Steps, usage.CommittedSteps) &&
+		b.Effects.covers(granted.Effects, usage.PreparedEffects) &&
+		b.Messages.covers(granted.Messages, usage.AcceptedMessages, reservedMessages)
 }
 
 func sumFits(limit uint64, quantities ...uint64) bool {

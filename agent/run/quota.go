@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json/jsontext"
 	"errors"
+	"math"
 
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
@@ -26,14 +27,15 @@ func (q Quota) Allows(quantities ...uint64) bool {
 	return !q.limited || sumFits(q.maximum, quantities...)
 }
 
-func (q Quota) allocate(granted uint64, child Quota) (uint64, bool) {
-	if !q.limited {
-		return 0, true
+func (q Quota) add(other Quota) Quota {
+	if !q.limited || !other.limited || !sumFits(math.MaxUint64, q.maximum, other.maximum) {
+		return Quota{}
 	}
-	if !child.limited || !q.Allows(granted, child.maximum) {
-		return 0, false
-	}
-	return granted + child.maximum, true
+	return NewQuota(q.maximum + other.maximum)
+}
+
+func (q Quota) covers(granted Quota, used ...uint64) bool {
+	return !q.limited || granted.limited && granted.maximum <= q.maximum && sumFits(q.maximum-granted.maximum, used...)
 }
 
 func (q Quota) MarshalJSONTo(encoder *jsontext.Encoder) error {

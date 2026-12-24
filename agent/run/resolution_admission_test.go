@@ -27,7 +27,7 @@ func TestLogRejectsAResolutionAfterExit(t *testing.T) {
 	start := log.Entries[0].Record.(Started)
 	start.Process, start.Input = root, value
 	pending := EffectCheckpoint{Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(value, replayNever)), Outcome: must(NewSettlement(SettlementStatusUnknown, value))}
-	exited := Checkpoint{Processes: []ProcessCheckpoint{{
+	exited := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{
 		Started: start, Progress: ProcessProgress{CommittedSteps: 2}, Terminal: Termination{output: value},
 		Pending: []EffectCheckpoint{pending}, ExitedAt: at,
 	}}}
@@ -107,7 +107,7 @@ func TestDispatchAdmissionCannotDependOnWhereTheLogWasCut(t *testing.T) {
 	step := Stepped{Process: root, Step: 1, Transition: must(execution.Step(t.Context(), Turn{Process: root, Step: 1})), At: start.At}
 	full := Log{Root: root, Entries: must(NewBatch(root, 0, 0, start, newActivation(), step)).Entries()}
 	state := must(full.fold(nil))
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(must(execution.Snapshot()))}}
+	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{state.rootProcess.materialize(must(execution.Snapshot()))}}
 	cut := Log{Root: root, Entries: must(NewBatch(root, 1, full.Head(), checkpoint)).Entries()}
 	for _, log := range []Log{full, cut} {
 		if err := runtime.VerifyRecovery(t.Context(), replacement, log); err != nil {

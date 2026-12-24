@@ -184,7 +184,7 @@ func BenchmarkAnsweredWaitCheckpoint(b *testing.B) {
 			var body []byte
 			for b.Loop() {
 				var err error
-				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{process.materialize(state)}}
+				checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{process.materialize(state)}}
 				_, body, err = EncodeRecord(checkpoint)
 				if err != nil {
 					b.Fatal(err)

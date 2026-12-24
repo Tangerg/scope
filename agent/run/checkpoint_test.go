@@ -5,22 +5,24 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"maps"
+	"math"
 	"slices"
+	"strings"
 	"testing"
 )
 
 func TestCheckpointDescribesOneConnectedTree(t *testing.T) {
 	log := integrityInitialLog(t)
 	root := log.Entries[0].Record.(Started)
+	top := ProcessCheckpoint{Started: root, State: must(NewExecutionState("fixture", root.Input)), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}}
 	member := func(path string) ProcessCheckpoint {
-		started := root
-		started.Process, started.Limits = must(ParseProcessID(path)), TreeLimits{}
-		return ProcessCheckpoint{Started: started, SpawnLSN: 5}
+		process := top
+		process.Started.Process, process.Started.Limits, process.SpawnLSN = must(ParseProcessID(path)), TreeLimits{}, 5
+		return process
 	}
-	top := ProcessCheckpoint{Started: root}
 	child, grandchild := log.Root.String()+"/child", log.Root.String()+"/child/grandchild"
 	exited := member(child)
-	exited.Terminal, exited.ExitedAt = Termination{output: root.Input}, root.At
+	exited.State, exited.Terminal, exited.ExitedAt = ExecutionState{}, Termination{output: root.Input}, root.At
 	for _, test := range []struct {
 		name      string
 		processes []ProcessCheckpoint
@@ -36,9 +38,58 @@ func TestCheckpointDescribesOneConnectedTree(t *testing.T) {
 		{"parent exited before its child", []ProcessCheckpoint{top, exited, member(grandchild)}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			cut := Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: Checkpoint{Processes: test.processes}}}}
+			cut := Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: Checkpoint{StartedProcesses: uint64(len(test.processes)), Processes: test.processes}}}}
 			if err := cut.Validate(); (err == nil) != test.admitted || err != nil && !errors.Is(err, ErrInvalidLog) {
 				t.Fatalf("validation = %v", err)
+			}
+		})
+	}
+}
+
+func TestCheckpointCountsEveryProcessItNames(t *testing.T) {
+	log := integrityInitialLog(t)
+	root := log.Entries[0].Record.(Started)
+	reaped := func(name string, paths ...string) ReapedChild {
+		child := ReapedChild{Key: must(ParseChildKey(name)), SpawnLSN: 6}
+		for _, path := range paths {
+			var keys []ChildKey
+			for key := range strings.FieldsSeq(path) {
+				keys = append(keys, must(ParseChildKey(key)))
+			}
+			child.Unknown = append(child.Unknown, UnknownEffects{Path: keys, Program: root.Program, Effects: []UnknownEffect{{
+				Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(root.Input, replayNever)), Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)),
+			}}})
+		}
+		return child
+	}
+	for _, test := range []struct {
+		name             string
+		ofRoot, ofMember []ReapedChild
+		named            uint64
+	}{
+		{name: "nobody reaped", named: 2},
+		{name: "a child without a trace of its own children", ofRoot: []ReapedChild{reaped("a")}, named: 3},
+		{name: "an Unknown Effect of the child itself", ofRoot: []ReapedChild{reaped("a", "")}, named: 3},
+		{name: "a deep descendant", ofRoot: []ReapedChild{reaped("a", "b c d")}, named: 6},
+		{name: "a chain of descendants", ofRoot: []ReapedChild{reaped("a", "", "b", "b c")}, named: 5},
+		{name: "a shared ancestor", ofRoot: []ReapedChild{reaped("a", "b c", "b d", "e")}, named: 7},
+		{name: "equal names in two branches", ofRoot: []ReapedChild{reaped("a", "b d", "c d")}, named: 7},
+		{name: "two children", ofRoot: []ReapedChild{reaped("a", "b"), reaped("b", "b")}, named: 6},
+		{name: "children of a member", ofRoot: []ReapedChild{reaped("a", "b")}, ofMember: []ReapedChild{reaped("a", "b")}, named: 6},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			process := func(started Started, spawned LSN, children int, reaped []ReapedChild) ProcessCheckpoint {
+				return ProcessCheckpoint{Started: started, SpawnLSN: spawned, ReapedChildren: reaped, State: must(NewExecutionState("fixture", root.Input)),
+					Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: uint64(children + len(reaped))}}
+			}
+			member := root
+			member.Process, member.Limits = fixtureChild(log.Root, "member"), TreeLimits{}
+			for started, admitted := range map[uint64]bool{test.named - 1: false, test.named: true, test.named + 1: true} {
+				checkpoint := Checkpoint{StartedProcesses: started, Processes: []ProcessCheckpoint{process(root, 0, 1, test.ofRoot), process(member, 5, 0, test.ofMember)}}
+				err := (Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: checkpoint}}}).Validate()
+				if (err == nil) != admitted || err != nil && !errors.Is(err, ErrInvalidLog) {
+					t.Errorf("%d started processes: %v", started, err)
+				}
 			}
 		})
 	}
@@ -67,11 +118,11 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 	exit := Exit{Child: live.Process, Termination: Termination{output: root.Input}}
 	rejection := StartRejection{Child: fixtureChild(log.Root, "rejected"), Failure: NewFailureClassification(FailureKindContract, "test.child.rejected").Failure("refused")}
 	intact := func() Checkpoint {
-		return Checkpoint{Processes: []ProcessCheckpoint{{
+		return Checkpoint{StartedProcesses: 4, Processes: []ProcessCheckpoint{{
 			Started: root, State: must(NewExecutionState("fixture", root.Input)), Inbox: must(NewInbox(completion, exit, rejection, queued)),
-			Progress:      ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
+			Progress:      ProcessProgress{CommittedSteps: 1, CompletedEffects: 4},
 			PriorReceipts: []SignalReceipt{signal("answer", answered).receipt, signal("consumed", WaitKey{}).receipt},
-			ReapedChildren: []ReapedChild{{Key: reapedKey, SpawnLSN: 5, Descendants: 1, Unknown: []UnknownEffects{
+			ReapedChildren: []ReapedChild{{Key: reapedKey, SpawnLSN: 5, Unknown: []UnknownEffects{
 				{Program: root.Program, Effects: []UnknownEffect{UnknownEffect(unknown)}},
 				{Path: []ChildKey{leafKey}, Program: root.Program, Effects: []UnknownEffect{UnknownEffect(unknown)}},
 			}}},
@@ -149,9 +200,72 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 		refuse(name, damaged)
 	}
 	refuse("no processes", Checkpoint{})
+
+	for bound, set := range map[string]func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64){
+		"processes named": func(c *Checkpoint, _ *ProcessCheckpoint, beyond uint64) { c.StartedProcesses = 4 - beyond },
+		"processes allowed": func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			c.StartedProcesses, root.Started.Limits.MaxTreeProcesses = 9+beyond, NewQuota(9)
+		},
+		"Effects with an outcome": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.Progress.CompletedEffects = 4 - beyond
+		},
+		"Effects of a counter": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.Progress.CompletedEffects = math.MaxUint64 - 4 + beyond
+		},
+		"messages of a counter": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.Progress.CompletedEffects = math.MaxUint64 - 4*(1-beyond)
+		},
+		"Step of a pending Effect": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) { root.Pending[0].Position.Step += beyond },
+		"Step of an outcome": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			answered := completion
+			answered.Effect.Step += beyond
+			root.Inbox = must(NewInbox(answered))
+		},
+		"Step of a termination request": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.TerminationRequest = TerminationRequest{Termination: Termination{cause: TerminationCauseHostCancellation, reason: "stop"}, Step: 1 + beyond}
+		},
+		"Steps of the Budget": func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.Started.Budget.Steps, root.ReapedChildren[0].Budget.Steps, c.Processes[1].Started.Budget.Steps = NewQuota(10), NewQuota(5), NewQuota(4+beyond)
+		},
+		"Effects of the Budget": func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.Started.Budget.Effects, root.ReapedChildren[0].Budget.Effects, c.Processes[1].Started.Budget.Effects = NewQuota(14), NewQuota(5), NewQuota(4+beyond)
+		},
+		"messages of the Budget": func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.Started.Budget.Messages, root.ReapedChildren[0].Budget.Messages, c.Processes[1].Started.Budget.Messages = NewQuota(17), NewQuota(5), NewQuota(4+beyond)
+		},
+		"a grant without a bound": func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.Started.Budget.Steps, c.Processes[1].Started.Budget.Steps = NewQuota(10), NewQuota(0)
+			if beyond == 0 {
+				root.ReapedChildren[0].Budget.Steps = NewQuota(0)
+			}
+		},
+		"messages at once": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			root.Started.Limits.MaxPendingMessages = 5 - beyond
+		},
+		"signals at once": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			messages := []Message{queued, signal("second", WaitKey{}), signal("third", WaitKey{}), signal("fourth", WaitKey{})}
+			root.Inbox, root.Started.Limits.MaxPendingMessages = must(NewInbox(messages[:3+beyond]...)), 3
+		},
+		"Steps of a child": func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
+			child := &c.Processes[1]
+			child.State, child.Started.Budget.Steps, child.Progress.CommittedSteps = root.State, NewQuota(3), 3+beyond
+		},
+	} {
+		for beyond := range uint64(2) {
+			checkpoint := intact()
+			set(&checkpoint, &checkpoint.Processes[0], beyond)
+			err := recoverFrom(checkpoint)
+			if refused := errors.Is(err, ErrInvalidLog); refused != (beyond == 1) || refused == (store.appends == 1) {
+				t.Errorf("%s, %d beyond the bound: recovery = %v after %d appends", bound, beyond, err, store.appends)
+			}
+			store.appends = 0
+		}
+	}
+
 	exited := intact()
 	child := &exited.Processes[1]
-	child.Terminal, child.ExitedAt, child.Pending = exit.Termination, live.At, []EffectCheckpoint{{Position: unknown.Position, Effect: unknown.Effect}}
+	child.Terminal, child.ExitedAt, child.Progress.CommittedSteps = exit.Termination, live.At, 1
+	child.Pending = []EffectCheckpoint{{Position: unknown.Position, Effect: unknown.Effect}}
 	refuse("an exit before an outcome", exited)
 	if child.Pending[0] = unknown; (Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: exited}}}).Validate() != nil {
 		t.Error("an exit with an Unknown Effect was refused")
@@ -210,10 +324,27 @@ func omitEachMember(node any, path string, omitted func(member string)) {
 	}
 }
 
+func TestAnExhaustedProcessCounterAdmitsNoStart(t *testing.T) {
+	root := integrityInitialLog(t).Entries[0].Record.(Started)
+	root.Limits.MaxTreeProcesses = Quota{}
+	key := must(ParseChildKey("worker"))
+	start := must(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
+	spawned := Spawned{Process: must(root.Process.Child(key)), Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At}
+	for started, want := range map[uint64]error{math.MaxUint64 - 1: nil, math.MaxUint64: ErrCounterExhausted} {
+		state := must(Checkpoint{StartedProcesses: started, Processes: []ProcessCheckpoint{{
+			Started: root, State: must(NewExecutionState("fixture", root.Input)), Progress: ProcessProgress{CommittedSteps: 1},
+			Pending: []EffectCheckpoint{{Position: spawned.Position, Effect: start}},
+		}}}.tree(20, 1))
+		if _, err := state.fold(Entry{LSN: 21, Epoch: 1, Record: spawned}); !errors.Is(err, want) {
+			t.Errorf("a start after %d processes: %v, want %v", started, err, want)
+		}
+	}
+}
+
 func TestCheckpointProgressOwnsTheNextStepIdentity(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
+	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{
 		Started: started, State: must(NewExecutionState("fixture", started.Input)), Progress: ProcessProgress{CommittedSteps: 7},
 	}}}
 	state := must(checkpoint.tree(20, 1))
@@ -308,7 +439,7 @@ func TestExitOfAnUnretainedChildIsOnlyAMessage(t *testing.T) {
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "test"}))
 	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: must(EncodePayload(0)), Limits: DefaultTreeLimits(), At: recordedNow()}
 	exit := Exit{Child: fixtureChild(started.Process, "child"), Termination: Termination{output: started.Input}}
-	damaged := Checkpoint{Processes: []ProcessCheckpoint{{
+	damaged := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{
 		Started: started, State: must(NewExecutionState("test.boundary", 0)),
 		Progress: ProcessProgress{CommittedSteps: 1}, Inbox: must(NewInbox(exit)),
 	}}}

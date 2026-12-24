@@ -27,7 +27,7 @@ func BenchmarkCheckpointDelivery(b *testing.B) {
 			}
 		}
 		p.Inbox = must(NewInbox(inbox...))
-		log := Log{Root: root, Entries: []Entry{{LSN: LSN(sample.total + 4), Epoch: 1, Record: Checkpoint{Processes: []ProcessCheckpoint{p}}}}}
+		log := Log{Root: root, Entries: []Entry{{LSN: LSN(sample.total + 4), Epoch: 1, Record: Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{p}}}}}
 		if err := log.Validate(); err != nil {
 			b.Fatal(err)
 		}
@@ -36,7 +36,7 @@ func BenchmarkCheckpointDelivery(b *testing.B) {
 		b.Run(key+"/encode", func(b *testing.B) {
 			var body []byte
 			for b.Loop() {
-				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{restored.rootProcess.materialize(state)}}
+				checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{restored.rootProcess.materialize(state)}}
 				var err error
 				_, body, err = EncodeRecord(checkpoint)
 				if err != nil {
@@ -81,7 +81,7 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 		prefix := Log{Root: root, Entries: must(NewBatch(root, 0, 0, records...)).Entries()}
 		state := must(prefix.fold(nil))
 		capture := must(NewExecutionState("test.boundary", 0))
-		cut := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(capture)}}
+		cut := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{state.rootProcess.materialize(capture)}}
 		batch := must(NewBatch(root, 0, 0, append(records, cut)...))
 		if err := build.VerifyRecovery(b.Context(), program, Log{Root: root, Entries: batch.Entries()}); err != nil {
 			b.Fatal(err)
