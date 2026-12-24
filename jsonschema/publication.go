@@ -69,12 +69,38 @@ func absorb(owner, member *reflection.Schema) ([]*reflection.Schema, bool) {
 		tighterNumber(&merged.ExclusiveMinimum, &rest.ExclusiveMinimum, keepLarger) &&
 		tighterNumber(&merged.Maximum, &rest.Maximum, keepSmaller) &&
 		tighterNumber(&merged.ExclusiveMaximum, &rest.ExclusiveMaximum, keepSmaller) &&
+		refineProperties(&merged, &rest) &&
 		reflect.ValueOf(rest).IsZero()
 	if !absorbed {
 		return nil, false
 	}
 	*owner = merged
 	return remaining, true
+}
+
+func refineProperties(owner, member *reflection.Schema) bool {
+	if member.Properties == nil {
+		return true
+	}
+	if owner.Properties == nil {
+		return false
+	}
+	refined := reflection.NewProperties()
+	for pair := owner.Properties.Oldest(); pair != nil; pair = pair.Next() {
+		refined.Set(pair.Key, pair.Value)
+	}
+	for pair := member.Properties.Oldest(); pair != nil; pair = pair.Next() {
+		declared, exists := refined.Get(pair.Key)
+		if !exists || declared.Ref != "" {
+			return false
+		}
+		property := *declared
+		property.AllOf = append(slices.Clone(property.AllOf), pair.Value)
+		flatten(&property)
+		refined.Set(pair.Key, &property)
+	}
+	owner.Properties, member.Properties = refined, nil
+	return true
 }
 
 func same[T comparable](into, from *T) bool {

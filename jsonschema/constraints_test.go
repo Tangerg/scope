@@ -1,6 +1,8 @@
 package jsonschema_test
 
 import (
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
 
@@ -241,5 +243,71 @@ func (invalidVariantConstraint) JSONSchemaConstraints() jsonschema.Constraints {
 func TestVariantCannotRefineAForbiddenField(t *testing.T) {
 	if _, err := jsonschema.For[invalidVariantConstraint](); err == nil {
 		t.Fatal("constraint would override a forbidden field")
+	}
+}
+
+func TestForPublishesOneBoundPerConstrainedProperty(t *testing.T) {
+	schema, err := jsonschema.For[refinedConstraintRecord]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		AllOf      json.RawMessage            `json:"allOf"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := jsonv2.Unmarshal(schema.JSON(), &document); err != nil {
+		t.Fatal(err)
+	}
+	if document.AllOf != nil || string(document.Properties["count"]) != `{"maximum":8,"minimum":5,"type":"integer"}` {
+		t.Fatalf("schema = %s", schema.JSON())
+	}
+}
+
+type chainModel struct {
+	Name string      `json:"name"`
+	Next *chainModel `json:"next,omitzero"`
+}
+
+type chainOwner struct{}
+
+func (chainOwner) JSONSchemaModel() any { return chainModel{} }
+
+func (chainOwner) JSONSchemaConstraints() jsonschema.Constraints {
+	return longConstraintOwner{}.JSONSchemaConstraints()
+}
+
+func TestForKeepsAnOwnersConstraintsOutOfItsRecursiveModel(t *testing.T) {
+	schema, err := jsonschema.For[chainOwner]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate([]byte(`{"name":"valid","next":{"name":"ok"}}`)); err != nil {
+		t.Fatalf("the owner's constraint reached the nested model: %v", err)
+	}
+	if err := schema.Validate([]byte(`{"name":"ok"}`)); !errors.Is(err, jsonschema.ErrValidation) {
+		t.Fatalf("the owner lost its constraint: %v", err)
+	}
+}
+
+type openPropertyOwner struct {
+	Value any `json:"value"`
+}
+
+func (openPropertyOwner) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Properties: map[string]jsonschema.Constraints{
+		"value": {MinLength: new(uint64(3))},
+	}}
+}
+
+func TestForConstrainsAPropertyOfAnyType(t *testing.T) {
+	schema, err := jsonschema.For[openPropertyOwner]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate([]byte(`{"value":7}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate([]byte(`{"value":"no"}`)); !errors.Is(err, jsonschema.ErrValidation) {
+		t.Fatalf("the constraint was lost: %v", err)
 	}
 }
