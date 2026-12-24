@@ -22,7 +22,6 @@ import (
 	"github.com/Tangerg/scope/models/cohere"
 	"github.com/Tangerg/scope/models/deepgram"
 	"github.com/Tangerg/scope/models/elevenlabs"
-	"github.com/Tangerg/scope/models/hume"
 	"github.com/Tangerg/scope/models/jina"
 	"github.com/Tangerg/scope/models/mistral"
 	"github.com/Tangerg/scope/models/nomic"
@@ -137,23 +136,6 @@ func invocationBoundaryBindings(t *testing.T) []invocationBoundaryBinding {
 			return err
 		}
 	}
-	streamingSpeechCall := func(model speech.Streamer, constructionErr error) func(bool) error {
-		if constructionErr != nil {
-			t.Fatal(constructionErr)
-		}
-		return func(invalid bool) error {
-			request := &speech.Request{Text: "hello"}
-			if invalid {
-				request = &speech.Request{}
-			}
-			for _, err := range model.Stream(t.Context(), request) {
-				if err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-	}
 	transcribeCall := func(model transcription.Model, constructionErr error) func(bool) error {
 		if constructionErr != nil {
 			t.Fatal(constructionErr)
@@ -255,12 +237,6 @@ func invocationBoundaryBindings(t *testing.T) []invocationBoundaryBinding {
 		}},
 		{name: "elevenlabs-speech", retry: false, create: func(client *http.Client) func(bool) error {
 			return speechCall(elevenlabs.NewSpeechModel(t.Context(), elevenlabs.SpeechModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: speech.Options{Model: "eleven_multilingual_v2", Voice: "voice"}}))
-		}},
-		{name: "hume-speech", retry: false, create: func(client *http.Client) func(bool) error {
-			return speechCall(hume.NewSpeechModel(t.Context(), hume.SpeechModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: speech.Options{Model: "1", Voice: "voice"}}))
-		}},
-		{name: "hume-streaming-speech", retry: false, create: func(client *http.Client) func(bool) error {
-			return streamingSpeechCall(hume.NewStreamingSpeechModel(t.Context(), hume.SpeechModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: speech.Options{Model: hume.ModelOctave1, Voice: "voice"}}))
 		}},
 	}
 }

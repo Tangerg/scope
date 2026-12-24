@@ -27,7 +27,6 @@ import (
 	"github.com/Tangerg/scope/models/gladia"
 	"github.com/Tangerg/scope/models/google"
 	"github.com/Tangerg/scope/models/google/vertexai"
-	"github.com/Tangerg/scope/models/hume"
 	"github.com/Tangerg/scope/models/jina"
 	"github.com/Tangerg/scope/models/mistral"
 	"github.com/Tangerg/scope/models/nomic"
@@ -37,7 +36,6 @@ import (
 	"github.com/Tangerg/scope/models/prodia"
 	"github.com/Tangerg/scope/models/replicate"
 	"github.com/Tangerg/scope/models/revai"
-	"github.com/Tangerg/scope/models/stability"
 	"github.com/Tangerg/scope/models/voyage"
 	"github.com/Tangerg/scope/models/xiaomi"
 )
@@ -103,14 +101,6 @@ func modelOriginCalls() []modelOriginCall {
 		}},
 		{name: "prodia", safeHTTPError: true, header: "Authorization", call: func(ctx context.Context, endpoint string, client *http.Client) error {
 			model, err := prodia.NewImageModel(ctx, prodia.ImageModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: image.Options{Model: prodia.JobFlux2DevTextToImage}})
-			if err != nil {
-				return err
-			}
-			_, err = model.Call(ctx, &image.Request{Prompt: "image"})
-			return err
-		}},
-		{name: "stability", safeHTTPError: true, header: "Authorization", call: func(ctx context.Context, endpoint string, client *http.Client) error {
-			model, err := stability.NewImageModel(ctx, stability.ImageModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: image.Options{Model: stability.ModelCore}})
 			if err != nil {
 				return err
 			}
@@ -210,14 +200,6 @@ func modelOriginCalls() []modelOriginCall {
 		}},
 		{name: "elevenlabs", safeHTTPError: true, header: "xi-api-key", call: func(ctx context.Context, endpoint string, client *http.Client) error {
 			model, err := elevenlabs.NewSpeechModel(ctx, elevenlabs.SpeechModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: elevenlabs.ModelMultilingualV2, Voice: "voice"}})
-			if err != nil {
-				return err
-			}
-			_, err = model.Call(ctx, &speech.Request{Text: "hello"})
-			return err
-		}},
-		{name: "hume", safeHTTPError: true, header: "X-Hume-API-Key", call: func(ctx context.Context, endpoint string, client *http.Client) error {
-			model, err := hume.NewSpeechModel(ctx, hume.SpeechModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: hume.ModelOctave1, Voice: "voice"}})
 			if err != nil {
 				return err
 			}

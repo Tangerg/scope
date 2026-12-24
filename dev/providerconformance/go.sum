@@ -34,8 +34,6 @@ github.com/Tangerg/scope/models/gladia v0.84.0 h1:7Hfg95K+/NB2NRItYGw/sVF8noK7Cp
 github.com/Tangerg/scope/models/gladia v0.84.0/go.mod h1:1AYlyMhd8rzuqmCN2DuHoabJm9zG1vV1P6UyBme6jfI=
 github.com/Tangerg/scope/models/google v0.84.0 h1:5tgrBh3JdZIFKYgI/8W6IfdzDLyF9O+Ppmm1G1JG3HE=
 github.com/Tangerg/scope/models/google v0.84.0/go.mod h1:WBAoZsPooyREZ8ychkhrCkfhi31LUSPxvLmwzs4QsgM=
-github.com/Tangerg/scope/models/hume v0.84.0 h1:13Ho2PBb51BYUaxlEfuyDD35QBUO2LweIBWLKoDQMKw=
-github.com/Tangerg/scope/models/hume v0.84.0/go.mod h1:igGa+/OLpMcqSTX5pzCD3CWi1d6ulgVnVOSCaA1kzRc=
 github.com/Tangerg/scope/models/jina v0.84.0 h1:hW8V3DuIACBqqr4yCxlKwbed1FoUYcv/5zHAyMaQhuA=
 github.com/Tangerg/scope/models/jina v0.84.0/go.mod h1:uTWVmi0ftPP+we2hCbpekZpnTeRKYLxC4srsCHfaY6A=
 github.com/Tangerg/scope/models/luma v0.84.0 h1:ZzsOxZ6GoyG5LvlPatYrFbfVSHK0swZU1gd/QlrA2CI=
@@ -60,8 +58,6 @@ github.com/Tangerg/scope/models/replicate v0.84.0 h1:t7yPQrRdWwwpJOg6RlsmIEsAlTT
 github.com/Tangerg/scope/models/replicate v0.84.0/go.mod h1:Ex4XmhHBPqCRiX7JVc0f/yOCxZFAxEEcDrR/f+xDo/U=
 github.com/Tangerg/scope/models/revai v0.84.0 h1:z82rrok4GB57JYOAbWTIswmRvpYpkbQ6UCa0wBh05M4=
 github.com/Tangerg/scope/models/revai v0.84.0/go.mod h1:OQL3xVQFBe7Z9goAmBwXRi7HO9a9QKQg87IxZyifhgo=
-github.com/Tangerg/scope/models/stability v0.84.0 h1:T67tPqAQpxl4RGaFEMP5XMdK98xR9vUVmzcxsu0kkJE=
-github.com/Tangerg/scope/models/stability v0.84.0/go.mod h1:0BceXTiT4fI71Oqy/7ug8NSHnruTI7nkdD52j5TpRHc=
 github.com/Tangerg/scope/models/voyage v0.84.0 h1:6dL1IdnT6MCmRcVN7G/TkThSl7XoU30RWD9BgR5uy+Q=
 github.com/Tangerg/scope/models/voyage v0.84.0/go.mod h1:Vpwv4AsC9avvJbAZp9+NmyUYtcmNDe5OlIZlHlakwso=
 github.com/Tangerg/scope/models/xiaomi v0.84.0 h1:T2o1K+lc+otttCSxCBcoXOi51i8a+kuYZQ8tpLYOHnc=

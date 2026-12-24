@@ -21,7 +21,6 @@ import (
 	"github.com/Tangerg/scope/models/anthropic"
 	"github.com/Tangerg/scope/models/google"
 	"github.com/Tangerg/scope/models/google/vertexai"
-	"github.com/Tangerg/scope/models/hume"
 	"github.com/Tangerg/scope/models/luma"
 	"github.com/Tangerg/scope/models/openai"
 	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
@@ -321,31 +320,6 @@ func TestSSEBudgetResetsBetweenWireEvents(t *testing.T) {
 		t.Fatalf("response=%v error=%v calls=%d", response, err, len(transport.bodies))
 	}
 	if body := transport.bodies[0]; body.read <= httpguard.DefaultMaxJSONResponseBytes || body.closed == 0 {
-		t.Fatalf("bytes=%d closed=%d", body.read, body.closed)
-	}
-}
-
-func TestHumeRejectsAnOversizedNDJSONEventBeforeBase64Decoding(t *testing.T) {
-	transport := &responseBudgetTransport{status: http.StatusOK, contentType: "application/x-ndjson", reader: func(*http.Request) io.Reader {
-		return io.MultiReader(strings.NewReader(`{"type":"audio","audio":"`), io.LimitReader(repeatedResponseByte('A'), httpguard.DefaultMaxJSONResponseBytes+4), strings.NewReader(`","audio_format":"mp3","generation_id":"g","request_id":"r","snippet_id":"s","chunk_index":0,"is_last_chunk":true}`))
-	}}
-	model, err := hume.NewStreamingSpeechModel(t.Context(), hume.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: &http.Client{Transport: transport}, DefaultOptions: speech.Options{Model: hume.ModelOctave2, Voice: "voice"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	chunks, failures := 0, 0
-	for response, err := range model.Stream(t.Context(), &speech.Request{Text: "hello"}) {
-		if response != nil {
-			chunks++
-		}
-		if err != nil {
-			failures++
-		}
-	}
-	if chunks != 0 || failures != 1 || len(transport.bodies) != 1 {
-		t.Fatalf("chunks=%d failures=%d calls=%d", chunks, failures, len(transport.bodies))
-	}
-	if body := transport.bodies[0]; body.read > httpguard.DefaultMaxJSONResponseBytes+2 || body.closed != 1 {
 		t.Fatalf("bytes=%d closed=%d", body.read, body.closed)
 	}
 }

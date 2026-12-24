@@ -40,7 +40,6 @@ use (
 	./models/google
 	./models/groq
 	./models/huggingface
-	./models/hume
 	./models/jina
 	./models/luma
 	./models/minimax
@@ -56,7 +55,6 @@ use (
 	./models/protocol/openai
 	./models/replicate
 	./models/revai
-	./models/stability
 	./models/together
 	./models/typesafe
 	./models/voyage

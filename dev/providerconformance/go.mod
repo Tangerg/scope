@@ -15,7 +15,6 @@ require (
 	github.com/Tangerg/scope/models/elevenlabs v0.84.0
 	github.com/Tangerg/scope/models/gladia v0.84.0
 	github.com/Tangerg/scope/models/google v0.84.0
-	github.com/Tangerg/scope/models/hume v0.84.0
 	github.com/Tangerg/scope/models/jina v0.84.0
 	github.com/Tangerg/scope/models/luma v0.84.0
 	github.com/Tangerg/scope/models/mistral v0.84.0
@@ -27,7 +26,6 @@ require (
 	github.com/Tangerg/scope/models/protocol/openai v0.84.0
 	github.com/Tangerg/scope/models/replicate v0.84.0
 	github.com/Tangerg/scope/models/revai v0.84.0
-	github.com/Tangerg/scope/models/stability v0.84.0
 	github.com/Tangerg/scope/models/voyage v0.84.0
 	github.com/Tangerg/scope/models/xiaomi v0.84.0
 	github.com/Tangerg/scope/tools v0.84.0
