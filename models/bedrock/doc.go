@@ -12,7 +12,8 @@
 //
 // Converse has no tool choice none, so a history with tool calls is an error in
 // a request without tools. [ChatRequestOptions] takes the fields of a single
-// model, such as a thinking budget, but no alias of an option in Core, such as
-// top_k. Content that Core does not have fails with [errors.ErrUnsupported],
-// and a stream that ends before messageStop with [corechat.ErrInvalidResponse].
+// model, such as top_k or a thinking budget. Bedrock refuses one that repeats a
+// field of Converse. Content that Core does not have fails with
+// [errors.ErrUnsupported], and a stream that ends before messageStop with
+// [corechat.ErrInvalidResponse].
 package bedrock

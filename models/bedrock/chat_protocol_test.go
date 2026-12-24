@@ -287,6 +287,54 @@ func TestMediaToBlockSupportsOfficialConverseModalities(t *testing.T) {
 	}
 }
 
+func TestMediaFormatIsTheNameOfTheMIMEType(t *testing.T) {
+	for mimeType, want := range map[string]string{
+		"image/jpg": "jpeg", "image/avif": "avif",
+		"audio/x-m4a": "m4a", "audio/mpeg": "mpeg",
+		"video/quicktime": "mov", "video/3gpp": "three_gp", "video/webm": "webm",
+	} {
+		t.Run(mimeType, func(t *testing.T) {
+			value, err := media.NewBytes(mimeType, []byte("content"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			block, err := mediaToBlock(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			switch block := block.(type) {
+			case *types.ContentBlockMemberImage:
+				got = string(block.Value.Format)
+			case *types.ContentBlockMemberAudio:
+				got = string(block.Value.Format)
+			case *types.ContentBlockMemberVideo:
+				got = string(block.Value.Format)
+			}
+			if got != want {
+				t.Fatalf("format = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestDocumentNameLosesOnlyItsExtension(t *testing.T) {
+	for name, want := range map[string]string{"": "document", "design.pdf": "design", "设计_v2.pdf": "设计_v2"} {
+		value, err := media.NewBytes("application/pdf", []byte("pdf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		value.Name = name
+		block, err := mediaToBlock(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := aws.ToString(block.(*types.ContentBlockMemberDocument).Value.Name); got != want {
+			t.Fatalf("name = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestInferenceOptionsRejectMaxTokensBeyondInt32(t *testing.T) {
 	t.Parallel()
 

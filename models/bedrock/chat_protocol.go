@@ -39,9 +39,6 @@ type ChatRequestOptions struct {
 }
 
 func (c ChatRequestOptions) Validate() error {
-	if err := validateAdditionalModelRequestFields(c.AdditionalModelRequestFields); err != nil {
-		return err
-	}
 	if c.Guardrail != nil && (c.Guardrail.Identifier == "" || c.Guardrail.Version == "") {
 		return errors.New("bedrock: guardrail requires identifier and version")
 	}
@@ -73,7 +70,7 @@ func (c ChatConfig) Validate() error {
 
 func admitOptions(options corechat.Options) (ChatRequestOptions, error) {
 	if options.FrequencyPenalty != nil || options.PresencePenalty != nil || options.TopK != nil {
-		return ChatRequestOptions{}, errors.New("bedrock: frequency_penalty, presence_penalty, and top_k are not supported by Converse inference configuration")
+		return ChatRequestOptions{}, errors.New("bedrock: Converse has no frequency_penalty, presence_penalty, or top_k; set the field of the model in additional_model_request_fields")
 	}
 	if options.MaxOutputTokens != nil && *options.MaxOutputTokens > math.MaxInt32 {
 		return ChatRequestOptions{}, fmt.Errorf("bedrock: options.max_output_tokens %d exceeds the int32 Converse accepts", *options.MaxOutputTokens)

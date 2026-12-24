@@ -1,11 +1,10 @@
 package bedrock
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -30,8 +29,6 @@ const (
 	documentMIMEMarkdown  = "text/markdown"
 )
 
-var bedrockDocumentNamePattern = regexp.MustCompile(`^[[:alnum:]()\[\]-]+(?: [[:alnum:]()\[\]-]+)*$`)
-
 func mediaToBlock(value *media.Media) (types.ContentBlock, error) {
 	if value == nil {
 		return nil, errors.New("nil media")
@@ -46,31 +43,19 @@ func mediaToBlock(value *media.Media) (types.ContentBlock, error) {
 	mediaType := value.Type()
 	switch mediaType.TopLevel() {
 	case media.TopLevelImage:
-		format, ok := bedrockImageFormat(mediaType.Subtype())
-		if !ok {
-			return nil, fmt.Errorf("unsupported Bedrock image MIME %q", value.MIME)
-		}
-		block := types.ImageBlock{Format: format, Source: &types.ImageSourceMemberBytes{Value: data}}
+		block := types.ImageBlock{Format: bedrockImageFormat(mediaType.Subtype()), Source: &types.ImageSourceMemberBytes{Value: data}}
 		if object != nil {
 			block.Source = &types.ImageSourceMemberS3Location{Value: *object}
 		}
 		return &types.ContentBlockMemberImage{Value: block}, nil
 	case media.TopLevelAudio:
-		format, ok := bedrockAudioFormat(mediaType.Subtype())
-		if !ok {
-			return nil, fmt.Errorf("unsupported Bedrock audio MIME %q", value.MIME)
-		}
-		block := types.AudioBlock{Format: format, Source: &types.AudioSourceMemberBytes{Value: data}}
+		block := types.AudioBlock{Format: bedrockAudioFormat(mediaType.Subtype()), Source: &types.AudioSourceMemberBytes{Value: data}}
 		if object != nil {
 			block.Source = &types.AudioSourceMemberS3Location{Value: *object}
 		}
 		return &types.ContentBlockMemberAudio{Value: block}, nil
 	case media.TopLevelVideo:
-		format, ok := bedrockVideoFormat(mediaType.Subtype())
-		if !ok {
-			return nil, fmt.Errorf("unsupported Bedrock video MIME %q", value.MIME)
-		}
-		block := types.VideoBlock{Format: format, Source: &types.VideoSourceMemberBytes{Value: data}}
+		block := types.VideoBlock{Format: bedrockVideoFormat(mediaType.Subtype()), Source: &types.VideoSourceMemberBytes{Value: data}}
 		if object != nil {
 			block.Source = &types.VideoSourceMemberS3Location{Value: *object}
 		}
@@ -80,11 +65,7 @@ func mediaToBlock(value *media.Media) (types.ContentBlock, error) {
 		if !ok {
 			return nil, fmt.Errorf("unsupported Bedrock document MIME %q", value.MIME)
 		}
-		name, err := bedrockDocumentName(value.Name)
-		if err != nil {
-			return nil, err
-		}
-		block := types.DocumentBlock{Format: format, Name: aws.String(name), Source: &types.DocumentSourceMemberBytes{Value: data}}
+		block := types.DocumentBlock{Format: format, Name: aws.String(bedrockDocumentName(value.Name)), Source: &types.DocumentSourceMemberBytes{Value: data}}
 		if object != nil {
 			block.Source = &types.DocumentSourceMemberS3Location{Value: *object}
 		}
@@ -124,42 +105,33 @@ func bedrockS3Location(value *media.Media) (types.S3Location, error) {
 	return types.S3Location{Uri: aws.String(location)}, nil
 }
 
-func bedrockDocumentName(name string) (string, error) {
-	if name == "" {
-		return "document", nil
-	}
-	name = strings.TrimSuffix(name, path.Ext(name))
-	if !bedrockDocumentNamePattern.MatchString(name) {
-		return "", fmt.Errorf("bedrock document name %q may contain only alphanumerics, single spaces, hyphens, parentheses, and square brackets", name)
-	}
-	return name, nil
+// Bedrock requires a name and allows no dot in it.
+func bedrockDocumentName(name string) string {
+	return cmp.Or(strings.TrimSuffix(name, path.Ext(name)), "document")
 }
 
-func bedrockImageFormat(subtype string) (types.ImageFormat, bool) {
+func bedrockImageFormat(subtype string) types.ImageFormat {
 	if subtype == mediaSubtypeJPG {
-		return types.ImageFormatJpeg, true
+		return types.ImageFormatJpeg
 	}
-	format := types.ImageFormat(subtype)
-	return format, slices.Contains(format.Values(), format)
+	return types.ImageFormat(subtype)
 }
 
-func bedrockAudioFormat(subtype string) (types.AudioFormat, bool) {
+func bedrockAudioFormat(subtype string) types.AudioFormat {
 	if subtype == mediaSubtypeXM4A {
-		return types.AudioFormatM4a, true
+		return types.AudioFormatM4a
 	}
-	format := types.AudioFormat(subtype)
-	return format, slices.Contains(format.Values(), format)
+	return types.AudioFormat(subtype)
 }
 
-func bedrockVideoFormat(subtype string) (types.VideoFormat, bool) {
+func bedrockVideoFormat(subtype string) types.VideoFormat {
 	switch subtype {
 	case mediaSubtypeQuickTime:
-		return types.VideoFormatMov, true
+		return types.VideoFormatMov
 	case mediaSubtype3GPP:
-		return types.VideoFormatThreeGp, true
+		return types.VideoFormatThreeGp
 	default:
-		format := types.VideoFormat(subtype)
-		return format, slices.Contains(format.Values(), format)
+		return types.VideoFormat(subtype)
 	}
 }
 

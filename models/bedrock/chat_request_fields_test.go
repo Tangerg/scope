@@ -1,102 +1,20 @@
 package bedrock_test
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"sync/atomic"
 	"testing"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/models/bedrock"
 )
 
-func TestChatRejectsNativeAliasesForCoreFactsBeforeIO(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		native  string
-		options corechat.Options
-	}{
-		{name: "temperature without Core value", native: `{"temperature":0.5}`},
-		{name: "temperature matches Core", native: `{"temperature":0.5}`, options: corechat.Options{Temperature: new(0.5)}},
-		{name: "temperature conflicts with Core", native: `{"temperature":0.5}`, options: corechat.Options{Temperature: new(0.25)}},
-		{name: "null temperature", native: `{"temperature":null}`},
-		{name: "Claude token limit", native: `{"max_tokens":128}`},
-		{name: "Converse token limit", native: `{"maxTokens":128}`},
-		{name: "Meta token limit", native: `{"max_gen_len":128}`},
-		{name: "Titan inference configuration", native: `{"textGenerationConfig":{"maxTokenCount":128}}`},
-		{name: "top p", native: `{"top_p":0.75}`},
-		{name: "Cohere top p", native: `{"p":0.75}`},
-		{name: "stop sequence", native: `{"stop_sequences":["END"]}`},
-		{name: "Converse stop sequence", native: `{"stopSequences":["END"]}`},
-		{name: "unsupported Core top k", native: `{"top_k":40}`},
-		{name: "Cohere top k", native: `{"k":40}`},
-		{name: "frequency penalty", native: `{"frequency_penalty":0.5}`},
-		{name: "presence penalty", native: `{"presence_penalty":0.5}`},
-		{name: "reasoning effort", native: `{"reasoning_effort":"high"}`},
-		{name: "camel case reasoning effort", native: `{"reasoningEffort":"high"}`},
-		{name: "output effort", native: `{"output_config":{"effort":"high"}}`},
-		{name: "null output effort", native: `{"output_config":{"effort":null}}`},
-		{name: "Nova reasoning effort", native: `{"reasoningConfig":{"type":"enabled","maxReasoningEffort":"high"}}`},
-		{name: "null Nova reasoning effort", native: `{"reasoningConfig":{"maxReasoningEffort":null}}`},
-		{name: "output format", native: `{"output_config":{"format":{"type":"json_schema"}}}`},
-		{name: "model selection", native: `{"model":"another-model"}`},
-		{name: "messages", native: `{"messages":[]}`},
-		{name: "Cohere prompt", native: `{"preamble":"another system prompt"}`},
-		{name: "tools", native: `{"tools":[]}`},
-		{name: "tool choice", native: `{"tool_choice":"auto"}`},
-	} {
-		for _, fromDefaults := range []bool{false, true} {
-			source := "request"
-			if fromDefaults {
-				source = "defaults"
-			}
-			t.Run(test.name+"/"+source, func(t *testing.T) {
-				var calls atomic.Int64
-				server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-					calls.Add(1)
-					writer.WriteHeader(http.StatusBadRequest)
-				}))
-				t.Cleanup(server.Close)
-				defaults := corechat.Options{Model: "anthropic.claude-test"}
-				request := newBedrockBehaviorRequest(t)
-				request.Options = test.options.Clone()
-				extensions := &request.Options.Extensions
-				if fromDefaults {
-					extensions = &defaults.Extensions
-				}
-				if err := extensions.Set(bedrock.RequestExtensionKey, json.RawMessage(`{"additional_model_request_fields":`+test.native+`}`)); err != nil {
-					t.Fatal(err)
-				}
-				model, err := bedrock.NewChat(t.Context(), bedrock.ChatConfig{
-					Region: "us-east-1", BaseURL: server.URL, HTTPClient: server.Client(),
-					Credentials: &bedrock.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}, DefaultOptions: defaults,
-				})
-				if fromDefaults {
-					if model != nil || err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) || calls.Load() != 0 {
-						t.Fatalf("model=%v error=%v provider calls=%d", model, err, calls.Load())
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				response, err := model.Call(t.Context(), request)
-				if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !errors.Is(err, metadata.ErrCoreOwnedField) || calls.Load() != 0 {
-					t.Fatalf("response=%v error=%v provider calls=%d", response, err, calls.Load())
-				}
-			})
-		}
-	}
-}
-
-func TestChatKeepsNativeOnlyFieldsSeparateFromCoreProjection(t *testing.T) {
+func TestChatSendsModelFieldsBesideCoreOptions(t *testing.T) {
 	for _, nativeJSON := range []string{
+		`{"top_k":200}`,
 		`{"thinking":{"type":"enabled","budget_tokens":1024}}`,
 		`{"reasoning_config":{"type":"enabled","budget_tokens":1024}}`,
 		`{"reasoningConfig":{"type":"disabled"}}`,
@@ -156,24 +74,6 @@ func TestChatKeepsNativeOnlyFieldsSeparateFromCoreProjection(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("native fields=%v, want %v", got, want)
-			}
-		})
-	}
-}
-
-func TestChatNativeDefaultsDoNotRequireModelSelection(t *testing.T) {
-	for _, nativeJSON := range []string{
-		`{"thinking":{"type":"enabled","budget_tokens":1024}}`,
-		`{"reasoning_config":{"type":"enabled","budget_tokens":1024}}`,
-		`{"reasoningConfig":{"type":"disabled"}}`,
-	} {
-		t.Run(nativeJSON, func(t *testing.T) {
-			var config bedrock.ChatConfig
-			if err := config.DefaultOptions.Extensions.Set(bedrock.RequestExtensionKey, json.RawMessage(`{"additional_model_request_fields":`+nativeJSON+`}`)); err != nil {
-				t.Fatal(err)
-			}
-			if err := config.Validate(); err != nil {
-				t.Fatalf("native-only defaults require a model: %v", err)
 			}
 		})
 	}
