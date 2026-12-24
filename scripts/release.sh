@@ -41,17 +41,23 @@ changes() {
     range=$previous..$anchor
   fi
   local log=(git log --reverse --invert-grep --grep='^chore(release): pin layer ')
+  # GitHub shows every line break in the notes, so each item becomes one line.
   "${log[@]}" --format='### %s%n%n%b' "$range" | awk '
-    /^### / { subject = $0; breaking = 0; next }
+    function finish() { if (item) print item "\n"; item = "" }
+    /^### / { finish(); subject = $0; breaking = 0; next }
     /^BREAKING CHANGE:/ {
+      finish()
       if (!heading) print "## Breaking changes\n"
       heading = 1
       if (!breaking) print subject "\n"
       breaking = 1
       if (!sub(/^BREAKING CHANGE: +/, "- ")) next
     }
-    /^[A-Z][A-Za-z-]*-[Bb]y: / { breaking = 0 }
-    breaking'
+    /^[A-Z][A-Za-z-]*-[Bb]y: / { finish(); breaking = 0 }
+    !breaking || !NF { next }
+    /^- / { finish(); item = $0; next }
+    { $1 = $1; item = item " " $0 }
+    END { finish() }'
   printf '## Changes\n\n'
   "${log[@]}" --format='- %s (%h)' "$range"
 }

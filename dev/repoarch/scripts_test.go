@@ -109,7 +109,7 @@ esac
 	fixture.git(t, "tag", "-a", "consumer/v0.0.1", "-m", "consumer")
 	fixture.git(t, "remote", "add", "origin", remote)
 	fixture.write(t, "core/value.go", "package core\nconst Value = 3\n")
-	fixture.git(t, "commit", "-q", "-am", "feat(core)!: raise the value\n\nThree is enough.\n\nBREAKING CHANGE: Value is 3.\n\nCo-Authored-By: Somebody <somebody@example.test>")
+	fixture.git(t, "commit", "-q", "-am", "feat(core)!: raise the value\n\nThree is enough.\n\nBREAKING CHANGE: Value is 3\nand no longer 2.\n\nBREAKING CHANGE:\n- No other\n  value changes.\n- Nothing else does.\n\nCo-Authored-By: Somebody <somebody@example.test>")
 	fixture.git(t, "push", "-q", "--atomic", "origin", "main", "core/v0.0.1", "consumer/v0.0.1")
 	log := filepath.Join(fixture.root, "gh.log")
 	fixture.env = append(fixture.env,
@@ -156,7 +156,7 @@ esac
 		t.Fatalf("GitHub release was not created and then republished:\n%s", calls)
 	}
 	change := fixture.output(t, "git", "log", "-1", "--format=%h", "--grep=raise the value")
-	notes := "## Breaking changes\n\n### feat(core)!: raise the value\n\n- Value is 3.\n\n## Changes\n\n- feat(core)!: raise the value (" + change + ")\n\n## Modules\n"
+	notes := "## Breaking changes\n\n### feat(core)!: raise the value\n\n- Value is 3 and no longer 2.\n\n- No other value changes.\n\n- Nothing else does.\n\n## Changes\n\n- feat(core)!: raise the value (" + change + ")\n\n## Modules\n"
 	if strings.Count(string(calls), notes) != 2 {
 		t.Fatalf("the notes of both publications do not say what changed since core/v0.0.1:\n%s", calls)
 	}
