@@ -75,11 +75,6 @@ func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest,
 	if err != nil {
 		return nil, err
 	}
-	if options.Task != nil {
-		if err := options.Task.validate(effectiveOptions.Model); err != nil {
-			return nil, err
-		}
-	}
 	return &embeddingRequest{
 		Model:            effectiveOptions.Model,
 		Dimensions:       effectiveOptions.Dimensions,

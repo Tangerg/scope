@@ -62,10 +62,10 @@ type embeddingRequest struct {
 }
 
 type embeddingOptions struct {
-	Task         *embeddingTask `json:"task,omitzero"`
-	LateChunking *bool          `json:"late_chunking,omitzero"`
-	Truncate     *bool          `json:"truncate,omitzero"`
-	Normalized   *bool          `json:"normalized,omitzero"`
+	Task         string `json:"task,omitempty"`
+	LateChunking *bool  `json:"late_chunking,omitzero"`
+	Truncate     *bool  `json:"truncate,omitzero"`
+	Normalized   *bool  `json:"normalized,omitzero"`
 }
 
 type embeddingResponse struct {
