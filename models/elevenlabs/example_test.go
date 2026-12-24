@@ -9,10 +9,10 @@ import (
 )
 
 func ExampleTranscriptionModelConfig() {
-	options := transcription.Options{Model: elevenlabs.ModelScribeV2, Language: "eng"}
+	options := transcription.Options{Model: elevenlabs.ModelScribeV3, Language: "eng"}
 	_, err := elevenlabs.NewTranscriptionModel(context.Background(), elevenlabs.TranscriptionModelConfig{
 		APIKey: "example-key", DefaultOptions: options,
 	})
 	fmt.Println(options.Model, options.Language, err)
-	// Output: scribe_v2 eng <nil>
+	// Output: scribe_v3 eng <nil>
 }

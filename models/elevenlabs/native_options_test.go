@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"sync/atomic"
 	"testing"
 
 	"github.com/Tangerg/scope/core/media"
@@ -97,7 +96,7 @@ func TestOfficialTranscriptionOptionsReachForm(t *testing.T) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
 			t.Error(err)
 		}
-		for field, want := range map[string]string{"diarize": "true", "num_speakers": "2", "keyterms": "Scope", "tag_audio_events": "false", "no_verbatim": "false"} {
+		for field, want := range map[string]string{"diarize": "true", "num_speakers": "2", "keyterms": "Scope", "tag_audio_events": "false", "no_verbatim": "false", "numbers_format": "words", "secondary_language_codes": "fr"} {
 			if got := r.FormValue(field); got != want {
 				t.Errorf("%s=%q want %q", field, got, want)
 			}
@@ -106,8 +105,8 @@ func TestOfficialTranscriptionOptionsReachForm(t *testing.T) {
 		fmt.Fprint(w, `{"text":"spoken text","language_code":"en"}`)
 	}))
 	defer server.Close()
-	opts := transcription.Options{Model: elevenlabs.ModelScribeV2}
-	if err := opts.Extensions.Set(elevenlabs.TranscriptionRequestExtensionKey, map[string]any{"diarize": true, "num_speakers": 2, "keyterms": []string{"Scope"}, "tag_audio_events": false, "no_verbatim": false}); err != nil {
+	opts := transcription.Options{Model: elevenlabs.ModelScribeV3}
+	if err := opts.Extensions.Set(elevenlabs.TranscriptionRequestExtensionKey, map[string]any{"diarize": true, "num_speakers": 2, "keyterms": []string{"Scope"}, "tag_audio_events": false, "no_verbatim": false, "numbers_format": "words", "secondary_language_codes": []string{"fr"}}); err != nil {
 		t.Fatal(err)
 	}
 	model, err := elevenlabs.NewTranscriptionModel(t.Context(), elevenlabs.TranscriptionModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: opts})
@@ -128,7 +127,7 @@ func TestTranscriptionPreservesModelIDAndMultipartKeyterms(t *testing.T) {
 		model    string
 		keyterms []string
 	}{
-		{model: "scribe_v1"},
+		{model: "scribe_v3"},
 		{model: "scribe_v2", keyterms: []string{"Scope"}},
 		{model: "scribe_v2_medical", keyterms: []string{"Scope", "Tangerg", "中文 关键词", `quoted "term"`}},
 		{model: "future-scribe-model", keyterms: []string{"future capability"}},
@@ -168,32 +167,6 @@ func TestTranscriptionPreservesModelIDAndMultipartKeyterms(t *testing.T) {
 				t.Fatalf("response = %#v, error = %v", response, err)
 			}
 		})
-	}
-}
-
-func TestTranscriptionRejectsUnsupportedScribeV1KeytermsBeforeIO(t *testing.T) {
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		calls.Add(1)
-		writer.WriteHeader(http.StatusBadRequest)
-	}))
-	t.Cleanup(server.Close)
-	model, err := elevenlabs.NewTranscriptionModel(t.Context(), elevenlabs.TranscriptionModelConfig{
-		APIKey: "test", BaseURL: server.URL, DefaultOptions: transcription.Options{Model: elevenlabs.ModelScribeV1},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	audio, err := media.NewBytes("audio/mpeg", []byte("audio"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := &transcription.Request{Audio: audio}
-	if err := request.Options.Extensions.Set(elevenlabs.TranscriptionRequestExtensionKey, map[string]any{"keyterms": []string{"Scope"}}); err != nil {
-		t.Fatal(err)
-	}
-	if response, err := model.Call(t.Context(), request); err == nil || response != nil || calls.Load() != 0 {
-		t.Fatalf("response = %#v, error = %v, HTTP calls = %d", response, err, calls.Load())
 	}
 }
 

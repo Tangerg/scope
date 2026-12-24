@@ -64,11 +64,7 @@ func mapTranscriptionOptions(options transcription.Options) (*transcriptionReque
 	if err != nil {
 		return nil, err
 	}
-	apiReq := &transcriptionRequest{ModelID: options.Model, LanguageCode: options.Language, transcriptionOptions: native}
-	if err := apiReq.validate(); err != nil {
-		return nil, err
-	}
-	return apiReq, nil
+	return &transcriptionRequest{ModelID: options.Model, LanguageCode: options.Language, transcriptionOptions: native}, nil
 }
 
 func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {

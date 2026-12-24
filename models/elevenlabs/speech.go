@@ -12,14 +12,12 @@ import (
 )
 
 const (
-	characterCostHeader                 = "character-cost"
-	headerContentType                   = "Content-Type"
-	requestIDHeader                     = "request-id"
-	traceIDHeader                       = "x-trace-id"
-	minimumSpeechSpeed                  = 0.7
-	maximumSpeechSpeed                  = 1.2
-	minimumStreamingLatencyOptimization = 0
-	maximumStreamingLatencyOptimization = 4
+	characterCostHeader = "character-cost"
+	headerContentType   = "Content-Type"
+	requestIDHeader     = "request-id"
+	traceIDHeader       = "x-trace-id"
+	minimumSpeechSpeed  = 0.7
+	maximumSpeechSpeed  = 1.2
 )
 
 type speechResponseMetadata struct {
@@ -105,15 +103,9 @@ func mapSpeechOptions(options speech.Options) (*ttsRequest, error) {
 	if options.Speed != 0 && (options.Speed < minimumSpeechSpeed || options.Speed > maximumSpeechSpeed) {
 		return nil, fmt.Errorf("elevenlabs: speech speed must be between %g and %g, got %g", minimumSpeechSpeed, maximumSpeechSpeed, options.Speed)
 	}
-	if options.OutputFormat != "" && !speechOutputFormat(options.OutputFormat).valid() {
-		return nil, fmt.Errorf("elevenlabs: unsupported output format %q", options.OutputFormat)
-	}
 	native, _, err := options.Extensions.Decode[speechOptions](SpeechRequestExtensionKey)
 	if err != nil {
 		return nil, err
-	}
-	if outsideRange(native.OptimizeStreamingLatency, minimumStreamingLatencyOptimization, maximumStreamingLatencyOptimization) {
-		return nil, fmt.Errorf("elevenlabs: optimize_streaming_latency must be between %d and %d, got %d", minimumStreamingLatencyOptimization, maximumStreamingLatencyOptimization, *native.OptimizeStreamingLatency)
 	}
 	return &ttsRequest{
 		Voice:        options.Voice,

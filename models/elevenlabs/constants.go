@@ -14,10 +14,12 @@ const (
 )
 
 const (
+	ModelElevenV4       = "eleven_v4"
+	ModelElevenV4Turbo  = "eleven_v4_turbo"
 	ModelElevenV3       = "eleven_v3"
 	ModelMultilingualV2 = "eleven_multilingual_v2"
 	ModelFlashV2        = "eleven_flash_v2"
 	ModelFlashV2Point5  = "eleven_flash_v2_5"
+	ModelScribeV3       = "scribe_v3"
 	ModelScribeV2       = "scribe_v2"
-	ModelScribeV1       = "scribe_v1"
 )
