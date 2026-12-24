@@ -3,16 +3,16 @@ module github.com/Tangerg/scope/vectorstores/elasticsearch
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.84.0
-	github.com/Tangerg/scope/httpguard v0.84.0
-	github.com/Tangerg/scope/vectorstores/protocol/elastic v0.84.0
+	github.com/Tangerg/scope/core v0.85.0
+	github.com/Tangerg/scope/httpguard v0.85.0
+	github.com/Tangerg/scope/vectorstores/protocol/elastic v0.85.0
 	github.com/elastic/elastic-transport-go/v8 v8.11.0
 	github.com/elastic/go-elasticsearch/v9 v9.6.0
 	github.com/samber/lo v1.53.0
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.84.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.85.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

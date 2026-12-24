@@ -3,15 +3,15 @@ module github.com/Tangerg/scope/vectorstores/opensearch
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.84.0
-	github.com/Tangerg/scope/httpguard v0.84.0
-	github.com/Tangerg/scope/vectorstores/protocol/elastic v0.84.0
+	github.com/Tangerg/scope/core v0.85.0
+	github.com/Tangerg/scope/httpguard v0.85.0
+	github.com/Tangerg/scope/vectorstores/protocol/elastic v0.85.0
 	github.com/opensearch-project/opensearch-go/v5 v5.2.3
 	github.com/samber/lo v1.53.0
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.84.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.85.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect

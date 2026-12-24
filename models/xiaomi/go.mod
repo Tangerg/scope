@@ -3,15 +3,15 @@ module github.com/Tangerg/scope/models/xiaomi
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.84.0
-	github.com/Tangerg/scope/jsonschema v0.84.0
-	github.com/Tangerg/scope/models/protocol/anthropic v0.84.0
-	github.com/Tangerg/scope/models/protocol/openai v0.84.0
+	github.com/Tangerg/scope/core v0.85.0
+	github.com/Tangerg/scope/jsonschema v0.85.0
+	github.com/Tangerg/scope/models/protocol/anthropic v0.85.0
+	github.com/Tangerg/scope/models/protocol/openai v0.85.0
 )
 
 require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
-	github.com/Tangerg/scope/httpguard v0.84.0 // indirect
+	github.com/Tangerg/scope/httpguard v0.85.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.16 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.16.2 // indirect
