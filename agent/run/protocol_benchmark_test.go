@@ -1,32 +1,55 @@
 package run
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/scope/jsonschema"
 )
 
-func BenchmarkReceiptAndIntent(b *testing.B) {
-	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
-	for _, size := range []int{32, 64 << 10} {
-		payload := must(EncodePayload(strings.Repeat("x", size)))
-		signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: payload}))
-		var receipts signalReceipts
-		receipts.add(signal.receipt, 1)
-		batch := signalBatch{signal}
-		b.Run(fmt.Sprintf("retry/%d", size), func(b *testing.B) {
+func BenchmarkRepeatedDelivery(b *testing.B) {
+	number, text := must(jsonschema.For[int]()), must(jsonschema.For[string]())
+	definition := &boundaryDefinition{
+		descriptor: must(NewDescriptor(DescriptorConfig{
+			Name: "benchmark.signals", Description: "Wait while signals arrive.", InputSchema: number, OutputSchema: number, SignalSchema: text,
+		})),
+		step: func(context.Context, Turn) (Transition, error) { return Yield(nil, kernelWait()) },
+	}
+	for _, sample := range []struct{ signals, payload int }{{1, 32}, {1, 64 << 10}, {16, 32}, {128, 32}, {2048, 32}} {
+		b.Run(fmt.Sprintf("signals_%d/payload_%d", sample.signals, sample.payload), func(b *testing.B) {
+			runtime := kernelRuntime(b, Config{})
+			program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
+			handle := must(runtime.Start(b.Context(), program, StartRequest[int]{ID: hostStartID()}))
+			if err := handle.Pause(b.Context(), "keep the signals queued"); err != nil {
+				b.Fatal(err)
+			}
+			signals := make([]Signal, sample.signals)
+			for index := range signals {
+				signals[index] = inputSignal(fmt.Sprintf("signal-%d", index), must(EncodePayload(strings.Repeat("x", sample.payload))))
+			}
+			if admitted, err := handle.DeliverSignals(b.Context(), signals...); err != nil || !admitted {
+				b.Fatalf("first delivery = %t, %v", admitted, err)
+			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if fresh, err := batch.unadmitted(receipts); err != nil || len(fresh) != 0 {
-					b.Fatalf("retry returned %d new signals, error %v", len(fresh), err)
+				if admitted, err := handle.DeliverSignals(b.Context(), signals...); err != nil || admitted {
+					b.Fatalf("repeated delivery = %t, %v", admitted, err)
 				}
 			}
 		})
-		started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: payload, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-		b.Run(fmt.Sprintf("start/%d", size), func(b *testing.B) {
+	}
+}
+
+func BenchmarkStartIntent(b *testing.B) {
+	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
+	for _, size := range []int{32, 64 << 10} {
+		started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: must(EncodePayload(strings.Repeat("x", size))), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+		b.Run(fmt.Sprintf("payload_%d", size), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				if _, err := started.IntentDigest(); err != nil {

@@ -77,6 +77,49 @@ func TestStepConsumesTheSignalsItNames(t *testing.T) {
 	}
 }
 
+func TestABatchIsAdmittedWholeOrNotAtAll(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	runtime := kernelRuntime(t, Config{})
+	handle := must(runtime.Start(ctx, lifecycleEchoProgram(t, runtime, "test.batch"), StartRequest[int]{ID: hostStartID()}))
+	waitForKernelStep(t, ctx, handle, 1)
+	if err := handle.Pause(ctx, "hold the signals"); err != nil {
+		t.Fatal(err)
+	}
+	first, second, third := inputSignal("first", must(EncodePayload(1))), inputSignal("second", must(EncodePayload(2))), inputSignal("third", must(EncodePayload(3)))
+	changed := inputSignal("first", second.Payload())
+	answer := func(id string) Signal {
+		return must(NewSignal(SignalConfig{ID: must(ParseSignalID(id)), Wait: kernelWait().Key, Payload: must(EncodePayload(42))}))
+	}
+	for _, delivery := range []struct {
+		name     string
+		batch    []Signal
+		admitted bool
+		err      error
+	}{
+		{"a signal named twice", []Signal{first, second, first}, false, ErrSignalConflict},
+		{"an ID with two payloads", []Signal{first, changed}, false, ErrSignalConflict},
+		{"two answers to one Wait", []Signal{answer("one"), answer("another")}, false, ErrSignalConflict},
+		{"two new signals", []Signal{first, second}, true, nil},
+		{"the same signals again", []Signal{second, first}, false, nil},
+		{"a changed signal among new ones", []Signal{third, changed}, false, ErrSignalConflict},
+		{"a new signal among known ones", []Signal{first, third, second}, true, nil},
+	} {
+		if admitted, err := handle.DeliverSignals(ctx, delivery.batch...); admitted != delivery.admitted || !errors.Is(err, delivery.err) {
+			t.Fatalf("%s: admitted=%t error=%v", delivery.name, admitted, err)
+		}
+	}
+	var log []Signal
+	for _, entry := range must(runtime.History(ctx, handle.ID())).Entries {
+		if admission, ok := entry.Record.(SignalAdmitted); ok {
+			log = append(log, admission.Signal)
+		}
+	}
+	if !slices.EqualFunc(log, []Signal{first, second, third}, Signal.equal) {
+		t.Fatalf("the log admitted %+v", log)
+	}
+}
+
 func TestLiveDeliveryAndReplayKeepTheSameInbox(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()

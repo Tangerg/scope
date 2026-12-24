@@ -401,12 +401,12 @@ func (s signalBatch) validate() error {
 	if len(s) == 0 {
 		return ErrInvalidMessage
 	}
-	var receipts signalReceipts
+	ids, waits := make(map[SignalID]struct{}, len(s)), make(map[WaitKey]struct{})
 	for _, signal := range s {
 		if !signal.Valid() {
 			return ErrInvalidMessage
 		}
-		if !receipts.add(signal.receipt, len(s)) {
+		if !claim(ids, signal.ID(), struct{}{}) || signal.Wait().Valid() && !claim(waits, signal.Wait(), struct{}{}) {
 			return ErrSignalConflict
 		}
 	}
