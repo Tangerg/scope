@@ -49,10 +49,6 @@ func decodeRequestFields(values metadata.Extensions, key string, reserved ...str
 	if err != nil {
 		return nil, err
 	}
-	return requestFieldsOf(native, key, reserved...)
-}
-
-func requestFieldsOf(native metadata.Map, key string, reserved ...string) (RequestFields, error) {
 	fields, err := native.Values()
 	if err != nil {
 		return nil, fmt.Errorf("openai: extension %q: %w", key, err)

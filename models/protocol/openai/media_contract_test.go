@@ -111,6 +111,8 @@ func TestChatMediaInputWireContract(t *testing.T) {
 	}{
 		{"MP3 MIME", "audio/mpeg", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"mp3"}}`, ""},
 		{"WAV MIME", "audio/wav", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}}`, ""},
+		{"registered WAVE MIME", "audio/vnd.wave", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}}`, ""},
+		{"format that OpenAI itself lacks", "audio/x-m4a", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"m4a"}}`, ""},
 		{"file bytes", "application/pdf", media.SourceBytes, "pdf", `{"type":"file","file":{"file_data":"data:application/pdf;base64,cGRm","filename":"file.pdf"}}`, ""},
 		{"file reference", "application/pdf", media.SourceReference, "file-1", `{"type":"file","file":{"file_id":"file-1","filename":"file.pdf"}}`, ""},
 		{"file URI", "application/pdf", media.SourceURI, "https://example.com/report.pdf", "", "does not support file URIs"},

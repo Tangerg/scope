@@ -215,19 +215,18 @@ func (a *api) speech(ctx context.Context, req openai.AudioSpeechNewParams) (*htt
 	return response, a.wrapError(err)
 }
 
-func (a *api) transcription(ctx context.Context, req openai.AudioTranscriptionNewParams) (*transcriptionResponse, error) {
-	return a.exchange[transcriptionResponse](transcription.ErrInvalidResponse, func(options ...option.RequestOption) error {
-		_, err := a.audio.Transcriptions.New(ctx, req, options...)
-		return err
-	})
+func (a *api) transcription(ctx context.Context, form *audioForm) (*transcriptionResponse, error) {
+	return a.audioText(ctx, "audio/transcriptions", form)
 }
 
-func (a *api) translation(ctx context.Context, req openai.AudioTranslationNewParams) (*transcriptionResponse, error) {
-	// The SDK's method for this endpoint is deprecated, because OpenAI shuts
-	// the endpoint down. Compatible providers keep it.
+func (a *api) translation(ctx context.Context, form *audioForm) (*transcriptionResponse, error) {
+	return a.audioText(ctx, "audio/translations", form)
+}
+
+func (a *api) audioText(ctx context.Context, path string, form *audioForm) (*transcriptionResponse, error) {
 	client := openai.Client{Options: a.audio.Options}
 	return a.exchange[transcriptionResponse](transcription.ErrInvalidResponse, func(options ...option.RequestOption) error {
-		return client.Post(ctx, "audio/translations", req, nil, options...)
+		return client.Post(ctx, path, form, nil, options...)
 	})
 }
 

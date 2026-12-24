@@ -2,17 +2,15 @@ package openai
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-
-	"github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
 // AudioTranslationModelConfig configures an [AudioTranslationModel]. OpenAI
-// accepts only the model whisper-1.
+// accepts only the model whisper-1 and shuts the endpoint down on February 26,
+// 2027.
 type AudioTranslationModelConfig struct {
 	Provider       string
 	APIKey         string
@@ -65,49 +63,37 @@ func NewAudioTranslationModel(ctx context.Context, config AudioTranslationModelC
 	}, nil
 }
 
-func (a *AudioTranslationModel) buildAPITranslationRequest(req *transcription.Request) (*openai.AudioTranslationNewParams, error) {
+func (a *AudioTranslationModel) buildAPITranslationRequest(req *transcription.Request) (*audioForm, error) {
 	req, err := req.Resolve(a.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
-	params, err := mapTranslationOptions(a.provider, req.Options)
+	form, err := mapTranslationOptions(a.provider, req.Options)
 	if err != nil {
 		return nil, err
 	}
-	params.File, err = audioFile(req.Audio)
-	if err != nil {
+	if err := form.attach(req.Audio); err != nil {
 		return nil, err
 	}
-	return params, nil
+	return form, nil
 }
 
-func mapTranslationOptions(provider string, effectiveOptions transcription.Options) (*openai.AudioTranslationNewParams, error) {
+func mapTranslationOptions(provider string, effectiveOptions transcription.Options) (*audioForm, error) {
 	if rejectUnsupportedOptionsErr := rejectUnsupportedOptions("openai: translation", map[string]bool{
 		audioFieldLanguage: effectiveOptions.Language != "",
 	}); rejectUnsupportedOptionsErr != nil {
 		return nil, rejectUnsupportedOptionsErr
 	}
-
-	extensionKey := provider + TranslationRequestExtensionSuffix
-	params, err := decodeAudioRequest[openai.AudioTranslationNewParams](effectiveOptions.Extensions, extensionKey, audioFieldModel, audioFieldFile)
-	if err != nil {
-		return nil, err
-	}
-	if openai.AudioResponseFormat(params.ResponseFormat) == openai.AudioResponseFormatDiarizedJSON {
-		return nil, fmt.Errorf("openai: extension %q response_format %q is not supported by audio translation", extensionKey, params.ResponseFormat)
-	}
-
-	params.Model = effectiveOptions.Model
-	return params, nil
+	return newAudioForm(effectiveOptions, provider+TranslationRequestExtensionSuffix)
 }
 
 func (a *AudioTranslationModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
-	apiReq, err := a.buildAPITranslationRequest(req)
+	form, err := a.buildAPITranslationRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 
-	apiResp, err := a.api.translation(ctx, *apiReq)
+	apiResp, err := a.api.translation(ctx, form)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}

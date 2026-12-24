@@ -2,7 +2,6 @@ package openai_test
 
 import (
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"reflect"
@@ -11,12 +10,13 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/media"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
-func TestAudioRequestExtensionsPreserveMultipartFields(t *testing.T) {
+func TestAudioFormCarriesEveryField(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		modality  string
@@ -28,7 +28,7 @@ func TestAudioRequestExtensionsPreserveMultipartFields(t *testing.T) {
 		{
 			name: "transcription zero temperature and empty prompt", modality: "transcription", model: "gpt-4o-transcribe", language: "en",
 			extension: `{"temperature":0,"prompt":"","response_format":"json","include":["logprobs"]}`,
-			fields:    map[string][]string{"temperature": {"0"}, "prompt": {""}, "response_format": {"json"}, "include[]": {"logprobs"}},
+			fields:    map[string][]string{"language": {"en"}, "temperature": {"0"}, "prompt": {""}, "response_format": {"json"}, "include[]": {"logprobs"}},
 		},
 		{
 			name: "transcription timestamp array", modality: "transcription", model: "whisper-1",
@@ -39,6 +39,21 @@ func TestAudioRequestExtensionsPreserveMultipartFields(t *testing.T) {
 			name: "transcription language and keyword arrays", modality: "transcription", model: "gpt-transcribe",
 			extension: `{"keywords":["Scope","OpenAI"],"languages":["en","zh"]}`,
 			fields:    map[string][]string{"keywords[]": {"Scope", "OpenAI"}, "languages[]": {"en", "zh"}},
+		},
+		{
+			name: "language of a model that takes a list", modality: "transcription", model: "gpt-transcribe-2027-01-01", language: "fr",
+			extension: `{"keywords":["Scope"]}`,
+			fields:    map[string][]string{"keywords[]": {"Scope"}, "languages[]": {"fr"}},
+		},
+		{
+			name: "language of a model that takes one", modality: "transcription", model: "whisper-large-v3", language: "fr",
+			extension: `{}`,
+			fields:    map[string][]string{"language": {"fr"}},
+		},
+		{
+			name: "fields that only a compatible provider has", modality: "transcription", model: "provider-model",
+			extension: `{"diarize":true,"rate":0.10,"vad":{"model":"future","window":[{"ms":20},{"ms":40}]}}`,
+			fields:    map[string][]string{"diarize": {"true"}, "rate": {"0.10"}, "vad[model]": {"future"}, "vad[window][][ms]": {"20", "40"}},
 		},
 		{
 			name: "transcription automatic chunks", modality: "transcription", model: "gpt-4o-transcribe-diarize",
@@ -87,9 +102,6 @@ func TestAudioRequestExtensionsPreserveMultipartFields(t *testing.T) {
 				t.Fatalf("text = %q", response.Output.Text)
 			}
 			test.fields["model"] = []string{test.model}
-			if test.language != "" {
-				test.fields["language"] = []string{test.language}
-			}
 			select {
 			case observed := <-observations:
 				if !reflect.DeepEqual(observed, test.fields) {
@@ -102,54 +114,54 @@ func TestAudioRequestExtensionsPreserveMultipartFields(t *testing.T) {
 	}
 }
 
-func TestAudioRequestExtensionsRejectUnrepresentableFieldsBeforeIO(t *testing.T) {
+func TestAudioFormRejectsWhatItCannotCarry(t *testing.T) {
 	for _, modality := range []string{"transcription", "translation"} {
 		for _, raw := range []string{
-			`{"stream":true}`, `{"stream":false}`, `{"stream":"true"}`, `{"stream":null}`,
 			`{"response_format":"text"}`, `{"response_format":"srt"}`, `{"response_format":"vtt"}`,
-			`{"response_format":"future"}`, `{"response_format":""}`, `{"response_format":null}`,
-			`{"response_format":false}`, `{"temperature":"0.5"}`, `{"temperature":false}`, `{"temperature":null}`, `{"temperature":1e1000}`,
-			`{"future_field":"value"}`, `{"model":null}`, `{"file":null}`, `{"language":null}`,
-			`{"paramObj":{"any":"hidden"}}`, `{"metadata":{}}`, `{"Temperature":0.5}`,
+			`{"temperature":null}`, `{"include":[]}`, `{"include":[null]}`, `{"metadata":{}}`,
+			`{"chunking_strategy":{"type":"server_vad","threshold":null}}`,
 			`null`, `[]`, `"fields"`,
 		} {
 			t.Run(modality+"/"+raw, func(t *testing.T) {
-				assertAudioExtensionRejected(t, modality, raw)
+				assertAudioExtensionRejected(t, modality, transcription.Options{}, raw)
 			})
 		}
 	}
-	for _, raw := range []string{
-		`{"include":[]}`, `{"include":[null]}`, `{"timestamp_granularities":[]}`,
-		`{"languages":[]}`, `{"known_speaker_names":[]}`, `{"known_speaker_references":[]}`, `{"keywords":[]}`,
-		`{"chunking_strategy":null}`, `{"chunking_strategy":true}`, `{"chunking_strategy":"future"}`,
-		`{"chunking_strategy":{}}`, `{"chunking_strategy":{"type":"future"}}`,
-		`{"chunking_strategy":{"type":"server_vad","future_field":1}}`,
-		`{"chunking_strategy":{"type":"server_vad","prefix_padding_ms":1.5}}`,
-		`{"chunking_strategy":{"type":"server_vad","threshold":null}}`,
+}
+
+func TestAudioFieldsOfCoreHaveOneOwner(t *testing.T) {
+	for _, test := range []struct {
+		modality string
+		options  transcription.Options
+		raw      string
+	}{
+		{modality: "transcription", raw: `{"model":"other"}`},
+		{modality: "transcription", raw: `{"file":null}`},
+		{modality: "transcription", raw: `{"stream":false}`},
+		{modality: "transcription", raw: `{"language":"en"}`},
+		{modality: "transcription", options: transcription.Options{Model: "gpt-transcribe", Language: "en"}, raw: `{"language":"en"}`},
+		{modality: "transcription", options: transcription.Options{Model: "gpt-transcribe", Language: "en"}, raw: `{"languages":["fr"]}`},
+		{modality: "translation", raw: `{"model":"other"}`},
+		{modality: "translation", raw: `{"file":null}`},
+		{modality: "translation", raw: `{"stream":"true"}`},
 	} {
-		t.Run("transcription/"+raw, func(t *testing.T) {
-			assertAudioExtensionRejected(t, "transcription", raw)
+		t.Run(test.modality+"/"+test.options.Model+test.raw, func(t *testing.T) {
+			err := assertAudioExtensionRejected(t, test.modality, test.options, test.raw)
+			if !errors.Is(err, metadata.ErrCoreOwnedField) {
+				t.Fatalf("error = %v", err)
+			}
 		})
 	}
-	t.Run("translation/diarized_json", func(t *testing.T) {
-		assertAudioExtensionRejected(t, "translation", `{"response_format":"diarized_json"}`)
-	})
 }
 
-func TestAudioRequestTypeErrorPreservesSDKCause(t *testing.T) {
-	err := assertAudioExtensionRejected(t, "transcription", `{"temperature":"warm"}`)
-	if cause, found := errors.AsType[*jsonv2.SemanticError](err); !found || cause.Err == nil {
-		t.Fatalf("SDK type error was lost: %v", err)
-	}
-}
-
-func assertAudioExtensionRejected(t *testing.T, modality, raw string) error {
+func assertAudioExtensionRejected(t *testing.T, modality string, options transcription.Options, raw string) error {
 	t.Helper()
 	var requests atomic.Int32
 	server := modeltest.JSONServer(http.StatusOK, `{"text":"unexpected network request"}`, func(*http.Request) { requests.Add(1) })
 	t.Cleanup(server.Close)
 	model := newAudioRequestModel(t, modality, "whisper-1", server.URL)
 	request := newAudioExtensionRequest(t, modality, json.RawMessage(raw))
+	request.Options.Model, request.Options.Language = options.Model, options.Language
 	response, err := model.Call(t.Context(), request)
 	if err == nil || response != nil || requests.Load() != 0 {
 		t.Fatalf("response = %v; error = %v; requests = %d", response, err, requests.Load())

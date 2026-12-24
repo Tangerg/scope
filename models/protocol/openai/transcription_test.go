@@ -97,3 +97,37 @@ func TestAudioTextModels_Call_Mock(t *testing.T) {
 		})
 	}
 }
+
+func TestUnnamedAudioIsNamedAfterItsFormat(t *testing.T) {
+	for mimeType, want := range map[string]string{
+		"audio/x-wav": "audio.wav",
+		"video/mp4":   "audio.mp4",
+		"audio/aac":   "audio.aac",
+	} {
+		t.Run(mimeType, func(t *testing.T) {
+			var filename string
+			server := modeltest.JSONServer(http.StatusOK, `{"text":"hello"}`, func(wire *http.Request) {
+				_, header, err := wire.FormFile("file")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				filename = header.Filename
+			})
+			t.Cleanup(server.Close)
+			model, err := openai.NewTranscriptionModel(t.Context(), openai.TranscriptionModelConfig{
+				Provider: "openai", APIKey: "test-key", DefaultOptions: transcription.Options{Model: "whisper-1"}, BaseURL: server.URL,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			audio, err := media.NewBytes(mimeType, []byte("audio"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := model.Call(t.Context(), &transcription.Request{Audio: audio}); err != nil || filename != want {
+				t.Fatalf("file name = %q, error = %v, want %q", filename, err, want)
+			}
+		})
+	}
+}

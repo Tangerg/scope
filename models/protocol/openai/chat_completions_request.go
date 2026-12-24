@@ -12,11 +12,6 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-const (
-	chatInputAudioFormatMP3 = "mp3"
-	chatInputAudioFormatWAV = "wav"
-)
-
 func mapToolDefinitions(definitions []toolcontract.Definition) ([]openaisdk.ChatCompletionToolUnionParam, error) {
 	tools := make([]openaisdk.ChatCompletionToolUnionParam, 0, len(definitions))
 	for i := range definitions {
@@ -121,15 +116,6 @@ func mapUserMedia(value *media.Media) (openaisdk.ChatCompletionContentPartUnionP
 		if value.Source.Kind != media.SourceBytes {
 			return openaisdk.ChatCompletionContentPartUnionParam{}, fmt.Errorf("audio requires bytes, got %q", value.Source.Kind)
 		}
-		var format string
-		switch mediaType {
-		case audioMIMEMPEG, audioMIMEMP3:
-			format = chatInputAudioFormatMP3
-		case audioMIMEWAV:
-			format = chatInputAudioFormatWAV
-		default:
-			return openaisdk.ChatCompletionContentPartUnionParam{}, fmt.Errorf("audio MIME subtype %q is unsupported", mediaType.Subtype())
-		}
 		data, bytesErr := value.Bytes()
 		if bytesErr != nil {
 			return openaisdk.ChatCompletionContentPartUnionParam{}, bytesErr
@@ -138,7 +124,7 @@ func mapUserMedia(value *media.Media) (openaisdk.ChatCompletionContentPartUnionP
 			OfInputAudio: &openaisdk.ChatCompletionContentPartInputAudioParam{
 				InputAudio: openaisdk.ChatCompletionContentPartInputAudioInputAudioParam{
 					Data:   base64.StdEncoding.EncodeToString(data),
-					Format: format,
+					Format: audioFormat(mediaType),
 				},
 			},
 		}, nil

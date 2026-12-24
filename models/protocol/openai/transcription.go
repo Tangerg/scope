@@ -4,15 +4,18 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/openai/openai-go/v4"
-	"github.com/openai/openai-go/v4/packages/param"
 
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
+// TranscriptionModelConfig configures a [TranscriptionModel]. A model whose
+// name starts with gpt-transcribe gets Options.Language as the only element of
+// the field languages, every other model as the field language.
 type TranscriptionModelConfig struct {
 	Provider       string
 	APIKey         string
@@ -61,32 +64,30 @@ func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig)
 	}, nil
 }
 
-func (t *TranscriptionModel) buildAPITranscriptionRequest(req *transcription.Request) (*openai.AudioTranscriptionNewParams, error) {
+func (t *TranscriptionModel) buildAPITranscriptionRequest(req *transcription.Request) (*audioForm, error) {
 	req, err := req.Resolve(t.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
-	params, err := mapTranscriptionOptions(t.provider, req.Options)
+	form, err := mapTranscriptionOptions(t.provider, req.Options)
 	if err != nil {
 		return nil, err
 	}
-	params.File, err = audioFile(req.Audio)
-	if err != nil {
+	if err := form.attach(req.Audio); err != nil {
 		return nil, err
 	}
-	return params, nil
+	return form, nil
 }
 
-func mapTranscriptionOptions(provider string, options transcription.Options) (*openai.AudioTranscriptionNewParams, error) {
-	params, err := decodeAudioRequest[openai.AudioTranscriptionNewParams](options.Extensions, provider+TranscriptionRequestExtensionSuffix, audioFieldModel, audioFieldFile, audioFieldLanguage)
-	if err != nil {
-		return nil, err
+func mapTranscriptionOptions(provider string, options transcription.Options) (*audioForm, error) {
+	key := provider + TranscriptionRequestExtensionSuffix
+	if options.Language != "" && strings.HasPrefix(options.Model, openai.AudioModelGPTTranscribe) {
+		return newAudioForm(options, key,
+			metadata.CoreField{Name: audioFieldLanguage},
+			metadata.CoreField{Name: audioFieldLanguages, Value: []string{options.Language}},
+		)
 	}
-	params.Model = options.Model
-	if options.Language != "" {
-		params.Language = param.NewOpt(options.Language)
-	}
-	return params, nil
+	return newAudioForm(options, key, metadata.CoreField{Name: audioFieldLanguage, Value: options.Language})
 }
 
 type transcriptionResponse struct {
@@ -105,12 +106,12 @@ func (t *transcriptionResponse) response() (*transcription.Response, error) {
 }
 
 func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
-	apiReq, err := t.buildAPITranscriptionRequest(req)
+	form, err := t.buildAPITranscriptionRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 
-	apiResp, err := t.api.transcription(ctx, *apiReq)
+	apiResp, err := t.api.transcription(ctx, form)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
