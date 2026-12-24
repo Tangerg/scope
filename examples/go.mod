@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/examples
 go 1.27.5
 
 require (
-	github.com/Tangerg/go-sdk v1.9.1-scope.15
+	github.com/Tangerg/go-sdk v1.9.1-scope.16
 	github.com/Tangerg/scope/agent v0.86.0
 	github.com/Tangerg/scope/core v0.86.0
 	github.com/Tangerg/scope/etl v0.86.0
@@ -27,7 +27,7 @@ require (
 	github.com/Tangerg/scope/models/protocol/openai v0.86.0 // indirect
 	github.com/Tangerg/scope/otel v0.86.0 // indirect
 	github.com/Tangerg/sse v0.4.0 // indirect
-	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0 // indirect
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/bluekeyes/go-gitdiff v0.9.0 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
@@ -42,16 +42,16 @@ require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.4 // indirect
-	github.com/openai/openai-go/v4 v4.15.0 // indirect
+	github.com/openai/openai-go/v4 v4.16.1 // indirect
 	github.com/pb33f/go-yaml v0.2.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v1.4.2 // indirect
-	github.com/tidwall/gjson v1.21.3 // indirect
-	github.com/tidwall/match v1.2.0 // indirect
-	github.com/tidwall/pretty v1.3.1 // indirect
+	github.com/tidwall/gjson v1.22.1 // indirect
+	github.com/tidwall/match v1.2.2 // indirect
+	github.com/tidwall/pretty v1.4.0 // indirect
 	github.com/tidwall/sjson v1.2.12 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

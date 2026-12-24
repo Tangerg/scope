@@ -16,9 +16,9 @@ require (
 	github.com/amikos-tech/chroma-go-local v0.3.5 // indirect
 	github.com/amikos-tech/pure-onnx v0.0.1 // indirect
 	github.com/amikos-tech/pure-tokenizers v0.1.5 // indirect
-	github.com/aws/aws-sdk-go-v2 v1.51.1 // indirect
-	github.com/aws/aws-sdk-go-v2/config v1.34.2 // indirect
-	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.2 // indirect
+	github.com/aws/aws-sdk-go-v2 v1.51.2 // indirect
+	github.com/aws/aws-sdk-go-v2/config v1.34.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.3 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/containerd/log v0.2.0 // indirect
@@ -53,5 +53,5 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/genai v1.85.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5 // indirect
 )

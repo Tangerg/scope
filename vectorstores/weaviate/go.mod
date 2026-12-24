@@ -9,7 +9,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/samber/lo v1.53.0
 	github.com/weaviate/weaviate-go-client/v6 v6.1.0
-	github.com/weaviate/weaviate/grpc/generated/protocol v0.0.0-20261218115612-9ad68ee6cb8a
+	github.com/weaviate/weaviate/grpc/generated/protocol v0.0.0-20261222163208-734db69ad8ba
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -41,5 +41,5 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/tools v0.54.0 // indirect
 	google.golang.org/api v0.319.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5 // indirect
 )

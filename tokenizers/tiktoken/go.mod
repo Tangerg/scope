@@ -8,7 +8,7 @@ require (
 )
 
 require (
-	github.com/dlclark/regexp2/v2 v2.15.0 // indirect
+	github.com/dlclark/regexp2/v2 v2.16.1 // indirect
 	github.com/samber/lo v1.53.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )

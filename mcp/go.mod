@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/mcp
 go 1.27.5
 
 require (
-	github.com/Tangerg/go-sdk v1.9.1-scope.15
+	github.com/Tangerg/go-sdk v1.9.1-scope.16
 	github.com/Tangerg/scope/core v0.86.0
 	github.com/Tangerg/scope/httpguard v0.86.0
 	github.com/Tangerg/scope/jsonschema v0.86.0
@@ -41,5 +41,4 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
-	golang.org/x/tools v0.54.0 // indirect
 )

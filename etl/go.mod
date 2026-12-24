@@ -6,7 +6,7 @@ require (
 	github.com/Tangerg/scope/core v0.86.0
 	github.com/google/uuid v1.6.0
 	github.com/samber/lo v1.53.0
-	github.com/yuin/goldmark/v2 v2.2.0
+	github.com/yuin/goldmark/v2 v2.2.1
 )
 
 require (

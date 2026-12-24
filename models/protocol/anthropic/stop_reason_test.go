@@ -22,6 +22,7 @@ func TestStopReasonClassifiesEveryTruncationAsLength(t *testing.T) {
 		{reason: anthropicsdk.StopReasonModelContextWindowExceeded, want: corechat.FinishReasonLength},
 		{reason: anthropicsdk.StopReasonToolUse, want: corechat.FinishReasonToolCalls},
 		{reason: anthropicsdk.StopReasonRefusal, want: corechat.FinishReasonRefusal},
+		{reason: anthropicsdk.StopReasonSchemaEnforcementFailed, want: corechat.FinishReasonOther},
 		{reason: "invented_by_a_future_model", want: corechat.FinishReasonOther},
 	} {
 		t.Run(string(sample.reason), func(t *testing.T) {
