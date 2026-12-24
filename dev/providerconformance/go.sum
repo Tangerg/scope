@@ -10,6 +10,8 @@ github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0 h1:5H6YRLGMoC8z5aXpxqcD6Ffs
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0/go.mod h1:Sk63W6X/TElfcE2BknMYg0Q9JuCpebgjnHcbs5md4NM=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqLoxh2DkYDdv/FH2z0897Uc=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0/go.mod h1:7Ut2Qw9vcwpLW5Q4MBy43uSxXS7tK2yjs94OJ6j5thE=
+github.com/Tangerg/scope/agent v0.85.0 h1:vrU95k2F0RReAzHaqO1bPe0/lwa8qmoa+X8ocl7EMps=
+github.com/Tangerg/scope/agent v0.85.0/go.mod h1:8GKUmUsxiAWK2ifIpCyaZBAWy368pXGoIIP7EvKyVf8=
 github.com/Tangerg/scope/core v0.85.0 h1:xAsxulOhSkAM9UhJxcz4q9LHZJUkZj1oNsYmYPCdIsk=
 github.com/Tangerg/scope/core v0.85.0/go.mod h1:kwpmZC5drqij+rK1XaOz9rMQoYKC+RDv79Ki1AJSZJM=
 github.com/Tangerg/scope/httpguard v0.85.0 h1:zMY23my24sVW7n4PvMQ5AG2+SQeW2PtdLX1kPfCmpzY=

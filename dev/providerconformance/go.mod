@@ -3,6 +3,7 @@ module github.com/Tangerg/scope/dev/providerconformance
 go 1.27.5
 
 require (
+	github.com/Tangerg/scope/agent v0.85.0
 	github.com/Tangerg/scope/core v0.85.0
 	github.com/Tangerg/scope/httpguard v0.85.0
 	github.com/Tangerg/scope/jsonschema v0.85.0
