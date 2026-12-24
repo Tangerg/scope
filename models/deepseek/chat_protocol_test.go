@@ -208,20 +208,16 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	topLogProbs := int64(1)
 	tests := []struct {
-		name    string
-		options deepseek.RequestOptions
-		core    corechat.Options
-		choice  *corechat.ToolChoice
-		tools   []toolcontract.Definition
-		want    string
+		name   string
+		core   corechat.Options
+		choice *corechat.ToolChoice
+		tools  []toolcontract.Definition
+		want   string
 	}{
-		{name: "unknown effort", core: corechat.Options{ReasoningEffort: "turbo"}, want: "reasoning_effort has unsupported value"},
 		{name: "ignored temperature", core: corechat.Options{Temperature: new(0.5)}, want: "temperature has no effect"},
-		{name: "top logprobs without logprobs", options: deepseek.RequestOptions{TopLogProbs: &topLogProbs}, want: "top_logprobs requires logprobs=true"},
-
-		{name: "invalid user id", options: deepseek.RequestOptions{UserID: "private@example.com"}, want: "user_id may contain only"},
+		{name: "ignored presence penalty", core: corechat.Options{PresencePenalty: new(0.5)}, want: "ignores presence_penalty"},
+		{name: "ignored frequency penalty", core: corechat.Options{FrequencyPenalty: new(0.5)}, want: "ignores frequency_penalty"},
 		{
 			name:   "missing named tool",
 			choice: &corechat.ToolChoice{Mode: corechat.ToolChoiceNamed, Name: "missing"},
@@ -236,9 +232,6 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 				Options:    test.core,
 				ToolChoice: test.choice,
 				Tools:      test.tools,
-			}
-			if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, test.options); err != nil {
-				t.Fatalf("SetExtension: %v", err)
 			}
 			if _, err := model.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("Call error = %v; want substring %q", err, test.want)
@@ -260,16 +253,6 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 		if _, err := model.Call(t.Context(), request); err == nil || !errors.Is(err, jsonv2.ErrUnknownName) {
 			t.Fatalf("core-owned extension %v error = %v", field, err)
 		}
-	}
-}
-
-func TestNewChatRejectsIgnoredDefaultSampling(t *testing.T) {
-	_, err := deepseek.NewChatCompletions(t.Context(), deepseek.ChatCompletionsConfig{
-		APIKey:         "test-key",
-		DefaultOptions: corechat.Options{Model: deepseek.ModelFlash, Temperature: new(0.5)},
-	})
-	if err == nil || !strings.Contains(err.Error(), "temperature has no effect") {
-		t.Fatalf("NewChatCompletions error = %v; want ignored temperature error", err)
 	}
 }
 

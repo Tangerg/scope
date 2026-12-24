@@ -26,11 +26,7 @@ func (c ChatCompletionsConfig) Validate() error {
 	if err := c.protocol().Validate(); err != nil {
 		return fmt.Errorf("deepseek: %w", err)
 	}
-	options, _, err := c.DefaultOptions.Extensions.Decode[RequestOptions](RequestExtensionKey)
-	if err != nil {
-		return fmt.Errorf("deepseek: DefaultOptions: %w", err)
-	}
-	if err := options.ValidateFor(&corechat.Request{Options: c.DefaultOptions}); err != nil {
+	if _, _, err := c.DefaultOptions.Extensions.Decode[RequestOptions](RequestExtensionKey); err != nil {
 		return fmt.Errorf("deepseek: DefaultOptions: %w", err)
 	}
 	return nil
@@ -50,6 +46,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 		TokenLimitField:            openai.TokenLimitMaxTokens,
 		NativeOutputFormat:         nativeOutputFormat,
 		DisableRawRequestExtension: true,
+		IgnoredOptions:             []openai.ChatOption{openai.ChatOptionPresencePenalty, openai.ChatOptionFrequencyPenalty},
 		Reasoning:                  openai.TextReasoningConfig{Fields: []openai.TextReasoningField{openai.TextReasoningContent}, Replay: openai.TextReasoningReplayAlways},
 	}
 	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), dialect)

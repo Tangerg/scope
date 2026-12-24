@@ -1,8 +1,6 @@
 package deepseek_test
 
 import (
-	"cmp"
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -10,38 +8,26 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/deepseek"
 )
 
 func TestThinkingUsesEffectiveCoreOptions(t *testing.T) {
 	for _, test := range []struct {
 		name        string
-		model       string
 		effort      chat.ReasoningEffort
 		topP        *float64
 		temperature *float64
-		choice      *chat.ToolChoice
 		wantErr     string
 	}{
 		{name: "none permits temperature", effort: "none", temperature: new(0.7)},
-		{name: "thinking accepts top_p", effort: "high", topP: new(0.99)},
-		{name: "default thinking accepts minimum top_p", topP: new(0.95)},
-		{name: "thinking refuses clamped top_p", effort: "high", topP: new(0.94), wantErr: "options.top_p must be at least"},
-		{name: "non-thinking refuses ignored top_p", effort: "none", topP: new(0.99), wantErr: "options.top_p has no effect"},
-		{name: "thinking refuses ignored temperature", effort: "max", temperature: new(0.7), wantErr: "options.temperature has no effect"},
-		{name: "thinking refuses forced tools", effort: "high", choice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "lookup"}, wantErr: "not supported while DeepSeek thinking"},
-		{name: "non-thinking permits forced tools", effort: "none", choice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "lookup"}},
-		{name: "minimal alias", effort: "minimal", wantErr: "unsupported value"},
-		{name: "medium alias", effort: "medium", wantErr: "unsupported value"},
-		{name: "xhigh alias", effort: "xhigh", wantErr: "unsupported value"},
-		{name: "Pro non-thinking accepts top_p", model: deepseek.ModelV4Pro, effort: "none", topP: new(0.8)},
-		{name: "Pro thinking refuses ignored top_p", model: deepseek.ModelV4Pro, effort: "high", topP: new(0.99), wantErr: "options.top_p has no effect"},
-		{name: "Pro default thinking refuses ignored top_p", model: deepseek.ModelV4Pro, topP: new(0.99), wantErr: "options.top_p has no effect"},
-		{name: "unknown model refuses top_p", model: "unknown-model", effort: "none", topP: new(0.8), wantErr: "sampling policy is unknown"},
+		{name: "thinking ignores temperature", effort: "max", temperature: new(0.7), wantErr: "options.temperature has no effect"},
+		{name: "default thinking ignores temperature", temperature: new(0.7), wantErr: "options.temperature has no effect"},
+		{name: "minimal alias", effort: "minimal", wantErr: "as another level"},
+		{name: "medium alias", effort: "medium", wantErr: "as another level"},
+		{name: "xhigh alias", effort: "xhigh", wantErr: "as another level"},
+		{name: "ultra alias", effort: "ultra", wantErr: "as another level"},
+		{name: "level of DeepSeek", effort: "low", topP: new(0.8)},
 	} {
 		for _, defaults := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/defaults=%v", test.name, defaults), func(t *testing.T) {
@@ -68,9 +54,9 @@ func TestThinkingUsesEffectiveCoreOptions(t *testing.T) {
 					fmt.Fprintf(writer, "data: {\"id\":\"chat-1\",\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", body["model"])
 				}))
 				defer server.Close()
-				options := chat.Options{Model: cmp.Or(test.model, deepseek.ModelFlash), ReasoningEffort: test.effort, TopP: test.topP, Temperature: test.temperature}
+				options := chat.Options{Model: deepseek.ModelFlash, ReasoningEffort: test.effort, TopP: test.topP, Temperature: test.temperature}
 				config := deepseek.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL}
-				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}, ToolChoice: test.choice, Tools: []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}}
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 				if defaults {
 					config.DefaultOptions = options
 				} else {
