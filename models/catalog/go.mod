@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/models/catalog
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.86.0
-	github.com/Tangerg/scope/jsonschema v0.86.0
+	github.com/Tangerg/scope/core v0.87.0
+	github.com/Tangerg/scope/jsonschema v0.87.0
 )
 
 require (

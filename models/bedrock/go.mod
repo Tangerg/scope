@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/models/bedrock
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.86.0
-	github.com/Tangerg/scope/httpguard v0.86.0
-	github.com/Tangerg/scope/jsonschema v0.86.0
+	github.com/Tangerg/scope/core v0.87.0
+	github.com/Tangerg/scope/httpguard v0.87.0
+	github.com/Tangerg/scope/jsonschema v0.87.0
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.34.3
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
