@@ -1,56 +1,47 @@
 package ollama
 
 import (
-	jsonv2 "encoding/json/v2"
-	"strings"
+	"errors"
 	"testing"
 
 	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metadata"
 )
 
-func TestNativeThinkOwnsBooleanAndLevelConfiguration(t *testing.T) {
-	for _, value := range []any{false, true, "low", "xhigh"} {
-		options := corechat.Options{}
-		if err := options.Extensions.Set(RequestExtensionKey, map[string]any{"think": value}); err != nil {
-			t.Fatal(err)
-		}
-		request, err := mapProtocolRequest(corechat.Options{Model: "qwen3"}, &corechat.Request{
-			Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))}, Options: options,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		encoded, err := jsonv2.Marshal(request.Think)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, err := jsonv2.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(encoded) != string(want) {
-			t.Fatalf("think = %s, want %s", encoded, want)
-		}
-	}
-}
-
-func TestNativeChatRejectsCompetingReasoningEffort(t *testing.T) {
-	for _, inDefaults := range []bool{false, true} {
-		for _, withNativeThink := range []bool{false, true} {
+func TestThinkTakesALevelFromCoreOrANativeValue(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		effort corechat.ReasoningEffort
+		native any
+		want   string
+		err    error
+	}{
+		{name: "neither"},
+		{name: "level", effort: "max", want: `"max"`},
+		{name: "native off", native: false, want: `false`},
+		{name: "native on", native: true, want: `true`},
+		{name: "native level", native: "low", want: `"low"`},
+		{name: "both", effort: "high", native: false, err: metadata.ErrCoreOwnedField},
+	} {
+		for _, inDefaults := range []bool{false, true} {
 			defaults := corechat.Options{Model: "qwen3"}
 			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))}}
-			if withNativeThink {
-				if err := request.Options.Extensions.Set(RequestExtensionKey, map[string]any{"think": false}); err != nil {
+			options := &request.Options
+			if inDefaults {
+				options = &defaults
+			}
+			options.ReasoningEffort = test.effort
+			if test.native != nil {
+				if err := request.Options.Extensions.Set(RequestExtensionKey, map[string]any{"think": test.native}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if inDefaults {
-				defaults.ReasoningEffort = corechat.ReasoningEffort("high")
-			} else {
-				request.Options.ReasoningEffort = corechat.ReasoningEffort("high")
+			mapped, err := mapProtocolRequest(defaults, request)
+			if !errors.Is(err, test.err) {
+				t.Fatalf("%s: error = %v, want %v", test.name, err, test.err)
 			}
-			if _, err := mapProtocolRequest(defaults, request); err == nil || !strings.Contains(err.Error(), "options.reasoning_effort is unsupported") {
-				t.Fatalf("accepted a second think owner: %v", err)
+			if err == nil && string(mapped.Think) != test.want {
+				t.Fatalf("%s: think = %s, want %s", test.name, mapped.Think, test.want)
 			}
 		}
 	}

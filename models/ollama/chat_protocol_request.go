@@ -15,11 +15,10 @@ import (
 
 const (
 	// RequestExtensionKey holds the fields of /api/chat that Core does not
-	// have, such as think, which takes a boolean or a level.
+	// have, such as a boolean think.
 	RequestExtensionKey = Provider + "/request"
 
 	protocolGeneratedToolPrefix = "ollama/generated/"
-	maximumTopLogprobs          = 20
 )
 
 func mapProtocolRequest(defaults corechat.Options, req *corechat.Request) (*nativeChatRequest, error) {
@@ -49,9 +48,6 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request) (*nati
 }
 
 func mapProtocolOptions(options corechat.Options) (*nativeChatRequest, error) {
-	if options.ReasoningEffort != "" {
-		return nil, errors.New("ollama: options.reasoning_effort is unsupported by native chat; set think through the ollama/request extension")
-	}
 	format, err := mapProtocolOutputFormat(options.OutputFormat)
 	if err != nil {
 		return nil, err
@@ -60,10 +56,7 @@ func mapProtocolOptions(options corechat.Options) (*nativeChatRequest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if native.TopLogprobs < 0 || native.TopLogprobs > maximumTopLogprobs {
-		return nil, fmt.Errorf("ollama: top_logprobs must be between 0 and %d", maximumTopLogprobs)
-	}
-	if err := native.Options.SetCoreFields(
+	if err = native.Options.SetCoreFields(
 		metadata.CoreField{Name: "frequency_penalty", Value: options.FrequencyPenalty},
 		metadata.CoreField{Name: "num_predict", Value: options.MaxOutputTokens},
 		metadata.CoreField{Name: "presence_penalty", Value: options.PresencePenalty},
@@ -73,6 +66,14 @@ func mapProtocolOptions(options corechat.Options) (*nativeChatRequest, error) {
 		metadata.CoreField{Name: "top_p", Value: options.TopP},
 	); err != nil {
 		return nil, fmt.Errorf("ollama: extension %q options: %w", RequestExtensionKey, err)
+	}
+	if options.ReasoningEffort != "" {
+		if native.Think != nil {
+			return nil, fmt.Errorf("ollama: extension %q think with Core ReasoningEffort: %w", RequestExtensionKey, metadata.ErrCoreOwnedField)
+		}
+		if native.Think, err = jsonv2.Marshal(options.ReasoningEffort); err != nil {
+			return nil, err
+		}
 	}
 	return &nativeChatRequest{Model: options.Model, Stream: true, Format: format, chatOptions: native}, nil
 }
