@@ -2,7 +2,6 @@ package cohere
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -11,32 +10,36 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// MaxTextsPerEmbedRequest is Cohere's limit for one request.
-const MaxTextsPerEmbedRequest = 96
+// EmbeddingInputType tells Cohere what the texts are for. A query is embedded
+// differently from the documents that it searches.
+type EmbeddingInputType string
+
+const (
+	InputTypeSearchDocument EmbeddingInputType = "search_document"
+	InputTypeSearchQuery    EmbeddingInputType = "search_query"
+	InputTypeClassification EmbeddingInputType = "classification"
+	InputTypeClustering     EmbeddingInputType = "clustering"
+	InputTypeImage          EmbeddingInputType = "image"
+)
+
+// EmbeddingTruncation selects the end of a text that Cohere cuts when it is too
+// long.
+type EmbeddingTruncation string
+
+const (
+	TruncateNone  EmbeddingTruncation = "NONE"
+	TruncateStart EmbeddingTruncation = "START"
+	TruncateEnd   EmbeddingTruncation = "END"
+)
 
 // EmbeddingRequestOptions holds the request fields of an embedding that Core
-// does not have. It goes under [EmbeddingRequestExtensionKey]. InputType is
-// required, in the defaults or in the request.
+// does not have. It goes under [EmbeddingRequestExtensionKey]. Cohere requires
+// InputType, in the defaults or in the request.
 type EmbeddingRequestOptions struct {
-	InputType EmbeddingInputType   `json:"input_type"`
-	MaxTokens *int                 `json:"max_tokens,omitzero"`
-	Truncate  *EmbeddingTruncation `json:"truncate,omitzero"`
-	Priority  *int                 `json:"priority,omitzero"`
-}
-
-func (e EmbeddingRequestOptions) Validate() error {
-	if err := e.InputType.Validate(); err != nil {
-		return err
-	}
-	if e.Truncate != nil {
-		if err := e.Truncate.Validate(); err != nil {
-			return err
-		}
-	}
-	if e.Priority != nil {
-		return validateRequestPriority(*e.Priority)
-	}
-	return nil
+	InputType EmbeddingInputType  `json:"input_type,omitempty"`
+	MaxTokens *int                `json:"max_tokens,omitzero"`
+	Truncate  EmbeddingTruncation `json:"truncate,omitempty"`
+	Priority  *int                `json:"priority,omitzero"`
 }
 
 type EmbeddingModelConfig struct {
@@ -85,30 +88,18 @@ func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*Embed
 }
 
 func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*embeddingRequest, error) {
-	if len(req.Texts) > MaxTextsPerEmbedRequest {
-		return nil, fmt.Errorf("cohere: embed accepts at most %d texts per call, got %d",
-			MaxTextsPerEmbedRequest, len(req.Texts))
-	}
 	apiReq, err := mapEmbeddingOptions(req.Options)
 	if err != nil {
 		return nil, err
-	}
-	if apiReq.InputType == "" {
-		return nil, errors.New("cohere: input_type is required in defaults or request options")
 	}
 	apiReq.Texts = req.Texts
 	return apiReq, nil
 }
 
 func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest, error) {
-	options, found, err := effectiveOptions.Extensions.Decode[EmbeddingRequestOptions](EmbeddingRequestExtensionKey)
+	options, _, err := effectiveOptions.Extensions.Decode[EmbeddingRequestOptions](EmbeddingRequestExtensionKey)
 	if err != nil {
 		return nil, err
-	}
-	if found {
-		if err := options.Validate(); err != nil {
-			return nil, err
-		}
 	}
 	return &embeddingRequest{
 		Model:                   effectiveOptions.Model,

@@ -39,7 +39,7 @@ func cohereUsage(t *testing.T, modality, nativeUsage string) (*int64, metadata.M
 		}
 		return new(response.Metadata.Usage.InputTokens), response.Metadata.Extra, nil
 	}
-	model, err := cohere.NewRerankModel(t.Context(), cohere.RerankModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: rerank.Options{Model: cohere.ModelRerankV35}})
+	model, err := cohere.NewRerankModel(t.Context(), cohere.RerankModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: rerank.Options{Model: cohere.ModelRerankV5Pro}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,7 @@ const cohereRerankResponseJSON = `{
 
 func TestRerankModel(t *testing.T) {
 	modeltest.RunRerankContract(t, modeltest.RerankContract{
-		ModelID:      cohere.ModelRerankV35,
+		ModelID:      cohere.ModelRerankV5Pro,
 		Response:     cohereRerankResponseJSON,
 		ExpectedPath: "/v2/rerank",
 		LimitField:   "top_n",

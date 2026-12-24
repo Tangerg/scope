@@ -13,4 +13,10 @@ const (
 	BilledInputTokensMetadataKey = "cohere/billed_input_tokens"
 )
 
-const ModelRerankV35 = "rerank-v3.5"
+// See https://docs.cohere.com/docs/models for all models.
+const (
+	ModelEmbedV5Pro   = "embed-v5.0-pro"
+	ModelEmbedV5Fast  = "embed-v5.0-fast"
+	ModelRerankV5Pro  = "rerank-v5.0-pro"
+	ModelRerankV5Fast = "rerank-v5.0-fast"
+)

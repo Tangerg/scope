@@ -16,13 +16,6 @@ type RerankRequestOptions struct {
 	Priority        *int `json:"priority,omitzero"`
 }
 
-func (r RerankRequestOptions) Validate() error {
-	if r.Priority != nil {
-		return validateRequestPriority(*r.Priority)
-	}
-	return nil
-}
-
 type RerankModelConfig struct {
 	APIKey         string
 	DefaultOptions rerank.Options
@@ -41,16 +34,8 @@ func (r RerankModelConfig) Validate() error {
 	if err := r.DefaultOptions.Validate(); err != nil {
 		return err
 	}
-	_, err := decodeRerankOptions(r.DefaultOptions)
+	_, _, err := r.DefaultOptions.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
 	return err
-}
-
-func decodeRerankOptions(options rerank.Options) (RerankRequestOptions, error) {
-	native, _, err := options.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
-	if err != nil {
-		return RerankRequestOptions{}, err
-	}
-	return native, native.Validate()
 }
 
 var _ rerank.Model = (*RerankModel)(nil)
@@ -73,7 +58,7 @@ func NewRerankModel(ctx context.Context, config RerankModelConfig) (*RerankModel
 
 func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, error) {
 	effective := request.Options
-	options, err := decodeRerankOptions(effective)
+	options, _, err := effective.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}

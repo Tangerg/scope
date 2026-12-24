@@ -17,7 +17,7 @@ func TestEmbeddingModel_Integration(t *testing.T) {
 			t.Helper()
 			modelID, _ := modeltest.LookupEnv("SCOPE_TEST_COHERE_MODEL")
 			if modelID == "" {
-				modelID = "embed-v4.0"
+				modelID = cohere.ModelEmbedV5Fast
 			}
 			opts := embedding.Options{Model: modelID}
 			err := opts.Validate()

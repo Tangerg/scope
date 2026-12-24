@@ -16,7 +16,7 @@ func TestRerankModel_Integration(t *testing.T) {
 		Build: func(t *testing.T, key string) rerank.Model {
 			t.Helper()
 			model, err := cohere.NewRerankModel(t.Context(), cohere.RerankModelConfig{
-				APIKey: key, DefaultOptions: rerank.Options{Model: cohere.ModelRerankV35},
+				APIKey: key, DefaultOptions: rerank.Options{Model: cohere.ModelRerankV5Fast},
 			})
 			if err != nil {
 				t.Fatal(err)

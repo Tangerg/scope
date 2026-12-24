@@ -269,7 +269,7 @@ func modelOriginCalls() []modelOriginCall {
 			return err
 		}},
 		{name: "cohere", safeHTTPError: true, header: "Authorization", call: func(ctx context.Context, endpoint string, client *http.Client) error {
-			model, err := cohere.NewRerankModel(ctx, cohere.RerankModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: rerank.Options{Model: cohere.ModelRerankV35}})
+			model, err := cohere.NewRerankModel(ctx, cohere.RerankModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: rerank.Options{Model: cohere.ModelRerankV5Pro}})
 			if err != nil {
 				return err
 			}
