@@ -43,6 +43,8 @@ const (
 	ModelGemini25ProPreviewTTS   = "gemini-2.5-pro-preview-tts"
 	ModelGemini31FlashTTSPreview = "gemini-3.1-flash-tts-preview"
 
+	ModelGeminiNanoBanana3      = "gemini-nano-banana-3"
+	ModelGeminiNanoBanana21     = "gemini-nano-banana-2.1"
 	ModelGemini3ProImage        = "gemini-3-pro-image"
 	ModelGemini31FlashLiteImage = "gemini-3.1-flash-lite-image"
 

@@ -28,11 +28,7 @@ func (i ImageModelConfig) Validate() error {
 	return err
 }
 
-const (
-	vertexAPIVersion = "v1"
-	mediaTypePNG     = "image/png"
-	mediaTypeJPEG    = "image/jpeg"
-)
+const vertexAPIVersion = "v1"
 
 // The Imagen enum genai.PersonGeneration of the SDK has another spelling of
 // ALLOW_NONE.
@@ -45,15 +41,6 @@ const (
 	ImagePersonGenerationAllowNone   ImagePersonGeneration = "ALLOW_NONE"
 )
 
-func (i ImagePersonGeneration) validate() error {
-	switch i {
-	case "", ImagePersonGenerationUnspecified, ImagePersonGenerationAllowAll, ImagePersonGenerationAllowAdult, ImagePersonGenerationAllowNone:
-		return nil
-	default:
-		return fmt.Errorf("vertexai: image: unsupported person_generation %q", i)
-	}
-}
-
 // ImageGenerationOptions holds the request fields of image generation that Core
 // does not have. It goes under [ImageRequestExtensionKey]. InputImages are the
 // images to edit.
@@ -61,28 +48,17 @@ type ImageGenerationOptions struct {
 	InputImages              []*media.Media        `json:"input_images,omitempty"`
 	AspectRatio              string                `json:"aspect_ratio,omitempty"`
 	ImageSize                string                `json:"image_size,omitempty"`
+	Background               genai.Background      `json:"background,omitempty"`
 	PersonGeneration         ImagePersonGeneration `json:"person_generation,omitempty"`
 	ProminentPeople          genai.ProminentPeople `json:"prominent_people,omitempty"`
 	OutputCompressionQuality *int32                `json:"output_compression_quality,omitzero"`
 }
 
-func (i ImageGenerationOptions) validate() error {
-	if err := i.PersonGeneration.validate(); err != nil {
-		return err
-	}
-	switch i.ProminentPeople {
-	case "", genai.ProminentPeopleUnspecified, genai.ProminentPeopleAllowProminentPeople, genai.ProminentPeopleBlockProminentPeople:
-		return nil
-	default:
-		return fmt.Errorf("vertexai: image: unsupported prominent_people %q", i.ProminentPeople)
-	}
-}
-
 var _ image.Model = (*ImageModel)(nil)
 
 // ImageModel generates images with the Gemini models that do so in
-// GenerateContent, not with Imagen. A width, a height, or a negative prompt is
-// an error.
+// GenerateContent, not with Imagen. A width needs a height, and both together
+// replace image_size of [ImageGenerationOptions]. A negative prompt is an error.
 type ImageModel struct {
 	client         *protocol.GenerationClient
 	defaultOptions image.Options
@@ -115,6 +91,7 @@ func (i *ImageModel) buildRequest(req *image.Request) (string, []*genai.Content,
 		ImageConfig: &genai.ImageConfig{
 			AspectRatio:              providerOpts.AspectRatio,
 			ImageSize:                providerOpts.ImageSize,
+			Background:               providerOpts.Background,
 			PersonGeneration:         string(providerOpts.PersonGeneration),
 			ProminentPeople:          providerOpts.ProminentPeople,
 			OutputCompressionQuality: providerOpts.OutputCompressionQuality,
@@ -142,24 +119,22 @@ func (i *ImageModel) buildRequest(req *image.Request) (string, []*genai.Content,
 
 func admitImageOptions(options image.Options) (*ImageGenerationOptions, error) {
 	switch {
-	case options.Height != nil:
-		return nil, errors.New("vertexai: image: height is not supported")
+	case (options.Width == nil) != (options.Height == nil):
+		return nil, errors.New("vertexai: image: width and height must be set together")
 	case options.NegativePrompt != "":
 		return nil, errors.New("vertexai: image: negative_prompt is not supported")
-	case options.Width != nil:
-		return nil, errors.New("vertexai: image: width is not supported")
 	case options.Seed != nil && *options.Seed > math.MaxInt32:
 		return nil, fmt.Errorf("vertexai: image: seed exceeds int32: %d", *options.Seed)
-	case options.OutputFormat != "" && options.OutputFormat != mediaTypePNG && options.OutputFormat != mediaTypeJPEG:
-		return nil, fmt.Errorf("vertexai: image: unsupported output format %q; use %s or %s",
-			options.OutputFormat, mediaTypePNG, mediaTypeJPEG)
 	}
 	providerOpts, _, err := options.Extensions.Decode[ImageGenerationOptions](ImageRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	if err := providerOpts.validate(); err != nil {
-		return nil, err
+	if options.Width != nil {
+		if providerOpts.ImageSize != "" {
+			return nil, fmt.Errorf("vertexai: image: image_size with Core Width and Height: %w", metadata.ErrCoreOwnedField)
+		}
+		providerOpts.ImageSize = fmt.Sprintf("%dx%d", *options.Width, *options.Height)
 	}
 	for index, value := range providerOpts.InputImages {
 		if _, err := vertexImagePart(value); err != nil {

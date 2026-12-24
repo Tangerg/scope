@@ -3,7 +3,6 @@ package google
 import (
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 
 	"github.com/Tangerg/scope/core/image"
@@ -14,14 +13,6 @@ const (
 	imageInteractionType             = "image"
 	imageInteractionTextType         = "text"
 	imageInteractionGoogleSearchType = "google_search"
-	mediaTypePNG                     = "image/png"
-	mediaTypeJPEG                    = "image/jpeg"
-	mediaTypeWebP                    = "image/webp"
-	mediaTypeHEIC                    = "image/heic"
-	mediaTypeHEIF                    = "image/heif"
-	mediaTypeGIF                     = "image/gif"
-	mediaTypeBMP                     = "image/bmp"
-	mediaTypeTIFF                    = "image/tiff"
 )
 
 type imageInteractionRequest struct {
@@ -55,11 +46,12 @@ type imageInteractionResponseFormat struct {
 	MIMEType    string           `json:"mime_type,omitempty"`
 	AspectRatio ImageAspectRatio `json:"aspect_ratio,omitempty"`
 	ImageSize   ImageSize        `json:"image_size,omitempty"`
+	Background  ImageBackground  `json:"background,omitempty"`
 	Delivery    ImageDelivery    `json:"delivery,omitempty"`
 }
 
 type imageInteractionGenerationConfig struct {
-	Seed              *int32                   `json:"seed,omitzero"`
+	Seed              *int64                   `json:"seed,omitzero"`
 	ThinkingLevel     ImageThinkingLevel       `json:"thinking_level,omitempty"`
 	ThinkingSummaries ImageThinkingSummaryMode `json:"thinking_summaries,omitempty"`
 }
@@ -79,16 +71,15 @@ func newImageInteractionRequest(req *image.Request, defaults image.Options) (*im
 		MIMEType:    string(req.Options.OutputFormat),
 		AspectRatio: providerOpts.AspectRatio,
 		ImageSize:   providerOpts.ImageSize,
+		Background:  providerOpts.Background,
 		Delivery:    providerOpts.Delivery,
 	}
 	generationConfig := &imageInteractionGenerationConfig{
+		Seed:              req.Options.Seed,
 		ThinkingLevel:     providerOpts.ThinkingLevel,
 		ThinkingSummaries: providerOpts.ThinkingSummaries,
 	}
-	if req.Options.Seed != nil {
-		generationConfig.Seed = new(int32(*req.Options.Seed))
-	}
-	if generationConfig.Seed == nil && generationConfig.ThinkingLevel == "" && generationConfig.ThinkingSummaries == "" {
+	if *generationConfig == (imageInteractionGenerationConfig{}) {
 		generationConfig = nil
 	}
 
@@ -127,22 +118,17 @@ func newImageInteractionRequest(req *image.Request, defaults image.Options) (*im
 }
 
 func admitImageOptions(options image.Options) (*ImageGenerationOptions, error) {
-	if err := validateImageOptions(options); err != nil {
-		return nil, err
+	switch {
+	case options.Height != nil:
+		return nil, errors.New("google: image: height is not supported")
+	case options.NegativePrompt != "":
+		return nil, errors.New("google: image: negative_prompt is not supported")
+	case options.Width != nil:
+		return nil, errors.New("google: image: width is not supported")
 	}
 	providerOpts, _, err := options.Extensions.Decode[ImageGenerationOptions](ImageRequestExtensionKey)
 	if err != nil {
 		return nil, err
-	}
-	if err := providerOpts.validate(options.Model); err != nil {
-		return nil, err
-	}
-	if options.OutputFormat != "" && options.OutputFormat != mediaTypePNG && options.OutputFormat != mediaTypeJPEG {
-		return nil, fmt.Errorf("google: image: unsupported output format %q; use %s or %s",
-			options.OutputFormat, mediaTypePNG, mediaTypeJPEG)
-	}
-	if options.Seed != nil && *options.Seed > int64(math.MaxInt32) {
-		return nil, fmt.Errorf("google: image: seed exceeds int32: %d", *options.Seed)
 	}
 	for index, value := range providerOpts.InputImages {
 		if _, err := imageInteractionContentFromMedia(value); err != nil {
@@ -152,19 +138,6 @@ func admitImageOptions(options image.Options) (*ImageGenerationOptions, error) {
 	return &providerOpts, nil
 }
 
-func validateImageOptions(options image.Options) error {
-	switch {
-	case options.Height != nil:
-		return errors.New("google: image: height is not supported")
-	case options.NegativePrompt != "":
-		return errors.New("google: image: negative_prompt is not supported")
-	case options.Width != nil:
-		return errors.New("google: image: width is not supported")
-	default:
-		return nil
-	}
-}
-
 func imageInteractionContentFromMedia(value *media.Media) (imageInteractionContent, error) {
 	if err := value.RequireMIME(); err != nil {
 		return imageInteractionContent{}, err
@@ -172,11 +145,6 @@ func imageInteractionContentFromMedia(value *media.Media) (imageInteractionConte
 	mediaType := value.Type()
 	if mediaType.TopLevel() != media.TopLevelImage {
 		return imageInteractionContent{}, fmt.Errorf("MIME type %q is not an image", value.MIME)
-	}
-	if !slices.Contains([]media.Type{
-		mediaTypePNG, mediaTypeJPEG, mediaTypeWebP, mediaTypeHEIC, mediaTypeHEIF, mediaTypeGIF, mediaTypeBMP, mediaTypeTIFF,
-	}, mediaType) {
-		return imageInteractionContent{}, fmt.Errorf("MIME type %q is not supported by the Interactions API", mediaType)
 	}
 	content := imageInteractionContent{Type: imageInteractionType, MIMEType: string(mediaType)}
 	switch value.Source.Kind {

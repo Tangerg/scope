@@ -1,24 +1,9 @@
 package google
 
-import "fmt"
-
 type ImageSafetySetting struct {
 	Type      ImageSafetyCategory  `json:"type"`
 	Threshold ImageSafetyThreshold `json:"threshold"`
 	Method    ImageSafetyMethod    `json:"method,omitempty"`
-}
-
-func (i ImageSafetySetting) validate() error {
-	switch {
-	case !i.Type.valid():
-		return fmt.Errorf("unsupported safety category %q", i.Type)
-	case !i.Threshold.valid():
-		return fmt.Errorf("unsupported safety threshold %q", i.Threshold)
-	case !i.Method.valid():
-		return fmt.Errorf("unsupported safety method %q", i.Method)
-	default:
-		return nil
-	}
 }
 
 type ImageSafetyCategory string
@@ -35,15 +20,6 @@ const (
 	ImageSafetyCategoryJailbreak             ImageSafetyCategory = "jailbreak"
 )
 
-func (i ImageSafetyCategory) valid() bool {
-	switch i {
-	case ImageSafetyCategoryHateSpeech, ImageSafetyCategoryDangerousContent, ImageSafetyCategoryHarassment, ImageSafetyCategorySexuallyExplicit, ImageSafetyCategoryImageHate, ImageSafetyCategoryImageDangerousContent, ImageSafetyCategoryImageHarassment, ImageSafetyCategoryImageSexuallyExplicit, ImageSafetyCategoryJailbreak:
-		return true
-	default:
-		return false
-	}
-}
-
 type ImageSafetyThreshold string
 
 const (
@@ -54,27 +30,9 @@ const (
 	ImageSafetyThresholdOff                 ImageSafetyThreshold = "off"
 )
 
-func (i ImageSafetyThreshold) valid() bool {
-	switch i {
-	case ImageSafetyThresholdBlockLowAndAbove, ImageSafetyThresholdBlockMediumAndAbove, ImageSafetyThresholdBlockOnlyHigh, ImageSafetyThresholdBlockNone, ImageSafetyThresholdOff:
-		return true
-	default:
-		return false
-	}
-}
-
 type ImageSafetyMethod string
 
 const (
 	ImageSafetyMethodSeverity    ImageSafetyMethod = "severity"
 	ImageSafetyMethodProbability ImageSafetyMethod = "probability"
 )
-
-func (i ImageSafetyMethod) valid() bool {
-	switch i {
-	case "", ImageSafetyMethodSeverity, ImageSafetyMethodProbability:
-		return true
-	default:
-		return false
-	}
-}

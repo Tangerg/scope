@@ -70,28 +70,6 @@ func TestImageModelCallUsesInteractionsAPI(t *testing.T) {
 	if _, ok, err := out.Metadata.Extra.Decode[map[string]any](google.ImageResponseExtensionKey); err != nil || !ok {
 		t.Fatalf("native response extension: exists=%t err=%v", ok, err)
 	}
-
-	hugeSeed := int64(1 << 31)
-	req.Options = image.Options{Seed: &hugeSeed}
-	if _, err := model.Call(t.Context(), req); err == nil {
-		t.Fatal("Call accepted a seed that overflows the provider wire type")
-	}
-}
-
-func TestImageModelRejectsUnsupportedImagenOnlyOptions(t *testing.T) {
-	opts := image.Options{Model: google.ModelGemini3ProImage}
-	model, err := google.NewImageModel(t.Context(), google.ImageModelConfig{
-		APIKey: "test-key", BaseURL: "https://example.com",
-		DefaultOptions: opts,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, _ := image.NewRequest("a scope")
-	req.Options.NegativePrompt = "blurry"
-	if _, err := model.Call(t.Context(), req); err == nil {
-		t.Fatal("Call accepted Imagen-only negative_prompt")
-	}
 }
 
 func TestImageRequiresExplicitCompletedInteraction(t *testing.T) {

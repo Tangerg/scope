@@ -53,6 +53,8 @@ const (
 	ModelGemini25ProPreviewTTS   = protocol.ModelGemini25ProPreviewTTS
 	ModelGemini31FlashTTSPreview = protocol.ModelGemini31FlashTTSPreview
 
+	ModelGeminiNanoBanana3      = protocol.ModelGeminiNanoBanana3
+	ModelGeminiNanoBanana21     = protocol.ModelGeminiNanoBanana21
 	ModelGemini3ProImage        = protocol.ModelGemini3ProImage
 	ModelGemini31FlashLiteImage = protocol.ModelGemini31FlashLiteImage
 

@@ -2,7 +2,9 @@ package vertexai_test
 
 import (
 	"encoding/base64"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,10 +12,28 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"google.golang.org/genai"
+
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/models/google/vertexai"
 )
+
+func newImageModel(t *testing.T, server *httptest.Server) *vertexai.ImageModel {
+	t.Helper()
+	model, err := vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{
+		Client: vertexai.ClientConfig{
+			Project: "test-project", Location: vertexai.LocationGlobal,
+			BaseURL: server.URL, HTTPClient: server.Client(),
+		},
+		DefaultOptions: image.Options{Model: vertexai.ModelGeminiNanoBanana3},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return model
+}
 
 func TestImageModelUsesVertexGenerateContent(t *testing.T) {
 	imageData := base64.StdEncoding.EncodeToString([]byte("PNG"))
@@ -33,7 +53,7 @@ func TestImageModelUsesVertexGenerateContent(t *testing.T) {
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{
 			"responseId":"response-1",
-			"modelVersion":"gemini-3.1-flash-image",
+			"modelVersion":"gemini-nano-banana-3",
 			"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[
 				{"thought":true,"inlineData":{"mimeType":"image/png","data":"` + imageData + `"}},
 				{"text":"done"},
@@ -43,23 +63,8 @@ func TestImageModelUsesVertexGenerateContent(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	defaultOptions := image.Options{Model: vertexai.ModelGemini31FlashImage}
-	err := defaultOptions.Validate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	model, err := vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{
-		Client: vertexai.ClientConfig{
-			Project: "test-project", Location: vertexai.LocationGlobal,
-			BaseURL: server.URL, HTTPClient: server.Client(),
-		},
-		DefaultOptions: defaultOptions,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	request, _ := image.NewRequest("a scope in snow")
-	response, err := model.Call(t.Context(), request)
+	response, err := newImageModel(t, server).Call(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,12 +81,8 @@ func TestImageRequiresStopForEveryCandidate(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"candidates":[{"finishReason":%q,"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"UE5H"}}]}}]}`, reason)
 			}))
 			defer server.Close()
-			model, err := vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: vertexai.LocationGlobal, BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: image.Options{Model: vertexai.ModelGemini31FlashImage}})
-			if err != nil {
-				t.Fatal(err)
-			}
 			request, _ := image.NewRequest("cube")
-			response, err := model.Call(t.Context(), request)
+			response, err := newImageModel(t, server).Call(t.Context(), request)
 			if (reason == "STOP") != (err == nil) || (err != nil && response != nil) {
 				t.Fatalf("finish %q produced %v, %v", reason, response, err)
 			}
@@ -89,69 +90,81 @@ func TestImageRequiresStopForEveryCandidate(t *testing.T) {
 	}
 }
 
-func TestImagePeopleControlsAreAdmittedBeforeTransport(t *testing.T) {
+func TestImageControlsReachTheRequest(t *testing.T) {
 	for _, test := range []struct {
-		name      string
-		options   vertexai.ImageGenerationOptions
-		person    string
-		prominent string
-		accepted  bool
+		name    string
+		options image.Options
+		native  vertexai.ImageGenerationOptions
+		want    string
 	}{
-		{name: "omitted", accepted: true},
-		{name: "all people", options: vertexai.ImageGenerationOptions{PersonGeneration: "ALLOW_ALL"}, person: "ALLOW_ALL", accepted: true},
-		{name: "adults", options: vertexai.ImageGenerationOptions{PersonGeneration: "ALLOW_ADULT"}, person: "ALLOW_ADULT", accepted: true},
-		{name: "no people", options: vertexai.ImageGenerationOptions{PersonGeneration: "ALLOW_NONE"}, person: "ALLOW_NONE", accepted: true},
-		{name: "unspecified people", options: vertexai.ImageGenerationOptions{PersonGeneration: "PERSON_GENERATION_UNSPECIFIED"}, person: "PERSON_GENERATION_UNSPECIFIED", accepted: true},
-		{name: "allow prominent", options: vertexai.ImageGenerationOptions{ProminentPeople: "ALLOW_PROMINENT_PEOPLE"}, prominent: "ALLOW_PROMINENT_PEOPLE", accepted: true},
-		{name: "block prominent", options: vertexai.ImageGenerationOptions{ProminentPeople: "BLOCK_PROMINENT_PEOPLE"}, prominent: "BLOCK_PROMINENT_PEOPLE", accepted: true},
-		{name: "unspecified prominent", options: vertexai.ImageGenerationOptions{ProminentPeople: "PROMINENT_PEOPLE_UNSPECIFIED"}, prominent: "PROMINENT_PEOPLE_UNSPECIFIED", accepted: true},
-		{name: "unknown people", options: vertexai.ImageGenerationOptions{PersonGeneration: "unknown"}},
-		{name: "imagen vocabulary", options: vertexai.ImageGenerationOptions{PersonGeneration: "DONT_ALLOW"}},
-		{name: "unknown prominent", options: vertexai.ImageGenerationOptions{ProminentPeople: "unknown"}},
-		{name: "ratio beyond SDK comment", options: vertexai.ImageGenerationOptions{AspectRatio: "4:5"}, accepted: true},
+		{name: "none", want: `{}`},
+		{name: "people", native: vertexai.ImageGenerationOptions{PersonGeneration: vertexai.ImagePersonGenerationAllowNone, ProminentPeople: genai.ProminentPeopleBlockProminentPeople},
+			want: `{"personGeneration":"ALLOW_NONE","prominentPeople":"BLOCK_PROMINENT_PEOPLE"}`},
+		{name: "size class", native: vertexai.ImageGenerationOptions{AspectRatio: "4:5", ImageSize: "8K", Background: genai.BackgroundTransparent},
+			want: `{"aspectRatio":"4:5","background":"TRANSPARENT","imageSize":"8K"}`},
+		{name: "pixels", options: image.Options{Width: new(int64(1536)), Height: new(int64(640))}, want: `{"imageSize":"1536x640"}`},
+		{name: "output", options: image.Options{OutputFormat: "image/webp"}, native: vertexai.ImageGenerationOptions{OutputCompressionQuality: new(int32(75))},
+			want: `{"imageOutputOptions":{"compressionQuality":75,"mimeType":"image/webp"}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var calls atomic.Int64
+			var wire struct {
+				GenerationConfig struct {
+					Image jsontext.Value `json:"imageConfig"`
+				} `json:"generationConfig"`
+			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls.Add(1)
-				var body struct {
-					GenerationConfig struct {
-						ImageConfig struct {
-							PersonGeneration string `json:"personGeneration"`
-							ProminentPeople  string `json:"prominentPeople"`
-							AspectRatio      string `json:"aspectRatio"`
-						} `json:"imageConfig"`
-					} `json:"generationConfig"`
-				}
-				if err := jsonv2.UnmarshalRead(r.Body, &body); err != nil {
+				if err := jsonv2.UnmarshalRead(r.Body, &wire); err != nil {
 					t.Error(err)
-				}
-				controls := body.GenerationConfig.ImageConfig
-				if controls.PersonGeneration != test.person || controls.ProminentPeople != test.prominent || controls.AspectRatio != test.options.AspectRatio {
-					t.Errorf("image controls = %+v", controls)
 				}
 				w.Header().Set("Content-Type", "application/json")
 				fmt.Fprint(w, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"UE5H"}}]}}]}`)
 			}))
 			defer server.Close()
-			model, err := vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: vertexai.LocationGlobal, BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: image.Options{Model: vertexai.ModelGemini31FlashImage}})
-			if err != nil {
+			request := &image.Request{Prompt: "cube", Options: test.options}
+			if err := request.Options.Extensions.Set(vertexai.ImageRequestExtensionKey, test.native); err != nil {
 				t.Fatal(err)
 			}
-			request, err := image.NewRequest("cube")
-			if err != nil {
+			if _, err := newImageModel(t, server).Call(t.Context(), request); err != nil {
 				t.Fatal(err)
 			}
-			if setErr := request.Options.Extensions.Set(vertexai.ImageRequestExtensionKey, test.options); setErr != nil {
-				t.Fatal(setErr)
+			if err := wire.GenerationConfig.Image.Canonicalize(); err != nil || string(wire.GenerationConfig.Image) != test.want {
+				t.Fatalf("image config = %s, %v, want %s", wire.GenerationConfig.Image, err, test.want)
+			}
+		})
+	}
+}
+
+func TestImageRefusesWhatVertexHasNoFieldFor(t *testing.T) {
+	var calls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	model := newImageModel(t, server)
+	for _, test := range []struct {
+		name    string
+		options image.Options
+		native  vertexai.ImageGenerationOptions
+		want    error
+	}{
+		{name: "width alone", options: image.Options{Width: new(int64(1536))}},
+		{name: "height alone", options: image.Options{Height: new(int64(640))}},
+		{name: "two sizes", options: image.Options{Width: new(int64(1536)), Height: new(int64(640))}, native: vertexai.ImageGenerationOptions{ImageSize: "2K"}, want: metadata.ErrCoreOwnedField},
+		{name: "negative prompt", options: image.Options{NegativePrompt: "blurry"}},
+		{name: "seed beyond the wire type", options: image.Options{Seed: new(int64(1 << 31))}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := &image.Request{Prompt: "cube", Options: test.options}
+			if err := request.Options.Extensions.Set(vertexai.ImageRequestExtensionKey, test.native); err != nil {
+				t.Fatal(err)
 			}
 			response, err := model.Call(t.Context(), request)
-			if test.accepted {
-				if err != nil || response == nil || calls.Load() != 1 {
-					t.Fatalf("supported controls: response=%v calls=%d error=%v", response, calls.Load(), err)
-				}
-			} else if response != nil || calls.Load() != 0 || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
-				t.Fatalf("unsupported controls reached transport: response=%v calls=%d error=%v", response, calls.Load(), err)
+			if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls.Load() != 0 {
+				t.Fatalf("response = %v, error = %v, calls = %d", response, err, calls.Load())
+			}
+			if test.want != nil && !errors.Is(err, test.want) {
+				t.Fatalf("error = %v, want %v", err, test.want)
 			}
 		})
 	}
