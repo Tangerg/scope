@@ -17,7 +17,7 @@ func TestEmbeddingModel_Integration(t *testing.T) {
 			t.Helper()
 			modelID, _ := modeltest.LookupEnv("SCOPE_TEST_VOYAGE_MODEL")
 			if modelID == "" {
-				modelID = "voyage-3-lite"
+				modelID = voyage.Model4Lite
 			}
 			opts := embedding.Options{Model: modelID}
 			err := opts.Validate()

@@ -21,7 +21,7 @@ const voyageRerankResponseJSON = `{
 
 func TestRerankModel(t *testing.T) {
 	modeltest.RunRerankContract(t, modeltest.RerankContract{
-		ModelID:      voyage.ModelRerank25,
+		ModelID:      voyage.ModelRerank3,
 		Response:     voyageRerankResponseJSON,
 		ExpectedPath: "/rerank",
 		LimitField:   "top_k",
@@ -45,7 +45,7 @@ func TestRerankPreservesNativeNegativeScores(t *testing.T) {
 	server := modeltest.JSONServer(http.StatusOK, voyageRerankResponseJSON)
 	t.Cleanup(server.Close)
 	model, err := voyage.NewRerankModel(t.Context(), voyage.RerankModelConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: rerank.Options{Model: voyage.ModelRerank25},
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: rerank.Options{Model: voyage.ModelRerank3},
 	})
 	if err != nil {
 		t.Fatal(err)

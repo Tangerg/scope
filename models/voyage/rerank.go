@@ -33,10 +33,8 @@ func (r RerankModelConfig) Validate() error {
 	if err := r.DefaultOptions.Validate(); err != nil {
 		return err
 	}
-	if _, _, err := r.DefaultOptions.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey); err != nil {
-		return err
-	}
-	return nil
+	_, _, err := r.DefaultOptions.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
+	return err
 }
 
 var _ rerank.Model = (*RerankModel)(nil)
@@ -57,18 +55,11 @@ func NewRerankModel(ctx context.Context, config RerankModelConfig) (*RerankModel
 	return &RerankModel{api: api, defaultOptions: config.DefaultOptions.Clone()}, nil
 }
 
-// MaxDocumentsPerRerankRequest is Voyage's limit for one request.
-const MaxDocumentsPerRerankRequest = 1000
-
 func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, error) {
 	effective := request.Options
 	extension, _, err := effective.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
 	if err != nil {
 		return nil, err
-	}
-	if len(request.Documents) > MaxDocumentsPerRerankRequest {
-		return nil, fmt.Errorf("voyage: rerank accepts at most %d documents, got %d",
-			MaxDocumentsPerRerankRequest, len(request.Documents))
 	}
 	apiRequest := &rerankRequest{
 		Model: effective.Model, Query: request.Query, Documents: request.Documents,

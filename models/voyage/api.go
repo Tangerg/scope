@@ -62,8 +62,8 @@ type embeddingRequest struct {
 }
 
 type embeddingOptions struct {
-	InputType  *embeddingInputType `json:"input_type,omitzero"`
-	Truncation *bool               `json:"truncation,omitzero"`
+	InputType  string `json:"input_type,omitempty"`
+	Truncation *bool  `json:"truncation,omitzero"`
 }
 
 type embeddingResponse struct {

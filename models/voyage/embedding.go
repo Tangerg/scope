@@ -10,10 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-// MaxTextsPerEmbedRequest is Voyage's limit for one request. Voyage itself
-// checks the limit in tokens, which depends on the model.
-const MaxTextsPerEmbedRequest = 1000
-
 const embeddingDtypeFloat = "float"
 
 type EmbeddingModelConfig struct {
@@ -67,10 +63,6 @@ func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*Embed
 }
 
 func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*embeddingRequest, error) {
-	if len(req.Texts) > MaxTextsPerEmbedRequest {
-		return nil, fmt.Errorf("voyage: embed accepts at most %d texts per call, got %d",
-			MaxTextsPerEmbedRequest, len(req.Texts))
-	}
 	apiReq, err := mapEmbeddingOptions(req.Options)
 	if err != nil {
 		return nil, err
@@ -83,11 +75,6 @@ func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest,
 	options, _, err := effectiveOptions.Extensions.Decode[embeddingOptions](EmbeddingRequestExtensionKey)
 	if err != nil {
 		return nil, err
-	}
-	if options.InputType != nil {
-		if err := options.InputType.validate(); err != nil {
-			return nil, err
-		}
 	}
 	return &embeddingRequest{
 		Model:            effectiveOptions.Model,
