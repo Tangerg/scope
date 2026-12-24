@@ -12,9 +12,9 @@
 //
 // A request extension adds fields that Core does not have. A field that Core
 // owns is an error. The Messages API has no frequency penalty or presence
-// penalty, so setting one is an error. An output schema that the API cannot
-// enforce as written, for example one with numeric bounds, an open object, or
-// recursion, fails with [corechat.ErrUnsupportedOutputFormat].
+// penalty, so setting one is an error. JSON output without a schema fails with
+// [corechat.ErrUnsupportedOutputFormat]. A JSON Schema goes out as written, and
+// the provider decides which keywords it accepts.
 //
 // # Responses
 //

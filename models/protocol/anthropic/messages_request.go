@@ -37,10 +37,6 @@ const (
 	requestFieldOutputConfig  = "output_config"
 	outputConfigFieldFormat   = "format"
 	outputConfigFieldEffort   = "effort"
-	mediaTypeImageJPEG        = "image/jpeg"
-	mediaTypeImagePNG         = "image/png"
-	mediaTypeImageGIF         = "image/gif"
-	mediaTypeImageWebP        = "image/webp"
 )
 
 const (
@@ -236,14 +232,14 @@ func mapProtocolOutputFormat(format *corechat.OutputFormat, dialect Dialect, par
 	if format == nil || format.Type == corechat.OutputFormatText {
 		return nil
 	}
-	if !dialect.NativeJSONSchema {
-		return fmt.Errorf("%w: anthropic-compatible endpoint does not support %q", corechat.ErrUnsupportedOutputFormat, format.Type)
+	if !dialect.NativeJSONSchema || format.Type != corechat.OutputFormatJSONSchema {
+		return fmt.Errorf("%w: anthropic: %s Messages does not support %q", corechat.ErrUnsupportedOutputFormat, dialect.Provider, format.Type)
 	}
-	nativeSchema, err := nativeOutputSchema(format)
+	schema, err := format.SchemaAs[metadata.Map]()
 	if err != nil {
 		return err
 	}
-	params.OutputConfig.Format = anthropicsdk.JSONOutputFormatParam{Schema: nativeSchema}
+	params.OutputConfig.Format = anthropicsdk.JSONOutputFormatParam{Schema: schema.RawValues()}
 	return nil
 }
 
@@ -362,9 +358,6 @@ func (p *protocolMessageMapper) mapMedia(value *media.Media) (anthropicsdk.Conte
 	if mediaType.TopLevel() == media.TopLevelImage {
 		switch value.Source.Kind {
 		case media.SourceBytes:
-			if !protocolImageMIME(mediaType) {
-				return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("image MIME %q is unsupported", mediaType)
-			}
 			data, bytesErr := value.Bytes()
 			if bytesErr != nil {
 				return anthropicsdk.ContentBlockParamUnion{}, bytesErr
@@ -419,15 +412,6 @@ func (p *protocolMessageMapper) bindDocument(value *media.Media) {
 		source = corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: fmt.Sprintf("%s%x", inlineDocumentDigestPrefix, digest)}
 	}
 	p.documents = append(p.documents, source)
-}
-
-func protocolImageMIME(mediaType media.Type) bool {
-	switch mediaType {
-	case mediaTypeImageJPEG, mediaTypeImagePNG, mediaTypeImageGIF, mediaTypeImageWebP:
-		return true
-	default:
-		return false
-	}
 }
 
 func (p *protocolMessageMapper) mapAssistant(message corechat.Message) ([]anthropicsdk.ContentBlockParamUnion, error) {
