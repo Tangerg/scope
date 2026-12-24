@@ -73,7 +73,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 		}
 		uploaded, uploadErr := t.api.upload(ctx, audio, req.Audio.MIME)
 		if uploadErr != nil {
-			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: uploadErr}
+			return nil, invocation.PrerequisiteFailed.Reconcile(invocation.FailureOf(uploadErr))
 		}
 		apiReq.AudioURL = uploaded.AudioURL
 		work = invocation.PrerequisiteCompleted

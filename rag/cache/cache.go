@@ -137,7 +137,7 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	}
 	coordinates, err := m.encoder.EmbedText(ctx, query)
 	if err != nil {
-		return nil, err
+		return nil, invocation.PrerequisiteFailed.Reconcile(err)
 	}
 	direction, err := scaleDirection(coordinates, coordinates)
 	if err != nil {

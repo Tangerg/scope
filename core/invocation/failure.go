@@ -101,24 +101,30 @@ func ClassifyFailure(err error) FailureKind {
 	return failure.Kind
 }
 
-// Evidence is the work a composition observed before an error.
+// Evidence is what a composition knows of its call when an error ends it. A
+// prerequisite is a step without which the call itself is never made.
 type Evidence uint8
 
 const (
 	NoEvidence Evidence = iota
+	PrerequisiteFailed
 	PrerequisiteCompleted
 	OutputObserved
 )
 
-// Reconcile replaces a claim that nothing was executed when the evidence
-// contradicts it: with FailureFailed after a completed prerequisite, and with
-// FailureUnknown after an output of the same call. The result wraps err.
+// Reconcile returns err as the outcome of the whole call. It wraps err in a
+// [Failure] where the evidence changes the Kind:
+//
+//   - After a failed prerequisite, an unknown outcome is FailureFailed.
+//   - After a completed prerequisite, non-execution is FailureFailed.
+//   - After an output, non-execution is FailureUnknown.
 func (e Evidence) Reconcile(err error) error {
-	if err == nil || e == NoEvidence || ClassifyFailure(err) != FailureNotExecuted {
+	switch kind := ClassifyFailure(err); {
+	case e == PrerequisiteFailed && kind == FailureUnknown, e == PrerequisiteCompleted && kind == FailureNotExecuted:
+		return &Failure{Kind: FailureFailed, Cause: err}
+	case e == OutputObserved && kind == FailureNotExecuted:
+		return &Failure{Kind: FailureUnknown, Cause: fmt.Errorf("observed work contradicts non-execution: %w", err)}
+	default:
 		return err
 	}
-	if e == PrerequisiteCompleted {
-		return &Failure{Kind: FailureFailed, Cause: err}
-	}
-	return &Failure{Kind: FailureUnknown, Cause: fmt.Errorf("observed work contradicts non-execution: %w", err)}
 }

@@ -58,16 +58,18 @@ func TestDecisionScreeningOwnsInputDispatchEvidence(t *testing.T) {
 		name       string
 		request    *chat.Request
 		block      bool
-		rejectAt   int
+		failAt     int
+		failure    error
 		checks     int
 		generators int
 		want       invocation.FailureKind
 	}{
-		{"invalid input", &chat.Request{Messages: []chat.Message{user, {}}}, false, 0, 0, 0, invocation.FailureNotExecuted},
-		{"blocked by decision", mustRequest(t, user), true, 0, 1, 0, invocation.FailureFailed},
-		{"generation declined after decision", mustRequest(t, user), false, 0, 1, 1, invocation.FailureFailed},
-		{"decision declined before dispatch", mustRequest(t, user), false, 1, 1, 0, invocation.FailureNotExecuted},
-		{"second decision declined", mustRequest(t, chat.NewSystemMessage("rules"), user), false, 2, 2, 0, invocation.FailureFailed},
+		{"invalid input", &chat.Request{Messages: []chat.Message{user, {}}}, false, 0, nil, 0, 0, invocation.FailureNotExecuted},
+		{"blocked by decision", mustRequest(t, user), true, 0, nil, 1, 0, invocation.FailureFailed},
+		{"generation declined after decision", mustRequest(t, user), false, 0, nil, 1, 1, invocation.FailureFailed},
+		{"decision declined before dispatch", mustRequest(t, user), false, 1, rejected, 1, 0, invocation.FailureNotExecuted},
+		{"decision lost", mustRequest(t, user), false, 1, cause, 1, 0, invocation.FailureFailed},
+		{"second decision declined", mustRequest(t, chat.NewSystemMessage("rules"), user), false, 2, rejected, 2, 0, invocation.FailureFailed},
 	} {
 		for _, mode := range []string{"call", "stream"} {
 			t.Run(trial.name+"/"+mode, func(t *testing.T) {
@@ -76,8 +78,8 @@ func TestDecisionScreeningOwnsInputDispatchEvidence(t *testing.T) {
 					Instructions: "Should this text be blocked?", Threshold: 0.5,
 					Model: decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) {
 						checks++
-						if checks == trial.rejectAt {
-							return nil, rejected
+						if checks == trial.failAt {
+							return nil, trial.failure
 						}
 						var probability decision.Probability
 						if trial.block {

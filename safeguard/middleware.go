@@ -72,14 +72,10 @@ func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (in
 		}
 		match, matchErr := m.config.Matcher.Match(ctx, text)
 		if err := m.decision(ctx, DirectionInput, match, matchErr); err != nil {
-			kind := invocation.ClassifyFailure(matchErr)
-			switch {
-			case local:
-				kind = invocation.FailureNotExecuted
-			case matchErr == nil:
-				kind = invocation.FailureFailed
+			if local {
+				err = &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 			}
-			return work, work.Reconcile(&invocation.Failure{Kind: kind, Cause: err})
+			return work, work.Reconcile(invocation.PrerequisiteFailed.Reconcile(err))
 		}
 		if !local {
 			work = invocation.PrerequisiteCompleted

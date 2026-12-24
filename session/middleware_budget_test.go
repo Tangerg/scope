@@ -76,11 +76,11 @@ func TestSessionBudgetAdmitsTheReplayedRequestBeforeGeneration(t *testing.T) {
 	}
 	check(chat.ErrContextLimit, invocation.FailureFailed)
 	countErr = errors.New("counting interrupted")
-	check(countErr, invocation.FailureUnknown)
+	check(countErr, invocation.FailureFailed)
 	countErr = errors.Join(chat.ErrContextLimit, countErr)
-	check(countErr, invocation.FailureUnknown)
+	check(countErr, invocation.FailureFailed)
 	countErr = chat.ErrContextLimit
-	check(countErr, invocation.FailureUnknown)
+	check(countErr, invocation.FailureFailed)
 	countErr = &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("counter rejected input locally")}
 	check(countErr, invocation.FailureNotExecuted)
 	if calls != 0 {

@@ -462,6 +462,64 @@ func TestSecondRequestOwnsEarlierExecution(t *testing.T) {
 	}
 }
 
+func TestFailedUploadKeepsItsExecutionEvidence(t *testing.T) {
+	uploads := map[string]invocation.FailureKind{
+		"assemblyai": invocation.FailureFailed,
+		"gladia":     invocation.FailureFailed,
+		"revai":      invocation.FailureUnknown,
+	}
+	tested := 0
+	for _, provider := range modelOriginCalls() {
+		lost, uploading := uploads[provider.name]
+		if !uploading {
+			continue
+		}
+		tested++
+		for _, upload := range []struct {
+			name     string
+			want     invocation.FailureKind
+			attempts int
+		}{
+			{name: "ended context", want: invocation.FailureNotExecuted},
+			{name: "no connection", want: invocation.FailureNotExecuted, attempts: 1},
+			{name: "refusal", want: invocation.FailureFailed, attempts: 1},
+			{name: "no response", want: lost, attempts: 1},
+		} {
+			t.Run(provider.name+"/"+upload.name, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				cause := errors.New("upload ended")
+				if upload.name == "ended context" {
+					cause = context.Canceled
+					cancel()
+				}
+				attempts := 0
+				err := provider.call(ctx, "https://api.scope.test", &http.Client{Transport: invocationBoundaryTransport(func(request *http.Request) (*http.Response, error) {
+					attempts++
+					switch upload.name {
+					case "no connection":
+						return refusedConnections(cause).RoundTrip(request)
+					case "refusal":
+						return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{}`)), Request: request}, nil
+					default:
+						return nil, cause
+					}
+				})})
+				if attempts != upload.attempts || invocation.ClassifyFailure(err) != upload.want {
+					t.Fatalf("attempts=%d classification=%s error=%v", attempts, invocation.ClassifyFailure(err), err)
+				}
+				refused, found := errors.AsType[*httpguard.ResponseError](err)
+				if found != (upload.name == "refusal") || found && refused.HTTPStatus() != http.StatusBadRequest || !found && !errors.Is(err, cause) {
+					t.Fatalf("cause was lost: %v", err)
+				}
+			})
+		}
+	}
+	if tested != len(uploads) {
+		t.Fatalf("tested %d of %d uploading providers", tested, len(uploads))
+	}
+}
+
 type endingBody struct {
 	io.Reader
 	end func()

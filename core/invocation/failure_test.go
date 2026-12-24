@@ -79,25 +79,40 @@ func TestInvalidFailureNeverEstablishesExecutionEvidence(t *testing.T) {
 	}
 }
 
-func TestEvidenceReconcilesOnlyAClaimOfNonExecution(t *testing.T) {
-	refused := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined")}
-	wrapped := fmt.Errorf("request: %w", refused)
+func TestEvidenceDecidesWhatAFailedStepMeansForTheCall(t *testing.T) {
+	cause := errors.New("step failed")
+	refused := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
+	notExecuted := fmt.Errorf("request: %w", refused)
+	failed := fmt.Errorf("request: %w", &invocation.Failure{Kind: invocation.FailureFailed, Cause: refused})
+	unknown := errors.Join(refused, cause)
 	for _, test := range []struct {
 		evidence invocation.Evidence
-		want     invocation.FailureKind
+		want     map[error]invocation.FailureKind
 	}{
-		{invocation.NoEvidence, invocation.FailureNotExecuted},
-		{invocation.PrerequisiteCompleted, invocation.FailureFailed},
-		{invocation.OutputObserved, invocation.FailureUnknown},
+		{invocation.NoEvidence, map[error]invocation.FailureKind{
+			notExecuted: invocation.FailureNotExecuted, failed: invocation.FailureFailed, unknown: invocation.FailureUnknown, cause: invocation.FailureUnknown,
+		}},
+		{invocation.PrerequisiteFailed, map[error]invocation.FailureKind{
+			notExecuted: invocation.FailureNotExecuted, failed: invocation.FailureFailed, unknown: invocation.FailureFailed, cause: invocation.FailureFailed,
+		}},
+		{invocation.PrerequisiteCompleted, map[error]invocation.FailureKind{
+			notExecuted: invocation.FailureFailed, failed: invocation.FailureFailed, unknown: invocation.FailureUnknown, cause: invocation.FailureUnknown,
+		}},
+		{invocation.OutputObserved, map[error]invocation.FailureKind{
+			notExecuted: invocation.FailureUnknown, failed: invocation.FailureFailed, unknown: invocation.FailureUnknown, cause: invocation.FailureUnknown,
+		}},
 	} {
-		got := test.evidence.Reconcile(wrapped)
-		if !errors.Is(got, refused) || invocation.ClassifyFailure(got) != test.want {
-			t.Errorf("evidence %d: %v", test.evidence, got)
-		}
-		for _, other := range []error{nil, got, errors.Join(refused, errors.New("another failure")), &invocation.Failure{Kind: invocation.FailureFailed, Cause: refused}} {
-			if next := test.evidence.Reconcile(other); !errors.Is(next, other) || invocation.ClassifyFailure(next) != invocation.ClassifyFailure(other) {
-				t.Errorf("evidence %d rewrote %v as %v", test.evidence, other, next)
+		for err, want := range test.want {
+			got := test.evidence.Reconcile(err)
+			if invocation.ClassifyFailure(got) != want || !errors.Is(got, cause) {
+				t.Errorf("evidence %d turned %v into %v, want %s", test.evidence, err, got, want)
 			}
+			if want == invocation.ClassifyFailure(err) && !errors.Is(err, got) {
+				t.Errorf("evidence %d wrapped %v again: %v", test.evidence, err, got)
+			}
+		}
+		if err := test.evidence.Reconcile(nil); err != nil {
+			t.Errorf("evidence %d made an error of success: %v", test.evidence, err)
 		}
 	}
 }

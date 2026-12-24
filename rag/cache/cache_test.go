@@ -226,7 +226,7 @@ func TestFailureEvidenceSpansEmbeddingAndGeneration(t *testing.T) {
 	}{
 		{name: "embedding rejected before dispatch", admit: true, embedErr: rejected, want: invocation.FailureNotExecuted},
 		{name: "embedding failed after dispatch", admit: true, embedErr: failed, want: invocation.FailureFailed},
-		{name: "embedding outcome unknown", admit: true, embedErr: cause, want: invocation.FailureUnknown},
+		{name: "embedding answer lost", admit: true, embedErr: cause, want: invocation.FailureFailed},
 		{name: "index rejects a zero direction", admit: true, vector: []float64{0, 0}, want: invocation.FailureFailed},
 		{name: "generation rejected after embedding", admit: true, vector: []float64{1, 0}, generateErr: rejected, want: invocation.FailureFailed, wantCalls: 1},
 		{name: "generation rejected on bypass", generateErr: rejected, want: invocation.FailureNotExecuted, wantCalls: 1},

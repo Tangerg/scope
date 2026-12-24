@@ -137,7 +137,7 @@ func (m Middleware) prepare(
 	if m.budget.Valid() {
 		limit, checkErr := m.budget.Check(ctx, prepared)
 		if checkErr != nil {
-			return nil, nil, checkErr
+			return nil, nil, invocation.PrerequisiteFailed.Reconcile(checkErr)
 		}
 		if limit != nil {
 			return nil, nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: limit}
