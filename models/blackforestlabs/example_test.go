@@ -9,10 +9,10 @@ import (
 )
 
 func ExampleImageModelConfig() {
-	options := image.Options{Model: blackforestlabs.ModelFlux11Pro, OutputFormat: "image/png"}
+	options := image.Options{Model: blackforestlabs.ModelFlux31Image, OutputFormat: "image/png"}
 	_, err := blackforestlabs.NewImageModel(context.Background(), blackforestlabs.ImageModelConfig{
 		APIKey: "example-key", DefaultOptions: options,
 	})
 	fmt.Println(options.Model, options.OutputFormat, err)
-	// Output: flux-pro-1.1 image/png <nil>
+	// Output: flux-3.1-image image/png <nil>
 }

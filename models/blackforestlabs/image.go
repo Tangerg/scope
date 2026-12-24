@@ -1,6 +1,7 @@
 package blackforestlabs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -158,11 +159,11 @@ func mapImageResponse(value *media.Media, async *asyncResponse, final *pollResul
 	if err != nil {
 		return nil, err
 	}
+	final.Cost = cmp.Or(final.Cost, async.Cost)
+	final.InputMP = cmp.Or(final.InputMP, async.InputMP)
+	final.OutputMP = cmp.Or(final.OutputMP, async.OutputMP)
 	meta := &image.ResponseMetadata{}
-	if err := meta.Extra.Set(ImageResponseExtensionKey, struct {
-		*pollResult
-		generationBilling
-	}{final, async.generationBilling}); err != nil {
+	if err := meta.Extra.Set(ImageResponseExtensionKey, final); err != nil {
 		return nil, err
 	}
 	return image.NewResponse([]*image.Output{output}, meta)

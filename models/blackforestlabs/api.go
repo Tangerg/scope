@@ -108,24 +108,30 @@ type generateRequest struct {
 }
 
 type generateOptions struct {
-	Steps            *int     `json:"steps,omitzero"`
-	Guidance         *float64 `json:"guidance,omitzero"`
-	ImagePrompt      string   `json:"image_prompt,omitempty"`
-	InputImage       string   `json:"input_image,omitempty"`
-	InputImage2      string   `json:"input_image_2,omitempty"`
-	InputImage3      string   `json:"input_image_3,omitempty"`
-	InputImage4      string   `json:"input_image_4,omitempty"`
-	InputImage5      string   `json:"input_image_5,omitempty"`
-	InputImage6      string   `json:"input_image_6,omitempty"`
-	InputImage7      string   `json:"input_image_7,omitempty"`
-	InputImage8      string   `json:"input_image_8,omitempty"`
-	AspectRatio      string   `json:"aspect_ratio,omitempty"`
-	PromptUpsampling *bool    `json:"prompt_upsampling,omitzero"`
-	DisablePUP       bool     `json:"disable_pup,omitzero"`
-	SafetyTolerance  *int     `json:"safety_tolerance,omitzero"`
-	Raw              bool     `json:"raw,omitzero"`
-	WebhookURL       string   `json:"webhook_url,omitempty"`
-	WebhookSecret    string   `json:"webhook_secret,omitempty"`
+	Steps            *int            `json:"steps,omitzero"`
+	Guidance         *float64        `json:"guidance,omitzero"`
+	ImagePrompt      string          `json:"image_prompt,omitempty"`
+	InputImage       string          `json:"input_image,omitempty"`
+	InputImage2      string          `json:"input_image_2,omitempty"`
+	InputImage3      string          `json:"input_image_3,omitempty"`
+	InputImage4      string          `json:"input_image_4,omitempty"`
+	InputImage5      string          `json:"input_image_5,omitempty"`
+	InputImage6      string          `json:"input_image_6,omitempty"`
+	InputImage7      string          `json:"input_image_7,omitempty"`
+	InputImage8      string          `json:"input_image_8,omitempty"`
+	Images           []string        `json:"images,omitzero"`
+	Mask             string          `json:"mask,omitempty"`
+	BoundingBoxes    json.RawMessage `json:"bounding_boxes,omitzero"`
+	Grounding        json.RawMessage `json:"grounding,omitzero"`
+	AspectRatio      string          `json:"aspect_ratio,omitempty"`
+	Resolution       string          `json:"resolution,omitempty"`
+	Mode             string          `json:"mode,omitempty"`
+	PromptUpsampling *bool           `json:"prompt_upsampling,omitzero"`
+	DisablePUP       bool            `json:"disable_pup,omitzero"`
+	SafetyTolerance  *int            `json:"safety_tolerance,omitzero"`
+	Raw              bool            `json:"raw,omitzero"`
+	WebhookURL       string          `json:"webhook_url,omitempty"`
+	WebhookSecret    string          `json:"webhook_secret,omitempty"`
 }
 
 type asyncResponse struct {
@@ -171,6 +177,7 @@ type pollResult struct {
 		Seed     *int64              `json:"seed,omitzero"`
 		Duration *generationDuration `json:"duration,omitzero"`
 	} `json:"result"`
+	generationBilling
 }
 
 func (a *api) generate(ctx context.Context, model string, req generateRequest) (*asyncResponse, error) {
