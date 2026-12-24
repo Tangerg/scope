@@ -2,7 +2,7 @@
 // OpenAI-compatible API with [NewChatCompletions] or its Anthropic-compatible
 // API with [NewMessages].
 //
-// [ModelM3] accepts only the reasoning effort none, which turns its thinking
-// off. [NewChatCompletions] accepts no temperature, top_p, or penalties, and
-// [NewMessages] no stop sequences and only an automatic tool choice.
+// MiniMax ignores the penalties in [NewChatCompletions], and top_k and stop
+// sequences in [NewMessages], so setting one is an error. [NewMessages] takes
+// only an automatic tool choice.
 package minimax

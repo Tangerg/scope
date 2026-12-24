@@ -19,16 +19,10 @@ func TestIgnoredOptionsAreRejectedBeforeProviderIO(t *testing.T) {
 		messages bool
 		declared bool
 	}{
-		{name: "chat temperature", options: corechat.Options{Temperature: &value}, declared: true},
-		{name: "chat top_p", options: corechat.Options{TopP: &value}, declared: true},
 		{name: "chat frequency_penalty", options: corechat.Options{FrequencyPenalty: &value}, declared: true},
 		{name: "chat presence_penalty", options: corechat.Options{PresencePenalty: &value}, declared: true},
-		{name: "messages temperature", options: corechat.Options{Temperature: &value}, messages: true, declared: true},
-		{name: "messages top_p", options: corechat.Options{TopP: &value}, messages: true, declared: true},
-		{name: "messages top_k", options: corechat.Options{TopK: &topK}, messages: true, declared: true},
+		{name: "messages top_k", options: corechat.Options{TopK: &topK}, messages: true},
 		{name: "messages stop", options: corechat.Options{Stop: []string{"stop"}}, messages: true},
-		{name: "chat reasoning effort on M3", options: corechat.Options{ReasoningEffort: "high"}},
-		{name: "messages reasoning effort on M3", options: corechat.Options{ReasoningEffort: "high"}, messages: true},
 	}
 	for _, test := range tests {
 		for _, scope := range []struct {

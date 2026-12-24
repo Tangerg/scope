@@ -29,7 +29,7 @@ func (c ChatCompletionsConfig) Validate() error {
 	if err := c.protocol().Validate(); err != nil {
 		return fmt.Errorf("minimax: %w", err)
 	}
-	if _, err := decodeRequestOptions(c.DefaultOptions); err != nil {
+	if _, _, err := c.DefaultOptions.Extensions.Decode[ChatRequestOptions](RequestExtensionKey); err != nil {
 		return fmt.Errorf("minimax: DefaultOptions: %w", err)
 	}
 	return nil
@@ -50,10 +50,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 		PrepareRequest:             prepareOpenAIRequest,
 		RequestStreamUsage:         true,
 		DisableRawRequestExtension: true,
-		IgnoredOptions: []openai.ChatOption{
-			openai.ChatOptionTemperature, openai.ChatOptionTopP,
-			openai.ChatOptionPresencePenalty, openai.ChatOptionFrequencyPenalty,
-		},
+		IgnoredOptions:             []openai.ChatOption{openai.ChatOptionPresencePenalty, openai.ChatOptionFrequencyPenalty},
 	}
 	protocol, err := openai.NewChatCompletions(ctx,
 		config.protocol(),
@@ -88,7 +85,7 @@ func NewMessages(ctx context.Context, config MessagesConfig) (*corechat.StreamMo
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	protocol, err := anthropic.NewMessages(ctx, config.protocol(), anthropic.Dialect{Provider: Provider, Revision: anthropic.MessagesRevision20230601, APIKeyScheme: anthropic.APIKeySchemeXAPIKey, PrepareRequest: prepareAnthropicRequest})
+	protocol, err := anthropic.NewMessages(ctx, config.protocol(), anthropic.Dialect{Provider: Provider, Revision: anthropic.MessagesRevision20230601, APIKeyScheme: anthropic.APIKeySchemeXAPIKey, SupportsSampling: true, PrepareRequest: prepareAnthropicRequest})
 	if err != nil {
 		return nil, fmt.Errorf("minimax: construct Anthropic-compatible chat: %w", err)
 	}

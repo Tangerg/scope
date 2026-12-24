@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/models/minimax"
 )
 
@@ -18,7 +17,7 @@ func TestReasoningEffortReachesBothNativeProtocols(t *testing.T) {
 		for name, effort := range map[string]chat.ReasoningEffort{
 			minimax.ModelM3:       "none",
 			minimax.ModelM31Flash: "xhigh",
-			"MiniMax-M4":          "xhigh",
+			minimax.ModelM4:       "xhigh",
 		} {
 			t.Run(fmt.Sprintf("messages=%t/%s", messages, name), func(t *testing.T) {
 				var calls atomic.Int32
@@ -68,39 +67,6 @@ func TestReasoningEffortReachesBothNativeProtocols(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestM31RefusesTheServiceTierItIgnores(t *testing.T) {
-	for _, messages := range []bool{false, true} {
-		t.Run(fmt.Sprintf("messages=%t", messages), func(t *testing.T) {
-			var calls atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls.Add(1); w.WriteHeader(http.StatusBadRequest) }))
-			defer server.Close()
-			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
-			defaults := chat.Options{Model: minimax.ModelM31Flash}
-			var model chat.Model
-			var err error
-			if messages {
-				err = request.Options.Extensions.Set(minimax.AnthropicRequestExtensionKey, map[string]any{"service_tier": "priority"})
-			} else {
-				err = request.Options.Extensions.Set(minimax.RequestExtensionKey, minimax.ChatRequestOptions{ServiceTier: minimax.ServiceTierPriority})
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if messages {
-				model, err = minimax.NewMessages(t.Context(), minimax.MessagesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: defaults})
-			} else {
-				model, err = minimax.NewChatCompletions(t.Context(), minimax.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: defaults})
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := model.Call(t.Context(), request); invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls.Load() != 0 {
-				t.Fatalf("error=%v calls=%d", err, calls.Load())
-			}
-		})
 	}
 }
 

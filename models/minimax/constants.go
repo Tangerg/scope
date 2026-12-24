@@ -20,6 +20,8 @@ const (
 
 // See https://platform.minimaxi.com/docs/guides/models-intro for all models.
 const (
-	ModelM31Flash = "MiniMax-M3.1-Flash"
-	ModelM3       = "MiniMax-M3"
+	ModelM4          = "MiniMax-M4"
+	ModelM4HighSpeed = "MiniMax-M4-Highspeed"
+	ModelM31Flash    = "MiniMax-M3.1-Flash"
+	ModelM3          = "MiniMax-M3"
 )
