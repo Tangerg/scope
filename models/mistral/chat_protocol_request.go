@@ -13,10 +13,6 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-const (
-	mediaTypePDF = "application/pdf"
-)
-
 func newResponseFormat(format *corechat.OutputFormat) (*responseFormat, error) {
 	if format == nil {
 		return nil, nil
@@ -108,34 +104,39 @@ func mapMistralUserContent(parts []corechat.Part) (any, error) {
 
 func mapMistralMedia(value *media.Media) (any, error) {
 	mediaType := value.Type()
-	switch {
-	case mediaType.TopLevel() == media.TopLevelImage:
+	switch mediaType.TopLevel() {
+	case media.TopLevelImage:
 		uri, err := value.URL()
 		if err != nil {
 			return nil, err
 		}
 		return imageURLChunk{Type: contentTypeImageURL, ImageURL: imageURLValue(uri)}, nil
-	case mediaType == mediaTypePDF:
-		if value.Source.Kind != media.SourceURI {
-			return nil, errors.New("PDF input requires a URL source")
-		}
-		uri, err := value.URI()
+	case media.TopLevelApplication, media.TopLevelText:
+		uri, err := value.URL()
 		if err != nil {
 			return nil, err
 		}
 		return documentURLChunk{Type: contentTypeDocumentURL, DocumentURL: uri, DocumentName: value.Name}, nil
-	case mediaType.TopLevel() == media.TopLevelAudio:
-		if value.Source.Kind != media.SourceBytes {
-			return nil, errors.New("audio input requires a byte source")
-		}
-		data, err := value.Bytes()
+	case media.TopLevelAudio:
+		audio, err := mistralAudio(value)
 		if err != nil {
 			return nil, err
 		}
-		return audioChunk{Type: contentTypeInputAudio, InputAudio: base64.StdEncoding.EncodeToString(data)}, nil
+		return audioChunk{Type: contentTypeInputAudio, InputAudio: audio}, nil
 	default:
 		return nil, fmt.Errorf("media MIME %q is unsupported", mediaType)
 	}
+}
+
+func mistralAudio(value *media.Media) (string, error) {
+	if value.Source.Kind == media.SourceURI {
+		return value.URI()
+	}
+	data, err := value.Bytes()
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(data), nil
 }
 
 func mapMistralAssistantMessage(parts []corechat.Part) (chatMessage, error) {

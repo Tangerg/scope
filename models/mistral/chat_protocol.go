@@ -23,7 +23,6 @@ const (
 	streamChunkExtensionKey = Provider + "/chunk"
 	mistralStreamDone       = "[DONE]"
 	mistralStreamMaxBytes   = 16 << 20
-	maximumTemperature      = 1.5
 )
 
 // ChatRequestOptions holds the request fields of Mistral that Core does not
@@ -63,9 +62,6 @@ func (c ChatConfig) Validate() error {
 }
 
 func mapChatOptions(options corechat.Options) (*chatCompletionRequest, error) {
-	if options.Temperature != nil && (*options.Temperature < 0 || *options.Temperature > maximumTemperature) {
-		return nil, fmt.Errorf("mistral: options.temperature must be between 0 and %g, got %v", maximumTemperature, *options.Temperature)
-	}
 	responseFormat, err := newResponseFormat(options.OutputFormat)
 	if err != nil {
 		return nil, err

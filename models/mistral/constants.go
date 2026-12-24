@@ -10,17 +10,18 @@ const (
 
 // See https://docs.mistral.ai/models/ for all models.
 const (
-	ModelSmall = "mistral-small-2603"
+	Model5Flash = "mistral-5-flash"
+	Model5Nano  = "mistral-5-nano"
 
 	ModelLarge = "mistral-large-4"
+	ModelSmall = "mistral-small-2603"
 
-	ModelMinistral3B = "ministral-3b-latest"
 	ModelMinistral8B = "ministral-8b-latest"
+	ModelMinistral3B = "ministral-3b-latest"
 )
 
 const (
-	ModelEmbed = "mistral-embed"
-
+	ModelEmbed          = "mistral-embed"
 	ModelCodestralEmbed = "codestral-embed-2505"
 )
 
