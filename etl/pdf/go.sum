@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/core v0.86.0 h1:oV5mewfsZPljsTWWX2kYhFtBUWqv5ZYPI8puEm5GaNY=
-github.com/Tangerg/scope/core v0.86.0/go.mod h1:hKCuzZUtOZifGN8BBFkdjVhjA96M2Vl76VN7l6OnChI=
-github.com/Tangerg/scope/etl v0.86.0 h1:mHktFWN7NzSA/NM/B/KaF76l1CUdMPJmSQxUn5l/FQ8=
-github.com/Tangerg/scope/etl v0.86.0/go.mod h1:oKxOG9v6np4+DlUXdtJoO0TGYxKSZFUrsRSA5PYTk2g=
-github.com/Tangerg/scope/jsonschema v0.86.0 h1:M+Zeo5buDfszi/+QCJ3spnF8I/ySG/cor2hgI1Dqj4s=
-github.com/Tangerg/scope/jsonschema v0.86.0/go.mod h1:9qwpyRpcPfp/2CkASHrKC8Is7Yv7LIAh3p4frIv7wcI=
+github.com/Tangerg/scope/core v0.87.0 h1:9M2O+SqABp33poOzGgneX7ItL8pNskyt1MX8jILlS3I=
+github.com/Tangerg/scope/core v0.87.0/go.mod h1:tT9uyF4M+BP+ZC+V/zhqitTBO/GDonVvahPjNmm1DHA=
+github.com/Tangerg/scope/etl v0.87.0 h1:b/hYw5o8igBYNHh6ZEmldd/14IGqbD8IipQoDwvoQAQ=
+github.com/Tangerg/scope/etl v0.87.0/go.mod h1:61+4cYap7VMyaF3s53J384pjsVftX93TVcVqk63cCfI=
+github.com/Tangerg/scope/jsonschema v0.87.0 h1:FW/v8tt8fkBbl3rfWtmbrHJLiR5MKu1mNYrrhUl2STY=
+github.com/Tangerg/scope/jsonschema v0.87.0/go.mod h1:9qwpyRpcPfp/2CkASHrKC8Is7Yv7LIAh3p4frIv7wcI=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.7.0 h1:VM1nYo7+jF7VlLg+JBnJlf5JzeasuGY8FNkmqz0f7co=
@@ -24,8 +24,8 @@ github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57Hu
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/yuin/goldmark/v2 v2.2.0 h1:GnxLj7S5G4wkiDtLg4E34ZlpyKjW2y91niWxNI777z0=
-github.com/yuin/goldmark/v2 v2.2.0/go.mod h1:G6M4/qOFtfn01/o14BU1UR2Lo5N3S9Qo7xCuz/sHjGQ=
+github.com/yuin/goldmark/v2 v2.2.1 h1:eMEwoRzgYbBlKWfk+lC0qdM60u/Vj8urUlXM0enygkk=
+github.com/yuin/goldmark/v2 v2.2.1/go.mod h1:G6M4/qOFtfn01/o14BU1UR2Lo5N3S9Qo7xCuz/sHjGQ=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/text v0.45.0 h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=

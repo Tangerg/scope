@@ -3,17 +3,16 @@ module github.com/Tangerg/scope/models/minimax
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.86.0
-	github.com/Tangerg/scope/jsonschema v0.86.0
-	github.com/Tangerg/scope/models/protocol/anthropic v0.86.0
-	github.com/Tangerg/scope/models/protocol/openai v0.86.0
+	github.com/Tangerg/scope/core v0.87.0
+	github.com/Tangerg/scope/jsonschema v0.87.0
+	github.com/Tangerg/scope/models/protocol/anthropic v0.87.0
+	github.com/Tangerg/scope/models/protocol/openai v0.87.0
 )
 
 require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
-	github.com/Tangerg/scope/httpguard v0.86.0 // indirect
+	github.com/Tangerg/scope/httpguard v0.87.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0 // indirect
-	github.com/aws/aws-sdk-go-v2 v1.51.2 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.17 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.16.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.41.3 // indirect

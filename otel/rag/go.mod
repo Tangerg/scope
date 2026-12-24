@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/otel/rag
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.86.0
-	github.com/Tangerg/scope/otel v0.86.0
-	github.com/Tangerg/scope/rag v0.86.0
+	github.com/Tangerg/scope/core v0.87.0
+	github.com/Tangerg/scope/otel v0.87.0
+	github.com/Tangerg/scope/rag v0.87.0
 	github.com/samber/lo v1.53.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/metric v1.48.0
@@ -15,7 +15,7 @@ require (
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.86.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.87.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
