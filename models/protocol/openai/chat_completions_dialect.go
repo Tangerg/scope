@@ -112,8 +112,8 @@ type DialectConfig struct {
 	// IgnoredOptions lists the options that the endpoint accepts but ignores.
 	// Setting one is an error.
 	IgnoredOptions []ChatOption
-	// MaxTemperature is the highest temperature that the provider documents, if
-	// it is lower than OpenAI's. A higher one is an error.
+	// MaxTemperature is set for an endpoint that silently lowers a higher
+	// temperature to it. A higher one is an error.
 	MaxTemperature *float64
 	// Reasoning states how the provider sends reasoning. Nil means that it
 	// sends none.
@@ -186,8 +186,7 @@ func (c chatDialect) validateOptions(options corechat.Options) error {
 		return fmt.Errorf("openai: options.top_k is not supported by %s Chat Completions", c.Provider)
 	}
 	if limit := c.MaxTemperature; options.Temperature != nil && limit != nil && *options.Temperature > *limit {
-		return fmt.Errorf("openai: %s documents a temperature range up to %g, so %v is refused rather than sent out of range",
-			c.Provider, *limit, *options.Temperature)
+		return fmt.Errorf("openai: %s lowers a temperature above %g, so %v would not take effect", c.Provider, *limit, *options.Temperature)
 	}
 	if format := options.OutputFormat; format != nil {
 		if c.NativeOutputFormat != nil && !c.NativeOutputFormat(format.Type) {

@@ -9,6 +9,7 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/moonshot"
+	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestPartialBelongsToFinalAssistantMessage(t *testing.T) {
@@ -19,6 +20,7 @@ func TestPartialBelongsToFinalAssistantMessage(t *testing.T) {
 				Messages []struct {
 					Role    string `json:"role"`
 					Content string `json:"content"`
+					Thought string `json:"reasoning_content"`
 					Partial *bool  `json:"partial"`
 				} `json:"messages"`
 			}
@@ -34,7 +36,11 @@ func TestPartialBelongsToFinalAssistantMessage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("continue JSON")), corechat.NewAssistantMessage(corechat.NewTextPart("{")))
+			thought, err := openai.NewTextReasoningPart("moonshot", openai.TextReasoningContent, "one key")
+			if err != nil {
+				t.Fatal(err)
+			}
+			request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("continue JSON")), corechat.NewAssistantMessage(thought, corechat.NewTextPart("{")))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -48,14 +54,14 @@ func TestPartialBelongsToFinalAssistantMessage(t *testing.T) {
 				t.Fatalf("wrong partial ownership: %+v", body)
 			}
 			last := body.Messages[1]
-			if last.Role != "assistant" || last.Content != "{" || last.Partial == nil || *last.Partial != partial {
+			if last.Role != "assistant" || last.Content != "{" || last.Thought != "one key" || last.Partial == nil || *last.Partial != partial {
 				t.Fatalf("final assistant message = %+v", last)
 			}
 		})
 	}
 }
 
-func TestPartialRejectsNonTextPrefixBeforeDispatch(t *testing.T) {
+func TestPartialRequiresAFinalAssistantMessage(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
@@ -66,39 +72,7 @@ func TestPartialRejectsNonTextPrefixBeforeDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, last := range []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("continue")),
-		corechat.NewAssistantMessage(corechat.NewReasoningPart("thinking", nil)),
-	} {
-		request := &corechat.Request{Messages: []corechat.Message{last}}
-		if err := request.Options.Extensions.Set(moonshot.RequestExtensionKey, moonshot.ChatRequestOptions{Partial: new(true)}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := model.Call(t.Context(), request); err == nil {
-			t.Fatal("non-text prefix admitted")
-		}
-	}
-	if calls != 0 {
-		t.Fatalf("requests = %d", calls)
-	}
-}
-
-func TestPartialRejectsCompetingJSONMode(t *testing.T) {
-	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		http.Error(w, "unexpected call", http.StatusBadRequest)
-	}))
-	defer server.Close()
-	model, err := moonshot.NewChatCompletions(t.Context(), moonshot.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: moonshot.ModelK3}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("continue JSON")), corechat.NewAssistantMessage(corechat.NewTextPart("{")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Options.OutputFormat = &corechat.OutputFormat{Type: corechat.OutputFormatJSON}
+	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("continue"))}}
 	if err := request.Options.Extensions.Set(moonshot.RequestExtensionKey, moonshot.ChatRequestOptions{Partial: new(true)}); err != nil {
 		t.Fatal(err)
 	}

@@ -39,8 +39,6 @@ func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
 	return openai.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries}
 }
 
-const maximumTemperature = 1.0
-
 func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
@@ -51,7 +49,6 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 		TokenLimitField:            openai.TokenLimitMaxCompletionTokens,
 		RequestStreamUsage:         true,
 		DisableRawRequestExtension: true,
-		MaxTemperature:             new(float64(maximumTemperature)),
 		Reasoning:                  openai.TextReasoningConfig{Fields: []openai.TextReasoningField{openai.TextReasoningContent}, Replay: openai.TextReasoningReplayAlways},
 	}
 	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), dialect)
