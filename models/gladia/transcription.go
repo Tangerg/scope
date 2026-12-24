@@ -107,11 +107,7 @@ func mapTranscriptionOptions(options transcription.Options) (*transcriptionReque
 	if options.Language != "" {
 		language.Languages = []string{options.Language}
 	}
-	apiReq := &transcriptionRequest{Model: options.Model, LanguageConfig: language, transcriptionOptions: native}
-	if err = apiReq.validate(); err != nil {
-		return nil, err
-	}
-	return apiReq, nil
+	return &transcriptionRequest{Model: options.Model, LanguageConfig: language, transcriptionOptions: native}, nil
 }
 
 func newResponse(final *transcriptionResult, model string) (*transcription.Response, error) {
