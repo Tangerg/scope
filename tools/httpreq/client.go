@@ -87,10 +87,11 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	}
 	method, target, err := c.admit(request)
 	if err != nil {
-		return nil, &admissionError{err}
+		return nil, &unsentError{err}
 	}
 	callContext, cancel := context.WithTimeout(ctx, request.timeout(c.policy.defaultTimeout))
 	defer cancel()
+	callContext, sent := httpguard.WithSendTrace(callContext)
 
 	var payload io.Reader
 	if request.Body != "" {
@@ -98,7 +99,7 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	}
 	wire, err := http.NewRequestWithContext(callContext, string(method), target.String(), payload)
 	if err != nil {
-		return nil, &admissionError{err}
+		return nil, &unsentError{err}
 	}
 	wire.Header = c.headers.Clone()
 	for name, value := range request.Headers {
@@ -110,6 +111,9 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	}
 	startedAt := time.Now()
 	response, err := c.transport.Do(wire)
+	if err != nil && !sent() && ctx.Err() == nil {
+		return nil, &unsentError{fmt.Errorf("%w %q: %w", ErrNoConnection, target.Hostname(), err)}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("httpreq: execute %s request to host %q: %w", method, target.Hostname(), err)
 	}
@@ -129,10 +133,10 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	return result, nil
 }
 
-type admissionError struct{ err error }
+type unsentError struct{ err error }
 
-func (a *admissionError) Error() string   { return a.err.Error() }
-func (a *admissionError) Unwrap() []error { return []error{ErrNotSent, a.err} }
+func (u *unsentError) Error() string   { return u.err.Error() }
+func (u *unsentError) Unwrap() []error { return []error{ErrNotSent, u.err} }
 
 func (c *Client) admit(request *Request) (Method, *url.URL, error) {
 	method, target, err := request.admit()

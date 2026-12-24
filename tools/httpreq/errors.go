@@ -17,6 +17,7 @@ var (
 	ErrInvalidRequestTimeout   = fmt.Errorf("httpreq: timeout_ms must be between 1 and %d when set", MaxRequestTimeout.Milliseconds())
 	ErrHostNotAllowed          = errors.New("httpreq: host is not allowed by client policy")
 	ErrAddressNotAllowed       = errors.New("httpreq: connection address is not allowed by client policy")
+	ErrNoConnection            = errors.New("httpreq: no connection to host")
 	ErrHostHeaderOverride      = errors.New("httpreq: model-supplied Host header overrides are prohibited")
 	ErrBodyNotAllowed          = errors.New("httpreq: method does not carry a request body")
 	ErrDuplicateQueryParameter = errors.New("httpreq: query parameter is named by both the URL and Query")
@@ -26,8 +27,8 @@ var (
 	ErrRedirectBody            = errors.New("httpreq: a redirect cannot replay a request body to another origin")
 	ErrRedirectLimitReached    = errors.New("httpreq: redirect limit reached")
 
-	// ErrNotSent reports that [Client.Do] refused a request before sending it.
-	// The other errors can also come from a redirect, when the first request
-	// has been sent.
+	// ErrNotSent reports that [Client.Do] refused a request, or found no
+	// connection for it, before it sent anything. The other errors can also come
+	// from a redirect, when the first request has been sent.
 	ErrNotSent = errors.New("httpreq: request was not sent")
 )

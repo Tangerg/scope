@@ -20,7 +20,7 @@ func NewTool(client *Client) (toolcontract.Tool, error) {
 		func(ctx context.Context, request Request) (*Response, error) {
 			response, err := client.Do(ctx, &request)
 			if errors.Is(err, ErrNotSent) {
-				return nil, admissionFailure(err)
+				return nil, unsentFailure(err)
 			}
 			if err != nil && response != nil {
 				return nil, toolresult.Classify("httpreq: request", response, err)
@@ -43,10 +43,21 @@ const description = `Execute a single HTTP request and return the response.
 - For body with JSON content, pass a JSON-encoded string as "body" and set Content-Type via "headers".
 - Use this for arbitrary REST/JSON APIs. Prefer the dedicated web_search / web_fetch tools for general web pages.`
 
-func admissionFailure(cause error) error {
-	kind := toolcontract.FailureKindFailed
-	if errors.Is(cause, ErrHostNotAllowed) || errors.Is(cause, ErrMethodNotAllowed) {
+// The text of a connection error can name internal addresses, which are not for
+// the model.
+func unsentFailure(cause error) error {
+	kind, reason := toolcontract.FailureKindFailed, cause
+	switch {
+	case errors.Is(cause, ErrAddressNotAllowed):
+		kind, reason = toolcontract.FailureKindRejected, ErrAddressNotAllowed
+	case errors.Is(cause, ErrNoConnection):
+		reason = ErrNoConnection
+	case errors.Is(cause, ErrHostNotAllowed), errors.Is(cause, ErrMethodNotAllowed):
 		kind = toolcontract.FailureKindRejected
 	}
-	return toolcontract.FailureFromCause(kind, cause)
+	failure, err := toolcontract.NewFailure(toolcontract.FailureConfig{Kind: kind, Cause: cause, Output: toolcontract.NewTextOutput(reason.Error())})
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	return failure
 }
