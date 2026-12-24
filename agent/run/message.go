@@ -135,17 +135,18 @@ func (s signalReceipts) admit(receipt SignalReceipt) error {
 	return nil
 }
 
-func (s *signalReceipts) add(receipt SignalReceipt, sizeHint int) {
+func (s *signalReceipts) add(receipt SignalReceipt, sizeHint int) bool {
 	if s.byID == nil {
 		s.byID = make(map[SignalID]SignalReceipt, sizeHint)
 	}
-	s.byID[receipt.ID] = receipt
+	free := claim(s.byID, receipt.ID, receipt)
 	if receipt.Wait.Valid() {
 		if s.byWait == nil {
 			s.byWait = make(map[WaitKey]SignalID)
 		}
-		s.byWait[receipt.Wait] = receipt.ID
+		free = claim(s.byWait, receipt.Wait, receipt.ID) && free
 	}
+	return free
 }
 
 func (s signalReceipts) prior(inbox Inbox) []SignalReceipt {
@@ -171,13 +172,15 @@ func (s signalReceipts) prior(inbox Inbox) []SignalReceipt {
 }
 
 func (s *signalReceipts) restore(prior []SignalReceipt, inbox Inbox) error {
-	n := len(prior) + inbox.receiptCount()
-	for _, receipts := range []iter.Seq[SignalReceipt]{slices.Values(prior), inbox.receipts} {
-		for receipt := range receipts {
-			if err := s.admit(receipt); err != nil {
-				return err
-			}
-			s.add(receipt, n)
+	total := len(prior) + inbox.receiptCount()
+	for _, receipt := range prior {
+		if !s.add(receipt, total) {
+			return ErrSignalConflict
+		}
+	}
+	for receipt := range inbox.receipts {
+		if !s.add(receipt, total) {
+			return ErrSignalConflict
 		}
 	}
 	return nil
@@ -247,7 +250,7 @@ func NewInbox(messages ...Message) (Inbox, error) {
 	}
 	answered := make(map[any]struct{}, len(inbox.messages))
 	for _, message := range inbox.messages {
-		if !claim(answered, message.awaited()) {
+		if !claim(answered, message.awaited(), struct{}{}) {
 			return Inbox{}, fmt.Errorf("%w: %v is answered twice", ErrInvalidMessage, message.awaited())
 		}
 	}
@@ -386,12 +389,10 @@ type messageWire struct {
 	StartRejection *StartRejection `json:"start_rejection,omitzero"`
 }
 
-func claim[K comparable](seen map[K]struct{}, key K) bool {
-	if _, exists := seen[key]; exists {
-		return false
-	}
-	seen[key] = struct{}{}
-	return true
+func claim[K comparable, V any](taken map[K]V, key K, value V) bool {
+	size := len(taken)
+	taken[key] = value
+	return len(taken) > size
 }
 
 type signalBatch []Signal
@@ -400,13 +401,12 @@ func (s signalBatch) validate() error {
 	if len(s) == 0 {
 		return ErrInvalidMessage
 	}
-	ids := make(map[SignalID]struct{}, len(s))
-	waits := make(map[WaitKey]struct{})
+	var receipts signalReceipts
 	for _, signal := range s {
 		if !signal.Valid() {
 			return ErrInvalidMessage
 		}
-		if !claim(ids, signal.ID()) || signal.Wait().Valid() && !claim(waits, signal.Wait()) {
+		if !receipts.add(signal.receipt, len(s)) {
 			return ErrSignalConflict
 		}
 	}

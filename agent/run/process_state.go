@@ -528,7 +528,7 @@ func (p *processState) hasStarted(key ChildKey) bool {
 
 func (p *processState) distinctStarts(declared []Effect, queued Inbox) bool {
 	reserved := make(map[ChildKey]struct{})
-	reserve := func(key ChildKey) bool { return !p.hasStarted(key) && claim(reserved, key) }
+	reserve := func(key ChildKey) bool { return !p.hasStarted(key) && claim(reserved, key, struct{}{}) }
 	for _, message := range queued.messages {
 		if rejection, ok := message.(StartRejection); ok {
 			if key, _ := rejection.Child.Key(); !reserve(key) {

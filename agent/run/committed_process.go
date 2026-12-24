@@ -57,10 +57,9 @@ func (r *reapedProcess) replay(entry Entry) (exited bool, err error) {
 		if record.Process != r.id {
 			return false, nil
 		}
-		if err := r.receipts.admit(record.Signal.receipt); err != nil {
-			return false, entry.rejected(err)
+		if !r.receipts.add(record.Signal.receipt, 1) {
+			return false, entry.rejected(ErrSignalConflict)
 		}
-		r.receipts.add(record.Signal.receipt, 1)
 	case Exited:
 		switch {
 		case record.Process == r.id && spawned:
