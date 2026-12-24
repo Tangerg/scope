@@ -16,7 +16,18 @@ func TestEqualityFollowsTheWireForm(t *testing.T) {
 	root := must(ParseProcessID("root"))
 	child := must(root.Child(must(ParseChildKey("child"))))
 	sibling := must(root.Child(must(ParseChildKey("sibling"))))
-	spec := ChildSpec{Key: must(ParseChildKey("child")), Program: bind("one"), Input: must(EncodePayload(0))}
+	grant := func(capability string) CapabilitySet {
+		return must(NewCapabilitySet(must(ParseCapability(capability))))
+	}
+	spec := ChildSpec{
+		Key: must(ParseChildKey("child")), Program: bind("one"), Input: must(EncodePayload(0)),
+		Timeout: time.Minute, Budget: Budget{Steps: NewQuota(2)}, Capabilities: grant("tests.read"),
+	}
+	other := func(change func(*ChildSpec)) Effect {
+		changed := spec
+		change(&changed)
+		return must(NewChildStartEffect(changed))
+	}
 	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: must(EncodePayload(1))}))
 	call := must(NewDispatcherEffect(must(ParsePayload([]byte(`{"b":[1.0,-0.0],"a":"x"}`))), replayNever))
 	childStart := must(NewChildStartEffect(spec))
@@ -53,18 +64,16 @@ func TestEqualityFollowsTheWireForm(t *testing.T) {
 	if !owned.Equal(must(NewDispatcherEffect(must(ParsePayload([]byte(`{"n":1}`))), replayNever))) {
 		t.Error("caller bytes changed a constructed effect")
 	}
-	otherCapabilities := spec
-	otherCapabilities.Capabilities = must(NewCapabilitySet(must(ParseCapability("tests.write"))))
 	wait := must(ParseWaitKey("answer"))
 	for name, changed := range map[string]Effect{
 		"literal 1 and 1.0":   must(NewDispatcherEffect(must(ParsePayload([]byte(`1`))), replayNever)),
 		"null payload":        must(NewDispatcherEffect(must(ParsePayload([]byte(`null`))), replayNever)),
-		"child start key":     must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("other")), Program: spec.Program, Input: spec.Input})),
-		"child start program": must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: bind("two"), Input: spec.Input})),
-		"child start input":   must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: must(EncodePayload(1))})),
-		"child start timeout": must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: spec.Input, Timeout: time.Second})),
-		"child start budget":  must(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: spec.Input, Budget: Budget{Steps: NewQuota(3)}})),
-		"child start grants":  must(NewChildStartEffect(otherCapabilities)),
+		"child start key":     other(func(spec *ChildSpec) { spec.Key = must(ParseChildKey("other")) }),
+		"child start program": other(func(spec *ChildSpec) { spec.Program = bind("two") }),
+		"child start input":   other(func(spec *ChildSpec) { spec.Input = must(EncodePayload(1)) }),
+		"child start timeout": other(func(spec *ChildSpec) { spec.Timeout = time.Second }),
+		"child start budget":  other(func(spec *ChildSpec) { spec.Budget.Steps = NewQuota(3) }),
+		"child start grants":  other(func(spec *ChildSpec) { spec.Capabilities = grant("tests.write") }),
 		"signal child":        must(NewChildSignalEffect(sibling, signal)),
 		"signal id":           must(NewChildSignalEffect(child, must(NewSignal(SignalConfig{ID: must(ParseSignalID("other")), Payload: signal.Payload()})))),
 		"signal wait":         must(NewChildSignalEffect(child, must(NewSignal(SignalConfig{ID: signal.ID(), Wait: wait, Payload: signal.Payload()})))),
@@ -83,7 +92,8 @@ func TestEqualityFollowsTheWireForm(t *testing.T) {
 	}
 
 	question := kernelWait()
-	transition := must(Yield([]Effect{call, childStart}, question))
+	effects, wake := []Effect{call, childStart}, time.Unix(1, 0).UTC()
+	transition := must(YieldUntil(wake, effects, question))
 	if restored := roundTrip[Transition](t, transition); !transition.equal(restored) {
 		t.Error("transition changed across its wire form")
 	}
@@ -98,13 +108,15 @@ func TestEqualityFollowsTheWireForm(t *testing.T) {
 	failure := NewFailureClassification(FailureKindExecution, "tests.failed").Failure("failed")
 	for name, changed := range map[string]Transition{
 		"consumed":      must(transition.ConsumeSignals(signal.ID())),
-		"effect order":  must(Yield([]Effect{childStart, call}, question)),
-		"effect count":  must(Yield([]Effect{call}, question)),
-		"kind":          must(Continue(call, childStart)),
-		"answer schema": must(Yield([]Effect{call, childStart}, unvalidated)),
-		"schema shape":  must(Yield([]Effect{call, childStart}, stringAnswer)),
-		"answer bytes":  must(Yield([]Effect{call, childStart}, widened)),
-		"question":      must(Yield([]Effect{call, childStart}, asked)),
+		"effect order":  must(YieldUntil(wake, []Effect{childStart, call}, question)),
+		"effect count":  must(YieldUntil(wake, []Effect{call}, question)),
+		"kind":          must(Continue(effects...)),
+		"answer schema": must(YieldUntil(wake, effects, unvalidated)),
+		"schema shape":  must(YieldUntil(wake, effects, stringAnswer)),
+		"answer bytes":  must(YieldUntil(wake, effects, widened)),
+		"question":      must(YieldUntil(wake, effects, asked)),
+		"wake time":     must(YieldUntil(wake.Add(time.Nanosecond), effects, question)),
+		"no wake time":  must(Yield(effects, question)),
 	} {
 		if transition.equal(changed) || changed.equal(transition) {
 			t.Errorf("%s change compared equal", name)

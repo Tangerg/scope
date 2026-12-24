@@ -5,6 +5,7 @@ import (
 	"errors"
 	"iter"
 	"reflect"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -717,32 +718,44 @@ func TestFoldAdvancesAGrowingLogToTheSameInspection(t *testing.T) {
 	}
 }
 
-func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
+func TestReapedDescendantsLeaveTheirUnknownEffectsOnTheRoot(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: NewMemoryStore(), CheckpointInterval: 1})
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	effect := must(NewDispatcherEffect(must(EncodePayload("call")), replayNever))
-	leaf := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.unknown_leaf"), step: func(_ context.Context, turn Turn) (Transition, error) {
-		if turn.Step == 1 {
-			return Yield([]Effect{effect}, kernelWait())
-		}
-		return Complete(must(EncodePayload(0)))
-	}}
 	unknown := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
-		return NewSettlement(SettlementStatusUnknown, must(ParsePayload([]byte(`null`))))
+		return NewSettlement(SettlementStatusUnknown, nullPayload)
 	})
-	child := must(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Dispatcher: unknown, Revision: "leaf"})).Erase()
-	parent := must(runtime.Build().Bind[int, int](BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: []Program[Payload, Payload]{child}}, Children: []Program[Payload, Payload]{child}, Revision: "parent"}))
-	handle := must(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
-	childID := must(handle.ID().Child(must(ParseChildKey("child-0"))))
-	var leafHandle *Handle[Payload]
-	for leafHandle == nil {
-		view := must(runtime.Inspect(ctx, handle.ID()))
-		if process, found := view.Process(childID); found && len(process.Waits) == 1 && len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == SettlementStatusUnknown {
-			leafHandle = runtime.Process(childID)
+	bind := func(name string, effects []Effect, children ...Program[Payload, Payload]) Program[Payload, Payload] {
+		definition := &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: func(_ context.Context, turn Turn) (Transition, error) {
+			if turn.Step == 1 {
+				return Yield(effects, kernelWait())
+			}
+			return Complete(must(EncodePayload(0)))
+		}}
+		return must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: unknown, Children: children, Revision: "one"})).Erase()
+	}
+	call := must(NewDispatcherEffect(must(EncodePayload("call")), replayNever))
+	leaf := bind("test.leaf", []Effect{call})
+	start := must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("leaf")), Program: leaf.Ref(), Input: must(EncodePayload(0))}))
+	middle := bind("test.middle", []Effect{call, start}, leaf)
+	handle := must(runtime.Start(ctx, treeFixtureParent(t, runtime, false, Budget{}, middle), StartRequest[int]{ID: hostStartID()}))
+	middleID := fixtureChild(handle.ID(), "child-0")
+	leafID := fixtureChild(middleID, "leaf")
+	for view, err := range runtime.Watch(ctx, handle.ID()) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		uncertain := 0
+		for _, id := range []ProcessID{middleID, leafID} {
+			if process, found := view.Process(id); found && slices.ContainsFunc(process.PendingEffects, func(effect PendingEffect) bool { return effect.Outcome.Status() == SettlementStatusUnknown }) {
+				uncertain++
+			}
+		}
+		if uncertain == 2 {
+			break
 		}
 	}
-	if err := leafHandle.Answer(ctx, kernelWait().Key.ID(leafHandle.ID()), must(EncodePayload(1))); err != nil {
+	if err := handle.Answer(ctx, kernelWait().Key.ID(middleID), 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(ctx); err != nil {
@@ -757,12 +770,20 @@ func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
 	}
 	for _, log := range []Log{history, {Root: history.Root, Entries: history.Entries[cut:]}} {
 		view := must(log.Inspect())
-		if _, found := view.Process(childID); found {
-			t.Fatal("the exited child was not reaped")
+		if len(view.Processes) != 1 {
+			t.Fatalf("the exited descendants were not reaped: %+v", view.Processes)
 		}
-		root, _ := view.Process(handle.ID())
-		if len(root.ReapedEffects) != 1 || root.ReapedEffects[0].Request.ID().Process != childID || root.ReapedEffects[0].Request.ProgramRef() != child.Ref() || root.ReapedEffects[0].Outcome.Status() != SettlementStatusUnknown {
-			t.Fatalf("log from %d lost the reaped child's Unknown Effect: %+v", log.Entries[0].LSN, root.ReapedEffects)
+		reaped := view.Processes[0].ReapedEffects
+		if len(reaped) != 2 {
+			t.Fatalf("log from %d holds %d Unknown Effects of the reaped descendants, want 2", log.Entries[0].LSN, len(reaped))
+		}
+		for index, want := range []struct {
+			process ProcessID
+			program ProgramRef
+		}{{middleID, middle.Ref()}, {leafID, leaf.Ref()}} {
+			if got := reaped[index]; got.Request.ID().Process != want.process || got.Request.ProgramRef() != want.program || got.Outcome.Status() != SettlementStatusUnknown {
+				t.Fatalf("log from %d attributes the Unknown Effect of %s to %+v", log.Entries[0].LSN, want.process, got)
+			}
 		}
 	}
 }

@@ -103,18 +103,33 @@ func TestAwaitReadsAReapedProcessFromTheLog(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
 	leafProgram := lifecycleEchoProgram(t, runtime, "test.leaf").Erase()
-	middleProgram := treeFixtureParent(t, runtime, false, Budget{}, leafProgram).Erase()
+	leaves := []string{"first", "second"}
+	middleProgram := must(runtime.Build().Bind[int, int](BindingConfig{
+		Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.middle"), step: func(_ context.Context, turn Turn) (Transition, error) {
+			if turn.Step > uint64(len(leaves)) {
+				return Complete(must(EncodePayload(0)))
+			}
+			return Yield([]Effect{must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey(leaves[turn.Step-1])), Program: leafProgram.Ref(), Input: must(EncodePayload(0))}))})
+		}},
+		Children: []Program[Payload, Payload]{leafProgram},
+		Revision: "one",
+	})).Erase()
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := must(runtime.Start(ctx, treeFixtureParent(t, runtime, true, Budget{}, middleProgram), StartRequest[int]{ID: hostStartID()}))
-	key := must(ParseChildKey("child-0"))
-	middle := must(handle.ID().Child(key))
-	leaf := must(middle.Child(key))
-	waitForWaits(t, ctx, runtime, handle.ID(), leaf)
+	middle := fixtureChild(handle.ID(), "child-0")
 	writer := runtime.writers.lookup(handle.ID())
-	members := []*processState{writer.process(middle), writer.process(leaf)}
-	if err := runtime.Process(leaf).Answer(ctx, kernelWait().Key.ID(leaf), 42); err != nil {
-		t.Fatal(err)
+	var members []*processState
+	for index, name := range leaves {
+		leaf := fixtureChild(middle, name)
+		waitForWaits(t, ctx, runtime, handle.ID(), leaf)
+		members = append(members, writer.process(leaf))
+		if index == 0 {
+			members = append(members, writer.process(middle))
+		}
+		if err := runtime.Process(leaf).Answer(ctx, kernelWait().Key.ID(leaf), index); err != nil {
+			t.Fatal(err)
+		}
 	}
 	waitForReap(t, ctx, runtime, middle)
 	for _, member := range members {
@@ -133,6 +148,20 @@ func TestAwaitReadsAReapedProcessFromTheLog(t *testing.T) {
 	if _, err := runtime.Process(must(handle.ID().Child(must(ParseChildKey("never-started"))))).Await(ctx); !errors.Is(err, ErrProcessNotFound) {
 		t.Fatalf("awaiting an unknown process: %v", err)
 	}
+	misplaced := compacted(t, must(runtime.History(ctx, handle.ID())))
+	misplaced.Entries[0].Record.(Checkpoint).Processes[0].ReapedChildren[0].SpawnLSN++
+	if _, err := kernelRuntime(t, Config{Store: segmentStore{Store: store, segment: misplaced}}).Process(middle).Await(ctx); !errors.Is(err, ErrInvalidLog) {
+		t.Fatalf("awaiting a process whose start the log does not hold where its checkpoint says: %v", err)
+	}
+}
+
+type segmentStore struct {
+	Store
+	segment Log
+}
+
+func (s segmentStore) Load(context.Context, ProcessID) (Log, bool, error) {
+	return s.segment, true, nil
 }
 
 func TestAwaitFollowsATreeItsRuntimeLearnsItLost(t *testing.T) {
