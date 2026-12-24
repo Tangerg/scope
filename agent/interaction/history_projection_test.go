@@ -254,6 +254,11 @@ func TestHistoryProjectionRefusesADispatchOfNothingRecorded(t *testing.T) {
 	unprepared := must((effectEnvelope{ModelCall: &modelDispatch{
 		ModelCallIntent: ModelCallIntent{Sequence: 1, PreparedBy: run.EffectPosition{Step: 1}}, Context: wholeContext(testInput()),
 	}}).effect(unrepeatable))
+	unheard := wholeContext(testInput())
+	unheard.Keep = 9
+	unheardCall := must((effectEnvelope{ModelCall: &modelDispatch{ModelCallIntent: ModelCallIntent{Sequence: 1}, Context: unheard}}).effect(unrepeatable))
+	unheardPreparation := must((effectEnvelope{Preparation: &preparationDispatch{Sequence: 1, Context: unheard}}).effect(unrepeatable))
+	delegated := must(run.NewChildStartEffect(run.ChildSpec{Key: must(run.ParseChildKey("research")), Program: recorded.researcher, Input: testPayload()}))
 	for _, row := range []struct {
 		name       string
 		at         run.EffectID
@@ -266,14 +271,17 @@ func TestHistoryProjectionRefusesADispatchOfNothingRecorded(t *testing.T) {
 		{"a call before any response", models[0].EffectID, unproposed},
 		{"a call after the last one its response proposed", models[len(models)-1].EffectID, unproposed},
 		{"a model call without its preparation", models[0].EffectID, unprepared},
+		{"a model call that keeps messages nobody sent", models[0].EffectID, unheardCall},
+		{"a preparation that keeps messages nobody sent", models[0].EffectID, unheardPreparation},
+		{"a delegate before any response", models[0].EffectID, delegated},
+		{"no operation", models[0].EffectID, must(run.NewDispatcherEffect(must(run.EncodePayload(struct{}{})), unrepeatable))},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			broken := replaceLoggedEffect(t, recorded.log, row.at, row.dispatched)
-			last := slices.IndexFunc(broken.Entries, func(entry run.Entry) bool {
+			last := slices.IndexFunc(recorded.log.Entries, func(entry run.Entry) bool {
 				step, ok := entry.Record.(run.Stepped)
 				return ok && step.Process == row.at.Process && step.Step == row.at.Step
 			})
-			broken.Entries = broken.Entries[:last+1]
+			broken := replaceLoggedEffect(t, run.Log{Root: recorded.log.Root, Entries: recorded.log.Entries[:last+1]}, row.at, row.dispatched)
 			if _, err := ProjectHistory(broken, programs...); !errors.Is(err, ErrInvalidProtocol) {
 				t.Fatalf("the projection invented what %s belongs to: %v", row.at, err)
 			}
