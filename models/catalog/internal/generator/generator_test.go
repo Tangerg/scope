@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,11 +21,8 @@ import (
 
 func TestGeneratePreservesReasoningSupportWithoutInventingALadder(t *testing.T) {
 	fixture := newGeneratorFixture(t)
-	m := fixture.capabilities["minimax"].Models["model"]
-	m.Capabilities.Reasoning = nativeReasoning{Supported: new(true)}
-	m.Capabilities.Reasoning.Default.Type = "toggle"
-	m.Capabilities.Reasoning.Default.Value = []byte("true")
-	fixture.capabilities["minimax"].Models[m.ID] = m
+	fixture.api["minimax"].Models["model"] = apiModel{ID: "model", Reasoning: true, ReasoningOptions: []apiReasoningOption{{Type: "toggle"}}}
+	fixture.capabilities["minimax"].Models["model"] = defaultFixture("toggle", "true")
 	if err := Generate(t.Context(), fixture.write(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -40,10 +38,11 @@ type generatorFixture struct {
 	capabilities map[string]capabilityProvider
 }
 
-func capabilityFixture(id string, supported bool) capabilityModel {
-	m := capabilityModel{ID: id}
-	m.Capabilities.Reasoning.Supported = new(supported)
-	return m
+func defaultFixture(kind, value string) capabilityModel {
+	var model capabilityModel
+	model.Capabilities.Reasoning.Default.Type = kind
+	model.Capabilities.Reasoning.Default.Value = []byte(value)
+	return model
 }
 
 func newGeneratorFixture(t *testing.T) *generatorFixture {
@@ -61,12 +60,9 @@ func newGeneratorFixture(t *testing.T) *generatorFixture {
 		}
 		fixture.api[source] = apiProvider{ID: source, apiModelProvider: binding, Models: map[string]apiModel{"model": {
 			ID: "model", Name: "Model", Cost: &apiCost{Input: new(1.0), Output: new(2.0)},
+			Reasoning: true, ReasoningOptions: []apiReasoningOption{{Type: "toggle"}, {Type: "effort", Values: []string{"medium", "high"}}},
 		}}}
-		model := capabilityFixture("model", true)
-		model.Capabilities.Reasoning.Effort = []string{"medium", "high"}
-		model.Capabilities.Reasoning.Default.Type = "effort"
-		model.Capabilities.Reasoning.Default.Value = []byte(`"high"`)
-		fixture.capabilities[source] = capabilityProvider{ID: source, Models: map[string]capabilityModel{model.ID: model}}
+		fixture.capabilities[source] = capabilityProvider{ID: source, Models: map[string]capabilityModel{"model": defaultFixture("effort", `"high"`)}}
 	}
 	return fixture
 }
@@ -74,8 +70,8 @@ func newGeneratorFixture(t *testing.T) *generatorFixture {
 func (g *generatorFixture) write(t *testing.T) Config {
 	t.Helper()
 	config := Config{Source: g.directory, Directory: g.directory}
-	stable, native := config.views()
-	for path, data := range map[string]any{stable: g.api, native: g.capabilities} {
+	stable, experimental := config.views()
+	for path, data := range map[string]any{stable: g.api, experimental: g.capabilities} {
 		raw, err := jsonv2.Marshal(data)
 		if err != nil {
 			t.Fatal(err)
@@ -102,7 +98,10 @@ func (g *generatorFixture) catalog(t *testing.T) map[string][]modelcatalog.Model
 
 func TestGenerateOwnsEachProvidersFactsAndPreservesPricingPresence(t *testing.T) {
 	fixture := newGeneratorFixture(t)
-	fixture.api["openai"].Models["free"] = apiModel{ID: "free", Cost: &apiCost{Input: new(0.0), Output: new(0.0), CacheRead: new(0.0)}}
+	fixture.api["openai"].Models["free"] = apiModel{
+		ID: "free", Cost: &apiCost{Input: new(0.0), Output: new(0.0), CacheRead: new(0.0)},
+		Reasoning: true, ReasoningOptions: []apiReasoningOption{{Type: "effort", Values: []string{"low"}}},
+	}
 	fixture.api["openai"].Models["unknown"] = apiModel{ID: "unknown"}
 	fixture.api["openai"].Models["embedding-model"] = apiModel{ID: "embedding-model", Type: "embedding"}
 	fixture.api["openai"].Models["family-filtered"] = apiModel{ID: "family-filtered", Type: "embedding"}
@@ -110,15 +109,10 @@ func TestGenerateOwnsEachProvidersFactsAndPreservesPricingPresence(t *testing.T)
 	audio := apiModel{ID: "speech"}
 	audio.Modalities.Output = []string{"audio"}
 	fixture.api["openai"].Models[audio.ID] = audio
-	vertex := apiModel{ID: "model@default", Cost: &apiCost{Input: new(3.0), Output: new(4.0)}}
+	vertex := fixture.api["google-vertex"].Models["model"]
+	vertex.ID, vertex.Cost = "model@default", &apiCost{Input: new(3.0), Output: new(4.0)}
 	fixture.api["google-vertex"] = apiProvider{ID: "google-vertex", apiModelProvider: apiModelProvider{NPM: googleVertexLibrary}, Models: map[string]apiModel{vertex.ID: vertex}}
-	for _, id := range []string{"free", "unknown"} {
-		fixture.capabilities["openai"].Models[id] = capabilityFixture(id, false)
-	}
-	native := fixture.capabilities["google-vertex"].Models["model"]
-	native.ID = vertex.ID
-	native.Capabilities.Reasoning.Default.Value = []byte(`"medium"`)
-	fixture.capabilities["google-vertex"].Models[vertex.ID] = native
+	fixture.capabilities["google-vertex"].Models[vertex.ID] = defaultFixture("effort", `"medium"`)
 	config := fixture.write(t)
 	if err := os.WriteFile(filepath.Join(config.Directory, "catalog.json"), []byte(`{"retired":[{"id":"obsolete"}]}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -160,8 +154,14 @@ func TestGenerateOwnsEachProvidersFactsAndPreservesPricingPresence(t *testing.T)
 	if _, err := openai[2].Pricing.Cost(chat.Usage{}); !errors.Is(err, modelcatalog.ErrUnknownPricing) {
 		t.Fatalf("unknown pricing fabricated: %v", err)
 	}
-	if openai[1].Reasoning.DefaultLevel != "high" {
-		t.Fatal("native effort default was lost")
+	if reasoning := openai[1].Reasoning; !reasoning.Supported || !slices.Equal(reasoning.Levels, []string{"medium", "high"}) || reasoning.DefaultLevel != "high" {
+		t.Fatalf("reasoning = %+v", reasoning)
+	}
+	if reasoning := free.Reasoning; !slices.Equal(reasoning.Levels, []string{"low"}) || reasoning.DefaultLevel != "" {
+		t.Fatalf("reasoning without a known default = %+v", reasoning)
+	}
+	if !openai[2].Reasoning.IsZero() {
+		t.Fatalf("reasoning fabricated: %+v", openai[2].Reasoning)
 	}
 	if got := providers["vertexai"][0]; got.ID != "model@default" || got.Reasoning.DefaultLevel != "medium" || got.Pricing[0].InputPer1M != 3 {
 		t.Fatalf("Vertex borrowed another provider's facts: %+v", got)
@@ -179,29 +179,21 @@ func TestGenerateRejectsConflictsBeforeAnyCatalogWrite(t *testing.T) {
 		{"missing provider", func(f *generatorFixture) { delete(f.api, "openai") }},
 		{"identity conflict", func(f *generatorFixture) { f.api["openai"].Models["wrong"] = apiModel{ID: "other"} }},
 		{"wrong stable provider", func(f *generatorFixture) { f.api["openai"] = f.api["google"] }},
-		{"missing native provider", func(f *generatorFixture) { delete(f.capabilities, "openai") }},
-		{"wrong native provider", func(f *generatorFixture) { f.capabilities["openai"] = f.capabilities["google"] }},
-		{"missing native model", func(f *generatorFixture) { delete(f.capabilities["openai"].Models, "model") }},
-		{"wrong native model", func(f *generatorFixture) { f.capabilities["openai"].Models["model"] = capabilityFixture("other", true) }},
-		{"missing support flag", func(f *generatorFixture) { f.capabilities["openai"].Models["model"] = capabilityModel{ID: "model"} }},
+		{"missing experimental provider", func(f *generatorFixture) { delete(f.capabilities, "openai") }},
+		{"wrong experimental provider", func(f *generatorFixture) { f.capabilities["openai"] = f.capabilities["google"] }},
 		{"effort on non-reasoning model", func(f *generatorFixture) {
-			m := f.capabilities["openai"].Models["model"]
-			m.Capabilities.Reasoning.Supported = new(false)
-			f.capabilities["openai"].Models["model"] = m
+			m := f.api["openai"].Models["model"]
+			m.Reasoning = false
+			f.api["openai"].Models["model"] = m
 		}},
 		{"non-string effort default", func(f *generatorFixture) {
-			m := f.capabilities["openai"].Models["model"]
-			m.Capabilities.Reasoning.Default.Value = []byte("true")
-			f.capabilities["openai"].Models["model"] = m
+			f.capabilities["openai"].Models["model"] = defaultFixture("effort", "true")
 		}},
 		{"unknown default effort", func(f *generatorFixture) {
-			m := f.capabilities["openai"].Models["model"]
-			m.Capabilities.Reasoning.Default.Value = []byte(`"other"`)
-			f.capabilities["openai"].Models["model"] = m
+			f.capabilities["openai"].Models["model"] = defaultFixture("effort", `"other"`)
 		}},
 		{"invalid model", func(f *generatorFixture) {
 			f.api["openai"].Models["invalid"] = apiModel{ID: "invalid", Knowledge: "2026-13"}
-			f.capabilities["openai"].Models["invalid"] = capabilityFixture("invalid", false)
 		}},
 	}
 	for _, test := range cases {
@@ -249,7 +241,7 @@ func TestGenerateRetainsSourceAndDestinationFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fixture := newGeneratorFixture(t)
 			config := fixture.write(t)
-			stable, native := config.views()
+			stable, experimental := config.views()
 			var mutationErr error
 			switch name {
 			case "missing source":
@@ -257,9 +249,9 @@ func TestGenerateRetainsSourceAndDestinationFailures(t *testing.T) {
 			case "malformed source":
 				mutationErr = os.WriteFile(stable, []byte(`{`), 0o644)
 			case "missing capabilities":
-				mutationErr = os.Remove(native)
+				mutationErr = os.Remove(experimental)
 			case "malformed capabilities":
-				mutationErr = os.WriteFile(native, []byte(`{`), 0o644)
+				mutationErr = os.WriteFile(experimental, []byte(`{`), 0o644)
 			case "write failure":
 				mutationErr = os.Mkdir(filepath.Join(config.Directory, "catalog.json"), 0o755)
 			}
@@ -286,7 +278,7 @@ func TestNativeModelProjectionKeepsOnlyAdmittedFacts(t *testing.T) {
 	model := apiModel{ID: "model", Name: "Named", Knowledge: "2025-01", ReleaseDate: "2026-01-02", LastUpdated: "2026-02-03", Status: statusDeprecated, ToolCall: true, StructuredOutput: true}
 	model.Modalities.Input, model.Modalities.Output = []string{"text", "image"}, []string{"text"}
 	model.Limit.Context, model.Limit.Input, model.Limit.Output = 100, 80, 20
-	projected, err := model.modelInfo(modelcatalog.Reasoning{})
+	projected, err := model.modelInfo("")
 	if err != nil || projected.KnowledgeCutoff != time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC) || !projected.Deprecated || !projected.ToolCall || !projected.StructuredOutput || !projected.Reasoning.IsZero() || projected.Limits.MaxInputTokens != 80 || !projected.Modalities.AcceptsInput(modelcatalog.ModalityImage) {
 		t.Fatalf("projection=%+v error=%v", projected, err)
 	}
@@ -299,7 +291,7 @@ func TestNativeModelProjectionKeepsOnlyAdmittedFacts(t *testing.T) {
 	} {
 		invalid := model
 		change(&invalid)
-		if _, err := invalid.modelInfo(modelcatalog.Reasoning{}); err == nil {
+		if _, err := invalid.modelInfo(""); err == nil {
 			t.Fatalf("invalid source model admitted: %+v", invalid)
 		}
 	}

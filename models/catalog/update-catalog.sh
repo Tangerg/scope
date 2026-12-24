@@ -66,7 +66,7 @@ printf '%-16s %-18s %-18s +%s / -%s\n' \
   TOTAL "$total_before -> $total_after" "$ladders_before -> $ladders_after" "$added_total" "$removed_total"
 
 missing=$(jq '[.[][] | select(.reasoning.supported and (.reasoning.levels | length == 0) and (.deprecated | not))] | length' "$snapshot")
-printf '\n%s reasoning models carry no effort ladder in the models.dev native view\n' "$missing"
+printf '\n%s reasoning models carry no effort ladder in models.dev\n' "$missing"
 
 printf '\n── checking models/catalog\n'
 (cd "$root" && MODULE=models/catalog scripts/check.sh)

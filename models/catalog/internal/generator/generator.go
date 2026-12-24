@@ -26,6 +26,7 @@ const (
 	sourceTimeout                 = 30 * time.Second
 	statusDeprecated              = "deprecated"
 	tierContext                   = "context"
+	reasoningEffort               = "effort"
 	modelTypeChat                 = "chat"
 	modelTypeImage                = "image"
 	modelTypeTranscription        = "transcription"
@@ -79,12 +80,14 @@ type apiModel struct {
 	Name     string           `json:"name"`
 	Provider apiModelProvider `json:"provider"`
 
-	ToolCall         bool   `json:"tool_call"`
-	StructuredOutput bool   `json:"structured_output"`
-	Knowledge        string `json:"knowledge"`
-	ReleaseDate      string `json:"release_date"`
-	LastUpdated      string `json:"last_updated"`
-	Status           string `json:"status"`
+	Reasoning        bool                 `json:"reasoning"`
+	ReasoningOptions []apiReasoningOption `json:"reasoning_options"`
+	ToolCall         bool                 `json:"tool_call"`
+	StructuredOutput bool                 `json:"structured_output"`
+	Knowledge        string               `json:"knowledge"`
+	ReleaseDate      string               `json:"release_date"`
+	LastUpdated      string               `json:"last_updated"`
+	Status           string               `json:"status"`
 	Modalities       struct {
 		Input  []string `json:"input"`
 		Output []string `json:"output"`
@@ -147,6 +150,11 @@ func (a apiModel) conversationalType(provider string) bool {
 	}
 }
 
+type apiReasoningOption struct {
+	Type   string   `json:"type"`
+	Values []string `json:"values"`
+}
+
 type apiModelProvider struct {
 	NPM string `json:"npm"`
 	API string `json:"api"`
@@ -156,7 +164,16 @@ func (a apiModelProvider) withDefaults(defaults apiModelProvider) apiModelProvid
 	return apiModelProvider{NPM: cmp.Or(a.NPM, defaults.NPM), API: cmp.Or(a.API, defaults.API)}
 }
 
-func (a apiModel) modelInfo(reasoning modelcatalog.Reasoning) (modelcatalog.Model, error) {
+func (a apiModel) reasoningLevels() []string {
+	for _, option := range a.ReasoningOptions {
+		if option.Type == reasoningEffort {
+			return option.Values
+		}
+	}
+	return nil
+}
+
+func (a apiModel) modelInfo(defaultLevel string) (modelcatalog.Model, error) {
 	knowledge, err := parseDate(a.Knowledge)
 	if err != nil {
 		return modelcatalog.Model{}, fmt.Errorf("knowledge cutoff: %w", err)
@@ -183,7 +200,11 @@ func (a apiModel) modelInfo(reasoning modelcatalog.Reasoning) (modelcatalog.Mode
 		ToolCall:         a.ToolCall,
 		StructuredOutput: a.StructuredOutput,
 		Pricing:          pricing,
-		Reasoning:        reasoning,
+		Reasoning: modelcatalog.Reasoning{
+			Supported:    a.Reasoning,
+			Levels:       a.reasoningLevels(),
+			DefaultLevel: defaultLevel,
+		},
 		Modalities: modelcatalog.Modalities{
 			Input:  toModalities(a.Modalities.Input),
 			Output: toModalities(a.Modalities.Output),
@@ -274,35 +295,29 @@ type capabilityProvider struct {
 }
 
 type capabilityModel struct {
-	ID           string `json:"id"`
 	Capabilities struct {
-		Reasoning nativeReasoning `json:"reasoning"`
+		Reasoning struct {
+			Default struct {
+				Type  string         `json:"type"`
+				Value jsontext.Value `json:"value,omitzero"`
+			} `json:"default,omitzero"`
+		} `json:"reasoning"`
 	} `json:"capabilities"`
 }
 
-type nativeReasoning struct {
-	Supported *bool    `json:"supported"`
-	Effort    []string `json:"effort,omitempty"`
-	Default   struct {
-		Type  string         `json:"type"`
-		Value jsontext.Value `json:"value,omitzero"`
-	} `json:"default,omitzero"`
-}
-
-func (n nativeReasoning) reasoning() (modelcatalog.Reasoning, error) {
-	if n.Supported == nil {
-		return modelcatalog.Reasoning{}, errors.New("missing native reasoning support flag")
+func (c capabilityModel) defaultLevel() (string, error) {
+	preset := c.Capabilities.Reasoning.Default
+	if preset.Type != reasoningEffort {
+		return "", nil
 	}
-	result := modelcatalog.Reasoning{Supported: *n.Supported, Levels: n.Effort}
-	if n.Default.Type == "effort" {
-		if err := jsonv2.Unmarshal(n.Default.Value, &result.DefaultLevel); err != nil {
-			return modelcatalog.Reasoning{}, fmt.Errorf("native default effort: %w", err)
-		}
-		if result.DefaultLevel == "" {
-			return modelcatalog.Reasoning{}, errors.New("native default effort is empty")
-		}
+	var level string
+	if err := jsonv2.Unmarshal(preset.Value, &level); err != nil {
+		return "", fmt.Errorf("default effort: %w", err)
 	}
-	return result, nil
+	if level == "" {
+		return "", errors.New("default effort is empty")
+	}
+	return level, nil
 }
 
 type Config struct {
@@ -329,14 +344,14 @@ func Generate(ctx context.Context, config Config) error {
 	if err := config.validate(); err != nil {
 		return err
 	}
-	stable, nativeView := config.views()
+	stable, experimental := config.views()
 	api, err := loadProviders[apiProvider](ctx, stable)
 	if err != nil {
 		return fmt.Errorf("load %s: %w", stable, err)
 	}
-	capabilities, err := loadProviders[capabilityProvider](ctx, nativeView)
+	capabilities, err := loadProviders[capabilityProvider](ctx, experimental)
 	if err != nil {
-		return fmt.Errorf("load %s: %w", nativeView, err)
+		return fmt.Errorf("load %s: %w", experimental, err)
 	}
 	generated := make(map[string][]modelcatalog.Model, len(providerSources))
 	for provider, source := range providerSources {
@@ -344,9 +359,9 @@ func Generate(ctx context.Context, config Config) error {
 		if !found || sourceProvider.ID != source {
 			return fmt.Errorf("provider %q missing or misidentified in the stable view", source)
 		}
-		native, found := capabilities[source]
-		if !found || native.ID != source {
-			return fmt.Errorf("provider %q missing or misidentified in the native view", source)
+		described, found := capabilities[source]
+		if !found || described.ID != source {
+			return fmt.Errorf("provider %q missing or misidentified in the experimental view", source)
 		}
 		var models []modelcatalog.Model
 		for id, sourceModel := range sourceProvider.Models {
@@ -357,15 +372,11 @@ func Generate(ctx context.Context, config Config) error {
 			if sourceModel.ID != id {
 				return fmt.Errorf("provider %s: model key %q differs from id %q", provider, id, sourceModel.ID)
 			}
-			nativeModel, found := native.Models[id]
-			if !found || nativeModel.ID != id {
-				return fmt.Errorf("provider %s model %q missing or misidentified in the native view", provider, id)
-			}
-			reasoning, err := nativeModel.Capabilities.Reasoning.reasoning()
+			defaultLevel, err := described.Models[id].defaultLevel()
 			if err != nil {
 				return fmt.Errorf("provider %s model %s: %w", provider, id, err)
 			}
-			model, err := sourceModel.modelInfo(reasoning)
+			model, err := sourceModel.modelInfo(defaultLevel)
 			if err != nil {
 				return fmt.Errorf("provider %s model %s: %w", provider, id, err)
 			}
