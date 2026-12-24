@@ -12,8 +12,6 @@ import (
 const (
 	RequestExtensionKey = Provider + "/request"
 	thinkingField       = "thinking"
-	maximumTemperature  = 1.5
-	minimumTopP         = 0.01
 )
 
 // ThinkingType turns the thinking of a MiMo model on or off.
@@ -35,24 +33,9 @@ type ChatRequestOptions struct {
 	Thinking ThinkingType `json:"thinking,omitempty"`
 }
 
-func (c ChatRequestOptions) Validate() error {
-	switch c.Thinking {
-	case "", ThinkingEnabled, ThinkingDisabled:
-		return nil
-	default:
-		return fmt.Errorf("thinking must be %q or %q", ThinkingEnabled, ThinkingDisabled)
-	}
-}
-
 func (c ChatRequestOptions) validateRequest(source *corechat.Request) error {
 	if choice := source.ToolChoice; choice != nil && choice.Mode != "" && choice.Mode != corechat.ToolChoiceAuto {
 		return fmt.Errorf("xiaomi: tool_choice %q is discarded by MiMo, which serves every request as %q", choice.Mode, corechat.ToolChoiceAuto)
-	}
-	if source.Options.Temperature != nil && *source.Options.Temperature > maximumTemperature {
-		return fmt.Errorf("xiaomi: temperature must be between 0 and %g", maximumTemperature)
-	}
-	if source.Options.TopP != nil && *source.Options.TopP < minimumTopP {
-		return fmt.Errorf("xiaomi: top_p must be between %g and 1", minimumTopP)
 	}
 	if c.Thinking == ThinkingDisabled {
 		return nil
@@ -86,13 +69,7 @@ func decodeExtensions(extensions metadata.Extensions, nativeKey string) (ChatReq
 		return ChatRequestOptions{}, fmt.Errorf("xiaomi: extension %q field thinking is owned by %q", nativeKey, RequestExtensionKey)
 	}
 	options, _, err := extensions.Decode[ChatRequestOptions](RequestExtensionKey)
-	if err != nil {
-		return ChatRequestOptions{}, err
-	}
-	if err := options.Validate(); err != nil {
-		return ChatRequestOptions{}, fmt.Errorf("xiaomi: extension %q: %w", RequestExtensionKey, err)
-	}
-	return options, nil
+	return options, err
 }
 
 func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleRequest) error {

@@ -91,27 +91,3 @@ func TestChatUsesMiMoThinkingAndToolReasoningContract(t *testing.T) {
 		t.Fatalf("response parts = %#v", parts)
 	}
 }
-
-func TestChatRejectsTemperatureAboveOfficialMaximum(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		t.Error("request must fail before transport")
-		http.Error(writer, "unexpected request", http.StatusBadRequest)
-	}))
-	t.Cleanup(server.Close)
-	model, err := xiaomi.NewChatCompletions(t.Context(), xiaomi.ChatCompletionsConfig{
-		APIKey:         "test-key",
-		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: xiaomi.ModelV26Pro},
-	})
-	if err != nil {
-		t.Fatalf("NewChatCompletions: %v", err)
-	}
-	temperature := 1.6
-	_, err = model.Call(t.Context(), &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
-		Options:  corechat.Options{Temperature: &temperature},
-	})
-	if err == nil {
-		t.Fatal("Call succeeded; want temperature validation error")
-	}
-}

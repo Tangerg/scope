@@ -34,9 +34,6 @@ func TestMiMoProtocolsShareRequestPolicy(t *testing.T) {
 			{name: "required tool", choice: &chat.ToolChoice{Mode: chat.ToolChoiceRequired}, wantErr: "tool_choice"},
 			{name: "forbidden tools", choice: &chat.ToolChoice{Mode: chat.ToolChoiceNone}, wantErr: "tool_choice"},
 			{name: "disabled thinking sampling", thinking: xiaomi.ThinkingDisabled, temperature: new(0.7), topP: new(0.9)},
-			{name: "minimum top_p", thinking: xiaomi.ThinkingDisabled, topP: new(0.01)},
-			{name: "top_p below minimum", thinking: xiaomi.ThinkingDisabled, topP: new(0.005), wantErr: "top_p must"},
-			{name: "out of range temperature", thinking: xiaomi.ThinkingDisabled, temperature: new(1.6), wantErr: "temperature must"},
 			{name: "duplicate thinking source", nativeThinking: true, wantErr: "thinking is owned"},
 		} {
 			t.Run(protocol+"/"+test.name, func(t *testing.T) {

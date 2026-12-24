@@ -15,7 +15,7 @@ const (
 	BaseURLAnthropic = "https://api.xiaomimimo.com/anthropic"
 )
 
-// See https://mimo.mi.com/static/docs/quick-start/summary/model.md for all
+// See https://mimo.mi.com/docs/en-US/quick-start/summary/model.md for all
 // models.
 const (
 	ModelV26Pro   = "mimo-v2.6-pro"
