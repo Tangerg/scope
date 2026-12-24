@@ -68,19 +68,37 @@ func TestTool_IsErrorPreservesCompleteFailure(t *testing.T) {
 	assert.JSONEq(t, `{"field":"name","code":"required"}`, string(content.Details))
 }
 
-func TestTool_RPCErrorIsNotToolFailure(t *testing.T) {
+type openTransport struct{ connection sdkmcp.Connection }
 
-	ctx := t.Context()
-	cs, cleanup := startServerWithFailing(t, ctx)
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
+func (o openTransport) Connect(context.Context) (sdkmcp.Connection, error) { return o.connection, nil }
+
+func TestRemoteCallAroundTheEndOfItsSession(t *testing.T) {
+	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
+	connection, err := serverTransport.Connect(t.Context())
+	require.NoError(t, err)
+	definition := newConstantTool("leave").Definition()
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "remote"}, nil)
+	require.NoError(t, registerTestTools(server, testTool{definition: definition, call: func(context.Context, tool.Invocation) (tool.Output, error) {
+		return tool.Output{}, connection.Close()
+	}}))
+	_, err = server.Connect(t.Context(), openTransport{connection}, nil)
+	require.NoError(t, err)
+	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "client"}, nil).Connect(t.Context(), clientTransport, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, tools, 1)
-	cleanup()
 
-	_, callErr := invokeTestTool(ctx, tools[0], "{}")
-	require.Error(t, callErr)
-	_, ok := errors.AsType[*tool.Failure](callErr)
-	assert.False(t, ok, "transport errors must not unwrap into tool.Failure")
+	_, interrupted := invokeTestTool(t.Context(), tools[0], "{}")
+	require.ErrorIs(t, interrupted, sdkmcp.ErrConnectionClosed)
+	_, definite := tool.ClassifyFailure(interrupted)
+	require.False(t, definite, "interrupted call = %v", interrupted)
+
+	_, unsent := invokeTestTool(t.Context(), tools[0], "{}")
+	failure, definite := tool.ClassifyFailure(unsent)
+	require.True(t, definite, "call on the ended session = %v", unsent)
+	require.ErrorIs(t, failure.Cause(), sdkmcp.ErrConnectionClosed)
 }
 
 func TestTool_EmptyArgumentsAreValidatedAsEmptyObject(t *testing.T) {
