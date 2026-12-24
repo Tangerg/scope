@@ -10,11 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/media"
 )
 
-const (
-	maximumImageReferences     = 9
-	maximumImageEditReferences = 8
-)
-
 // ImageRequestOptions holds the request fields of Luma that Core does not have.
 // It goes under [ImageRequestExtensionKey]. The Type image_edit edits Source;
 // without a Type Luma generates an image.
@@ -29,14 +24,12 @@ type ImageRequestOptions struct {
 }
 
 func (i ImageRequestOptions) Validate() error {
-	maximumReferences := maximumImageReferences
 	switch lumaagents.GenerationNewParamsType(i.Type) {
 	case "", lumaagents.GenerationNewParamsTypeImage:
 		if i.Source != nil {
 			return errors.New("luma: source requires type image_edit")
 		}
 	case lumaagents.GenerationNewParamsTypeImageEdit:
-		maximumReferences = maximumImageEditReferences
 		if i.Source == nil {
 			return errors.New("luma: image_edit requires source")
 		}
@@ -45,9 +38,6 @@ func (i ImageRequestOptions) Validate() error {
 		}
 	default:
 		return fmt.Errorf("luma: type %q is not an image operation", i.Type)
-	}
-	if len(i.ImageRef) > maximumReferences {
-		return fmt.Errorf("luma: image_ref has %d references; maximum is %d", len(i.ImageRef), maximumReferences)
 	}
 	for index := range i.ImageRef {
 		if err := i.ImageRef[index].Validate(); err != nil {
@@ -106,9 +96,6 @@ func (i ImageReference) Validate() error {
 		return errors.New("image reference requires exactly one of data, file_id, generation_id, or url")
 	}
 	if i.Data == "" {
-		if i.MediaType != "" {
-			return errors.New("media_type requires inline data")
-		}
 		return nil
 	}
 	mediaType, err := media.ParseType(i.MediaType)

@@ -154,24 +154,16 @@ func mapGenerationOptions(effectiveOptions image.Options) (lumaagents.Generation
 	}
 	options.apply(&params)
 	if effectiveOptions.OutputFormat != "" {
-		format, err := nativeOutputFormat(effectiveOptions.OutputFormat)
-		if err != nil {
-			return lumaagents.GenerationNewParams{}, err
-		}
-		params.OutputFormat = lumaagents.F(format)
+		params.OutputFormat = lumaagents.F(nativeOutputFormat(effectiveOptions.OutputFormat))
 	}
 	return params, nil
 }
 
-func nativeOutputFormat(mediaType media.Type) (lumaagents.GenerationNewParamsOutputFormat, error) {
-	switch mediaType.Subtype() {
-	case string(lumaagents.GenerationNewParamsOutputFormatPng):
-		return lumaagents.GenerationNewParamsOutputFormatPng, nil
-	case string(lumaagents.GenerationNewParamsOutputFormatJpeg), outputFormatJPG:
-		return lumaagents.GenerationNewParamsOutputFormatJpeg, nil
-	default:
-		return "", fmt.Errorf("luma: output format %q is unsupported; use image/png or image/jpeg", mediaType)
+func nativeOutputFormat(mediaType media.Type) lumaagents.GenerationNewParamsOutputFormat {
+	if mediaType.Subtype() == outputFormatJPG {
+		return lumaagents.GenerationNewParamsOutputFormatJpeg
 	}
+	return lumaagents.GenerationNewParamsOutputFormat(mediaType.Subtype())
 }
 
 func rejectUnsupportedOptions(options image.Options) error {

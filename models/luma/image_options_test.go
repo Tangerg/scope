@@ -77,9 +77,6 @@ func TestImageRejectsIllegalNativeReferencesBeforeIO(t *testing.T) {
 		{"inline without media type", luma.ImageRequestOptions{ImageRef: []luma.ImageReference{{Data: "UE5H"}}}},
 		{"inline without image media", luma.ImageRequestOptions{ImageRef: []luma.ImageReference{{Data: "UE5H", MediaType: "text/plain"}}}},
 		{"invalid base64", luma.ImageRequestOptions{ImageRef: []luma.ImageReference{{Data: "not base64!", MediaType: "image/png"}}}},
-		{"media without inline data", luma.ImageRequestOptions{ImageRef: []luma.ImageReference{{URL: url.URL, MediaType: "image/png"}}}},
-		{"generation count", luma.ImageRequestOptions{ImageRef: []luma.ImageReference{url, url, url, url, url, url, url, url, url, url}}},
-		{"edit count", luma.ImageRequestOptions{Type: "image_edit", Source: &url, ImageRef: []luma.ImageReference{url, url, url, url, url, url, url, url, url}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -100,19 +97,6 @@ func TestImageRejectsIllegalNativeReferencesBeforeIO(t *testing.T) {
 				t.Fatalf("calls=%d", calls.Load())
 			}
 		})
-	}
-}
-
-func TestImageNativeReferenceAdmissionAcceptsDocumentedBoundaries(t *testing.T) {
-	reference := luma.ImageReference{URL: "https://example.test/image.png"}
-	for _, options := range []luma.ImageRequestOptions{
-		{ImageRef: []luma.ImageReference{reference, reference, reference, reference, reference, reference, reference, reference, reference}},
-		{Type: "image_edit", Source: &reference, ImageRef: []luma.ImageReference{reference, reference, reference, reference, reference, reference, reference, reference}},
-		{ImageRef: []luma.ImageReference{{Data: "UE5H", MediaType: "image/png"}}},
-	} {
-		if err := options.Validate(); err != nil {
-			t.Fatalf("valid reference boundary rejected: %v", err)
-		}
 	}
 }
 
