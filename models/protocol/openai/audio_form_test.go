@@ -129,6 +129,25 @@ func TestAudioFormRejectsWhatItCannotCarry(t *testing.T) {
 	}
 }
 
+func TestAudioFormFieldHasOneSource(t *testing.T) {
+	for modality, options := range map[string]transcription.Options{
+		"transcription": {Model: "gpt-transcribe", Language: "en"},
+		"translation":   {},
+	} {
+		for _, raw := range []string{
+			`{"languages[]":"fr"}`, `{"languages[]":["fr"]}`,
+			`{"opts":{"mode":"standard"},"opts[mode]":"extra"}`,
+			`{"opts":{"mode":{"kind":"standard"},"mode][kind":"extra"}}`,
+			`{"opts":[{"mode][]":1}]}`, `{"opts]":1}`,
+			`{"":1}`, `{"opts":{"":1}}`,
+		} {
+			t.Run(modality+"/"+raw, func(t *testing.T) {
+				assertAudioExtensionRejected(t, modality, options, raw)
+			})
+		}
+	}
+}
+
 func TestAudioFieldsOfCoreHaveOneOwner(t *testing.T) {
 	for _, test := range []struct {
 		modality string

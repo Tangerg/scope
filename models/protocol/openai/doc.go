@@ -16,6 +16,11 @@
 // JSON Schema goes out as written, in strict mode, and the provider decides
 // which keywords it accepts.
 //
+// The extension of a transcription or a translation becomes a multipart form,
+// in which an element of the array a is the field a[] and the member b of the
+// object a is the field a[b]. A name with brackets is an error; write the array
+// or the object.
+//
 // # Responses
 //
 // A JSON body and each event of a stream are limited to
