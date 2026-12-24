@@ -2,7 +2,6 @@ package perplexity
 
 import (
 	"encoding/json"
-	"errors"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/protocol/openai"
@@ -28,9 +27,6 @@ type RequestOptions struct {
 }
 
 func (r RequestOptions) Validate() error {
-	if r.MaxSteps != nil && *r.MaxSteps <= 0 {
-		return errors.New("perplexity: max_steps must be positive")
-	}
 	return (openai.CompatibleResponsesRequest{BuiltInTools: r.Tools}).Validate()
 }
 
