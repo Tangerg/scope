@@ -248,7 +248,7 @@ func invocationBoundaryBindings(t *testing.T) []invocationBoundaryBinding {
 			return imageCall(prodia.NewImageModel(t.Context(), prodia.ImageModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: image.Options{Model: "inference.flux-2.dev.txt2img.v1"}}))
 		}},
 		{name: "openai-speech", retry: true, create: func(client *http.Client) func(bool) error {
-			return speechCall(openai.NewSpeechModel(t.Context(), openai.SpeechModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: speech.Options{Model: "gpt-4o-mini-tts", Voice: "alloy"}}))
+			return speechCall(openaiprotocol.NewSpeechModel(t.Context(), openaiprotocol.SpeechModelConfig{Provider: openai.Provider, APIKey: "test", HTTPClient: client, DefaultOptions: speech.Options{Model: "gpt-4o-mini-tts", Voice: "alloy"}}))
 		}},
 		{name: "deepgram-speech", retry: false, create: func(client *http.Client) func(bool) error {
 			return speechCall(deepgram.NewSpeechModel(t.Context(), deepgram.SpeechModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: speech.Options{Model: "aura-2-thalia-en", Voice: ""}}))

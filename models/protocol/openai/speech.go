@@ -13,6 +13,8 @@ import (
 	"github.com/Tangerg/scope/core/speech"
 )
 
+// SpeechModelConfig configures a [SpeechModel]. OpenAI shuts all its models for
+// this endpoint down on January 6, 2027.
 type SpeechModelConfig struct {
 	Provider         string
 	APIKey           string

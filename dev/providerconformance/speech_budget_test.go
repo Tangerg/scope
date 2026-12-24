@@ -16,6 +16,7 @@ import (
 	"github.com/Tangerg/scope/models/google"
 	"github.com/Tangerg/scope/models/google/vertexai"
 	"github.com/Tangerg/scope/models/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 type speechBudgetCase struct {
@@ -30,7 +31,7 @@ func speechBudgetCases() []speechBudgetCase {
 	const unary = `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"YWJj"}},{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"ZGVm"}}]},"finishReason":"STOP"}]}`
 	return []speechBudgetCase{
 		{name: "openai", body: "abcdef", contentType: "audio/mpeg", newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
-			return openai.NewSpeechModel(ctx, openai.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: "tts-1", Voice: "alloy"}, MaxResponseBytes: limit})
+			return openaiprotocol.NewSpeechModel(ctx, openaiprotocol.SpeechModelConfig{Provider: openai.Provider, APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: "tts-1", Voice: "alloy"}, MaxResponseBytes: limit})
 		}},
 		{name: "elevenlabs", body: "abcdef", contentType: "audio/mpeg", newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
 			return elevenlabs.NewSpeechModel(ctx, elevenlabs.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: "eleven_v3", Voice: "voice"}, MaxResponseBytes: limit})

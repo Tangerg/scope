@@ -253,7 +253,7 @@ func sdkStreamingCalls() []responseBudgetCall {
 			return err
 		}},
 		{name: "openai speech", call: func(ctx context.Context, client *http.Client) error {
-			model, err := openai.NewSpeechModel(ctx, openai.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: "tts-1", Voice: "alloy"}})
+			model, err := openaiprotocol.NewSpeechModel(ctx, openaiprotocol.SpeechModelConfig{Provider: openai.Provider, APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: "tts-1", Voice: "alloy"}})
 			if err != nil {
 				return err
 			}

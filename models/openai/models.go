@@ -127,6 +127,10 @@ func (s SpeechModelConfig) protocol() openaiprotocol.SpeechModelConfig {
 	}
 }
 
+// NewSpeechModel returns a model that reads text aloud.
+//
+// Deprecated: OpenAI shuts all its models for this endpoint down on January 6,
+// 2027.
 func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*openaiprotocol.SpeechModel, error) {
 	return openaiprotocol.NewSpeechModel(ctx, config.protocol())
 }
