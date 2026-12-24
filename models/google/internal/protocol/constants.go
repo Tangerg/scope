@@ -32,9 +32,12 @@ const (
 )
 
 const (
-	ModelGemini36Flash      = "gemini-3.6-flash"
-	ModelGemini35FlashLite  = "gemini-3.5-flash-lite"
-	ModelGemini31ProPreview = "gemini-3.1-pro-preview"
+	ModelGemini4Carbon     = "gemini-4-carbon"
+	ModelGemini4Neon       = "gemini-4-neon"
+	ModelGeminiHelium      = "gemini-helium"
+	ModelGemini38Flash     = "gemini-3.8-flash"
+	ModelGemini36Flash     = "gemini-3.6-flash"
+	ModelGemini35FlashLite = "gemini-3.5-flash-lite"
 
 	ModelGemini25FlashPreviewTTS = "gemini-2.5-flash-preview-tts"
 	ModelGemini25ProPreviewTTS   = "gemini-2.5-pro-preview-tts"
