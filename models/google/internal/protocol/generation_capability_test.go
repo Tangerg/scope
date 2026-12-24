@@ -58,18 +58,10 @@ func TestSpeechRejectsCodeExecution(t *testing.T) {
 			for _, test := range generationCodeCases() {
 				t.Run(fmt.Sprintf("%s/streaming=%t/%s", provider, streaming, test.name), func(t *testing.T) {
 					var calls atomic.Int32
-					config := protocol.SpeechModelConfig{
+					model, err := protocol.NewSpeechModel(t.Context(), protocol.SpeechModelConfig{
 						Provider: provider, Client: newNativeContractClient(t, provider, test.handler(&calls)),
-						DefaultOptions: speech.Options{Model: protocol.ModelGemini25FlashPreviewTTS},
-					}
-					var model speech.Model
-					var err error
-					if streaming {
-						config.DefaultOptions.Model = protocol.ModelGemini31FlashTTSPreview
-						model, err = protocol.NewStreamingSpeechModel(t.Context(), config)
-					} else {
-						model, err = protocol.NewSpeechModel(t.Context(), config)
-					}
+						DefaultOptions: speech.Options{Model: protocol.ModelGemini38FlashTTS},
+					})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -84,12 +76,9 @@ func TestSpeechRejectsCodeExecution(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					if response, err := model.Call(t.Context(), request); response != nil || !errors.Is(err, wantErr) {
-						t.Fatalf("Call: response=%#v error=%v, want %v", response, err, wantErr)
-					}
 					if streaming {
 						errorsReported := 0
-						for response, err := range model.(speech.Streamer).Stream(t.Context(), request) {
+						for response, err := range model.Stream(t.Context(), request) {
 							if response != nil || !errors.Is(err, wantErr) {
 								t.Fatalf("Stream: response=%#v error=%v, want %v", response, err, wantErr)
 							}
@@ -98,6 +87,8 @@ func TestSpeechRejectsCodeExecution(t *testing.T) {
 						if errorsReported != 1 {
 							t.Fatalf("stream errors=%d", errorsReported)
 						}
+					} else if response, err := model.Call(t.Context(), request); response != nil || !errors.Is(err, wantErr) {
+						t.Fatalf("Call: response=%#v error=%v, want %v", response, err, wantErr)
 					}
 					if test.extension != "" && calls.Load() != 0 {
 						t.Fatalf("unsupported code execution made %d HTTP calls", calls.Load())

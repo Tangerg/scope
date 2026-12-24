@@ -22,10 +22,6 @@ func TestConstructorsRejectAnAbsentCredential(t *testing.T) {
 			_, err := google.NewEmbeddingModel(t.Context(), google.EmbeddingModelConfig{})
 			return err
 		},
-		"NewStreamingSpeechModel": func() error {
-			_, err := google.NewStreamingSpeechModel(t.Context(), google.SpeechModelConfig{})
-			return err
-		},
 		"NewSpeechModel": func() error {
 			_, err := google.NewSpeechModel(t.Context(), google.SpeechModelConfig{})
 			return err

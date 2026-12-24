@@ -62,23 +62,6 @@ func newNativeTranscription(t *testing.T, provider string, server *httptest.Serv
 	return model
 }
 
-func newNativeUnarySpeech(t *testing.T, provider string, server *httptest.Server) speech.Model {
-	t.Helper()
-	options := speech.Options{Model: google.ModelGemini25FlashPreviewTTS}
-	if provider == "google" {
-		model, err := google.NewSpeechModel(t.Context(), google.SpeechModelConfig{APIKey: "test", BaseURL: server.URL, HTTPClient: server.Client(), DefaultOptions: options})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return model
-	}
-	model, err := vertexai.NewSpeechModel(t.Context(), vertexai.SpeechModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: options})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return model
-}
-
 func TestNativeGenerationRetainsExplicitZeroAndEmptyToolObject(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
 		t.Run(provider, func(t *testing.T) {
@@ -402,7 +385,7 @@ func TestNativeUnaryMediaRequiresSuccessfulCompletion(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					response, err := newNativeUnarySpeech(t, provider, server).Call(t.Context(), request)
+					response, err := newSpeech(t, provider, server).Call(t.Context(), request)
 					if finish == "STOP" {
 						if err != nil || response == nil || string(response.Output.Audio) != "abc" {
 							t.Fatalf("completed speech = %#v, %v", response, err)

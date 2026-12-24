@@ -39,9 +39,8 @@ const (
 	ModelGemini36Flash     = "gemini-3.6-flash"
 	ModelGemini35FlashLite = "gemini-3.5-flash-lite"
 
-	ModelGemini25FlashPreviewTTS = "gemini-2.5-flash-preview-tts"
-	ModelGemini25ProPreviewTTS   = "gemini-2.5-pro-preview-tts"
-	ModelGemini31FlashTTSPreview = "gemini-3.1-flash-tts-preview"
+	ModelGemini38FlashTTS     = "gemini-3.8-flash-tts"
+	ModelGemini38FlashLiteTTS = "gemini-3.8-flash-lite-tts"
 
 	ModelGeminiNanoBanana3      = "gemini-nano-banana-3"
 	ModelGeminiNanoBanana21     = "gemini-nano-banana-2.1"

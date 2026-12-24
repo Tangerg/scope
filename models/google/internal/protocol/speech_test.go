@@ -2,6 +2,7 @@ package protocol_test
 
 import (
 	"encoding/base64"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"slices"
@@ -24,7 +25,7 @@ func TestSpeechModel_Call_Mock(t *testing.T) {
 	srv := modeltest.JSONServer(http.StatusOK, body)
 	t.Cleanup(srv.Close)
 
-	opts := speech.Options{Model: protocol.ModelGemini25FlashPreviewTTS}
+	opts := speech.Options{Model: protocol.ModelGemini38FlashTTS}
 	err := opts.Validate()
 	if err != nil {
 		t.Fatal(err)
@@ -48,23 +49,7 @@ func TestSpeechModel_Call_Mock(t *testing.T) {
 	}
 }
 
-func TestSpeechCapabilitiesAreSeparate(t *testing.T) {
-	if _, ok := any((*protocol.SpeechModel)(nil)).(speech.Streamer); ok {
-		t.Fatal("unary synthesis must not expose a streaming protocol")
-	}
-	if _, ok := any((*protocol.StreamingSpeechModel)(nil)).(speech.Model); !ok {
-		t.Fatal("streaming synthesis must support aggregation")
-	}
-	_, err := protocol.NewStreamingSpeechModel(t.Context(), protocol.SpeechModelConfig{
-		Provider: "google", Client: protocol.ClientConfig{APIKey: "test"},
-		DefaultOptions: speech.Options{Model: "gemini-2.5-flash-preview-tts"},
-	})
-	if err == nil {
-		t.Fatal("accepted unary-only model for streaming")
-	}
-}
-
-func TestStreamingSpeechUsesIncrementalEndpoint(t *testing.T) {
+func TestSpeechStreamUsesIncrementalEndpoint(t *testing.T) {
 	srv := modeltest.MuxServer(modeltest.Route{Method: "POST", Contains: ":streamGenerateContent", Handle: func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, audio := range []string{"first", "second"} {
@@ -73,9 +58,9 @@ func TestStreamingSpeechUsesIncrementalEndpoint(t *testing.T) {
 		fmt.Fprint(w, "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n")
 	}})
 	t.Cleanup(srv.Close)
-	model, err := protocol.NewStreamingSpeechModel(t.Context(), protocol.SpeechModelConfig{
+	model, err := protocol.NewSpeechModel(t.Context(), protocol.SpeechModelConfig{
 		Provider: "google", Client: protocol.ClientConfig{APIKey: "test", BaseURL: srv.URL},
-		DefaultOptions: speech.Options{Model: protocol.ModelGemini31FlashTTSPreview},
+		DefaultOptions: speech.Options{Model: protocol.ModelGemini38FlashTTS},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -90,5 +75,40 @@ func TestStreamingSpeechUsesIncrementalEndpoint(t *testing.T) {
 	}
 	if !slices.Equal(chunks, []string{"first", "second"}) {
 		t.Fatalf("chunks = %q", chunks)
+	}
+}
+
+func TestSpeechNamesEveryKindOfVoice(t *testing.T) {
+	for _, voice := range []string{"Kore", "voice_designed", "voicekey_replicated"} {
+		t.Run(voice, func(t *testing.T) {
+			srv := modeltest.MuxServer(modeltest.Route{Method: "POST", Contains: ":generateContent", Handle: func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Config struct {
+						Speech struct {
+							Voice map[string]any `json:"voiceConfig"`
+						} `json:"speechConfig"`
+					} `json:"generationConfig"`
+				}
+				if err := jsonv2.UnmarshalRead(r.Body, &body); err != nil {
+					t.Error(err)
+				}
+				if got := body.Config.Speech.Voice; len(got) != 1 || got["voice"] != voice {
+					t.Errorf("voiceConfig = %v, want voice %q alone", got, voice)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/wav","data":"YQ=="}}]},"finishReason":"STOP"}]}`)
+			}})
+			t.Cleanup(srv.Close)
+			model, err := protocol.NewSpeechModel(t.Context(), protocol.SpeechModelConfig{
+				Provider: "google", Client: protocol.ClientConfig{APIKey: "test", BaseURL: srv.URL},
+				DefaultOptions: speech.Options{Model: protocol.ModelGemini38FlashTTS, Voice: voice},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := model.Call(t.Context(), &speech.Request{Text: "hello"}); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

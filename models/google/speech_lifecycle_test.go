@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,17 +23,17 @@ type speechSynthesis interface {
 	speech.Streamer
 }
 
-func newStreamingSpeech(t *testing.T, provider string, server *httptest.Server) speechSynthesis {
+func newSpeech(t *testing.T, provider string, server *httptest.Server) speechSynthesis {
 	t.Helper()
-	options := speech.Options{Model: google.ModelGemini31FlashTTSPreview, Voice: "Kore"}
+	options := speech.Options{Model: google.ModelGemini38FlashTTS}
 	if provider == "google" {
-		model, err := google.NewStreamingSpeechModel(t.Context(), google.SpeechModelConfig{APIKey: "test", BaseURL: server.URL, HTTPClient: server.Client(), DefaultOptions: options})
+		model, err := google.NewSpeechModel(t.Context(), google.SpeechModelConfig{APIKey: "test", BaseURL: server.URL, HTTPClient: server.Client(), DefaultOptions: options})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return model
 	}
-	model, err := vertexai.NewStreamingSpeechModel(t.Context(), vertexai.SpeechModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: options})
+	model, err := vertexai.NewSpeechModel(t.Context(), vertexai.SpeechModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: options})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,51 +44,63 @@ func writeSpeechAudio(w http.ResponseWriter, audio string) {
 	fmt.Fprintf(w, "data: {\"modelVersion\":\"served-model\",\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/L16;rate=24000\",\"data\":%q}}]}}]}\n\n", base64.StdEncoding.EncodeToString([]byte(audio)))
 }
 
-func TestStreamingSpeechAggregateAndStream(t *testing.T) {
+func TestSpeechAnswersWholeOrInChunks(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
 		t.Run(provider, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if !strings.Contains(r.URL.Path, google.ModelGemini31FlashTTSPreview+":streamGenerateContent") {
+				_, method, _ := strings.Cut(r.URL.Path, "/"+google.ModelGemini38FlashTTS+":")
+				switch method {
+				case "generateContent":
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprintf(w, `{"modelVersion":"served-model","candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/wav","data":%q}}]},"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":12}}`, base64.StdEncoding.EncodeToString([]byte("whole")))
+				case "streamGenerateContent":
+					w.Header().Set("Content-Type", "text/event-stream")
+					writeSpeechAudio(w, "first")
+					writeSpeechAudio(w, "second")
+					fmt.Fprint(w, "data: {\"candidates\":[{\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"totalTokenCount\":12}}\n\n")
+				default:
 					t.Errorf("wrong endpoint: %s", r.URL.Path)
 				}
-				w.Header().Set("Content-Type", "text/event-stream")
-				writeSpeechAudio(w, "first")
-				writeSpeechAudio(w, "second")
-				fmt.Fprint(w, "data: {\"candidates\":[{\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"totalTokenCount\":12}}\n\n")
 			}))
 			defer server.Close()
-			model := newStreamingSpeech(t, provider, server)
-			req, _ := speech.NewRequest("hello")
-			aggregate, err := model.Call(t.Context(), req)
+			assertFinalMetadata := func(t *testing.T, metadata *speech.ResponseMetadata) {
+				t.Helper()
+				native, found, err := metadata.Extra.Decode[map[string]any](provider + "/speech_response")
+				if err != nil || !found || native["usageMetadata"] == nil || metadata.Model != "served-model" {
+					t.Fatalf("final metadata = %+v, native = %v, %v", metadata, native, err)
+				}
+			}
+			model := newSpeech(t, provider, server)
+			request := &speech.Request{Text: "hello"}
+			whole, err := model.Call(t.Context(), request)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var audio []byte
+			if string(whole.Output.Audio) != "whole" || whole.Output.MIME != "audio/wav" {
+				t.Fatalf("whole answer = %+v", whole.Output)
+			}
+			assertFinalMetadata(t, whole.Metadata)
+			var chunks []string
 			var last *speech.Response
-			chunks := 0
-			for chunk, err := range model.Stream(t.Context(), req) {
+			for chunk, err := range model.Stream(t.Context(), request) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				audio = append(audio, chunk.Output.Audio...)
+				if chunk.Output.MIME != "audio/l16; rate=24000" {
+					t.Fatalf("chunk type = %q", chunk.Output.MIME)
+				}
+				chunks = append(chunks, string(chunk.Output.Audio))
 				last = chunk
-				chunks++
 			}
-			if chunks != 2 || string(audio) != "firstsecond" || string(aggregate.Output.Audio) != string(audio) {
-				t.Fatalf("chunks=%d aggregate=%q stream=%q", chunks, aggregate.Output.Audio, audio)
+			if !slices.Equal(chunks, []string{"first", "second"}) {
+				t.Fatalf("chunks = %q", chunks)
 			}
-			if !reflect.DeepEqual(aggregate.Metadata, last.Metadata) || aggregate.Metadata.Model != "served-model" {
-				t.Fatalf("metadata mismatch: %+v %+v", aggregate.Metadata, last.Metadata)
-			}
-			native, found, err := aggregate.Metadata.Extra.Decode[map[string]any](provider + "/speech_response")
-			if err != nil || !found || native["usageMetadata"] == nil {
-				t.Fatalf("terminal metadata lost: %v, %v", native, err)
-			}
+			assertFinalMetadata(t, last.Metadata)
 		})
 	}
 }
 
-func TestStreamingSpeechRejectsIncompleteResults(t *testing.T) {
+func TestSpeechStreamRejectsIncompleteResults(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
 		for _, ending := range []string{"truncated", "provider error", "bare provider error", "blocked", "empty", "null candidate", "scalar candidate", "null part"} {
 			t.Run(provider+"/"+ending, func(t *testing.T) {
@@ -116,57 +128,56 @@ func TestStreamingSpeechRejectsIncompleteResults(t *testing.T) {
 					}
 				}))
 				defer server.Close()
-				model := newStreamingSpeech(t, provider, server)
-				req, _ := speech.NewRequest("hello")
-				response, err := model.Call(t.Context(), req)
-				if ending == "truncated" && !errors.Is(err, io.ErrUnexpectedEOF) {
-					t.Fatalf("truncation error = %v", err)
-				}
-				if err == nil || response != nil {
-					t.Fatalf("partial aggregate accepted: %v, %v", response, err)
-				}
 				var streamErr error
-				errorsSeen := 0
-				for _, err := range model.Stream(t.Context(), req) {
+				failures := 0
+				for _, err := range newSpeech(t, provider, server).Stream(t.Context(), &speech.Request{Text: "hello"}) {
 					if err != nil {
 						streamErr = err
-						errorsSeen++
+						failures++
 					}
 				}
-				if streamErr == nil || errorsSeen != 1 {
-					t.Fatalf("incomplete stream errors=%d, last=%v", errorsSeen, streamErr)
+				if streamErr == nil || failures != 1 {
+					t.Fatalf("incomplete stream failures = %d, last = %v", failures, streamErr)
+				}
+				if ending == "truncated" && !errors.Is(streamErr, io.ErrUnexpectedEOF) {
+					t.Fatalf("truncation error = %v", streamErr)
 				}
 			})
 		}
 	}
 }
 
-func TestStreamingSpeechReleasesTransport(t *testing.T) {
+func TestSpeechReleasesTransport(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
 		for _, operation := range []string{"call cancel", "stream cancel", "early stop"} {
 			t.Run(provider+"/"+operation, func(t *testing.T) {
 				started := make(chan struct{})
 				closed := make(chan struct{})
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("Content-Type", "text/event-stream")
-					writeSpeechAudio(w, "first")
-					writeSpeechAudio(w, "second")
+					if operation == "call cancel" {
+						w.Header().Set("Content-Type", "application/json")
+						fmt.Fprint(w, `{"candidates":[`)
+					} else {
+						w.Header().Set("Content-Type", "text/event-stream")
+						writeSpeechAudio(w, "first")
+						writeSpeechAudio(w, "second")
+					}
 					w.(http.Flusher).Flush()
 					close(started)
 					<-r.Context().Done()
 					close(closed)
 				}))
 				defer server.Close()
-				model := newStreamingSpeech(t, provider, server)
-				req, _ := speech.NewRequest("hello")
+				model := newSpeech(t, provider, server)
+				request := &speech.Request{Text: "hello"}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				if operation == "call cancel" {
 					done := make(chan error, 1)
 					go func() {
-						response, err := model.Call(ctx, req)
+						response, err := model.Call(ctx, request)
 						if response != nil {
-							err = fmt.Errorf("partial aggregate returned")
+							err = fmt.Errorf("partial answer returned")
 						}
 						done <- err
 					}()
@@ -186,7 +197,7 @@ func TestStreamingSpeechReleasesTransport(t *testing.T) {
 					}
 				} else {
 					var streamErr error
-					for _, err := range model.Stream(ctx, req) {
+					for _, err := range model.Stream(ctx, request) {
 						if err != nil {
 							streamErr = err
 							break
@@ -207,45 +218,5 @@ func TestStreamingSpeechReleasesTransport(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestSpeechModelsHaveDisjointCapabilities(t *testing.T) {
-	for _, provider := range []string{"google", "vertexai"} {
-		t.Run(provider, func(t *testing.T) {
-			requests := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests++; w.WriteHeader(http.StatusBadRequest) }))
-			defer server.Close()
-			newUnary := func(model string) (speech.Model, error) {
-				options := speech.Options{Model: model}
-				if provider == "google" {
-					return google.NewSpeechModel(t.Context(), google.SpeechModelConfig{APIKey: "test", BaseURL: server.URL, HTTPClient: server.Client(), DefaultOptions: options})
-				}
-				return vertexai.NewSpeechModel(t.Context(), vertexai.SpeechModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: options})
-			}
-			if _, err := newUnary(google.ModelGemini31FlashTTSPreview); err == nil {
-				t.Fatal("3.1 retained an independent unary execution path")
-			}
-			for _, name := range []string{google.ModelGemini25FlashPreviewTTS, google.ModelGemini25ProPreviewTTS} {
-				model, err := newUnary(name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				req, _ := speech.NewRequest("hello")
-				req.Options.Model = google.ModelGemini31FlashTTSPreview
-				if response, err := model.Call(t.Context(), req); err == nil || response != nil {
-					t.Fatal("request override crossed unary capability")
-				}
-			}
-			streaming := newStreamingSpeech(t, provider, server)
-			req, _ := speech.NewRequest("hello")
-			req.Options.Model = google.ModelGemini25FlashPreviewTTS
-			if response, err := streaming.Call(t.Context(), req); err == nil || response != nil {
-				t.Fatal("request override crossed streaming capability")
-			}
-			if requests != 0 {
-				t.Fatalf("invalid capability reached transport %d times", requests)
-			}
-		})
 	}
 }

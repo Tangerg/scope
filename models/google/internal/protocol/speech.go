@@ -2,10 +2,23 @@ package protocol
 
 import (
 	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
+	"iter"
+
+	"google.golang.org/genai"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/speech"
+)
+
+const (
+	speechResponseModalitiesField = "responseModalities"
+	speechConfigField             = "speechConfig"
+	speechVoiceConfigField        = "voiceConfig"
 )
 
 type SpeechModelConfig struct {
@@ -29,28 +42,43 @@ func (s SpeechModelConfig) Validate() error {
 	return err
 }
 
-var _ speech.Model = (*SpeechModel)(nil)
+var (
+	_ speech.Model    = (*SpeechModel)(nil)
+	_ speech.Streamer = (*SpeechModel)(nil)
+)
 
-type SpeechModel struct{ binding *speechBinding }
+type SpeechModel struct {
+	client           *GenerationClient
+	provider         string
+	defaultOptions   speech.Options
+	maxResponseBytes int64
+}
 
 func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel, error) {
-	binding, err := newSpeechBinding(ctx, config, validateUnarySpeechModel)
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+
+	client, err := NewGenerationClient(ctx, config.Client, speech.ErrInvalidResponse)
 	if err != nil {
 		return nil, err
 	}
-	return &SpeechModel{binding: binding}, nil
+
+	return &SpeechModel{
+		client:           client,
+		provider:         config.Provider,
+		defaultOptions:   config.DefaultOptions.Clone(),
+		maxResponseBytes: config.MaxResponseBytes.Bytes(),
+	}, nil
 }
 
 func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Response, error) {
-	modelName, contents, config, err := s.binding.buildAPITTSRequest(req)
+	modelName, contents, config, err := s.buildRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	if modelErr := validateUnarySpeechModel(modelName); modelErr != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: modelErr}
-	}
 
-	apiResp, err := s.binding.client.GenerateContent(ctx, modelName, contents, config)
+	apiResp, err := s.client.GenerateContent(ctx, modelName, contents, config)
 	if err != nil {
 		return nil, err
 	}
@@ -58,20 +86,100 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 		return nil, fmt.Errorf("google: speech: %w: %w", speech.ErrInvalidResponse, err)
 	}
 	var format speechAudioFormat
-	output, err := s.binding.audioOutput(apiResp, &format, s.binding.maxResponseBytes)
+	output, err := format.output(apiResp, s.maxResponseBytes)
 	if err != nil {
 		return nil, err
 	}
-	meta, err := s.binding.responseMetadata(apiResp, apiResp.ModelVersion)
+	meta, err := s.responseMetadata(apiResp, apiResp.ModelVersion)
 	if err != nil {
 		return nil, err
 	}
 	return speech.NewResponse(output, meta)
 }
 
-func validateUnarySpeechModel(model string) error {
-	if model != ModelGemini25FlashPreviewTTS && model != ModelGemini25ProPreviewTTS {
-		return fmt.Errorf("google: unary speech requires %q or %q; Gemini 3.1 uses StreamingSpeechModel", ModelGemini25FlashPreviewTTS, ModelGemini25ProPreviewTTS)
+func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2[*speech.Response, error] {
+	return func(yield func(*speech.Response, error) bool) {
+		modelName, contents, config, err := s.buildRequest(req)
+		if err != nil {
+			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
+			return
+		}
+		stream := speechStream{model: s}
+		for chunk, err := range s.client.GenerateContentStream(ctx, modelName, contents, config) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			released, err := stream.accept(chunk)
+			if released != nil && !yield(released, nil) {
+				return
+			}
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			yield(nil, err)
+			return
+		}
+		yield(stream.finish())
 	}
-	return nil
+}
+
+func (s *SpeechModel) buildRequest(req *speech.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
+	req, err := req.Resolve(s.defaultOptions)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	config, err := mapSpeechOptions(s.provider, req.Options)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	contents := []*genai.Content{genai.NewContentFromText(req.Text, genai.RoleUser)}
+	return req.Options.Model, contents, config, nil
+}
+
+func (s *SpeechModel) responseMetadata(apiResp *genai.GenerateContentResponse, model string) (*speech.ResponseMetadata, error) {
+	meta := &speech.ResponseMetadata{Model: model}
+	if err := PreserveNativeResponse(&meta.Extra, protocolKey(s.provider, SpeechResponseExtensionSuffix), apiResp); err != nil {
+		return nil, err
+	}
+	return meta, nil
+}
+
+func mapSpeechOptions(provider string, effectiveOptions speech.Options) (*genai.GenerateContentConfig, error) {
+	switch {
+	case effectiveOptions.OutputFormat != "":
+		return nil, errors.New("google: speech: output_format is not supported")
+	case effectiveOptions.Speed != 0:
+		return nil, errors.New("google: speech: speed is not supported")
+	}
+	config, fields, err := decodeSingleCandidateConfig(effectiveOptions.Extensions, protocolKey(provider, SpeechRequestExtensionSuffix))
+	if err != nil {
+		return nil, err
+	}
+	if _, found := fields[speechResponseModalitiesField]; found {
+		return nil, fmt.Errorf("google: speech: %s belongs to the audio capability: %w", speechResponseModalitiesField, metadata.ErrCoreOwnedField)
+	}
+	if raw, found := fields[speechConfigField]; found {
+		var speechFields map[string]json.RawMessage
+		if err := jsonv2.Unmarshal(raw, &speechFields); err != nil {
+			return nil, err
+		}
+		if _, found := speechFields[speechVoiceConfigField]; found {
+			return nil, fmt.Errorf("google: speech: native %s: %w", speechVoiceConfigField, metadata.ErrCoreOwnedField)
+		}
+	}
+	config.ResponseModalities = []string{string(genai.ModalityAudio)}
+	if effectiveOptions.Voice != "" {
+		if config.SpeechConfig == nil {
+			config.SpeechConfig = &genai.SpeechConfig{}
+		}
+		if config.SpeechConfig.MultiSpeakerVoiceConfig != nil {
+			return nil, errors.New("google: speech: Core Voice conflicts with multi-speaker configuration")
+		}
+		config.SpeechConfig.VoiceConfig = &genai.VoiceConfig{Voice: effectiveOptions.Voice}
+	}
+	return config, nil
 }

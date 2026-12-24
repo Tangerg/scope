@@ -1,7 +1,6 @@
 package providerconformance_test
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,13 +21,21 @@ import (
 type speechBudgetCase struct {
 	name        string
 	body        string
+	stream      string
 	contentType string
 	newModel    func(context.Context, *http.Client, speech.AudioByteLimit) (speech.Model, error)
 }
 
+func (s speechBudgetCase) answer(request *http.Request) io.Reader {
+	if s.stream != "" && strings.HasSuffix(request.URL.Path, ":streamGenerateContent") {
+		return strings.NewReader(s.stream)
+	}
+	return strings.NewReader(s.body)
+}
+
 func speechBudgetCases() []speechBudgetCase {
 	const stream = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/L16;rate=24000\",\"data\":\"YWJj\"}}]}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/L16;rate=24000\",\"data\":\"ZGVm\"}}]},\"finishReason\":\"STOP\"}]}\n\n"
-	const unary = `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"YWJj"}},{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"ZGVm"}}]},"finishReason":"STOP"}]}`
+	const whole = `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"YWJj"}},{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"ZGVm"}}]},"finishReason":"STOP"}]}`
 	return []speechBudgetCase{
 		{name: "openai", body: "abcdef", contentType: "audio/mpeg", newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
 			return openaiprotocol.NewSpeechModel(ctx, openaiprotocol.SpeechModelConfig{Provider: openai.Provider, APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: "tts-1", Voice: "alloy"}, MaxResponseBytes: limit})
@@ -39,17 +46,11 @@ func speechBudgetCases() []speechBudgetCase {
 		{name: "deepgram", body: "abcdef", contentType: "audio/mpeg", newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
 			return deepgram.NewSpeechModel(ctx, deepgram.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: "aura-2-thalia-en"}, MaxResponseBytes: limit})
 		}},
-		{name: "google streaming", body: stream, newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
-			return google.NewStreamingSpeechModel(ctx, google.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: google.ModelGemini31FlashTTSPreview, Voice: "Kore"}, MaxResponseBytes: limit})
+		{name: "google", body: whole, stream: stream, contentType: "application/json", newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
+			return google.NewSpeechModel(ctx, google.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: google.ModelGemini38FlashTTS, Voice: "Kore"}, MaxResponseBytes: limit})
 		}},
-		{name: "vertex streaming", body: stream, newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
-			return vertexai.NewStreamingSpeechModel(ctx, vertexai.SpeechModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: responseBudgetEndpoint, HTTPClient: client}, DefaultOptions: speech.Options{Model: google.ModelGemini31FlashTTSPreview, Voice: "Kore"}, MaxResponseBytes: limit})
-		}},
-		{name: "google unary", body: unary, newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
-			return google.NewSpeechModel(ctx, google.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: google.ModelGemini25FlashPreviewTTS, Voice: "Kore"}, MaxResponseBytes: limit})
-		}},
-		{name: "vertex unary", body: unary, newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
-			return vertexai.NewSpeechModel(ctx, vertexai.SpeechModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: responseBudgetEndpoint, HTTPClient: client}, DefaultOptions: speech.Options{Model: google.ModelGemini25FlashPreviewTTS, Voice: "Kore"}, MaxResponseBytes: limit})
+		{name: "vertex", body: whole, stream: stream, contentType: "application/json", newModel: func(ctx context.Context, client *http.Client, limit speech.AudioByteLimit) (speech.Model, error) {
+			return vertexai.NewSpeechModel(ctx, vertexai.SpeechModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: responseBudgetEndpoint, HTTPClient: client}, DefaultOptions: speech.Options{Model: google.ModelGemini38FlashTTS, Voice: "Kore"}, MaxResponseBytes: limit})
 		}},
 	}
 }
@@ -64,7 +65,9 @@ func TestSpeechCallBoundsAggregateAudioAndLeavesStreamIncremental(t *testing.T) 
 	for _, sample := range speechBudgetCases() {
 		for _, limit := range []speech.AudioByteLimit{5, 6, 7} {
 			t.Run(fmt.Sprintf("%s/%d", sample.name, limit), func(t *testing.T) {
-				transport := &responseBudgetTransport{status: http.StatusOK, contentType: cmp.Or(sample.contentType, "text/event-stream"), reader: func(*http.Request) io.Reader { return speechBudgetReader{reader: strings.NewReader(sample.body)} }}
+				transport := &responseBudgetTransport{status: http.StatusOK, contentType: sample.contentType, reader: func(request *http.Request) io.Reader {
+					return speechBudgetReader{reader: sample.answer(request)}
+				}}
 				model, err := sample.newModel(t.Context(), &http.Client{Transport: transport}, limit)
 				if err != nil {
 					t.Fatal(err)
@@ -103,7 +106,7 @@ func TestSpeechByteLimitAdmissionAndCloseFailure(t *testing.T) {
 	for _, sample := range speechBudgetCases() {
 		t.Run(sample.name, func(t *testing.T) {
 			fault := errors.New("audio transport close failed")
-			transport := &responseBudgetTransport{status: http.StatusOK, contentType: cmp.Or(sample.contentType, "text/event-stream"), closeErr: fault, reader: func(*http.Request) io.Reader { return strings.NewReader(sample.body) }}
+			transport := &responseBudgetTransport{status: http.StatusOK, contentType: sample.contentType, closeErr: fault, reader: sample.answer}
 			client := &http.Client{Transport: transport}
 			if _, err := sample.newModel(t.Context(), client, -1); err == nil || len(transport.bodies) != 0 {
 				t.Fatalf("negative limit error=%v", err)

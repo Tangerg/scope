@@ -42,17 +42,12 @@ func TestSpeechRejectsNullNativeObjectsBeforeSDKConversion(t *testing.T) {
 				}
 				server := modeltest.JSONServer(http.StatusOK, content)
 				defer server.Close()
-				name := protocol.ModelGemini25FlashPreviewTTS
-				if streaming {
-					name = protocol.ModelGemini31FlashTTSPreview
+				model, err := protocol.NewSpeechModel(t.Context(), protocol.SpeechModelConfig{Provider: "google", Client: protocol.ClientConfig{APIKey: "test", BaseURL: server.URL}, DefaultOptions: speech.Options{Model: protocol.ModelGemini38FlashTTS}})
+				if err != nil {
+					t.Fatal(err)
 				}
-				config := protocol.SpeechModelConfig{Provider: "google", Client: protocol.ClientConfig{APIKey: "test", BaseURL: server.URL}, DefaultOptions: speech.Options{Model: name}}
 				request, _ := speech.NewRequest("text")
 				if streaming {
-					model, err := protocol.NewStreamingSpeechModel(t.Context(), config)
-					if err != nil {
-						t.Fatal(err)
-					}
 					failures := 0
 					for response, err := range model.Stream(t.Context(), request) {
 						if response != nil || err == nil {
@@ -63,14 +58,8 @@ func TestSpeechRejectsNullNativeObjectsBeforeSDKConversion(t *testing.T) {
 					if failures != 1 {
 						t.Fatalf("terminal errors=%d", failures)
 					}
-				} else {
-					model, err := protocol.NewSpeechModel(t.Context(), config)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if response, err := model.Call(t.Context(), request); response != nil || err == nil {
-						t.Fatalf("malformed response=%v, %v", response, err)
-					}
+				} else if response, err := model.Call(t.Context(), request); response != nil || err == nil {
+					t.Fatalf("malformed response=%v, %v", response, err)
 				}
 			})
 		}

@@ -46,7 +46,7 @@ func TestNativeMediaRejectsIgnoredControlsBeforeIO(t *testing.T) {
 				var err error
 				switch test.capability {
 				case "speech":
-					_, err = newNativeUnarySpeech(t, provider, server).Call(t.Context(), &speech.Request{Text: "hello", Options: speech.Options{Extensions: extensions}})
+					_, err = newSpeech(t, provider, server).Call(t.Context(), &speech.Request{Text: "hello", Options: speech.Options{Extensions: extensions}})
 				case "transcription":
 					request := nativeTranscriptionRequest(t)
 					request.Options.Extensions = extensions

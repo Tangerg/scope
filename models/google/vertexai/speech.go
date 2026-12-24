@@ -3,6 +3,7 @@ package vertexai
 import (
 	"context"
 	"errors"
+	"iter"
 
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/models/google/internal/protocol"
@@ -28,7 +29,8 @@ func (s SpeechModelConfig) protocol() protocol.SpeechModelConfig {
 }
 
 var (
-	_ speech.Model = (*SpeechModel)(nil)
+	_ speech.Model    = (*SpeechModel)(nil)
+	_ speech.Streamer = (*SpeechModel)(nil)
 )
 
 type SpeechModel protocol.SpeechModel
@@ -46,4 +48,11 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 		return nil, errors.New("vertexai: nil SpeechModel")
 	}
 	return (*protocol.SpeechModel)(s).Call(ctx, req)
+}
+
+func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2[*speech.Response, error] {
+	if s == nil {
+		return func(yield func(*speech.Response, error) bool) { yield(nil, errors.New("vertexai: nil SpeechModel")) }
+	}
+	return (*protocol.SpeechModel)(s).Stream(ctx, req)
 }

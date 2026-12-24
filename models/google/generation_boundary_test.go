@@ -76,7 +76,7 @@ func TestGenerationRequestTimeoutCancelsRealBodyRead(t *testing.T) {
 	}
 }
 
-func TestStreamingSpeechPreflightEvidence(t *testing.T) {
+func TestSpeechPreflightEvidence(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
 		t.Run(provider, func(t *testing.T) {
 			var calls atomic.Int64
@@ -85,7 +85,7 @@ func TestStreamingSpeechPreflightEvidence(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 			}))
 			t.Cleanup(server.Close)
-			model := newStreamingSpeech(t, provider, server)
+			model := newSpeech(t, provider, server)
 			for name, request := range map[string]*speech.Request{"nil": nil, "empty": {}} {
 				t.Run(name, func(t *testing.T) {
 					response, err := model.Call(t.Context(), request)
@@ -108,7 +108,7 @@ func TestStreamingSpeechPreflightEvidence(t *testing.T) {
 	}
 }
 
-func TestStreamingSpeechOwnsOneNativeGeneration(t *testing.T) {
+func TestSpeechStreamOwnsOneNativeGeneration(t *testing.T) {
 	const audio = `{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"YQ=="}}]}}`
 	const stop = `{"candidates":[{"index":0,"finishReason":"STOP"}]}`
 	cases := map[string][]string{
@@ -130,13 +130,8 @@ func TestStreamingSpeechOwnsOneNativeGeneration(t *testing.T) {
 					}
 				}))
 				t.Cleanup(server.Close)
-				model := newStreamingSpeech(t, provider, server)
-				request := &speech.Request{Text: "hello"}
-				if response, err := model.Call(t.Context(), request); err == nil || response != nil {
-					t.Fatalf("invalid aggregate accepted: response=%v error=%v", response, err)
-				}
 				failures := 0
-				for _, err := range model.Stream(t.Context(), request) {
+				for _, err := range newSpeech(t, provider, server).Stream(t.Context(), &speech.Request{Text: "hello"}) {
 					if err != nil {
 						failures++
 					}

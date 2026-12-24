@@ -97,32 +97,21 @@ func invokeGenerationModel(t *testing.T, backend genai.Backend, modality, raw st
 		}
 		_, err = model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("audit"))}, Options: chat.Options{Extensions: extensions}})
 	case "speech", "streaming_speech":
-		modelName := google.ModelGemini25FlashPreviewTTS
-		if modality == "streaming_speech" {
-			modelName = google.ModelGemini31FlashTTSPreview
-		}
-		var model interface {
-			Call(context.Context, *speech.Request) (*speech.Response, error)
-		}
+		var model speechSynthesis
 		if backend == genai.BackendVertexAI {
-			config := vertexai.SpeechModelConfig{Client: vertexClient, DefaultOptions: speech.Options{Model: modelName}}
-			if modality == "speech" {
-				model, err = vertexai.NewSpeechModel(t.Context(), config)
-			} else {
-				model, err = vertexai.NewStreamingSpeechModel(t.Context(), config)
-			}
+			model, err = vertexai.NewSpeechModel(t.Context(), vertexai.SpeechModelConfig{Client: vertexClient, DefaultOptions: speech.Options{Model: google.ModelGemini38FlashTTS}})
 		} else {
-			config := google.SpeechModelConfig{APIKey: "audit", BaseURL: "https://audit.example.test", HTTPClient: httpClient, DefaultOptions: speech.Options{Model: modelName}}
-			if modality == "speech" {
-				model, err = google.NewSpeechModel(t.Context(), config)
-			} else {
-				model, err = google.NewStreamingSpeechModel(t.Context(), config)
-			}
+			model, err = google.NewSpeechModel(t.Context(), google.SpeechModelConfig{APIKey: "audit", BaseURL: "https://audit.example.test", HTTPClient: httpClient, DefaultOptions: speech.Options{Model: google.ModelGemini38FlashTTS}})
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = model.Call(t.Context(), &speech.Request{Text: "audit", Options: speech.Options{Extensions: extensions}})
+		request := &speech.Request{Text: "audit", Options: speech.Options{Extensions: extensions}}
+		if modality == "speech" {
+			_, err = model.Call(t.Context(), request)
+		} else {
+			_, err = speech.Collect(model.Stream(t.Context(), request), speech.DefaultMaxAudioBytes)
+		}
 	case "transcription":
 		var model interface {
 			Call(context.Context, *transcription.Request) (*transcription.Response, error)

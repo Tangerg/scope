@@ -49,9 +49,8 @@ const (
 	ModelGemini36Flash     = protocol.ModelGemini36Flash
 	ModelGemini35FlashLite = protocol.ModelGemini35FlashLite
 
-	ModelGemini25FlashPreviewTTS = protocol.ModelGemini25FlashPreviewTTS
-	ModelGemini25ProPreviewTTS   = protocol.ModelGemini25ProPreviewTTS
-	ModelGemini31FlashTTSPreview = protocol.ModelGemini31FlashTTSPreview
+	ModelGemini38FlashTTS     = protocol.ModelGemini38FlashTTS
+	ModelGemini38FlashLiteTTS = protocol.ModelGemini38FlashLiteTTS
 
 	ModelGeminiNanoBanana3      = protocol.ModelGeminiNanoBanana3
 	ModelGeminiNanoBanana21     = protocol.ModelGeminiNanoBanana21
@@ -188,9 +187,10 @@ func (s SpeechModelConfig) protocol() protocol.SpeechModelConfig {
 	}
 }
 
-// SpeechModel synthesizes speech with the models of Gemini 2.5, which do not
-// stream. The audio is 16-bit little-endian PCM at 24 kHz without a container.
-// A speed or an output format is an error.
+// SpeechModel synthesizes speech. Gemini 3.8 answers Call with a WAV file and
+// Stream with PCM that has no container, so read the format from
+// [speech.Output].MIME. A speed or an output format is an error. The audio
+// limit of [SpeechModelConfig] applies to Call, not to Stream.
 type SpeechModel struct{ protocol *protocol.SpeechModel }
 
 func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel, error) {
@@ -206,6 +206,13 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 		return nil, errors.New("google: nil SpeechModel")
 	}
 	return s.protocol.Call(ctx, req)
+}
+
+func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2[*speech.Response, error] {
+	if s == nil || s.protocol == nil {
+		return func(yield func(*speech.Response, error) bool) { yield(nil, errors.New("google: nil SpeechModel")) }
+	}
+	return s.protocol.Stream(ctx, req)
 }
 
 type TranscriptionModelConfig struct {

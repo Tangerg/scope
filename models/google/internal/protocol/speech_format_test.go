@@ -45,18 +45,10 @@ func TestSpeechRequiresOneAudioFormat(t *testing.T) {
 					fmt.Fprint(writer, `]}}]}`)
 				}))
 				defer server.Close()
-				config := protocol.SpeechModelConfig{
+				model, err := protocol.NewSpeechModel(t.Context(), protocol.SpeechModelConfig{
 					Provider: "google", Client: protocol.ClientConfig{APIKey: "test", BaseURL: server.URL},
-					DefaultOptions: speech.Options{Model: protocol.ModelGemini25FlashPreviewTTS},
-				}
-				var model speech.Model
-				var err error
-				if streaming {
-					config.DefaultOptions.Model = protocol.ModelGemini31FlashTTSPreview
-					model, err = protocol.NewStreamingSpeechModel(t.Context(), config)
-				} else {
-					model, err = protocol.NewSpeechModel(t.Context(), config)
-				}
+					DefaultOptions: speech.Options{Model: protocol.ModelGemini38FlashTTS},
+				})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -64,7 +56,12 @@ func TestSpeechRequiresOneAudioFormat(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				response, err := model.Call(t.Context(), request)
+				var response *speech.Response
+				if streaming {
+					response, err = speech.Collect(model.Stream(t.Context(), request), speech.DefaultMaxAudioBytes)
+				} else {
+					response, err = model.Call(t.Context(), request)
+				}
 				if !test.valid {
 					if response != nil || !errors.Is(err, speech.ErrInvalidResponse) {
 						t.Fatalf("response=%v error=%v", response, err)
