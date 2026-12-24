@@ -4,15 +4,15 @@ go 1.27.5
 
 require (
 	github.com/Tangerg/go-sdk v1.9.1-scope.14
-	github.com/Tangerg/scope/agent v0.84.0
-	github.com/Tangerg/scope/core v0.84.0
-	github.com/Tangerg/scope/jsonschema v0.84.0
-	github.com/Tangerg/scope/mcp v0.84.0
+	github.com/Tangerg/scope/agent v0.85.0
+	github.com/Tangerg/scope/core v0.85.0
+	github.com/Tangerg/scope/jsonschema v0.85.0
+	github.com/Tangerg/scope/mcp v0.85.0
 )
 
 require (
-	github.com/Tangerg/scope/httpguard v0.84.0 // indirect
-	github.com/Tangerg/scope/otel v0.84.0 // indirect
+	github.com/Tangerg/scope/httpguard v0.85.0 // indirect
+	github.com/Tangerg/scope/otel v0.85.0 // indirect
 	github.com/Tangerg/sse v0.4.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
