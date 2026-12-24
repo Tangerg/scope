@@ -73,16 +73,6 @@ func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest,
 	if err != nil {
 		return nil, err
 	}
-	if options.TaskType != nil {
-		if err := options.TaskType.validate(); err != nil {
-			return nil, err
-		}
-	}
-	if options.LongTextMode != nil {
-		if err := options.LongTextMode.validate(); err != nil {
-			return nil, err
-		}
-	}
 	return &embeddingRequest{
 		Model:            effectiveOptions.Model,
 		Dimensionality:   effectiveOptions.Dimensions,

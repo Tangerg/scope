@@ -11,8 +11,10 @@ const (
 // See https://docs.nomic.ai/reference/endpoints/nomic-embed-text for all
 // models.
 const (
+	ModelEmbedTextV2  = "nomic-embed-text-v2"
 	ModelEmbedTextV15 = "nomic-embed-text-v1.5"
 	ModelEmbedTextV1  = "nomic-embed-text-v1"
+	ModelEmbedCode    = "nomic-embed-code"
 )
 
 // For retrieval, embed queries with TaskTypeSearchQuery and documents with

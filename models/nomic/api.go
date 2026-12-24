@@ -55,9 +55,9 @@ type embeddingRequest struct {
 }
 
 type embeddingOptions struct {
-	TaskType         *embeddingTask `json:"task_type,omitzero"`
-	LongTextMode     *longTextMode  `json:"long_text_mode,omitzero"`
-	MaxTokensPerText *int64         `json:"max_tokens_per_text,omitzero"`
+	TaskType         string `json:"task_type,omitempty"`
+	LongTextMode     string `json:"long_text_mode,omitempty"`
+	MaxTokensPerText *int64 `json:"max_tokens_per_text,omitzero"`
 }
 
 type embeddingResponse struct {
