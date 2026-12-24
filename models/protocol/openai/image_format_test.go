@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/image"
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 )
@@ -47,8 +46,8 @@ func TestImageResponseUsesReportedOutputFormat(t *testing.T) {
 	}
 }
 
-func TestImageRejectsUnknownReportedFormat(t *testing.T) {
-	for _, format := range []string{`"unknown"`, `""`, `true`, `42`, `{}`, `[]`} {
+func TestImageRejectsMalformedReportedFormat(t *testing.T) {
+	for _, format := range []string{`""`, `true`, `42`, `{}`, `[]`} {
 		t.Run(format, func(t *testing.T) {
 			server := modeltest.JSONServer(http.StatusOK, `{"data":[{"b64_json":"aW1hZ2U="}],"output_format":`+format+`}`)
 			t.Cleanup(server.Close)
@@ -61,26 +60,19 @@ func TestImageRejectsUnknownReportedFormat(t *testing.T) {
 	}
 }
 
-func TestImageRejectsUnsupportedRequestFormatBeforeIO(t *testing.T) {
-	calls := 0
-	server := modeltest.JSONServer(http.StatusOK, `{"data":[{"b64_json":"aW1hZ2U="}]}`, func(request *http.Request) { calls++ })
-	t.Cleanup(server.Close)
-	model := newImageModel(t, server.URL, "image-model")
-	response, err := model.Call(t.Context(), &image.Request{Prompt: "an image", Options: image.Options{OutputFormat: "image/avif"}})
-	if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls != 0 {
-		t.Fatalf("response=%v error=%v transport calls=%d", response, err, calls)
-	}
-}
-
-func TestImageRequestsSVGByItsOpenAIName(t *testing.T) {
-	var body []byte
-	server := modeltest.JSONServer(http.StatusOK, `{"data":[{"b64_json":"PHN2Zy8+"}]}`, func(request *http.Request) {
-		body, _ = io.ReadAll(request.Body)
-	})
-	t.Cleanup(server.Close)
-	model := newImageModel(t, server.URL, "image-model")
-	response, err := model.Call(t.Context(), &image.Request{Prompt: "an image", Options: image.Options{OutputFormat: "image/svg+xml"}})
-	if err != nil || response.First().Media.MIME != "image/svg+xml" || !bytes.Contains(body, []byte(`"output_format":"svg"`)) {
-		t.Fatalf("response=%v error=%v request=%s", response, err, body)
+func TestImageRequestsAFormatByItsOpenAIName(t *testing.T) {
+	for mediaType, name := range map[media.Type]string{"image/png": "png", "image/avif": "avif", "image/svg+xml": "svg"} {
+		t.Run(name, func(t *testing.T) {
+			var body []byte
+			server := modeltest.JSONServer(http.StatusOK, `{"data":[{"b64_json":"aW1hZ2U="}]}`, func(request *http.Request) {
+				body, _ = io.ReadAll(request.Body)
+			})
+			t.Cleanup(server.Close)
+			model := newImageModel(t, server.URL, "image-model")
+			response, err := model.Call(t.Context(), &image.Request{Prompt: "an image", Options: image.Options{OutputFormat: mediaType}})
+			if err != nil || response.First().Media.MIME != string(mediaType) || !bytes.Contains(body, fmt.Appendf(nil, `"output_format":%q`, name)) {
+				t.Fatalf("response=%v error=%v request=%s", response, err, body)
+			}
+		})
 	}
 }

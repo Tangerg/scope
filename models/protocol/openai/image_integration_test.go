@@ -16,7 +16,7 @@ func TestImageModel_Call_Integration(t *testing.T) {
 	key := modeltest.RequireKey(t, "openai")
 	modelID, _ := modeltest.LookupEnv("SCOPE_TEST_OPENAI_IMAGE_MODEL")
 	if modelID == "" {
-		modelID = "gpt-image-1-mini"
+		modelID = "gpt-image-2.6-flare"
 	}
 	opts := image.Options{Model: modelID}
 	err := opts.Validate()

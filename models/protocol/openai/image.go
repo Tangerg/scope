@@ -113,11 +113,7 @@ func mapImageOptions(provider string, effectiveOptions image.Options) (*openai.I
 	params.Model = effectiveOptions.Model
 
 	if effectiveOptions.OutputFormat != "" {
-		format, err := imageOutputFormat(effectiveOptions.OutputFormat)
-		if err != nil {
-			return nil, err
-		}
-		params.OutputFormat = openai.ImageGenerateParamsOutputFormat(format)
+		params.OutputFormat = openai.ImageGenerateParamsOutputFormat(imageOutputFormat(effectiveOptions.OutputFormat))
 	}
 	if effectiveOptions.Width != nil && effectiveOptions.Height != nil {
 		params.Size = openai.ImageGenerateParamsSize(fmt.Sprintf("%dx%d", *effectiveOptions.Width, *effectiveOptions.Height))
@@ -157,10 +153,7 @@ func (i *ImageModel) buildImageResponse(resp *imageResponse, requestedFormat ope
 	if resp.OutputFormat != nil {
 		format = *resp.OutputFormat
 	}
-	mimeType, err := imageOutputMIMEType(format)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", image.ErrInvalidResponse, err)
-	}
+	mimeType := string(imageOutputType(format))
 
 	outputs := make([]*image.Output, 0, len(resp.Data))
 	for index, generated := range resp.Data {
@@ -191,27 +184,18 @@ func (i *ImageModel) buildImageResponse(resp *imageResponse, requestedFormat ope
 // OpenAI names this format svg. Its other format names are image subtypes.
 const imageSVGSubtype = "svg+xml"
 
-func imageOutputMIMEType(format openai.ImagesResponseOutputFormat) (string, error) {
-	switch format {
-	case openai.ImagesResponseOutputFormatPNG, openai.ImagesResponseOutputFormatJPEG,
-		openai.ImagesResponseOutputFormatWebP, openai.ImagesResponseOutputFormatGIF:
-		return string(media.TopLevelImage.Type(string(format))), nil
-	case openai.ImagesResponseOutputFormatSvg:
-		return string(media.TopLevelImage.Type(imageSVGSubtype)), nil
-	default:
-		return "", fmt.Errorf("openai: image: unsupported output format %q", format)
+func imageOutputType(format openai.ImagesResponseOutputFormat) media.Type {
+	if format == openai.ImagesResponseOutputFormatSvg {
+		return media.TopLevelImage.Type(imageSVGSubtype)
 	}
+	return media.TopLevelImage.Type(string(format))
 }
 
-func imageOutputFormat(mediaType media.Type) (openai.ImagesResponseOutputFormat, error) {
-	format := openai.ImagesResponseOutputFormat(mediaType.Subtype())
+func imageOutputFormat(mediaType media.Type) openai.ImagesResponseOutputFormat {
 	if mediaType.Subtype() == imageSVGSubtype {
-		format = openai.ImagesResponseOutputFormatSvg
+		return openai.ImagesResponseOutputFormatSvg
 	}
-	if mimeType, err := imageOutputMIMEType(format); err != nil || mimeType != string(mediaType) {
-		return "", fmt.Errorf("openai: image: unsupported output format %q", mediaType)
-	}
-	return format, nil
+	return openai.ImagesResponseOutputFormat(mediaType.Subtype())
 }
 
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {
