@@ -1,8 +1,6 @@
 package deepgram
 
 const (
-	minimumSpeechSpeed       = 0.7
-	maximumSpeechSpeed       = 1.5
 	headerContentType        = "Content-Type"
 	headerAccept             = "Accept"
 	headerAuthorization      = "Authorization"
@@ -14,7 +12,6 @@ const (
 	pathSpeak                = "/speak"
 	headerModelName          = "dg-model-name"
 	headerRequestID          = "dg-request-id"
-	summaryVersion1          = "v1"
 	fieldModel               = "model"
 	fieldLanguage            = "language"
 	fieldTier                = "tier"
@@ -41,12 +38,6 @@ const (
 	fieldText                = "text"
 	fieldCallback            = "callback"
 	fieldCallbackMethod      = "callback_method"
-	formatWAV                = "wav"
-	formatMP3                = "mp3"
-	formatFLAC               = "flac"
-	formatAAC                = "aac"
-	formatOPUS               = "opus"
-	formatMULAW              = "mulaw"
-	formatALAW               = "alaw"
-	formatLINEAR16           = "linear16"
+	containerWAV             = "wav"
+	encodingLinear16         = "linear16"
 )

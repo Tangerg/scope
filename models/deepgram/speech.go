@@ -79,54 +79,20 @@ type speechOptions struct {
 	Extra      url.Values `json:"extra,omitzero"`
 }
 
-func (s speechOptions) validateFor(encoding string) error {
-	if s.SampleRate != nil {
-		if *s.SampleRate <= 0 {
-			return errors.New("deepgram: speech: sample_rate must be positive when supplied")
-		}
-		switch encoding {
-		case formatMP3, formatOPUS, formatAAC:
-			return fmt.Errorf("deepgram: speech: sample_rate is not configurable for %q", encoding)
-		}
-	}
-	if s.BitRate != nil {
-		if *s.BitRate <= 0 {
-			return errors.New("deepgram: speech: bit_rate must be positive when supplied")
-		}
-		switch encoding {
-		case formatLINEAR16, formatMULAW, formatALAW, formatFLAC:
-			return fmt.Errorf("deepgram: speech: bit_rate is not configurable for %q", encoding)
-		}
-	}
-	return nil
-}
-
 func mapSpeechOptions(options speech.Options) (url.Values, error) {
 	if options.Voice != "" {
 		return nil, errors.New("deepgram: speech: unsupported option: voice")
 	}
-	var encoding, container string
-	switch options.OutputFormat {
-	case "":
-	case formatWAV:
-		encoding, container = formatLINEAR16, formatWAV
-	case formatMP3, formatFLAC, formatAAC, formatOPUS, formatMULAW, formatALAW, formatLINEAR16:
-		encoding = options.OutputFormat
-	default:
-		return nil, fmt.Errorf("deepgram: speech: unsupported output format %q", options.OutputFormat)
+	encoding, container := options.OutputFormat, ""
+	if options.OutputFormat == containerWAV {
+		encoding, container = encodingLinear16, containerWAV
 	}
 	var speed string
 	if options.Speed != 0 {
-		if options.Speed < minimumSpeechSpeed || options.Speed > maximumSpeechSpeed {
-			return nil, errors.New("deepgram: speech: speed must be between 0.7 and 1.5")
-		}
 		speed = strconv.FormatFloat(options.Speed, 'f', -1, 64)
 	}
 	native, _, err := options.Extensions.Decode[speechOptions](SpeechRequestExtensionKey)
 	if err != nil {
-		return nil, err
-	}
-	if err := native.validateFor(encoding); err != nil {
 		return nil, err
 	}
 	return encodeQuery([]queryParameter{

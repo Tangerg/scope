@@ -120,9 +120,6 @@ func mapTranscriptionOptions(options transcription.Options) (url.Values, error) 
 	if err != nil {
 		return nil, err
 	}
-	if native.Summarize == summaryVersion1 {
-		return nil, errors.New("deepgram: summarize=v1 is deprecated; use true or v2")
-	}
 	return encodeQuery([]queryParameter{
 		stringParameter(fieldModel, options.Model),
 		stringParameter(fieldLanguage, options.Language),
