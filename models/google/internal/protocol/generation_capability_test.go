@@ -106,7 +106,7 @@ func TestTranscriptionRejectsCodeExecution(t *testing.T) {
 				var calls atomic.Int32
 				model, err := protocol.NewTranscriptionModel(t.Context(), protocol.TranscriptionModelConfig{
 					Provider: provider, Client: newNativeContractClient(t, provider, test.handler(&calls)),
-					DefaultOptions: transcription.Options{Model: protocol.ModelGemini36Flash},
+					DefaultOptions: transcription.Options{Model: protocol.ModelGeminiTranscribe1},
 				})
 				if err != nil {
 					t.Fatal(err)

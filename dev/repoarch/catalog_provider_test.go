@@ -67,6 +67,7 @@ func TestModelConstantsNameCatalogedModels(t *testing.T) {
 var nonChatModelConstants = map[string]bool{
 	"google.ModelGemini38FlashTTS":     true,
 	"google.ModelGemini38FlashLiteTTS": true,
+	"google.ModelGeminiTranscribe1":    true,
 	"google.ModelGeminiNanoBanana3":    true,
 	"google.ModelGeminiNanoBanana21":   true,
 	"vertexai.ModelGeminiNanoBanana3":  true,

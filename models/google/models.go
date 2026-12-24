@@ -52,6 +52,8 @@ const (
 	ModelGemini38FlashTTS     = protocol.ModelGemini38FlashTTS
 	ModelGemini38FlashLiteTTS = protocol.ModelGemini38FlashLiteTTS
 
+	ModelGeminiTranscribe1 = protocol.ModelGeminiTranscribe1
+
 	ModelGeminiNanoBanana3      = protocol.ModelGeminiNanoBanana3
 	ModelGeminiNanoBanana21     = protocol.ModelGeminiNanoBanana21
 	ModelGemini3ProImage        = protocol.ModelGemini3ProImage
@@ -230,8 +232,9 @@ func (t TranscriptionModelConfig) protocol() protocol.TranscriptionModelConfig {
 	}
 }
 
-// TranscriptionModel asks a Gemini model to transcribe the audio, since Gemini
-// has no API for transcription. A language is an error.
+// TranscriptionModel sends the audio alone, which is all that the transcription
+// models of Gemini take. A general model needs the instruction to transcribe in
+// systemInstruction of [TranscriptionRequestExtensionKey].
 type TranscriptionModel struct {
 	protocol *protocol.TranscriptionModel
 }

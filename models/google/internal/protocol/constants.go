@@ -42,6 +42,8 @@ const (
 	ModelGemini38FlashTTS     = "gemini-3.8-flash-tts"
 	ModelGemini38FlashLiteTTS = "gemini-3.8-flash-lite-tts"
 
+	ModelGeminiTranscribe1 = "gemini-transcribe-1"
+
 	ModelGeminiNanoBanana3      = "gemini-nano-banana-3"
 	ModelGeminiNanoBanana21     = "gemini-nano-banana-2.1"
 	ModelGemini3ProImage        = "gemini-3-pro-image"
