@@ -107,9 +107,6 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 }
 
 func mapJobOptions(options transcription.Options) (*jobRequest, error) {
-	if options.Model != ModelMachine && options.Model != ModelHuman {
-		return nil, fmt.Errorf("revai: transcription model must be %q or %q, got %q", ModelMachine, ModelHuman, options.Model)
-	}
 	native, _, err := options.Extensions.Decode[jobOptions](RequestExtensionKey)
 	if err != nil {
 		return nil, err
