@@ -121,11 +121,7 @@ func mapTranscriptOptions(options transcription.Options) (*transcriptRequest, er
 		return nil, err
 	}
 	native.SpeechModels = prioritizedSpeechModels(options.Model, native.SpeechModels)
-	apiReq := &transcriptRequest{LanguageCode: options.Language, transcriptOptions: native}
-	if err := apiReq.validate(); err != nil {
-		return nil, err
-	}
-	return apiReq, nil
+	return &transcriptRequest{LanguageCode: options.Language, transcriptOptions: native}, nil
 }
 
 func (t *TranscriptionModel) pollUntilDone(ctx context.Context, id string) (*transcriptResponse, error) {

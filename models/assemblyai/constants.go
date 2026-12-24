@@ -18,6 +18,6 @@ const (
 )
 
 const (
-	ModelUniversal3Point5Pro = "universal-3-5-pro"
-	ModelUniversal2          = "universal-2"
+	ModelSTT37      = "assemblyai-stt-3-7"
+	ModelUniversal2 = "universal-2"
 )

@@ -27,7 +27,7 @@ func TestTranscriptionRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 				if err := extensions.Set(assemblyai.RequestExtensionKey, map[string]any{field: nil}); err != nil {
 					t.Fatal(err)
 				}
-				options := transcription.Options{Model: assemblyai.ModelUniversal3Point5Pro}
+				options := transcription.Options{Model: assemblyai.ModelSTT37}
 				audio, err := media.NewBytes("audio/mpeg", []byte("audio"))
 				if err != nil {
 					t.Fatal(err)

@@ -26,7 +26,7 @@ func TestTranscriptionRequiresReportedText(t *testing.T) {
 
 			server := modeltest.JSONServer(http.StatusOK, `{`+field+`"id":"job","status":"completed"}`)
 			defer server.Close()
-			model, err := assemblyai.NewTranscriptionModel(t.Context(), assemblyai.TranscriptionModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: transcription.Options{Model: assemblyai.ModelUniversal3Point5Pro}})
+			model, err := assemblyai.NewTranscriptionModel(t.Context(), assemblyai.TranscriptionModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: transcription.Options{Model: assemblyai.ModelSTT37}})
 			if err != nil {
 				t.Fatal(err)
 			}

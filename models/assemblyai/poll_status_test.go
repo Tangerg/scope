@@ -34,7 +34,7 @@ func TestPollReportsAnUnrecognizedStatus(t *testing.T) {
 	)
 	t.Cleanup(server.Close)
 
-	options := transcription.Options{Model: assemblyai.ModelUniversal3Point5Pro}
+	options := transcription.Options{Model: assemblyai.ModelSTT37}
 	if err := options.Validate(); err != nil {
 		t.Fatal(err)
 	}

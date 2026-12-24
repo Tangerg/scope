@@ -38,7 +38,7 @@ func TestModelCallKeepsCredentialsAndBodyAtAPIOrigin(t *testing.T) {
 	const baseURL = "https://api.example/v1"
 	transport := new(redirectTransport)
 	host := &http.Client{Transport: transport}
-	model, err := assemblyai.NewTranscriptionModel(t.Context(), assemblyai.TranscriptionModelConfig{APIKey: "provider-secret", BaseURL: baseURL, HTTPClient: host, DefaultOptions: transcription.Options{Model: assemblyai.ModelUniversal3Point5Pro}})
+	model, err := assemblyai.NewTranscriptionModel(t.Context(), assemblyai.TranscriptionModelConfig{APIKey: "provider-secret", BaseURL: baseURL, HTTPClient: host, DefaultOptions: transcription.Options{Model: assemblyai.ModelSTT37}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ import (
 func TestAsyncProviderPollingDurationsShareOneContract(t *testing.T) {
 	transcriptionOptions := map[string]transcription.Options{}
 	for name, model := range map[string]string{
-		"assemblyai": assemblyai.ModelUniversal3Point5Pro,
+		"assemblyai": assemblyai.ModelSTT37,
 		"gladia":     gladia.ModelSolaria1,
 		"revai":      revai.ModelMachine,
 	} {

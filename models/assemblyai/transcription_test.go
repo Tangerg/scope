@@ -39,7 +39,7 @@ func TestTranscriptionModel_Call_Mock(t *testing.T) {
 	)
 	t.Cleanup(srv.Close)
 
-	opts := transcription.Options{Model: assemblyai.ModelUniversal3Point5Pro}
+	opts := transcription.Options{Model: assemblyai.ModelSTT37}
 	err := opts.Validate()
 	if err != nil {
 		t.Fatal(err)

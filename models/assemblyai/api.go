@@ -77,6 +77,8 @@ type transcriptOptions struct {
 	Multichannel                *bool                      `json:"multichannel,omitzero"`
 	Prompt                      string                     `json:"prompt,omitempty"`
 	KeytermsPrompt              []string                   `json:"keyterms_prompt,omitzero"`
+	Temperature                 *float64                   `json:"temperature,omitzero"`
+	RemoveAudioTags             json.RawMessage            `json:"remove_audio_tags,omitzero"`
 	Domain                      string                     `json:"domain,omitempty"`
 	RedactPII                   *bool                      `json:"redact_pii,omitzero"`
 	RedactPIIPolicies           []string                   `json:"redact_pii_policies,omitzero"`
@@ -86,31 +88,6 @@ type transcriptOptions struct {
 	WebhookURL                  string                     `json:"webhook_url,omitempty"`
 	WebhookAuthHeaderName       string                     `json:"webhook_auth_header_name,omitempty"`
 	SpeechUnderstanding         map[string]json.RawMessage `json:"speech_understanding,omitzero"`
-}
-
-func (t *transcriptRequest) validate() error {
-	automatic := t.LanguageDetection != nil && *t.LanguageDetection
-	if t.LanguageCode != "" && (t.LanguageCodes != nil || automatic) || t.LanguageCodes != nil && automatic {
-		return errors.New("assemblyai: language_code, language_codes, and enabled language_detection are mutually exclusive")
-	}
-	for index, model := range t.SpeechModels {
-		if model != ModelUniversal3Point5Pro && model != ModelUniversal2 {
-			return fmt.Errorf("assemblyai: speech_models[%d] must be %q or %q, got %q", index, ModelUniversal3Point5Pro, ModelUniversal2, model)
-		}
-	}
-	if t.Prompt != "" && len(t.KeytermsPrompt) > 0 {
-		return errors.New("assemblyai: prompt and keyterms_prompt are mutually exclusive")
-	}
-	if t.LanguageConfidenceThreshold != nil && (*t.LanguageConfidenceThreshold < 0 || *t.LanguageConfidenceThreshold > 1) {
-		return fmt.Errorf("assemblyai: language_confidence_threshold must be between 0 and 1, got %g", *t.LanguageConfidenceThreshold)
-	}
-	if t.SpeechThreshold != nil && (*t.SpeechThreshold < 0 || *t.SpeechThreshold > 1) {
-		return fmt.Errorf("assemblyai: speech_threshold must be between 0 and 1, got %g", *t.SpeechThreshold)
-	}
-	if t.ContentSafetyConfidence != nil && (*t.ContentSafetyConfidence < minimumContentSafetyConfidence || *t.ContentSafetyConfidence > maximumContentSafetyConfidence) {
-		return fmt.Errorf("assemblyai: content_safety_confidence must be between 25 and 100, got %d", *t.ContentSafetyConfidence)
-	}
-	return nil
 }
 
 type transcriptStatus string
