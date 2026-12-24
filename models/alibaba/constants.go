@@ -14,12 +14,13 @@ const (
 // See https://help.aliyun.com/zh/model-studio/getting-started/models for all
 // models.
 const (
-	ModelQwen37Max   = "qwen3.7-max"
+	ModelQwen4Max    = "qwen4-max"
 	ModelQwen37Plus  = "qwen3.7-plus"
-	ModelQwen36Plus  = "qwen3.6-plus"
-	ModelQwen36Flash = "qwen3.6-flash"
+	ModelQwen38Flash = "qwen3.8-flash"
 )
 
 const (
-	ModelEmbeddingV4 = "text-embedding-v4"
+	ModelQwen37TextEmbedding      = "qwen3.7-text-embedding"
+	ModelQwen37TextEmbeddingFlash = "qwen3.7-text-embedding-flash"
+	ModelEmbeddingV4              = "text-embedding-v4"
 )

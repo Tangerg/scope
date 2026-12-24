@@ -15,9 +15,10 @@ const (
 
 // See https://docs.bigmodel.cn/cn/guide/start/model-overview for all models.
 const (
-	ModelGLM52       = "glm-5.2"
-	ModelGLM47       = "glm-4.7"
-	ModelGLM47FlashX = "glm-4.7-flashx"
+	ModelGLM54       = "glm-5.4"
+	ModelGLM53       = "glm-5.3"
+	ModelGLM53Flash  = "glm-5.3-flash"
+	ModelGLM53FlashX = "glm-5.3-flashx"
 )
 
 const (

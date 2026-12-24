@@ -65,18 +65,20 @@ func TestModelConstantsNameCatalogedModels(t *testing.T) {
 }
 
 var nonChatModelConstants = map[string]bool{
-	"google.ModelGemini38FlashTTS":     true,
-	"google.ModelGemini38FlashLiteTTS": true,
-	"google.ModelGeminiTranscribe1":    true,
-	"google.ModelGeminiNanoBanana3":    true,
-	"google.ModelGeminiNanoBanana21":   true,
-	"vertexai.ModelGeminiNanoBanana3":  true,
-	"google.ModelGeminiEmbedding2":     true,
-	"alibaba.ModelEmbeddingV4":         true,
-	"mistral.ModelEmbed":               true,
-	"mistral.ModelCodestralEmbed":      true,
-	"mistral.ModelModeration":          true,
-	"zhipu.ModelEmbedding3":            true,
+	"google.ModelGemini38FlashTTS":          true,
+	"google.ModelGemini38FlashLiteTTS":      true,
+	"google.ModelGeminiTranscribe1":         true,
+	"google.ModelGeminiNanoBanana3":         true,
+	"google.ModelGeminiNanoBanana21":        true,
+	"vertexai.ModelGeminiNanoBanana3":       true,
+	"google.ModelGeminiEmbedding2":          true,
+	"alibaba.ModelEmbeddingV4":              true,
+	"alibaba.ModelQwen37TextEmbedding":      true,
+	"alibaba.ModelQwen37TextEmbeddingFlash": true,
+	"mistral.ModelEmbed":                    true,
+	"mistral.ModelCodestralEmbed":           true,
+	"mistral.ModelModeration":               true,
+	"zhipu.ModelEmbedding3":                 true,
 }
 
 type adapterPackage struct {

@@ -26,12 +26,12 @@ func TestChatBindingPreservesReasoningAndFinalResponse(t *testing.T) {
 	modeltest.RunChatContract(t, modeltest.ChatContract{
 		New: func(t *testing.T) (chat.Model, chat.Streamer) {
 			server := openaitest.ChatCompletionsServer([]string{
-				fmt.Sprintf(`{"id":"completion-1","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"basis","content":"answer"}}]}`, fireworks.ModelKimiK3),
-				fmt.Sprintf(`{"id":"completion-1","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`, fireworks.ModelKimiK3),
+				fmt.Sprintf(`{"id":"completion-1","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"basis","content":"answer"}}]}`, fireworks.ModelKimiK31Pro),
+				fmt.Sprintf(`{"id":"completion-1","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`, fireworks.ModelKimiK31Pro),
 			})
 			t.Cleanup(server.Close)
 			model, err := fireworks.NewChatCompletions(t.Context(), fireworks.ChatCompletionsConfig{
-				APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: fireworks.ModelKimiK3},
+				APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: fireworks.ModelKimiK31Pro},
 			})
 			if err != nil {
 				t.Fatal(err)
