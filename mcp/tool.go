@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
@@ -87,8 +88,9 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 			return toolcontract.Result{}, resumeErr
 		}
 	}
-	result, err := r.session.CallTool(ctx, params)
-	if sdkmcp.RequestNotSent(err) {
+	traced, sent := httpguard.WithSendTrace(ctx)
+	result, err := r.session.CallTool(traced, params)
+	if sdkmcp.RequestNotSent(err) || err != nil && !sent() && ctx.Err() == nil {
 		failure, failureErr := toolcontract.NewFailure(toolcontract.FailureConfig{
 			Kind:   toolcontract.FailureKindFailed,
 			Cause:  err,

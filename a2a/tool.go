@@ -20,6 +20,7 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
 	corejsonschema "github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
@@ -152,9 +153,22 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 			return toolcontract.Result{}, err
 		}
 	}
-	result, err := r.client.SendMessage(ctx, req)
+	traced, sent := httpguard.WithSendTrace(ctx)
+	result, err := r.client.SendMessage(traced, req)
 	if err != nil {
-		return toolcontract.Result{}, fmt.Errorf("a2a: call agent %q: %w", r.definition.Name, err)
+		err = fmt.Errorf("a2a: call agent %q: %w", r.definition.Name, err)
+		if sent() || ctx.Err() != nil {
+			return toolcontract.Result{}, err
+		}
+		failure, failureErr := toolcontract.NewFailure(toolcontract.FailureConfig{
+			Kind:   toolcontract.FailureKindFailed,
+			Cause:  err,
+			Output: toolcontract.NewTextOutput("The remote agent request could not be sent."),
+		})
+		if failureErr != nil {
+			return toolcontract.Result{}, errors.Join(err, failureErr)
+		}
+		return toolcontract.Result{}, failure
 	}
 
 	if req.Message.TaskID != "" && (lo.IsNil(result) || result.TaskInfo() != req.Message.TaskInfo()) {
