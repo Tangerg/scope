@@ -1,6 +1,8 @@
 package openai
 
 import (
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -61,4 +63,12 @@ func requestFieldsOf(native metadata.Map, key string, reserved ...string) (Reque
 		}
 	}
 	return fields, nil
+}
+
+func schemaFields(schema json.RawMessage) (map[string]any, error) {
+	var fields metadata.Map
+	if err := jsonv2.Unmarshal(schema, &fields); err != nil {
+		return nil, err
+	}
+	return fields.RawValues(), nil
 }

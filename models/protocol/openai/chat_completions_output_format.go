@@ -32,7 +32,7 @@ func mapChatOutputFormat(format *corechat.OutputFormat) (openaisdk.ChatCompletio
 			OfJSONObject: &shared.ResponseFormatJSONObjectParam{},
 		}, nil
 	case corechat.OutputFormatJSONSchema:
-		schema, err := nativeOutputSchema(format)
+		schema, err := schemaFields(format.Schema.JSON())
 		if err != nil {
 			return openaisdk.ChatCompletionNewParamsResponseFormatUnion{}, err
 		}

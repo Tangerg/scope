@@ -11,10 +11,10 @@
 // # Requests
 //
 // A request extension adds fields that Core does not have. A field that Core or
-// the model owns is an error. A JSON Schema that strict mode cannot express
-// exactly fails with [corechat.ErrUnsupportedOutputFormat]. The Responses API
-// has no frequency penalty, presence penalty, top-k, or stop sequences, so
-// setting one is an error.
+// the model owns is an error. The Responses API has no frequency penalty,
+// presence penalty, top-k, or stop sequences, so setting one is an error. A
+// JSON Schema goes out as written, in strict mode, and the provider decides
+// which keywords it accepts.
 //
 // # Responses
 //

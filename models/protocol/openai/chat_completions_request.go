@@ -2,7 +2,6 @@ package openai
 
 import (
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -10,7 +9,6 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
@@ -22,11 +20,10 @@ const (
 func mapToolDefinitions(definitions []toolcontract.Definition) ([]openaisdk.ChatCompletionToolUnionParam, error) {
 	tools := make([]openaisdk.ChatCompletionToolUnionParam, 0, len(definitions))
 	for i := range definitions {
-		var encodedSchema metadata.Map
-		if err := jsonv2.Unmarshal(definitions[i].InputSchema.JSON(), &encodedSchema); err != nil {
+		schema, err := schemaFields(definitions[i].InputSchema.JSON())
+		if err != nil {
 			return nil, fmt.Errorf("openai: tools[%d].input_schema: %w", i, err)
 		}
-		schema := encodedSchema.RawValues()
 		tools = append(tools, openaisdk.ChatCompletionToolUnionParam{
 			OfFunction: &openaisdk.ChatCompletionFunctionToolParam{
 				Function: openaisdk.FunctionDefinitionParam{

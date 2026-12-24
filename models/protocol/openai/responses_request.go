@@ -96,7 +96,7 @@ func mapResponsesOutputFormat(format *corechat.OutputFormat) (responses.Response
 			OfJSONObject: &shared.ResponseFormatJSONObjectParam{},
 		}, nil
 	case corechat.OutputFormatJSONSchema:
-		schema, err := nativeOutputSchema(format)
+		schema, err := schemaFields(format.Schema.JSON())
 		if err != nil {
 			return responses.ResponseFormatTextConfigUnionParam{}, err
 		}
@@ -120,11 +120,10 @@ func mapResponsesTools(definitions []toolcontract.Definition) ([]responses.ToolU
 	}
 	tools := make([]responses.ToolUnionParam, 0, len(definitions))
 	for index := range definitions {
-		var encodedSchema metadata.Map
-		if err := jsonv2.Unmarshal(definitions[index].InputSchema.JSON(), &encodedSchema); err != nil {
+		schema, err := schemaFields(definitions[index].InputSchema.JSON())
+		if err != nil {
 			return nil, fmt.Errorf("openai responses: tools[%d].input_schema: %w", index, err)
 		}
-		schema := encodedSchema.RawValues()
 		tools = append(tools, responses.ToolUnionParam{OfFunction: &responses.FunctionToolParam{
 			Name: definitions[index].Name, Description: openaisdk.String(definitions[index].Description), Parameters: schema, Strict: openaisdk.Bool(false),
 		}})
