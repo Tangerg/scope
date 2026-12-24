@@ -3,6 +3,7 @@ package run
 import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,12 +39,12 @@ func BenchmarkReceiptAndIntent(b *testing.B) {
 
 func BenchmarkProtocol(b *testing.B) {
 	root := must(ParseProcessID("root"))
-	child := must(root.Child(must(ParseChildKey("worker"))))
 	data := must(EncodePayload(42))
 	signal := must(NewSignal(SignalConfig{ID: must(ParseSignalID("input")), Payload: data}))
 	inbox := make([]Message, 0, 96)
 	effects := make([]Effect, 0, 96)
 	for index := range 32 {
+		child := fixtureChild(root, strconv.Itoa(index))
 		inbox = append(inbox,
 			signal,
 			Completion{Effect: EffectID{Process: root, Step: uint64(index + 1)}, Outcome: must(NewSettlement(SettlementStatusSucceeded, data))},
