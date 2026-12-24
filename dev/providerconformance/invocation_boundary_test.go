@@ -368,20 +368,12 @@ func TestBedrockEmbeddingAdmissionPrecedesEveryNativeInvocation(t *testing.T) {
 	for _, test := range []struct {
 		name, model string
 		texts       []string
-		dimensions  *int64
 		native      bedrock.EmbeddingRequestOptions
 	}{
-		{name: "Titan V1 dimensions", model: "amazon.titan-embed-text-v1", dimensions: new(int64(256))},
-		{name: "Titan V1 normalization", model: "amazon.titan-embed-text-v1", native: bedrock.EmbeddingRequestOptions{Normalize: new(true)}},
-		{name: "Titan V2 dimensions", model: "amazon.titan-embed-text-v2:0", dimensions: new(int64(768))},
-		{name: "Titan V2 Cohere options", model: "amazon.titan-embed-text-v2:0", native: bedrock.EmbeddingRequestOptions{InputType: "search_document"}},
+		{name: "Titan input type", model: "amazon.titan-embed-text-v2:0", native: bedrock.EmbeddingRequestOptions{InputType: "search_document"}},
+		{name: "Titan truncate", model: "amazon.titan-embed-text-v2:0", native: bedrock.EmbeddingRequestOptions{Truncate: "END"}},
 		{name: "Titan invalid later text", model: "amazon.titan-embed-text-v2:0", texts: []string{"valid", string([]byte{0xff})}},
-		{name: "Cohere V3 input type", model: "cohere.embed-english-v3"},
-		{name: "Cohere V3 dimensions", model: "cohere.embed-english-v3", dimensions: new(int64(256)), native: bedrock.EmbeddingRequestOptions{InputType: "search_document"}},
-		{name: "Cohere V3 truncate", model: "cohere.embed-english-v3", native: bedrock.EmbeddingRequestOptions{InputType: "search_document", Truncate: "LEFT"}},
-		{name: "Cohere V4 dimensions", model: "cohere.embed-v4:0", dimensions: new(int64(768)), native: bedrock.EmbeddingRequestOptions{InputType: "search_document"}},
-		{name: "Cohere V4 normalize", model: "cohere.embed-v4:0", native: bedrock.EmbeddingRequestOptions{InputType: "search_document", Normalize: new(true)}},
-		{name: "Cohere V4 truncate", model: "cohere.embed-v4:0", native: bedrock.EmbeddingRequestOptions{InputType: "search_document", Truncate: "START"}},
+		{name: "Cohere normalize", model: "cohere.embed-v4:0", native: bedrock.EmbeddingRequestOptions{InputType: "search_document", Normalize: new(true)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			attempts := 0
@@ -396,7 +388,7 @@ func TestBedrockEmbeddingAdmissionPrecedesEveryNativeInvocation(t *testing.T) {
 			if texts == nil {
 				texts = []string{"first", "second"}
 			}
-			request := &embedding.Request{Texts: texts, Options: embedding.Options{Dimensions: test.dimensions}}
+			request := &embedding.Request{Texts: texts}
 			if err = request.Options.Extensions.Set(bedrock.EmbeddingRequestExtensionKey, test.native); err != nil {
 				t.Fatal(err)
 			}

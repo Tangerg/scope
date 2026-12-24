@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/Tangerg/scope/core/embedding"
@@ -18,30 +17,11 @@ import (
 )
 
 const (
-	titanTextV1ModelIdentifier          = "amazon.titan-embed-text-v1"
-	titanTextV2ModelIdentifier          = "amazon.titan-embed-text-v2"
-	cohereV4ModelIdentifier             = "cohere.embed-v4"
-	cohereEnglishV3ModelIdentifier      = "cohere.embed-english-v3"
-	cohereMultilingualV3ModelIdentifier = "cohere.embed-multilingual-v3"
-	mediaTypeJSON                       = "application/json"
-)
+	EmbeddingRequestExtensionKey = Provider + "/embedding_request"
 
-const (
-	EmbeddingRequestExtensionKey       = Provider + "/embedding_request"
-	maximumCohereBatchTexts            = 96
-	embeddingDimension256        int64 = 256
-	embeddingDimension512        int64 = 512
-	embeddingDimension1024       int64 = 1024
-	embeddingDimension1536       int64 = 1536
-	cohereTruncateNone                 = "NONE"
-	cohereTruncateStart                = "START"
-	cohereTruncateEnd                  = "END"
-	cohereTruncateLeft                 = "LEFT"
-	cohereTruncateRight                = "RIGHT"
-	cohereInputSearchDocument          = "search_document"
-	cohereInputSearchQuery             = "search_query"
-	cohereInputClassification          = "classification"
-	cohereInputClustering              = "clustering"
+	titanEmbeddingIdentifier  = "amazon.titan-embed"
+	cohereEmbeddingIdentifier = "cohere.embed"
+	mediaTypeJSON             = "application/json"
 )
 
 // EmbeddingRequestOptions holds the request fields of an embedding that Core
@@ -86,7 +66,7 @@ func admitEmbeddingOptions(options embedding.Options) (embeddingFamily, *Embeddi
 	if err != nil {
 		return 0, nil, err
 	}
-	if err := family.validateOptions(options.Dimensions, &native); err != nil {
+	if err := family.validateOptions(&native); err != nil {
 		return 0, nil, err
 	}
 	return family, &native, nil
@@ -130,14 +110,14 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 
 	var batch *embeddingBatch
 	switch family {
-	case embeddingFamilyTitanV1, embeddingFamilyTitanV2:
+	case embeddingFamilyTitan:
 		bodies, preparationErr := encodeTitanRequests(req.Texts, req.Options.Dimensions, native)
 		if preparationErr != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: preparationErr}
 		}
 		batch, err = e.embedTitan(ctx, req.Options.Model, bodies)
-	case embeddingFamilyCohereV3, embeddingFamilyCohereV4:
-		body, preparationErr := family.encodeCohereRequest(req.Texts, req.Options.Dimensions, native)
+	case embeddingFamilyCohere:
+		body, preparationErr := encodeCohereRequest(req.Texts, req.Options.Dimensions, native)
 		if preparationErr != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: preparationErr}
 		}
@@ -172,43 +152,31 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 type embeddingFamily uint8
 
 const (
-	embeddingFamilyTitanV1 embeddingFamily = iota + 1
-	embeddingFamilyTitanV2
-	embeddingFamilyCohereV3
-	embeddingFamilyCohereV4
+	embeddingFamilyTitan embeddingFamily = iota + 1
+	embeddingFamilyCohere
 )
 
 func classifyEmbeddingModel(modelID string) (embeddingFamily, error) {
 	switch {
-	case strings.Contains(modelID, titanTextV1ModelIdentifier):
-		return embeddingFamilyTitanV1, nil
-	case strings.Contains(modelID, titanTextV2ModelIdentifier):
-		return embeddingFamilyTitanV2, nil
-	case strings.Contains(modelID, cohereV4ModelIdentifier):
-		return embeddingFamilyCohereV4, nil
-	case strings.Contains(modelID, cohereEnglishV3ModelIdentifier), strings.Contains(modelID, cohereMultilingualV3ModelIdentifier):
-		return embeddingFamilyCohereV3, nil
+	case strings.Contains(modelID, titanEmbeddingIdentifier):
+		return embeddingFamilyTitan, nil
+	case strings.Contains(modelID, cohereEmbeddingIdentifier):
+		return embeddingFamilyCohere, nil
 	default:
-		return 0, fmt.Errorf("bedrock: unsupported embedding model %q", modelID)
+		return 0, fmt.Errorf("bedrock: embedding model %q is neither from Titan nor from Cohere", modelID)
 	}
 }
 
-func (e embeddingFamily) validateTruncate(truncate string) error {
-	if truncate == "" {
-		return nil
-	}
-	if e == embeddingFamilyCohereV3 {
-		switch truncate {
-		case cohereTruncateNone, cohereTruncateStart, cohereTruncateEnd:
-			return nil
-		}
-		return fmt.Errorf("bedrock: embedding extension %q has invalid Cohere V3 truncate %q", EmbeddingRequestExtensionKey, truncate)
-	}
-	switch truncate {
-	case cohereTruncateNone, cohereTruncateLeft, cohereTruncateRight:
-		return nil
+func (e embeddingFamily) validateOptions(native *EmbeddingRequestOptions) error {
+	switch {
+	case e == embeddingFamilyTitan && native.InputType != "":
+		return fmt.Errorf("bedrock: embedding extension %q input_type is unsupported by Amazon Titan", EmbeddingRequestExtensionKey)
+	case e == embeddingFamilyTitan && native.Truncate != "":
+		return fmt.Errorf("bedrock: embedding extension %q truncate is unsupported by Amazon Titan", EmbeddingRequestExtensionKey)
+	case e == embeddingFamilyCohere && native.Normalize != nil:
+		return fmt.Errorf("bedrock: embedding extension %q normalize is unsupported by Cohere Embed", EmbeddingRequestExtensionKey)
 	default:
-		return fmt.Errorf("bedrock: embedding extension %q has invalid Cohere V4 truncate %q", EmbeddingRequestExtensionKey, truncate)
+		return nil
 	}
 }
 
@@ -239,51 +207,6 @@ type titanEmbeddingRequest struct {
 type titanEmbeddingResponse struct {
 	Embedding           corevector.Coordinates[float64] `json:"embedding"`
 	InputTextTokenCount *int64                          `json:"inputTextTokenCount"`
-}
-
-func (e embeddingFamily) validateOptions(dimensions *int64, native *EmbeddingRequestOptions) error {
-	if e == embeddingFamilyTitanV1 || e == embeddingFamilyTitanV2 {
-		return e.validateTitanOptions(dimensions, native)
-	}
-	if native.InputType != "" {
-		if err := validateCohereInputType(native.InputType); err != nil {
-			return err
-		}
-	}
-	if err := e.validateTruncate(native.Truncate); err != nil {
-		return err
-	}
-	if native.Normalize != nil {
-		return fmt.Errorf("bedrock: embedding extension %q normalize is unsupported by Cohere Embed", EmbeddingRequestExtensionKey)
-	}
-	if e == embeddingFamilyCohereV3 && dimensions != nil {
-		return errors.New("bedrock: embedding: dimensions are unsupported by Cohere Embed V3")
-	}
-	if e == embeddingFamilyCohereV4 {
-		return validateDimensions("Cohere Embed V4", dimensions,
-			embeddingDimension256, embeddingDimension512, embeddingDimension1024, embeddingDimension1536)
-	}
-	return nil
-}
-
-func (e embeddingFamily) validateTitanOptions(dimensions *int64, native *EmbeddingRequestOptions) error {
-	if native.InputType != "" {
-		return fmt.Errorf("bedrock: embedding extension %q input_type is unsupported by Amazon Titan", EmbeddingRequestExtensionKey)
-	}
-	if native.Truncate != "" {
-		return fmt.Errorf("bedrock: embedding extension %q truncate is unsupported by Amazon Titan", EmbeddingRequestExtensionKey)
-	}
-	if e == embeddingFamilyTitanV2 {
-		return validateDimensions("Amazon Titan Text Embeddings V2", dimensions,
-			embeddingDimension256, embeddingDimension512, embeddingDimension1024)
-	}
-	if dimensions != nil {
-		return errors.New("bedrock: embedding: dimensions are unsupported by Amazon Titan Text Embeddings V1")
-	}
-	if native.Normalize != nil {
-		return fmt.Errorf("bedrock: embedding extension %q normalize is unsupported by Amazon Titan Text Embeddings V1", EmbeddingRequestExtensionKey)
-	}
-	return nil
 }
 
 func encodeTitanRequests(texts []string, dimensions *int64, native *EmbeddingRequestOptions) ([][]byte, error) {
@@ -322,7 +245,7 @@ func (e *EmbeddingModel) embedTitan(ctx context.Context, modelID string, bodies 
 
 type cohereEmbeddingRequest struct {
 	Texts           []string `json:"texts"`
-	InputType       string   `json:"input_type"`
+	InputType       string   `json:"input_type,omitempty"`
 	Truncate        string   `json:"truncate,omitempty"`
 	OutputDimension *int64   `json:"output_dimension,omitzero"`
 }
@@ -355,23 +278,13 @@ func (c *cohereFloatEmbeddings) UnmarshalJSONFrom(decoder *jsontext.Decoder) err
 	return nil
 }
 
-func (e embeddingFamily) encodeCohereRequest(texts []string, dimensions *int64, native *EmbeddingRequestOptions) ([]byte, error) {
-	if len(texts) > maximumCohereBatchTexts {
-		return nil, fmt.Errorf("bedrock: Cohere Embed accepts at most %d texts per request; got %d", maximumCohereBatchTexts, len(texts))
-	}
-	if native.InputType == "" {
-		return nil, fmt.Errorf("bedrock: embedding extension %q input_type is required for Cohere Embed", EmbeddingRequestExtensionKey)
-	}
-
-	request := cohereEmbeddingRequest{
-		Texts:     texts,
-		InputType: native.InputType,
-		Truncate:  native.Truncate,
-	}
-	if e == embeddingFamilyCohereV4 {
-		request.OutputDimension = dimensions
-	}
-	body, err := jsonv2.Marshal(request)
+func encodeCohereRequest(texts []string, dimensions *int64, native *EmbeddingRequestOptions) ([]byte, error) {
+	body, err := jsonv2.Marshal(cohereEmbeddingRequest{
+		Texts:           texts,
+		InputType:       native.InputType,
+		Truncate:        native.Truncate,
+		OutputDimension: dimensions,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("bedrock: encode Cohere embedding request: %w", err)
 	}
@@ -388,25 +301,4 @@ func (e *EmbeddingModel) embedCohere(ctx context.Context, modelID string, inputC
 		return nil, fmt.Errorf("%w: bedrock: Cohere embedding response returned %d outputs for %d inputs", embedding.ErrInvalidResponse, len(response.Embeddings), inputCount)
 	}
 	return &embeddingBatch{vectors: response.Embeddings}, nil
-}
-
-func validateCohereInputType(inputType string) error {
-	switch inputType {
-	case cohereInputSearchDocument, cohereInputSearchQuery, cohereInputClassification, cohereInputClustering:
-		return nil
-	case "":
-		return fmt.Errorf("bedrock: embedding extension %q input_type is required for Cohere Embed", EmbeddingRequestExtensionKey)
-	default:
-		return fmt.Errorf("bedrock: embedding extension %q has invalid Cohere input_type %q", EmbeddingRequestExtensionKey, inputType)
-	}
-}
-
-func validateDimensions(model string, dimensions *int64, allowed ...int64) error {
-	if dimensions == nil {
-		return nil
-	}
-	if slices.Contains(allowed, *dimensions) {
-		return nil
-	}
-	return fmt.Errorf("bedrock: embedding: dimensions %d are unsupported by %s; allowed values are %v", *dimensions, model, allowed)
 }
