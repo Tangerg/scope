@@ -8,7 +8,9 @@ import (
 	"errors"
 	"io"
 	"math"
+	"slices"
 	"testing"
+	"time"
 )
 
 func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
@@ -24,8 +26,6 @@ func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	for _, edit := range []struct{ from, to string }{
 		{`"processes":`, `"started_processes":9,"processes":`},
 		{`"started":{`, `"allocated":{"steps":9},"started":{`},
-		{`"spawn_lsn":5,"budget":`, `"spawn_lsn":5,"missing_budget":`},
-		{`,"descendants":0`, ``},
 		{`"reaped_children":`, `"children":`},
 		{`"progress":{`, `"progress":{"accepted_messages":501,`},
 		{`"progress":{`, `"progress":{"prepared_effects":3,`},
@@ -42,63 +42,55 @@ func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	}
 }
 
-func TestCheckpointRequiresEveryRecoveryMember(t *testing.T) {
+func TestStoredRecordsRequireEveryMember(t *testing.T) {
 	log := integrityInitialLog(t)
-	start := log.Entries[0].Record.(Started)
-	start.Budget.Steps = NewQuota(7)
-	state := must(NewExecutionState("fixture", start.Input))
-	cut := Checkpoint{Processes: []ProcessCheckpoint{{
-		Started:  start,
-		State:    state,
-		Progress: ProcessProgress{CommittedSteps: 3},
-		Paused:   true,
-		Yielded:  true,
-		Waits:    []WaitCheckpoint{{Wait: kernelWait(), Pending: true}},
-	}}}
-	kind, encoded, err := EncodeRecord(cut)
-	if err != nil {
-		t.Fatal(err)
+	started := log.Entries[0].Record.(Started)
+	started.Deadline = started.At.Add(time.Hour)
+	child, at := fixtureChild(log.Root, "child"), started.At
+	wait := Wait{Key: must(ParseWaitKey("asked")), Question: started.Input, MaxAnswerBytes: 128}
+	answer := must(NewSignal(SignalConfig{ID: must(ParseSignalID("answer")), Wait: wait.Key, Payload: started.Input}))
+	effects := []Effect{
+		must(NewDispatcherEffect(started.Input, replayNever)),
+		must(NewChildStartEffect(ChildSpec{Key: must(ParseChildKey("child")), Program: started.Program, Input: started.Input, Timeout: time.Minute})),
+		must(NewChildSignalEffect(child, answer)),
+		must(NewChildCancelEffect(child, "superseded")),
 	}
-	for _, group := range []struct {
-		container string
-		fields    []string
-	}{
-		{"started", []string{"budget", "capabilities"}},
-		{"process", []string{"inbox", "prior_receipts", "reaped_children", "waits", "pending", "progress", "paused", "yielded"}},
-		{"wait", []string{"pending"}},
-		{"progress", []string{"committed_steps", "completed_effects"}},
+	optional := []string{
+		"started.deadline", "signal_admitted.signal.wait",
+		"stepped.signals", "stepped.terminating", "stepped.transition.consumed_signals", "stepped.transition.wake_at",
+		"stepped.transition.effects", "stepped.transition.effects.child_start.timeout_ns", "stepped.transition.effects.child_signal.signal.wait",
+		"stepped.transition.waits", "stepped.transition.waits.question", "stepped.transition.waits.max_answer_bytes",
+		"control_requested.correlation_id", "exited.termination.correlation_id",
+	}
+	for _, record := range []Record{
+		started,
+		Spawned{Process: child, Program: started.Program, Position: EffectPosition{Step: 1}, At: at},
+		ChildCanceled{Process: child, Position: EffectPosition{Step: 1}, At: at},
+		newActivation(),
+		SignalAdmitted{Process: log.Root, Signal: answer, At: at},
+		Stepped{
+			Process: log.Root, Step: 3, Messages: 2, Signals: 1, Terminating: true, At: at,
+			Transition: must(must(YieldUntil(at, effects, wait)).ConsumeSignals(answer.ID())),
+		},
+		EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: must(NewSettlement(SettlementStatusSucceeded, started.Input)), At: at},
+		ExecutionFailed{Process: log.Root, Failure: NewFailureClassification(FailureKindExecution, "test.failed").Failure("failed"), At: at},
+		ControlRequested{Process: log.Root, Kind: ControlKindCancel, Reason: "superseded", CorrelationID: "request", At: at},
+		Exited{Process: log.Root, Termination: Termination{cause: TerminationCauseHostCancellation, reason: "superseded", correlationID: "request"}, At: at},
 	} {
-		for _, field := range group.fields {
-			t.Run(group.container+"/"+field, func(t *testing.T) {
-				var object map[string]any
-				if err := jsonv2.Unmarshal(encoded, &object); err != nil {
-					t.Fatal(err)
-				}
-				process := object["processes"].([]any)[0].(map[string]any)
-				members := process
-				switch group.container {
-				case "started":
-					members = process["started"].(map[string]any)
-				case "progress":
-					members = process["progress"].(map[string]any)
-				case "wait":
-					members = process["waits"].([]any)[0].(map[string]any)
-				}
-				delete(members, field)
-				if group.container == "started" {
-					if _, err := DecodeRecord(RecordKindStarted, must(jsonv2.Marshal(members))); !errors.Is(err, ErrInvalidLog) {
-						t.Fatalf("standalone start admitted missing %s: %v", field, err)
-					}
-				}
-				if _, err := DecodeRecord(kind, must(jsonv2.Marshal(object))); !errors.Is(err, ErrInvalidLog) {
-					t.Fatalf("missing %s admitted: %v", field, err)
-				}
-				members[field] = nil
-				if _, err := DecodeRecord(kind, must(jsonv2.Marshal(object))); !errors.Is(err, ErrInvalidLog) {
-					t.Fatalf("null %s admitted: %v", field, err)
-				}
-			})
+		kind, encoded, err := EncodeRecord(record)
+		if err != nil {
+			t.Fatal(err)
 		}
+		var wire any
+		if err := jsonv2.Unmarshal(encoded, &wire); err != nil {
+			t.Fatal(err)
+		}
+		omitEachMember(wire, string(kind), func(member string) {
+			_, err := DecodeRecord(kind, wireOf(t, wire))
+			if admitted := err == nil; admitted != slices.Contains(optional, member) || !admitted && !errors.Is(err, ErrInvalidLog) {
+				t.Errorf("without %s: %v", member, err)
+			}
+		})
 	}
 }
 

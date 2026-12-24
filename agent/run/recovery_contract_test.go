@@ -364,17 +364,19 @@ func TestSeparateRuntimesResolveConcurrentStartAtTheLog(t *testing.T) {
 }
 
 func TestUsageWireKeepsExplicitZeroCounters(t *testing.T) {
-	usage := Usage{}
-	if err := usage.UnmarshalJSON([]byte(`{"committed_steps":0,"prepared_effects":0,"accepted_messages":0}`)); err != nil {
-		t.Fatal(err)
+	var usage Usage
+	counters := map[string]any{"committed_steps": 0, "prepared_effects": 0, "accepted_messages": 0}
+	if err := usage.UnmarshalJSON(wireOf(t, counters)); err != nil || usage != (Usage{}) {
+		t.Fatalf("zero counters read as %+v, %v", usage, err)
 	}
-	if usage != (Usage{}) {
-		t.Fatal("zero counters gained usage")
-	}
-	for _, invalid := range []string{`{}`, `{"committed_steps":0,"prepared_effects":0}`, `{"committed_steps":0,"prepared_effects":0,"accepted_messages":0,"settled":1}`} {
-		if err := usage.UnmarshalJSON([]byte(invalid)); err == nil {
-			t.Fatalf("incomplete or competing usage representation accepted: %s", invalid)
+	omitEachMember(counters, "usage", func(member string) {
+		if err := usage.UnmarshalJSON(wireOf(t, counters)); err == nil {
+			t.Errorf("usage accepted without %s", member)
 		}
+	})
+	counters["settled"] = 1
+	if err := usage.UnmarshalJSON(wireOf(t, counters)); err == nil {
+		t.Error("usage accepted a competing counter")
 	}
 }
 

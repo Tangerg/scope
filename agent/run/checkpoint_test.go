@@ -57,7 +57,8 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 	}
 	answered := must(ParseWaitKey("answered"))
 	queued := signal("queued", WaitKey{})
-	later := kernelWait()
+	asked := Wait{Key: must(ParseWaitKey("asked")), Question: must(EncodePayload("Continue?")), MaxAnswerBytes: 128}
+	later := asked
 	later.Key = must(ParseWaitKey("later"))
 	completion := Completion{Effect: EffectPosition{Step: 1, Index: 1}.ID(log.Root), Outcome: must(NewSettlement(SettlementStatusSucceeded, nullPayload))}
 	exit := Exit{Child: live.Process, Termination: Termination{output: root.Input}}
@@ -68,7 +69,7 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 			Progress:       ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
 			PriorReceipts:  []SignalReceipt{signal("answer", answered).receipt, signal("consumed", WaitKey{}).receipt},
 			ReapedChildren: []ReapedChild{{Key: reapedKey, SpawnLSN: 5, Unknown: []UnknownEffects{{Process: reaped, Program: root.Program, Effects: []EffectCheckpoint{unknown}}}}},
-			Waits:          []WaitCheckpoint{{Wait: kernelWait(), Pending: true}, {Wait: later}},
+			Waits:          []WaitCheckpoint{{Wait: asked, Pending: true}, {Wait: later}},
 			Pending:        []EffectCheckpoint{unknown},
 		}, {Started: live, SpawnLSN: 6}}}
 	}
@@ -106,10 +107,10 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 		"waits out of order":    func(root *ProcessCheckpoint) { slices.Reverse(root.Waits) },
 		"receipts out of order": func(root *ProcessCheckpoint) { slices.Reverse(root.PriorReceipts) },
 		"a wait offered and withdrawn": func(root *ProcessCheckpoint) {
-			root.Waits = []WaitCheckpoint{{Wait: kernelWait(), Pending: true}, {Wait: kernelWait()}}
+			root.Waits = []WaitCheckpoint{{Wait: asked, Pending: true}, {Wait: asked}}
 		},
 		"a wait withdrawn and offered": func(root *ProcessCheckpoint) {
-			root.Waits = []WaitCheckpoint{{Wait: kernelWait()}, {Wait: kernelWait(), Pending: true}}
+			root.Waits = []WaitCheckpoint{{Wait: asked}, {Wait: asked, Pending: true}}
 		},
 		"a signal both queued and read": func(root *ProcessCheckpoint) {
 			root.PriorReceipts = append(root.PriorReceipts, queued.receipt)
@@ -124,15 +125,25 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 		"an exit without its termination": func(root *ProcessCheckpoint) { root.ExitedAt = root.Started.At },
 		"a state from before any Step":    func(root *ProcessCheckpoint) { root.Progress.CommittedSteps = 0 },
 		"a state from after the end":      func(root *ProcessCheckpoint) { root.Terminal = exit.Termination },
-		"a Step that left no state":       func(root *ProcessCheckpoint) { root.State = ExecutionState{} },
 	} {
 		damaged := intact()
 		damage(&damaged.Processes[0])
 		refuse(name, damaged)
 	}
-	unspawned := intact()
-	unspawned.Processes[1].SpawnLSN = 0
-	refuse("a child without its spawn", unspawned)
+	refuse("no processes", Checkpoint{})
+
+	optional := []string{
+		"checkpoint.processes.inbox.signal.wait", "checkpoint.processes.pending.outcome", "checkpoint.processes.prior_receipts.wait",
+		"checkpoint.processes.reaped_children.unknown", "checkpoint.processes.reaped_children.unknown.effects.outcome",
+		"checkpoint.processes.waits.wait.max_answer_bytes", "checkpoint.processes.waits.wait.question",
+	}
+	omitEachMember(wire, "checkpoint", func(member string) {
+		if !slices.Contains(optional, member) {
+			refuse("without "+member, wire)
+		} else if _, err := DecodeRecord(RecordKindCheckpoint, wireOf(t, wire)); err != nil {
+			t.Errorf("%s is not optional: %v", member, err)
+		}
+	})
 
 	if err := recoverFrom(wire); errors.Is(err, ErrInvalidLog) || store.appends != 1 {
 		t.Fatalf("the intact checkpoint did not reach activation: %v after %d appends", err, store.appends)
@@ -155,6 +166,22 @@ func repeatEachMember(node any, repeated func(list string)) {
 				node[name] = list
 			}
 			repeatEachMember(value, repeated)
+		}
+	}
+}
+
+func omitEachMember(node any, path string, omitted func(member string)) {
+	switch node := node.(type) {
+	case []any:
+		for _, member := range node {
+			omitEachMember(member, path, omitted)
+		}
+	case map[string]any:
+		for name, value := range maps.Clone(node) {
+			delete(node, name)
+			omitted(path + "." + name)
+			node[name] = value
+			omitEachMember(value, path+"."+name, omitted)
 		}
 	}
 }

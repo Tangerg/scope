@@ -22,6 +22,19 @@ func TestAbsentFactsCannotBeEncodedAsDurableEvidence(t *testing.T) {
 			}
 		})
 	}
+	for _, record := range []run.Record{
+		run.Started{}, run.Spawned{}, run.ChildCanceled{}, run.Activated{}, run.SignalAdmitted{}, run.Stepped{},
+		run.EffectSettled{}, run.ExecutionFailed{}, run.Exited{}, run.ControlRequested{}, run.Checkpoint{},
+	} {
+		t.Run(fmt.Sprintf("%T", record), func(t *testing.T) {
+			if encoded, err := jsonv2.Marshal(run.Entry{LSN: 3, Epoch: 1, Record: record}); err == nil || len(encoded) != 0 {
+				t.Fatalf("absent record was encoded in an entry: %s, %v", encoded, err)
+			}
+			if _, encoded, err := run.EncodeRecord(record); err == nil || len(encoded) != 0 {
+				t.Fatalf("absent record was encoded as evidence: %s, %v", encoded, err)
+			}
+		})
+	}
 	for _, value := range []encoding.TextMarshaler{
 		run.ProcessID{}, run.SignalID{}, run.WaitKey{}, run.ChildKey{}, run.Digest{}, run.Capability{},
 	} {

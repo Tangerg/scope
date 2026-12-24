@@ -110,7 +110,7 @@ type UnknownEffects struct {
 }
 
 func (u UnknownEffects) valid() bool {
-	return u.Process.Valid() && u.Program.Valid() && validSet(u.Effects, EffectCheckpoint.compare)
+	return u.Process.Valid() && u.Program.Valid() && len(u.Effects) != 0 && validSet(u.Effects, EffectCheckpoint.compare)
 }
 
 func (u UnknownEffects) compare(other UnknownEffects) int { return u.Process.compare(other.Process) }
