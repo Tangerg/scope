@@ -212,7 +212,7 @@ func (c *Corpus) sendJSON(ctx context.Context, method, path string, body any, ex
 		return nil, ErrDocumentExists
 	}
 	if !slices.Contains(expected, response.StatusCode) {
-		return nil, fmt.Errorf("vectara: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header))
+		return nil, fmt.Errorf("vectara: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header, nil))
 	}
 	return raw, nil
 }

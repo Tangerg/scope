@@ -118,7 +118,7 @@ func (a *api) submitURL(ctx context.Context, request jobRequest) (*job, error) {
 func (a *api) upload(ctx context.Context, audio []byte, mimeType string, options jobRequest) (*job, error) {
 	optionsJSON, err := jsonv2.Marshal(options)
 	if err != nil {
-		return nil, fmt.Errorf("revai: encode job options: %w", err)
+		return nil, &httpguard.RequestError{Err: fmt.Errorf("revai: encode job options: %w", err)}
 	}
 	return submitJob(a.http.R().SetContext(ctx).SetBody(restapi.Form{
 		{Name: mediaPartName, FileName: defaultUploadFileName, ContentType: cmp.Or(mimeType, mediaTypeBinary), Data: audio},

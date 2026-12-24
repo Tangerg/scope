@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/models/google"
 	"github.com/Tangerg/scope/models/google/vertexai"
@@ -102,7 +103,11 @@ func TestSpeechAnswersWholeOrInChunks(t *testing.T) {
 
 func TestSpeechStreamRejectsIncompleteResults(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
-		for _, ending := range []string{"truncated", "provider error", "bare provider error", "blocked", "empty", "null candidate", "scalar candidate", "null part"} {
+		for ending, want := range map[string]invocation.FailureKind{
+			"truncated": invocation.FailureUnknown, "provider error": invocation.FailureFailed, "bare provider error": invocation.FailureFailed,
+			"blocked": invocation.FailureFailed, "empty": invocation.FailureUnknown, "null candidate": invocation.FailureUnknown,
+			"scalar candidate": invocation.FailureUnknown, "null part": invocation.FailureUnknown,
+		} {
 			t.Run(provider+"/"+ending, func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "text/event-stream")
@@ -136,8 +141,8 @@ func TestSpeechStreamRejectsIncompleteResults(t *testing.T) {
 						failures++
 					}
 				}
-				if streamErr == nil || failures != 1 {
-					t.Fatalf("incomplete stream failures = %d, last = %v", failures, streamErr)
+				if invocation.ClassifyFailure(streamErr) != want || failures != 1 {
+					t.Fatalf("incomplete stream failures = %d, last = %v, want %s", failures, streamErr, want)
 				}
 				if ending == "truncated" && !errors.Is(streamErr, io.ErrUnexpectedEOF) {
 					t.Fatalf("truncation error = %v", streamErr)

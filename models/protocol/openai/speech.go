@@ -130,7 +130,7 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 
 		apiResp, err := s.api.speech(ctx, *apiReq)
 		if err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
+			yield(nil, invocation.FailureOf(err))
 			return
 		}
 		speech.StreamBody(ctx, apiResp.Body, apiResp.Header.Get("Content-Type"), speech.ResponseMetadata{})(yield)

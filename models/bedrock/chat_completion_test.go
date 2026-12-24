@@ -65,19 +65,56 @@ func newCompletionChat(ctx context.Context, client *http.Client) (chat.Model, er
 	return bedrock.NewChat(ctx, bedrock.ChatConfig{Region: "us-east-1", BaseURL: "https://api.scope.test", HTTPClient: client, Credentials: &bedrock.Credentials{AccessKeyID: "id", SecretAccessKey: "secret"}, DefaultOptions: chat.Options{Model: "test-model"}})
 }
 
-func chatCompletionWire(t *testing.T) string {
-	t.Helper()
-	recorder := httptest.NewRecorder()
-	for _, event := range []struct{ kind, payload string }{
+type completionEvent struct{ kind, payload string }
+
+func completionEvents() []completionEvent {
+	return []completionEvent{
 		{"messageStart", `{"role":"assistant"}`},
 		{"contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"answer"}}`},
 		{"contentBlockStop", `{"contentBlockIndex":0}`},
 		{"messageStop", `{"stopReason":"end_turn"}`},
 		{"metadata", `{"usage":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}`},
-	} {
+	}
+}
+
+func chatCompletionWire(events []completionEvent, exception string) string {
+	recorder := httptest.NewRecorder()
+	for _, event := range events {
 		writeBedrockEvent(recorder, event.kind, []byte(event.payload))
 	}
+	if exception != "" {
+		writeBedrockException(recorder, exception, []byte(`{"message":"stopped by the provider"}`))
+	}
 	return recorder.Body.String()
+}
+
+func TestStreamExceptionFailsAnUnfinishedAnswer(t *testing.T) {
+	events := completionEvents()
+	for _, test := range []struct {
+		name      string
+		answered  int
+		exception string
+		want      invocation.FailureKind
+	}{
+		{name: "before the answer", exception: "throttlingException", want: invocation.FailureFailed},
+		{name: "after a part of the answer", answered: 2, exception: "modelStreamErrorException", want: invocation.FailureFailed},
+		{name: "of an unknown type", answered: 2, exception: "futureException", want: invocation.FailureFailed},
+		{name: "after the whole answer", answered: len(events), exception: "internalServerException", want: invocation.FailureUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			transport := &chatCompletionTransport{status: http.StatusOK, reader: func() io.Reader {
+				return strings.NewReader(chatCompletionWire(events[:test.answered], test.exception))
+			}}
+			model, err := newCompletionChat(t.Context(), &http.Client{Transport: transport})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
+			if response != nil || invocation.ClassifyFailure(err) != test.want || !strings.Contains(err.Error(), "stopped by the provider") {
+				t.Fatalf("response=%v error=%v, want %s", response, err, test.want)
+			}
+		})
+	}
 }
 
 func TestChatCompletionRequiresSuccessfulTransport(t *testing.T) {
@@ -95,7 +132,7 @@ func TestChatCompletionRequiresSuccessfulTransport(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				transport := &chatCompletionTransport{status: http.StatusOK, closeErr: test.closeErr, reader: func() io.Reader {
-					reader := strings.NewReader(chatCompletionWire(t))
+					reader := strings.NewReader(chatCompletionWire(completionEvents(), ""))
 					if test.cancel {
 						return &cancelAtCompletion{reader: reader, cancel: cancel}
 					}
@@ -142,7 +179,7 @@ func TestChatCompletionRequiresSuccessfulTransport(t *testing.T) {
 	}
 
 	t.Run("consumer stop", func(t *testing.T) {
-		transport := &chatCompletionTransport{status: http.StatusOK, closeErr: closeFault, reader: func() io.Reader { return strings.NewReader(chatCompletionWire(t)) }}
+		transport := &chatCompletionTransport{status: http.StatusOK, closeErr: closeFault, reader: func() io.Reader { return strings.NewReader(chatCompletionWire(completionEvents(), "")) }}
 		model, err := newCompletionChat(t.Context(), &http.Client{Transport: transport})
 		if err != nil {
 			t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/core/transcription"
@@ -28,6 +29,8 @@ const (
 	defaultAPIBaseURL = "https://api.openai.com/v1/"
 	// The SDK sets this timeout only in its own default HTTP client.
 	defaultResponseHeaderTimeout = 10 * time.Minute
+
+	responseLimit = httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes)
 )
 
 type apiConfig struct {
@@ -137,9 +140,10 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 	if err != nil {
 		return nil, err
 	}
-	page, err := a.models.List(ctx, option.WithMaxRetries(0), option.WithMiddleware(budget.Apply))
+	var attempts httpguard.Attempts
+	page, err := a.models.List(ctx, option.WithMaxRetries(0), option.WithMiddleware(budget.Apply, attempts.Apply))
 	if err != nil {
-		return nil, a.wrapError(err)
+		return nil, attempts.Wrap(err)
 	}
 	if page == nil || !page.JSON.Data.Valid() {
 		return nil, errors.New("openai: model list response must contain a data array")
@@ -163,12 +167,25 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 	return ids, nil
 }
 
-func (a *api) chatCompletionStream(ctx context.Context, req openai.ChatCompletionNewParams) *ssestream.Stream[openai.ChatCompletionChunk] {
-	return a.chat.NewStreaming(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
+func (a *api) chatCompletionStream(ctx context.Context, req openai.ChatCompletionNewParams, attempts *httpguard.Attempts) *ssestream.Stream[openai.ChatCompletionChunk] {
+	return a.chat.NewStreaming(ctx, req, option.WithMiddleware(responseLimit.ApplyEventStream, attempts.Apply))
 }
 
-func (a *api) responseNewStream(ctx context.Context, req responses.ResponseNewParams) *ssestream.Stream[responses.ResponseStreamEventUnion] {
-	return a.responses.NewStreaming(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
+func (a *api) responseNewStream(ctx context.Context, req responses.ResponseNewParams, attempts *httpguard.Attempts) *ssestream.Stream[responses.ResponseStreamEventUnion] {
+	return a.responses.NewStreaming(ctx, req, option.WithMiddleware(responseLimit.ApplyEventStream, attempts.Apply))
+}
+
+// The SDK stops at every error member, but null reports no error, and an error
+// after the end of the answer contradicts it.
+func streamFailure(attempts httpguard.Attempts, err error, answered bool) error {
+	var event struct {
+		Error jsontext.Value `json:"error"`
+	}
+	if stated, ok := errors.AsType[*ssestream.StreamError](err); ok && !answered &&
+		jsonv2.Unmarshal(stated.Event.Data, &event) == nil && event.Error.Kind() != jsontext.KindNull {
+		return invocation.FailureOf(attempts.ResponseError(err))
+	}
+	return invocation.FailureOf(attempts.Wrap(err))
 }
 
 type inputTokenCountResponse struct {
@@ -211,8 +228,9 @@ func (a *api) moderation(ctx context.Context, req openai.ModerationNewParams) (*
 }
 
 func (a *api) speech(ctx context.Context, req openai.AudioSpeechNewParams) (*http.Response, error) {
-	response, err := a.audio.Speech.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyErrors))
-	return response, a.wrapError(err)
+	var attempts httpguard.Attempts
+	response, err := a.audio.Speech.New(ctx, req, option.WithMiddleware(responseLimit.ApplyErrors, attempts.Apply))
+	return response, attempts.Wrap(err)
 }
 
 func (a *api) transcription(ctx context.Context, form *audioForm) (*transcriptionResponse, error) {
@@ -234,9 +252,10 @@ func (a *api) audioText(ctx context.Context, path string, form *audioForm) (*tra
 // transport.
 func (a *api) exchange[T any](invalid error, send func(options ...option.RequestOption) error) (*T, error) {
 	var body []byte
-	err := send(option.WithResponseBodyInto(&body), option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply))
+	var attempts httpguard.Attempts
+	err := send(option.WithResponseBodyInto(&body), option.WithMiddleware(responseLimit.Apply, attempts.Apply))
 	if err != nil {
-		return nil, a.wrapError(err)
+		return nil, attempts.Wrap(err)
 	}
 	var response *T
 	if err := jsonv2.Unmarshal(body, &response); err != nil {
@@ -246,22 +265,4 @@ func (a *api) exchange[T any](invalid error, send func(options ...option.Request
 		return nil, fmt.Errorf("%w: openai: response is null", invalid)
 	}
 	return response, nil
-}
-
-func (*api) wrapError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if _, ok := errors.AsType[*httpguard.ResponseError](err); ok {
-		return err
-	}
-	apiErr, ok := errors.AsType[*openai.Error](err)
-	if !ok {
-		return err
-	}
-	var header http.Header
-	if apiErr.Response != nil {
-		header = apiErr.Response.Header
-	}
-	return fmt.Errorf("%w: %w", httpguard.NewResponseError(apiErr.StatusCode, header), err)
 }

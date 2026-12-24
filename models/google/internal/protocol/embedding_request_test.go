@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"bytes"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -40,10 +39,10 @@ func TestEmbeddingRejectsUnrecognizedSDKProjectionBeforeDispatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			client := &http.Client{Transport: &nativeResponseTransport{next: server.Client().Transport, admit: new(nativeEmbeddingResponse).admit, request: projection}}
-			response, err := client.Do(request)
-			failure, ok := errors.AsType[*invocation.Failure](err)
-			if response != nil || !ok || failure.Kind != invocation.FailureNotExecuted || calls.Load() != 0 || source.closed != 1 {
+			transport := &nativeResponseTransport{next: server.Client().Transport, admit: new(nativeEmbeddingResponse).admit, request: projection}
+			response, err := (&http.Client{Transport: transport}).Do(request)
+			failure := invocation.FailureOf(transport.attempts.Wrap(err))
+			if response != nil || invocation.ClassifyFailure(failure) != invocation.FailureNotExecuted || calls.Load() != 0 || source.closed != 1 {
 				t.Fatalf("response=%v error=%v calls=%d closed=%d; want rejection before dispatch and closed request body", response, err, calls.Load(), source.closed)
 			}
 		})

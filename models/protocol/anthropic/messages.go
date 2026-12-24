@@ -11,6 +11,7 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -84,8 +85,9 @@ func NewMessages(ctx context.Context, config MessagesConfig, dialect Dialect) (*
 
 // ListModels returns the model IDs that the credential can see, in the order of
 // the provider. maxModels limits the entries, duplicates included, and
-// maxResponseBytes all pages together. Both must be positive. A failed request
-// is an [httpguard.ResponseError], is not retried, and leaves no partial list.
+// maxResponseBytes all pages together. Both must be positive. A response with a
+// failure status is an [httpguard.ResponseError]. No request is sent again, and
+// an error leaves no partial list.
 func (m *Messages) ListModels(ctx context.Context, maxModels int, maxResponseBytes int64) ([]string, error) {
 	return m.api.listModels(ctx, maxModels, maxResponseBytes)
 }
@@ -102,11 +104,11 @@ func (m *Messages) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool {
 func (m *Messages) CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error) {
 	request, err := m.buildProtocolRequest(req)
 	if err != nil {
-		return 0, err
+		return 0, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	countParams, err := projectMessageInputTokenCount(request.params)
 	if err != nil {
-		return 0, err
+		return 0, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	return m.api.countTokens(ctx, *countParams)
 }
@@ -118,7 +120,8 @@ func (m *Messages) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		stream := m.api.chatCompletionStream(ctx, *request.params)
+		var attempts httpguard.Attempts
+		stream := m.api.chatCompletionStream(ctx, *request.params, &attempts)
 		closeStream := sync.OnceValue(stream.Close)
 		defer func() { _ = closeStream() }()
 
@@ -140,7 +143,7 @@ func (m *Messages) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[
 			}
 		}
 		if streamErr := errors.Join(ctx.Err(), stream.Err(), closeStream()); streamErr != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: m.api.wrapError(streamErr)})
+			yield(nil, streamFailure(attempts, streamErr, terminal != nil))
 			return
 		}
 		terminal, err = state.complete(terminal)

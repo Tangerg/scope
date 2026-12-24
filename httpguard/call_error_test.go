@@ -1,6 +1,7 @@
 package httpguard_test
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ func TestResponseErrorRetainsOnlyBoundedRequestIdentity(t *testing.T) {
 			if test.supplied != "" {
 				header.Set("Request-Id", test.supplied)
 			}
-			failure := httpguard.NewResponseError(http.StatusTooManyRequests, header)
+			failure := httpguard.NewResponseError(http.StatusTooManyRequests, header, nil)
 			if failure.HTTPStatus() != http.StatusTooManyRequests || failure.RequestID() != test.retained {
 				t.Fatalf("status=%d request_id=%q", failure.HTTPStatus(), failure.RequestID())
 			}
@@ -40,21 +41,29 @@ func TestResponseErrorRetainsOnlyBoundedRequestIdentity(t *testing.T) {
 	}
 }
 
+func TestResponseErrorExplainsItselfWithItsCause(t *testing.T) {
+	cause := errors.New("unsupported value")
+	failure := httpguard.NewResponseError(http.StatusBadRequest, http.Header{}, cause)
+	if want := "http response: status 400: unsupported value"; failure.Error() != want || !errors.Is(failure, cause) {
+		t.Fatalf("diagnostic=%q, want %q", failure.Error(), want)
+	}
+}
+
 func TestResponseErrorReadsTheConventionalRequestHeaders(t *testing.T) {
 	header := http.Header{}
 	header.Set("X-Request-Id", "req_fallback")
-	if got := httpguard.NewResponseError(http.StatusBadGateway, header).RequestID(); got != "req_fallback" {
+	if got := httpguard.NewResponseError(http.StatusBadGateway, header, nil).RequestID(); got != "req_fallback" {
 		t.Fatalf("request_id=%q", got)
 	}
 	header.Set("Request-Id", "req_primary")
-	if got := httpguard.NewResponseError(http.StatusBadGateway, header).RequestID(); got != "req_primary" {
+	if got := httpguard.NewResponseError(http.StatusBadGateway, header, nil).RequestID(); got != "req_primary" {
 		t.Fatalf("request_id=%q", got)
 	}
 }
 
 func TestResponseErrorSnapshotsHeadersWithoutPrintingThem(t *testing.T) {
 	header := http.Header{"Retry-After": {"17"}, "Set-Cookie": {"session=private"}}
-	failure := httpguard.NewResponseError(http.StatusTooManyRequests, header)
+	failure := httpguard.NewResponseError(http.StatusTooManyRequests, header, nil)
 	header["Retry-After"][0] = "0"
 	failure.HTTPHeader().Set("Retry-After", "1")
 	if got := failure.HTTPHeader().Get("Retry-After"); got != "17" {

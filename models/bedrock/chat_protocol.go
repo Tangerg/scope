@@ -16,6 +16,7 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -91,7 +92,7 @@ var (
 )
 
 type converseAPI interface {
-	converseStream(ctx context.Context, params bedrockruntime.ConverseStreamInput) (*bedrockruntime.ConverseStreamEventStream, error)
+	converseStream(ctx context.Context, params bedrockruntime.ConverseStreamInput, attempts *httpguard.Attempts) (*bedrockruntime.ConverseStreamEventStream, error)
 }
 
 // Chat calls the Converse API of Bedrock.
@@ -127,9 +128,10 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		stream, err := c.api.converseStream(ctx, *input)
+		var attempts httpguard.Attempts
+		stream, err := c.api.converseStream(ctx, *input, &attempts)
 		if err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
+			yield(nil, invocation.FailureOf(err))
 			return
 		}
 		closeStream := sync.OnceValue(stream.Close)
@@ -155,7 +157,7 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 			}
 		}
 		if streamErr := errors.Join(closeStream(), stream.Err(), ctx.Err()); streamErr != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: streamErr})
+			yield(nil, streamFailure(attempts, streamErr, terminal != nil))
 			return
 		}
 		terminal, err = state.complete(terminal)

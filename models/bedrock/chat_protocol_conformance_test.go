@@ -2,6 +2,7 @@ package bedrock
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -10,13 +11,15 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type scriptedConverse struct {
 	events []types.ConverseStreamOutput
 }
 
-func (s *scriptedConverse) converseStream(context.Context, bedrockruntime.ConverseStreamInput) (*bedrockruntime.ConverseStreamEventStream, error) {
+func (s *scriptedConverse) converseStream(_ context.Context, _ bedrockruntime.ConverseStreamInput, attempts *httpguard.Attempts) (*bedrockruntime.ConverseStreamEventStream, error) {
+	*attempts = httpguard.Attempts{{StatusCode: http.StatusOK}}
 	events := make(chan types.ConverseStreamOutput, len(s.events))
 	for _, event := range s.events {
 		events <- event

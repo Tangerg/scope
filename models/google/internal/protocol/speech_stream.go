@@ -20,7 +20,7 @@ type speechStream struct {
 func (s *speechStream) accept(chunk *genai.GenerateContentResponse) (*speech.Response, error) {
 	next, err := s.generation.advance(chunk)
 	if err != nil {
-		return nil, fmt.Errorf("google: speech: %w: %w", speech.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("google: speech: %w", GenerationFailure(speech.ErrInvalidResponse, err))
 	}
 	var released *speech.Response
 	audio, err := s.format.output(chunk, maxGenerationEventBytes)
@@ -32,7 +32,7 @@ func (s *speechStream) accept(chunk *genai.GenerateContentResponse) (*speech.Res
 	}
 	if len(chunk.Candidates) > 0 && chunk.Candidates[0].FinishReason != "" {
 		if err = validateProtocolCompletion(chunk); err != nil {
-			return released, fmt.Errorf("google: speech: %w: %w", speech.ErrInvalidResponse, err)
+			return released, fmt.Errorf("google: speech: %w", GenerationFailure(speech.ErrInvalidResponse, err))
 		}
 	}
 	s.generation = next

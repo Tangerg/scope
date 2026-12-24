@@ -10,6 +10,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 )
 
 func TestGenerationStreamUsesSSEFraming(t *testing.T) {
@@ -112,10 +113,11 @@ func TestGenerationStreamPreservesBareNativeErrors(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
 		for _, sample := range []struct {
 			name, prefix string
+			want         invocation.FailureKind
 		}{
-			{"initial", ""},
-			{"after partial output", "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"partial\"}]}}]}\n\n"},
-			{"after terminal output", "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"answer\"}]},\"finishReason\":\"STOP\"}]}\r\n\r\n"},
+			{"initial", "", invocation.FailureFailed},
+			{"after partial output", "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"partial\"}]}}]}\n\n", invocation.FailureFailed},
+			{"after terminal output", "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"answer\"}]},\"finishReason\":\"STOP\"}]}\r\n\r\n", invocation.FailureUnknown},
 		} {
 			t.Run(provider+"/"+sample.name, func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -127,8 +129,8 @@ func TestGenerationStreamPreservesBareNativeErrors(t *testing.T) {
 				model := newGenerationChat(t, provider, server)
 				response, err := model.Call(t.Context(), request)
 				cause, found := errors.AsType[genai.APIError](err)
-				if response != nil || !found || cause.Code != 429 || cause.Status != "RESOURCE_EXHAUSTED" {
-					t.Fatalf("Call = %#v, %v; want native quota error", response, err)
+				if response != nil || !found || cause.Code != 429 || cause.Status != "RESOURCE_EXHAUSTED" || invocation.ClassifyFailure(err) != sample.want {
+					t.Fatalf("Call = %#v, %v; want native quota error as %s", response, err, sample.want)
 				}
 				var failure error
 				for delta, streamErr := range model.(chat.Streamer).Stream(t.Context(), request) {
@@ -141,8 +143,8 @@ func TestGenerationStreamPreservesBareNativeErrors(t *testing.T) {
 					}
 				}
 				cause, found = errors.AsType[genai.APIError](failure)
-				if !found || cause.Code != 429 || cause.Status != "RESOURCE_EXHAUSTED" {
-					t.Fatalf("Stream error = %v; want native quota error", failure)
+				if !found || cause.Code != 429 || cause.Status != "RESOURCE_EXHAUSTED" || invocation.ClassifyFailure(failure) != sample.want {
+					t.Fatalf("Stream error = %v; want native quota error as %s", failure, sample.want)
 				}
 			})
 		}

@@ -10,6 +10,7 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type responsesStreamPart struct {
@@ -19,6 +20,7 @@ type responsesStreamPart struct {
 }
 
 type responsesStreamState struct {
+	attempts             *httpguard.Attempts
 	parts                streamPartIndexes[responsesStreamPart]
 	responseExtensionKey string
 	identity             streamIdentity
@@ -31,8 +33,9 @@ type responsesStreamState struct {
 	lastOutput           int64
 }
 
-func newResponsesStreamState(provider string) *responsesStreamState {
+func newResponsesStreamState(provider string, attempts *httpguard.Attempts) *responsesStreamState {
 	return &responsesStreamState{
+		attempts:             attempts,
 		responseExtensionKey: provider + ResponsesResponseExtensionSuffix,
 		tools:                make(responsesStreamTools),
 		reasoning: responsesStreamReasoning{
@@ -69,9 +72,9 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 	case responses.ResponseIncompleteEvent:
 		return r.terminalDelta(typed.Response, responses.ResponseStatusIncomplete)
 	case responses.ResponseFailedEvent:
-		return r.terminalDelta(typed.Response, responses.ResponseStatusFailed)
+		return nil, r.failure(typed.Response)
 	case responses.ResponseErrorEvent:
-		return nil, fmt.Errorf("openai responses: %s: %s", typed.Code, typed.Message)
+		return nil, r.attempts.ResponseError(fmt.Errorf("openai responses: %s: %s", typed.Code, typed.Message))
 	case responses.ResponseOutputItemAddedEvent:
 		if typed.Item.Type == responsesItemTypeMessage {
 			return nil, r.content.startMessage(typed)
@@ -177,26 +180,35 @@ func (r *responsesStreamState) bindResponseIdentity(response responses.Response)
 	return r.identity.bind(response.ID, string(response.Model), int64(response.CreatedAt))
 }
 
-func (r *responsesStreamState) terminalDelta(response responses.Response, status responses.ResponseStatus) (*corechat.ResponseDelta, error) {
+func (r *responsesStreamState) admitTerminal(response responses.Response, status responses.ResponseStatus) error {
 	if response.Status != status {
-		return nil, fmt.Errorf("%w: openai responses: response.%s carries status %q", corechat.ErrInvalidResponse, status, response.Status)
+		return fmt.Errorf("%w: openai responses: response.%s carries status %q", corechat.ErrInvalidResponse, status, response.Status)
 	}
-	if err := r.bindResponseIdentity(response); err != nil {
+	return r.bindResponseIdentity(response)
+}
+
+func (r *responsesStreamState) failure(response responses.Response) error {
+	if err := r.admitTerminal(response, responses.ResponseStatusFailed); err != nil {
+		return err
+	}
+	return r.attempts.ResponseError(fmt.Errorf("openai responses: failed: %s: %s", response.Error.Code, response.Error.Message))
+}
+
+func (r *responsesStreamState) terminalDelta(response responses.Response, status responses.ResponseStatus) (*corechat.ResponseDelta, error) {
+	if err := r.admitTerminal(response, status); err != nil {
 		return nil, err
 	}
-	if status != responses.ResponseStatusFailed {
-		if err := r.tools.validateTerminal(response); err != nil {
-			return nil, err
-		}
-		if err := r.content.validateTerminal(response); err != nil {
-			return nil, err
-		}
-		if err := r.reasoning.validateTerminal(response); err != nil {
-			return nil, err
-		}
-		if err := r.validateDiscoveryTerminal(response); err != nil {
-			return nil, err
-		}
+	if err := r.tools.validateTerminal(response); err != nil {
+		return nil, err
+	}
+	if err := r.content.validateTerminal(response); err != nil {
+		return nil, err
+	}
+	if err := r.reasoning.validateTerminal(response); err != nil {
+		return nil, err
+	}
+	if err := r.validateDiscoveryTerminal(response); err != nil {
+		return nil, err
 	}
 	return responsesTerminalDelta(&response, r.responseExtensionKey, r.identity)
 }

@@ -74,7 +74,10 @@ func TestImageModelUsesVertexGenerateContent(t *testing.T) {
 }
 
 func TestImageRequiresStopForEveryCandidate(t *testing.T) {
-	for _, reason := range []string{"STOP", "MAX_TOKENS", "SAFETY", "OTHER", "unknown", ""} {
+	for reason, want := range map[string]invocation.FailureKind{
+		"STOP": invocation.FailureNone, "MAX_TOKENS": invocation.FailureFailed, "SAFETY": invocation.FailureFailed,
+		"OTHER": invocation.FailureFailed, "unknown": invocation.FailureFailed, "": invocation.FailureUnknown,
+	} {
 		t.Run(reason, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -83,8 +86,8 @@ func TestImageRequiresStopForEveryCandidate(t *testing.T) {
 			defer server.Close()
 			request, _ := image.NewRequest("cube")
 			response, err := newImageModel(t, server).Call(t.Context(), request)
-			if (reason == "STOP") != (err == nil) || (err != nil && response != nil) {
-				t.Fatalf("finish %q produced %v, %v", reason, response, err)
+			if invocation.ClassifyFailure(err) != want || errors.Is(err, image.ErrInvalidResponse) != (want == invocation.FailureUnknown) || (err != nil && response != nil) {
+				t.Fatalf("finish %q produced %v, %v, want %q", reason, response, err, want)
 			}
 		})
 	}

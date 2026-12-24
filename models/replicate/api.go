@@ -46,12 +46,9 @@ type predictionRunner struct {
 }
 
 func (p predictionRunner) run(ctx context.Context, request *predictionRequest) (*predictionResponse, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	submitted, err := p.api.createPrediction(ctx, request, p.invalidResponse)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 	if submitted.ID == "" {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("%w: replicate: submitted prediction requires id", p.invalidResponse)}

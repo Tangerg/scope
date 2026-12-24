@@ -81,7 +81,7 @@ func (e *EmbeddingModel) Call(ctx context.Context, request *embedding.Request) (
 		EncodingFormat: embeddingFloatEncoding, OutputDType: embeddingFloatEncoding, EmbeddingRequestOptions: native,
 	})
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 	return response.project(request)
 }

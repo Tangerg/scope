@@ -187,9 +187,14 @@ func TestDecisionRejectionAndSingleHTTPAttempt(t *testing.T) {
 		t.Fatalf("local rejection: calls=%d error=%v", calls.Load(), err)
 	}
 	request.Options.Model = ""
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := model.Call(ended, request); !errors.Is(err, context.Canceled) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls.Load() != 0 {
+		t.Fatalf("ended context: calls=%d error=%v", calls.Load(), err)
+	}
 	_, err := model.Call(t.Context(), request)
 	responseError, ok := errors.AsType[*httpguard.ResponseError](err)
-	if !ok || responseError.HTTPStatus() != http.StatusTooManyRequests || responseError.HTTPHeader().Get("Retry-After") != "1" || invocation.ClassifyFailure(err) != invocation.FailureUnknown || calls.Load() != 1 {
+	if !ok || responseError.HTTPStatus() != http.StatusTooManyRequests || responseError.HTTPHeader().Get("Retry-After") != "1" || invocation.ClassifyFailure(err) != invocation.FailureFailed || calls.Load() != 1 {
 		t.Fatalf("HTTP rejection: calls=%d error=%v", calls.Load(), err)
 	}
 	if strings.Contains(err.Error(), "private provider body") {

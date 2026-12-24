@@ -15,7 +15,7 @@ import (
 func TestGenerationPartErrorIdentifiesTheResponseField(t *testing.T) {
 	client := &GenerationClient{config: genai.ClientConfig{Backend: genai.BackendGeminiAPI}, invalid: corechat.ErrInvalidResponse}
 	frame := []byte(`{"candidates":[{"content":{"parts":[{"text":"ok"},{"text":123}]}}]}`)
-	response, err := client.decode(frame, nil)
+	response, err := client.decode(frame)
 	field, ok := errors.AsType[*jsonv2.SemanticError](err)
 	if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) || !ok || field.JSONPointer != "/candidates/0/content/parts/1/text" {
 		t.Fatalf("invalid text field: response=%v, error=%v", response, err)
@@ -40,7 +40,7 @@ func TestGenerationDecoderRejectsEveryConflictingPartPayload(t *testing.T) {
 			for right := left + 1; right < len(payloads); right++ {
 				t.Run(fmt.Sprintf("backend=%d/%d+%d", backend, left, right), func(t *testing.T) {
 					frame := `{"candidates":[{"content":{"parts":[{` + first + "," + payloads[right] + `}]},"finishReason":"STOP"}]}`
-					response, err := client.decode([]byte(frame), nil)
+					response, err := client.decode([]byte(frame))
 					if response != nil || err == nil || !strings.Contains(err.Error(), "multiple data payloads") {
 						t.Fatalf("conflicting Part accepted: response=%#v error=%v", response, err)
 					}
@@ -60,7 +60,7 @@ func TestGenerationPartMetadataIsOrthogonalToData(t *testing.T) {
 	} {
 		t.Run(part, func(t *testing.T) {
 			frame := `{"candidates":[{"content":{"parts":[` + part + `]},"finishReason":"STOP"}]}`
-			if _, err := client.decode([]byte(frame), nil); err != nil {
+			if _, err := client.decode([]byte(frame)); err != nil {
 				t.Fatal(err)
 			}
 		})

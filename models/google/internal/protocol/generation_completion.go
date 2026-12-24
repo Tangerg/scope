@@ -5,7 +5,23 @@ import (
 	"fmt"
 
 	"google.golang.org/genai"
+
+	"github.com/Tangerg/scope/core/invocation"
 )
+
+type refusalError struct{ reason string }
+
+func (r *refusalError) Error() string { return r.reason }
+
+// GenerationFailure returns err, which ended a generation, as the error of a
+// call whose invalid responses wrap invalid. A response in which Google refuses
+// or cuts the generation is valid, and the call has failed.
+func GenerationFailure(invalid, err error) error {
+	if refusal, refused := errors.AsType[*refusalError](err); refused {
+		return &invocation.Failure{Kind: invocation.FailureFailed, Cause: refusal}
+	}
+	return fmt.Errorf("%w: %w", invalid, err)
+}
 
 func validateProtocolCompletion(response *genai.GenerateContentResponse) error {
 	candidate, err := singleGenerationCandidate(response)
@@ -26,8 +42,8 @@ func ValidateGenerationCompletion(response *genai.GenerateContentResponse) error
 	if response == nil {
 		return errNilGenerationResponse
 	}
-	if err := protocolPromptBlockError(response); err != nil {
-		return err
+	if refusal := promptRefusal(response); refusal != nil {
+		return refusal
 	}
 	if len(response.Candidates) == 0 {
 		return errors.New("generation has no candidates")
@@ -42,7 +58,7 @@ func ValidateGenerationCompletion(response *genai.GenerateContentResponse) error
 		case "", genai.FinishReasonUnspecified:
 			return fmt.Errorf("generation has no terminal finish reason (%q)", candidate.FinishReason)
 		default:
-			return fmt.Errorf("generation ended with %s", candidate.FinishReason)
+			return &refusalError{reason: fmt.Sprintf("generation ended with %s", candidate.FinishReason)}
 		}
 	}
 	return nil

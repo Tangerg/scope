@@ -101,3 +101,43 @@ func TestEvidenceReconcilesOnlyAClaimOfNonExecution(t *testing.T) {
 		}
 	}
 }
+
+type exchange struct {
+	sent, answered bool
+	cause          error
+}
+
+func (e exchange) Error() string  { return "exchange: " + e.cause.Error() }
+func (e exchange) Unwrap() error  { return e.cause }
+func (e exchange) Sent() bool     { return e.sent }
+func (e exchange) Answered() bool { return e.answered }
+
+func TestFailureOfReadsOnlyTheOutermostExchange(t *testing.T) {
+	cause := errors.New("connection reset")
+	unsent, lost, refused := exchange{cause: cause}, exchange{sent: true, cause: cause}, exchange{sent: true, answered: true, cause: cause}
+	for _, test := range []struct {
+		name string
+		err  error
+		want invocation.FailureKind
+	}{
+		{name: "nothing about an exchange", err: cause, want: invocation.FailureUnknown},
+		{name: "nothing sent", err: unsent, want: invocation.FailureNotExecuted},
+		{name: "no answer", err: lost, want: invocation.FailureUnknown},
+		{name: "refusal", err: refused, want: invocation.FailureFailed},
+		{name: "wrapped refusal", err: fmt.Errorf("adapter: %w", refused), want: invocation.FailureFailed},
+		{name: "refusal of an earlier exchange", err: exchange{sent: true, cause: refused}, want: invocation.FailureUnknown},
+		{name: "nothing sent because of another exchange", err: exchange{cause: refused}, want: invocation.FailureNotExecuted},
+		{name: "claim of a nested call", err: exchange{sent: true, cause: &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}}, want: invocation.FailureUnknown},
+		{name: "two exchanges", err: errors.Join(unsent, refused), want: invocation.FailureUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := invocation.FailureOf(test.err)
+			if invocation.ClassifyFailure(err) != test.want || !errors.Is(err, cause) {
+				t.Fatalf("FailureOf() = %v, want %s", err, test.want)
+			}
+		})
+	}
+	if err := invocation.FailureOf(nil); err != nil {
+		t.Fatalf("FailureOf(nil) = %v", err)
+	}
+}

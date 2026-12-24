@@ -13,6 +13,7 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -68,8 +69,9 @@ func NewChatCompletions(ctx context.Context, config ChatModelConfig, dialect Dia
 
 // ListModels returns the model IDs that the credential can see, in the order of
 // the provider. maxModels limits the entries, duplicates included, and
-// maxResponseBytes all pages together. Both must be positive. A failed request
-// is an [httpguard.ResponseError], is not retried, and leaves no partial list.
+// maxResponseBytes all pages together. Both must be positive. A response with a
+// failure status is an [httpguard.ResponseError]. No request is sent again, and
+// an error leaves no partial list.
 func (c *ChatCompletions) ListModels(ctx context.Context, maxModels int, maxResponseBytes int64) ([]string, error) {
 	return c.api.listModels(ctx, maxModels, maxResponseBytes)
 }
@@ -86,7 +88,8 @@ func (c *ChatCompletions) Stream(ctx context.Context, req *corechat.Request) ite
 			return
 		}
 
-		stream := c.api.chatCompletionStream(ctx, *params)
+		var attempts httpguard.Attempts
+		stream := c.api.chatCompletionStream(ctx, *params, &attempts)
 		defer stream.Close()
 
 		state := newOpenAIStreamState(c.dialect)
@@ -106,7 +109,7 @@ func (c *ChatCompletions) Stream(ctx context.Context, req *corechat.Request) ite
 			}
 		}
 		if streamErr := errors.Join(ctx.Err(), stream.Err(), stream.Close()); streamErr != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: c.api.wrapError(streamErr)})
+			yield(nil, streamFailure(attempts, streamErr, terminal != nil))
 			return
 		}
 		terminal, err = state.complete(terminal)

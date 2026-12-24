@@ -23,7 +23,7 @@ func TestMapResponseReportsBlockedPrompt(t *testing.T) {
 			feedback: &genai.GenerateContentResponsePromptFeedback{
 				BlockReason: genai.BlockedReasonSafety,
 			},
-			want: "google: prompt blocked (SAFETY)",
+			want: "prompt blocked (SAFETY)",
 		},
 		{
 			name: "reason and message",
@@ -31,7 +31,7 @@ func TestMapResponseReportsBlockedPrompt(t *testing.T) {
 				BlockReason:        genai.BlockedReasonProhibitedContent,
 				BlockReasonMessage: "the prompt names a prohibited topic",
 			},
-			want: "google: prompt blocked (PROHIBITED_CONTENT): the prompt names a prohibited topic",
+			want: "prompt blocked (PROHIBITED_CONTENT): the prompt names a prohibited topic",
 		},
 	} {
 		t.Run(sample.name, func(t *testing.T) {

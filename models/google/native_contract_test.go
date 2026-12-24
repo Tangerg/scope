@@ -15,6 +15,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
@@ -361,10 +362,17 @@ func TestNativeThoughtSignaturesSurviveStreamHistoryAndReplay(t *testing.T) {
 
 func TestNativeUnaryMediaRequiresSuccessfulCompletion(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
-		for _, finish := range []string{"STOP", "MAX_TOKENS", "SAFETY", "FINISH_REASON_UNSPECIFIED", ""} {
+		for finish, want := range map[string]invocation.FailureKind{
+			"STOP": invocation.FailureNone, "MAX_TOKENS": invocation.FailureFailed, "SAFETY": invocation.FailureFailed,
+			"FINISH_REASON_UNSPECIFIED": invocation.FailureUnknown, "": invocation.FailureUnknown, "PROHIBITED_CONTENT": invocation.FailureFailed,
+		} {
 			t.Run(provider+"/"+finish, func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
+					if finish == "PROHIBITED_CONTENT" {
+						fmt.Fprintf(w, `{"promptFeedback":{"blockReason":%q}}`, finish)
+						return
+					}
 					fmt.Fprintf(w, `{"candidates":[{"content":{"parts":[{"text":"transcript"},{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"YWJj"}}]},"finishReason":%q}]}`, finish)
 				}))
 				defer server.Close()
@@ -376,8 +384,8 @@ func TestNativeUnaryMediaRequiresSuccessfulCompletion(t *testing.T) {
 						}
 						return
 					}
-					if response != nil || !errors.Is(err, transcription.ErrInvalidResponse) || !strings.Contains(err.Error(), finish) {
-						t.Fatalf("incomplete transcription = %#v, %v", response, err)
+					if response != nil || errors.Is(err, transcription.ErrInvalidResponse) != (want == invocation.FailureUnknown) || !strings.Contains(err.Error(), finish) || invocation.ClassifyFailure(err) != want {
+						t.Fatalf("incomplete transcription = %#v, %v, want %s", response, err, want)
 					}
 				})
 				t.Run("speech", func(t *testing.T) {
@@ -392,8 +400,8 @@ func TestNativeUnaryMediaRequiresSuccessfulCompletion(t *testing.T) {
 						}
 						return
 					}
-					if response != nil || !errors.Is(err, speech.ErrInvalidResponse) || !strings.Contains(err.Error(), finish) {
-						t.Fatalf("incomplete speech = %#v, %v", response, err)
+					if response != nil || errors.Is(err, speech.ErrInvalidResponse) != (want == invocation.FailureUnknown) || !strings.Contains(err.Error(), finish) || invocation.ClassifyFailure(err) != want {
+						t.Fatalf("incomplete speech = %#v, %v, want %s", response, err, want)
 					}
 				})
 			})

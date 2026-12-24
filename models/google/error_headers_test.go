@@ -10,6 +10,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/httpguard"
 )
 
@@ -41,7 +42,7 @@ func TestNativeGenerationPreservesErrorHeaders(t *testing.T) {
 				assertError := func(t *testing.T, err error) {
 					t.Helper()
 					classified, ok := errors.AsType[*httpguard.ResponseError](err)
-					if !ok || classified.HTTPStatus() != http.StatusTooManyRequests {
+					if !ok || classified.HTTPStatus() != http.StatusTooManyRequests || invocation.ClassifyFailure(err) != invocation.FailureFailed {
 						t.Fatalf("classification=%v", err)
 					}
 					headers := classified.HTTPHeader()

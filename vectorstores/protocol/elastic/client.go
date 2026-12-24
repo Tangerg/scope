@@ -69,7 +69,7 @@ func (c *client) exchange(ctx context.Context, call call, meter *vectorstore.Sca
 		return nil, err
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		err = errors.Join(err, httpguard.NewResponseError(response.StatusCode, response.Header))
+		err = errors.Join(err, httpguard.NewResponseError(response.StatusCode, response.Header, nil))
 	}
 	return raw, err
 }

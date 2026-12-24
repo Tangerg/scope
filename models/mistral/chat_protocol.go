@@ -120,7 +120,7 @@ func (c *Chat) Stream(ctx context.Context, request *corechat.Request) iter.Seq2[
 		}
 		body, err := c.api.chatCompletionStream(ctx, wireRequest)
 		if err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
+			yield(nil, invocation.FailureOf(err))
 			return
 		}
 		closeBody := sync.OnceValue(body.Close)

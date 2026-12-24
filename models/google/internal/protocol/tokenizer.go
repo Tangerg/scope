@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/genai"
 
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/tokenizer"
 )
 
@@ -48,7 +49,7 @@ func (t *TextCounter) CountText(ctx context.Context, text string) (int, error) {
 	contents := []*genai.Content{genai.NewContentFromText(text, genai.RoleUser)}
 	resp, err := t.api.countTokens(ctx, t.model, contents, nil)
 	if err != nil {
-		return 0, err
+		return 0, invocation.FailureOf(err)
 	}
 	return int(resp.TotalTokens), nil
 }

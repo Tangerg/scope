@@ -108,7 +108,7 @@ func (i *ImageModel) Call(ctx context.Context, request *image.Request) (*image.R
 	}
 	submitted, err := i.api.createGeneration(ctx, params)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("luma: create generation: %w", err)}
+		return nil, invocation.FailureOf(fmt.Errorf("luma: create generation: %w", err))
 	}
 	completed, err := i.pollUntilDone(ctx, submitted.ID)
 	if err != nil {
@@ -247,7 +247,7 @@ func (i *ImageModel) downloadOutput(ctx context.Context, rawURL string) ([]byte,
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, "", fmt.Errorf("download: %w", httpguard.NewResponseError(response.StatusCode, response.Header))
+		return nil, "", fmt.Errorf("download: %w", httpguard.NewResponseError(response.StatusCode, response.Header, nil))
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, i.maxOutputBytes))
 	if err != nil {

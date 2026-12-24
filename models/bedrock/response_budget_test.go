@@ -50,17 +50,17 @@ func TestSDKJSONResponsesAreBoundedBeforeDecoding(t *testing.T) {
 	} {
 		for _, status := range sample.statuses {
 			t.Run(sample.name+"/"+http.StatusText(status), func(t *testing.T) {
-				payload := `{"embedding":[1,2],"inputTextTokenCount":1}`
+				payload, want := `{"embedding":[1,2],"inputTextTokenCount":1}`, invocation.FailureUnknown
 				if status == http.StatusBadRequest {
-					payload = `{"message":"oversized response","__type":"ValidationException"}`
+					payload, want = `{"message":"oversized response","__type":"ValidationException"}`, invocation.FailureFailed
 				}
 				transport := &chatCompletionTransport{status: status, contentType: "application/json", reader: func() io.Reader {
 					return io.MultiReader(io.LimitReader(repeatedCompletionByte(' '), limit+1), strings.NewReader(payload))
 				}}
 				err := sample.call(t.Context(), &http.Client{Transport: transport})
 				limitErr, limited := errors.AsType[*http.MaxBytesError](err)
-				if !limited || limitErr.Limit != limit || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
-					t.Fatalf("error=%v", err)
+				if !limited || limitErr.Limit != limit || invocation.ClassifyFailure(err) != want {
+					t.Fatalf("error=%v, want %s", err, want)
 				}
 				if body := transport.body; body == nil || body.read != limit+1 || body.closed != 1 {
 					t.Fatalf("body=%+v", body)

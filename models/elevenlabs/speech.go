@@ -143,7 +143,7 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 
 		response, err := s.api.textToSpeechStream(ctx, apiReq)
 		if err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
+			yield(nil, invocation.FailureOf(err))
 			return
 		}
 		responseMetadata, err := newSpeechResponseMetadata(response.Header)

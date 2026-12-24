@@ -43,7 +43,7 @@ func (d DecisionModelConfig) Validate() error {
 }
 
 type DecisionModel struct {
-	client   *sdk.Client
+	options  sdk.ClientOptions
 	defaults decision.Options
 }
 
@@ -59,43 +59,29 @@ func NewDecisionModel(ctx context.Context, config DecisionModelConfig) (*Decisio
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", decision.ErrInvalidOptions, err)
 	}
-	client.Transport = boundedTransport{next: client.Transport}
 	// The SDK reads an empty option from the environment.
-	native, err := sdk.NewClient(&sdk.ClientOptions{
+	options := sdk.ClientOptions{
 		APIKey: config.APIKey, BaseURL: baseURL, DefaultModel: defaults.Model,
 		HTTPClient: client, Timeout: config.Timeout, Retry: &sdk.RetryPolicy{},
 		Logger: slog.New(slog.DiscardHandler),
-	})
-	if err != nil {
+	}
+	if _, err := sdk.NewClient(&options); err != nil {
 		return nil, fmt.Errorf("%w: %w", decision.ErrInvalidOptions, err)
 	}
-	return &DecisionModel{client: native, defaults: defaults}, nil
+	return &DecisionModel{options: options, defaults: defaults}, nil
 }
 
 func (d *DecisionModel) Call(ctx context.Context, request decision.Request) (*decision.Response, error) {
-	if d == nil || d.client == nil {
+	if d == nil || d.options.HTTPClient == nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("%w: nil TypeSafe decision model", decision.ErrInvalidOptions)}
 	}
 	request, err := request.Resolve(d.defaults)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: contextErr}
-	}
-	// The SDK validates a request while it encodes it, so its error does not
-	// show whether the request was sent.
-	var dispatched bool
-	ctx = context.WithValue(ctx, dispatchKey{}, &dispatched)
-	nativeResponse, err := d.client.SystemOne(ctx, systemOneRequest(request), nil)
+	nativeResponse, err := d.systemOne(ctx, systemOneRequest(request))
 	if err != nil {
-		if dispatched {
-			return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: sdkCallError(err)}
-		}
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("%w: %w", decision.ErrInvalidRequest, err)
-		}
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 	response, err := systemOneResponse(nativeResponse, request)
 	if err != nil {
@@ -104,27 +90,50 @@ func (d *DecisionModel) Call(ctx context.Context, request decision.Request) (*de
 	return response, nil
 }
 
-type dispatchKey struct{}
-
-type boundedTransport struct {
-	next http.RoundTripper
+// The SDK has no middleware, so each call has a client that records its
+// attempts.
+func (d *DecisionModel) systemOne(ctx context.Context, request *sdk.SystemOneRequest) (*sdk.SystemOneResult, error) {
+	var attempts httpguard.Attempts
+	httpClient := *d.options.HTTPClient
+	httpClient.Transport = recordingTransport{next: httpClient.Transport, attempts: &attempts}
+	options := d.options
+	options.HTTPClient = &httpClient
+	client, err := sdk.NewClient(&options)
+	if err != nil {
+		return nil, &httpguard.RequestError{Err: err}
+	}
+	result, err := client.SystemOne(ctx, request, nil)
+	if err != nil {
+		return nil, attempts.Wrap(sdkCallError(err, len(attempts) > 0))
+	}
+	return result, nil
 }
 
-func (b boundedTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	dispatched := request.Context().Value(dispatchKey{}).(*bool)
-	*dispatched = true
-	return httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, b.next.RoundTrip)
+type recordingTransport struct {
+	next     http.RoundTripper
+	attempts *httpguard.Attempts
 }
 
-func sdkCallError(err error) error {
-	if rejected, ok := errors.AsType[*sdk.APIError](err); ok {
-		return &sdkFailure{summary: httpguard.NewResponseError(rejected.Status, rejected.Header), cause: err}
+func (r recordingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, func(request *http.Request) (*http.Response, error) {
+		return r.attempts.Apply(request, r.next.RoundTrip)
+	})
+}
+
+func sdkCallError(err error, sent bool) error {
+	if _, ok := errors.AsType[*sdk.APIError](err); ok {
+		return &sdkFailure{summary: errRequestRejected, cause: err}
 	}
 	if _, ok := errors.AsType[*sdk.ConnectionError](err); ok || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+	if !sent {
+		return fmt.Errorf("%w: %w", decision.ErrInvalidRequest, err)
+	}
 	return &sdkFailure{summary: decision.ErrInvalidResponse, cause: err}
 }
+
+var errRequestRejected = errors.New("typesafe: request rejected")
 
 // The SDK puts the start of a response body into its error text.
 type sdkFailure struct {

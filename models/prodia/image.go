@@ -68,7 +68,7 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 	accept := string(req.Options.OutputFormat)
 	body, hdr, err := i.api.job(ctx, *apiReq, accept)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 	return newJobResponse(body, hdr.Get(headerContentType), accept)
 }

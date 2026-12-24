@@ -126,7 +126,7 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("bedrock: unsupported internal embedding family %d", family)}
 	}
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, err
 	}
 
 	outputs := make([]*embedding.Output, len(batch.vectors))
@@ -227,11 +227,13 @@ func (e *EmbeddingModel) embedTitan(ctx context.Context, modelID string, bodies 
 		vectors:  make([]corevector.Coordinates[float64], 0, len(bodies)),
 		hasUsage: true,
 	}
+	work := invocation.NoEvidence
 	for index, body := range bodies {
 		var response titanEmbeddingResponse
 		if err := e.api.invokeEmbedding(ctx, modelID, body, &response); err != nil {
-			return nil, fmt.Errorf("bedrock: invoke Titan embedding request %d: %w", index, err)
+			return nil, work.Reconcile(invocation.FailureOf(fmt.Errorf("bedrock: invoke Titan embedding request %d: %w", index, err)))
 		}
+		work = invocation.PrerequisiteCompleted
 		if len(response.Embedding) == 0 {
 			return nil, fmt.Errorf("%w: bedrock: Titan embedding response %d has no float embedding", embedding.ErrInvalidResponse, index)
 		}
@@ -294,7 +296,7 @@ func encodeCohereRequest(texts []string, dimensions *int64, native *EmbeddingReq
 func (e *EmbeddingModel) embedCohere(ctx context.Context, modelID string, inputCount int, body []byte) (*embeddingBatch, error) {
 	var response cohereEmbeddingResponse
 	if err := e.api.invokeEmbedding(ctx, modelID, body, &response); err != nil {
-		return nil, fmt.Errorf("bedrock: invoke Cohere embedding request: %w", err)
+		return nil, invocation.FailureOf(fmt.Errorf("bedrock: invoke Cohere embedding request: %w", err))
 	}
 
 	if len(response.Embeddings) != inputCount {

@@ -104,7 +104,7 @@ func mapTranscriptionOptions(provider string, options transcription.Options) (*g
 
 func (t *TranscriptionModel) buildResponse(apiResp *genai.GenerateContentResponse) (*transcription.Response, error) {
 	if err := validateProtocolCompletion(apiResp); err != nil {
-		return nil, fmt.Errorf("google: transcription: %w: %w", transcription.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("google: transcription: %w", GenerationFailure(transcription.ErrInvalidResponse, err))
 	}
 	if apiResp.Candidates[0].Content == nil {
 		return nil, fmt.Errorf("google: transcription: %w: candidate has no content", transcription.ErrInvalidResponse)

@@ -9,7 +9,6 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/httpguard"
 )
@@ -107,15 +106,15 @@ func (c ClientConfig) resolve(ctx context.Context) (genai.ClientConfig, error) {
 }
 
 // The SDK drops the response headers of a failed request.
-func (a *api) nativeClient(ctx context.Context, capture *nativeResponseTransport) (*genai.Client, error) {
+func (a *api) nativeClient(ctx context.Context, transport *nativeResponseTransport) (*genai.Client, error) {
 	clientConfig := a.config
 	clientConfig.HTTPOptions.Headers = clientConfig.HTTPOptions.Headers.Clone()
 	httpClient := *clientConfig.HTTPClient
-	capture.next = httpClient.Transport
-	if capture.next == nil {
-		capture.next = http.DefaultTransport
+	transport.next = httpClient.Transport
+	if transport.next == nil {
+		transport.next = http.DefaultTransport
 	}
-	httpClient.Transport = capture
+	httpClient.Transport = transport
 	clientConfig.HTTPClient = &httpClient
 	if clientConfig.Backend == genai.BackendGeminiAPI {
 		clientConfig.Project, clientConfig.Location = "", ""
@@ -125,47 +124,29 @@ func (a *api) nativeClient(ctx context.Context, capture *nativeResponseTransport
 
 func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*nativeEmbeddingResponse, error) {
 	if err := request.configure(a.config.Backend); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return nil, &httpguard.RequestError{Err: err}
 	}
 	response := &nativeEmbeddingResponse{}
-	capture := &nativeResponseTransport{admit: response.admit, request: request}
-	client, err := a.nativeClient(ctx, capture)
+	transport := &nativeResponseTransport{admit: response.admit, request: request}
+	client, err := a.nativeClient(ctx, transport)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return nil, &httpguard.RequestError{Err: err}
 	}
 	if _, err := client.Models.EmbedContent(ctx, request.model, request.contents, request.config); err != nil {
-		kind := invocation.FailureNotExecuted
-		if request.dispatched {
-			kind = invocation.FailureUnknown
-		}
-		return nil, &invocation.Failure{Kind: kind, Cause: capture.responseError(err)}
+		return nil, transport.attempts.Wrap(err)
 	}
 	return response, nil
 }
 
 func (a *api) countTokens(ctx context.Context, modelName string, contents []*genai.Content, config *genai.CountTokensConfig) (*genai.CountTokensResponse, error) {
-	capture := &nativeResponseTransport{admit: admitTokenCount}
-	client, err := a.nativeClient(ctx, capture)
+	transport := &nativeResponseTransport{admit: admitTokenCount}
+	client, err := a.nativeClient(ctx, transport)
 	if err != nil {
-		return nil, err
+		return nil, &httpguard.RequestError{Err: err}
 	}
 	response, err := client.Models.CountTokens(ctx, modelName, contents, config)
 	if err != nil {
-		return nil, capture.responseError(err)
+		return nil, transport.attempts.Wrap(err)
 	}
 	return response, nil
-}
-
-func wrapError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if _, ok := errors.AsType[*httpguard.ResponseError](err); ok {
-		return err
-	}
-	apiErr, ok := errors.AsType[genai.APIError](err)
-	if !ok {
-		return err
-	}
-	return newResponseError(err, apiErr.Code, nil)
 }

@@ -33,8 +33,8 @@ func TestChatPromptRefusalEvidence(t *testing.T) {
 				if response != nil || invocation.ClassifyFailure(err) != test.kind {
 					t.Fatalf("Call = %+v, %v; want %s", response, err, test.kind)
 				}
-				if test.kind == invocation.FailureUnknown && !errors.Is(err, corechat.ErrInvalidResponse) {
-					t.Fatalf("contradictory stream error = %v", err)
+				if contradictory := test.kind == invocation.FailureUnknown; errors.Is(err, corechat.ErrInvalidResponse) != contradictory {
+					t.Fatalf("Call = %v; want an invalid response: %t", err, contradictory)
 				}
 				var streamErr error
 				for delta, err := range model.Stream(t.Context(), request) {

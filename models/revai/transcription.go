@@ -90,7 +90,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 		submitted, err = t.api.upload(ctx, audio, req.Audio.MIME, *request)
 	}
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 	final, err := t.pollUntilDone(ctx, submitted.ID)
 	if err != nil {

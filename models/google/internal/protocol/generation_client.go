@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Tangerg/sse"
 	"google.golang.org/genai"
@@ -55,7 +56,11 @@ func (g *GenerationClient) GenerateContent(ctx context.Context, model string, co
 	if len(raw) > maxGenerationEventBytes {
 		return nil, fmt.Errorf("%w: google: response exceeds byte limit", g.invalid)
 	}
-	return g.decode(raw, response.Header)
+	generation, err := g.decode(raw)
+	if err != nil {
+		return nil, responseFailure(response.Header, err)
+	}
+	return generation, nil
 }
 
 func (g *GenerationClient) GenerateContentStream(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig) iter.Seq2[*genai.GenerateContentResponse, error] {
@@ -68,19 +73,17 @@ func (g *GenerationClient) GenerateContentStream(ctx context.Context, model stri
 		defer cancel()
 		closeBody := sync.OnceValue(response.Body.Close)
 		defer func() { _ = closeBody() }()
-		events := sse.NewReader(&generationStreamBody{
-			reader: response.Body, client: g, headers: response.Header, lineStart: true,
-		})
+		events := sse.NewReader(&generationStreamBody{reader: response.Body, client: g, lineStart: true})
 		events.MaxLineBytes = maxGenerationEventBytes
 		events.MaxEventBytes = maxGenerationEventBytes
 		for event, eventErr := range events.Messages() {
 			if eventErr != nil {
-				yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(ctx.Err(), eventErr, closeBody())})
+				yield(nil, responseFailure(response.Header, errors.Join(ctx.Err(), eventErr, closeBody())))
 				return
 			}
-			chunk, decodeErr := g.decode(event.Data, response.Header)
+			chunk, decodeErr := g.decode(event.Data)
 			if decodeErr != nil {
-				yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(ctx.Err(), decodeErr, closeBody())})
+				yield(nil, responseFailure(response.Header, errors.Join(ctx.Err(), decodeErr, closeBody())))
 				return
 			}
 			if !yield(chunk, nil) {
@@ -93,52 +96,29 @@ func (g *GenerationClient) GenerateContentStream(ctx context.Context, model stri
 	}
 }
 
-func (g *GenerationClient) request(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig, streaming bool) (_ *http.Response, _ context.CancelFunc, err error) {
-	dispatched := false
-	defer func() {
-		if err != nil {
-			kind := invocation.FailureNotExecuted
-			if dispatched {
-				kind = invocation.FailureUnknown
-			}
-			err = &invocation.Failure{Kind: kind, Cause: err}
-		}
-	}()
-	if config == nil {
-		config = &genai.GenerateContentConfig{}
+// Google can state in a successful response that the call failed.
+func responseFailure(header http.Header, err error) error {
+	if stated, ok := errors.AsType[genai.APIError](err); ok {
+		return invocation.FailureOf(httpguard.NewResponseError(stated.Code, header, err))
 	}
-	if config.AutomaticContinuation != nil && *config.AutomaticContinuation {
-		return nil, nil, errors.New("google: automatic continuation is unsupported; each call owns one native generation")
-	}
-	if validationErr := validateGenerationHTTPOptions(config.HTTPOptions); validationErr != nil {
-		return nil, nil, validationErr
-	}
-	requestConfig := *config
-	headers, err := g.requestHeaders(config.HTTPOptions)
+	return &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+}
+
+func (g *GenerationClient) request(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig, streaming bool) (*http.Response, context.CancelFunc, error) {
+	httpRequest, timeout, err := g.prepare(ctx, model, contents, config, streaming)
 	if err != nil {
-		return nil, nil, err
-	}
-	options := genai.HTTPOptions{Headers: headers}
-	if config.HTTPOptions != nil {
-		options.Timeout = config.HTTPOptions.Timeout
-	}
-	requestConfig.HTTPOptions = &options
-	preparation := generationRequest{contents: contents, config: &requestConfig}
-	httpRequest, err := preparation.prepare(ctx, g.config, model, streaming)
-	if err != nil {
-		return nil, nil, err
+		return nil, nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	cancel := context.CancelFunc(func() {})
-	if options.Timeout != nil && *options.Timeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, *options.Timeout)
+	if timeout != nil && *timeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, *timeout)
 	}
+	var attempts httpguard.Attempts
 	// The SDK has canceled the context of the request that it built.
-	httpRequest = httpRequest.WithContext(ctx)
-	dispatched = true
-	response, err := g.config.HTTPClient.Do(httpRequest)
+	response, err := attempts.Apply(httpRequest.WithContext(ctx), g.config.HTTPClient.Do)
 	if err != nil {
 		cancel()
-		return nil, nil, err
+		return nil, nil, invocation.FailureOf(attempts.Wrap(err))
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		defer response.Body.Close()
@@ -147,11 +127,36 @@ func (g *GenerationClient) request(ctx context.Context, model string, contents [
 			Error genai.APIError `json:"error"`
 		}
 		if decodeErr := jsonv2.UnmarshalRead(io.LimitReader(response.Body, maxGenerationEventBytes), &envelope); decodeErr != nil {
-			return nil, nil, newResponseError(decodeErr, response.StatusCode, response.Header)
+			return nil, nil, invocation.FailureOf(attempts.ResponseError(decodeErr))
 		}
-		return nil, nil, newResponseError(envelope.Error, response.StatusCode, response.Header)
+		return nil, nil, invocation.FailureOf(attempts.ResponseError(envelope.Error))
 	}
 	return response, cancel, nil
+}
+
+func (g *GenerationClient) prepare(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig, streaming bool) (*http.Request, *time.Duration, error) {
+	if config == nil {
+		config = &genai.GenerateContentConfig{}
+	}
+	if config.AutomaticContinuation != nil && *config.AutomaticContinuation {
+		return nil, nil, errors.New("google: automatic continuation is unsupported; each call owns one native generation")
+	}
+	if err := validateGenerationHTTPOptions(config.HTTPOptions); err != nil {
+		return nil, nil, err
+	}
+	headers, err := g.requestHeaders(config.HTTPOptions)
+	if err != nil {
+		return nil, nil, err
+	}
+	options := genai.HTTPOptions{Headers: headers}
+	if config.HTTPOptions != nil {
+		options.Timeout = config.HTTPOptions.Timeout
+	}
+	requestConfig := *config
+	requestConfig.HTTPOptions = &options
+	preparation := generationRequest{contents: contents, config: &requestConfig}
+	httpRequest, err := preparation.prepare(ctx, g.config, model, streaming)
+	return httpRequest, options.Timeout, err
 }
 
 func (g *GenerationClient) requestHeaders(options *genai.HTTPOptions) (http.Header, error) {
@@ -172,7 +177,7 @@ func (g *GenerationClient) requestHeaders(options *genai.HTTPOptions) (http.Head
 	return headers, nil
 }
 
-func (g *GenerationClient) decode(raw []byte, headers http.Header) (*genai.GenerateContentResponse, error) {
+func (g *GenerationClient) decode(raw []byte) (*genai.GenerateContentResponse, error) {
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil, fmt.Errorf("%w: google: response must be an object", g.invalid)
 	}
@@ -200,7 +205,7 @@ func (g *GenerationClient) decode(raw []byte, headers http.Header) (*genai.Gener
 		return nil, fmt.Errorf("%w: google: decode response: %w", g.invalid, err)
 	}
 	if wire.Error != nil {
-		return nil, newResponseError(*wire.Error, wire.Error.Code, headers)
+		return nil, *wire.Error
 	}
 	if err := validateGenerationObjects(reflect.ValueOf(wire.generationResponse)); err != nil {
 		return nil, fmt.Errorf("%w: google: decode response: %w", g.invalid, err)

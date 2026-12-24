@@ -158,7 +158,7 @@ func (c *Client) readJSON(ctx context.Context, u *url.URL, target any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("weaviate: GET %s: %w", u.Path, httpguard.NewResponseError(resp.StatusCode, resp.Header))
+		return fmt.Errorf("weaviate: GET %s: %w", u.Path, httpguard.NewResponseError(resp.StatusCode, resp.Header, nil))
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, maxSchemaBytes))
 	if err != nil {
@@ -174,7 +174,7 @@ func (c *Client) delete(ctx context.Context, collection, id string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
-		return fmt.Errorf("weaviate: delete object: %w", httpguard.NewResponseError(resp.StatusCode, resp.Header))
+		return fmt.Errorf("weaviate: delete object: %w", httpguard.NewResponseError(resp.StatusCode, resp.Header, nil))
 	}
 	return nil
 }

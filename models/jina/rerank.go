@@ -82,7 +82,7 @@ func (r *RerankModel) Call(ctx context.Context, request *rerank.Request) (*reran
 	}
 	apiResponse, err := r.api.rerank(ctx, newRerankRequest(request))
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 	response, err := r.buildResponse(apiResponse)
 	if err != nil {

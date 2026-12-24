@@ -66,7 +66,7 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 		var terminal *corechat.ResponseDelta
 		for response, streamErr := range c.client.GenerateContentStream(ctx, modelName, contents, config) {
 			if streamErr != nil {
-				yield(nil, streamErr)
+				yield(nil, mapper.generation.failure(streamErr))
 				return
 			}
 			mapped, mapErr := mapper.mapDelta(modelName, response)

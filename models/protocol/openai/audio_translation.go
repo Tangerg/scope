@@ -95,7 +95,7 @@ func (a *AudioTranslationModel) Call(ctx context.Context, req *transcription.Req
 
 	apiResp, err := a.api.translation(ctx, form)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 
 	return apiResp.response()

@@ -92,11 +92,19 @@ func writeBedrockBehaviorEvent(writer http.ResponseWriter) {
 }
 
 func writeBedrockEvent(writer http.ResponseWriter, eventType string, payload []byte) {
+	writeBedrockMessage(writer, eventstream.EventMessageType, eventstream.EventTypeHeader, eventType, payload)
+}
+
+func writeBedrockException(writer http.ResponseWriter, exceptionType string, payload []byte) {
+	writeBedrockMessage(writer, eventstream.ExceptionMessageType, eventstream.ExceptionTypeHeader, exceptionType, payload)
+}
+
+func writeBedrockMessage(writer http.ResponseWriter, messageType, typeHeader, name string, payload []byte) {
 	message := eventstream.Message{
 		Headers: eventstream.Headers{
-			{Name: ":message-type", Value: eventstream.StringValue("event")},
-			{Name: ":event-type", Value: eventstream.StringValue(eventType)},
-			{Name: ":content-type", Value: eventstream.StringValue("application/json")},
+			{Name: eventstream.MessageTypeHeader, Value: eventstream.StringValue(messageType)},
+			{Name: typeHeader, Value: eventstream.StringValue(name)},
+			{Name: eventstream.ContentTypeHeader, Value: eventstream.StringValue("application/json")},
 		},
 		Payload: payload,
 	}

@@ -103,15 +103,20 @@ type destinationTransport struct {
 
 func (d *destinationTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if err := d.restriction.allowed.ValidateRequest(request); err != nil {
-		if request != nil && request.Body != nil {
-			err = errors.Join(err, request.Body.Close())
-		}
-		return nil, err
+		return nil, refuse(request, err)
 	}
 	if d.restriction.credentials != nil {
 		request = d.restriction.credentials.strip(request)
 	}
 	return d.next.RoundTrip(request)
+}
+
+// An [http.RoundTripper] closes the body of a request that it does not send.
+func refuse(request *http.Request, err error) error {
+	if request != nil && request.Body != nil {
+		err = errors.Join(err, request.Body.Close())
+	}
+	return err
 }
 
 func (d *destinationTransport) CloseIdleConnections() {

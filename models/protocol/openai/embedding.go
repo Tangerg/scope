@@ -145,7 +145,7 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 
 	apiResp, err := e.api.embedding(ctx, *apiReq)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 
 	return e.buildEmbeddingResponse(apiResp, req)

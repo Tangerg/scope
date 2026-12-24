@@ -77,8 +77,12 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 			return nil
 		})
 		if err != nil {
-			if !consumerStopped {
+			switch {
+			case consumerStopped:
+			case terminal != nil:
 				yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
+			default:
+				yield(nil, invocation.FailureOf(err))
 			}
 			return
 		}

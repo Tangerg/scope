@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/httpguard"
 
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
@@ -26,6 +27,8 @@ const (
 	// WithoutEnvironmentDefaults also leaves out the SDK's HTTP client, which
 	// has this timeout.
 	defaultResponseHeaderTimeout = 10 * time.Minute
+
+	responseLimit = httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes)
 )
 
 type apiConfig struct {
@@ -116,14 +119,15 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 	if err != nil {
 		return nil, err
 	}
+	var attempts httpguard.Attempts
 	page, err := a.client.Models.List(ctx,
 		anthropicsdk.ModelListParams{Limit: anthropicsdk.Int(int64(min(maxModels, maximumPageSize)))},
-		option.WithMaxRetries(0), option.WithMiddleware(budget.Apply),
+		option.WithMaxRetries(0), option.WithMiddleware(budget.Apply, attempts.Apply),
 	)
 	var ids []string
 	for {
 		if err != nil {
-			return nil, a.wrapError(err)
+			return nil, attempts.Wrap(err)
 		}
 		pageIDs, pageErr := modelPageIDs(page)
 		if pageErr != nil {
@@ -145,6 +149,7 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 		if len(ids) == maxModels {
 			return nil, fmt.Errorf("anthropic: incomplete model list reached %d-model limit", maxModels)
 		}
+		attempts = nil
 		page, err = page.GetNextPage()
 	}
 }
@@ -180,30 +185,37 @@ func jsonBoolean(field respjson.Field) bool {
 }
 
 // The SDK discards an error in reading the body of a failed request.
-func messageResponse(limit option.Middleware) option.RequestOption {
-	return option.WithMiddleware(func(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-		response, err := limit(request, next)
-		if err != nil || response.StatusCode < http.StatusBadRequest {
-			return response, err
-		}
-		content, readErr := io.ReadAll(response.Body)
-		if err := errors.Join(readErr, response.Body.Close()); err != nil {
-			response.Body = http.NoBody
-			return response, fmt.Errorf("%w: read error response: %w", httpguard.NewResponseError(response.StatusCode, response.Header), err)
-		}
-		response.Body = io.NopCloser(bytes.NewReader(content))
-		return response, nil
-	})
+func reportErrorBody(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	response, err := next(request)
+	if err != nil || response.StatusCode < http.StatusBadRequest {
+		return response, err
+	}
+	content, readErr := io.ReadAll(response.Body)
+	if err := errors.Join(readErr, response.Body.Close()); err != nil {
+		response.Body = http.NoBody
+		return response, fmt.Errorf("read error response: %w", err)
+	}
+	response.Body = io.NopCloser(bytes.NewReader(content))
+	return response, nil
 }
 
-func (a *api) chatCompletionStream(ctx context.Context, req anthropicsdk.MessageNewParams) *ssestream.Stream[anthropicsdk.MessageStreamEventUnion] {
-	return a.client.Messages.NewStreaming(ctx, req, messageResponse(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
+func (a *api) chatCompletionStream(ctx context.Context, req anthropicsdk.MessageNewParams, attempts *httpguard.Attempts) *ssestream.Stream[anthropicsdk.MessageStreamEventUnion] {
+	return a.client.Messages.NewStreaming(ctx, req, option.WithMiddleware(reportErrorBody, responseLimit.ApplyEventStream, attempts.Apply))
+}
+
+// An error event after the end of the answer contradicts it.
+func streamFailure(attempts httpguard.Attempts, err error, answered bool) error {
+	if _, stated := errors.AsType[*anthropicsdk.Error](err); stated && !answered {
+		return invocation.FailureOf(attempts.ResponseError(err))
+	}
+	return invocation.FailureOf(attempts.Wrap(err))
 }
 
 func (a *api) countTokens(ctx context.Context, req anthropicsdk.MessageCountTokensParams) (int64, error) {
-	response, err := a.wrapResult(a.client.Messages.CountTokens(ctx, req, messageResponse(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
+	var attempts httpguard.Attempts
+	response, err := a.client.Messages.CountTokens(ctx, req, option.WithMiddleware(reportErrorBody, responseLimit.Apply, attempts.Apply))
 	if err != nil {
-		return 0, err
+		return 0, invocation.FailureOf(attempts.Wrap(err))
 	}
 	if response == nil {
 		return 0, errors.New("anthropic: missing input_tokens count")
@@ -213,26 +225,4 @@ func (a *api) countTokens(ctx context.Context, req anthropicsdk.MessageCountToke
 		return 0, errors.New("anthropic: invalid input_tokens count")
 	}
 	return count, nil
-}
-
-func (*api) wrapError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if _, ok := errors.AsType[*httpguard.ResponseError](err); ok {
-		return err
-	}
-	apiErr, ok := errors.AsType[*anthropicsdk.Error](err)
-	if !ok {
-		return err
-	}
-	var header http.Header
-	if apiErr.Response != nil {
-		header = apiErr.Response.Header
-	}
-	return fmt.Errorf("%w: %w", httpguard.NewResponseError(apiErr.StatusCode, header), err)
-}
-
-func (a *api) wrapResult[T any](value *T, err error) (*T, error) {
-	return value, a.wrapError(err)
 }

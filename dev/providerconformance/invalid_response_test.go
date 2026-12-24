@@ -22,7 +22,7 @@ func TestUndecodableAnswersAreInvalidResponses(t *testing.T) {
 	t.Setenv("AWS_MAX_ATTEMPTS", "1")
 	calls := make(map[string]func(*http.Client) error)
 	for _, binding := range invocationBoundaryBindings(t) {
-		calls["boundary/"+binding.name] = func(client *http.Client) error { return binding.create(client)(false) }
+		calls["boundary/"+binding.name] = func(client *http.Client) error { return binding.create(client)(t.Context(), false) }
 	}
 	for _, provider := range modelOriginCalls() {
 		calls["origin/"+provider.name] = func(client *http.Client) error {
@@ -33,7 +33,7 @@ func TestUndecodableAnswersAreInvalidResponses(t *testing.T) {
 		calls["budget/"+sample.name] = func(client *http.Client) error { return sample.call(t.Context(), client) }
 	}
 	for _, name := range []string{
-		"origin/openai", "origin/anthropic", "budget/google token count", "budget/anthropic token count",
+		"origin/openai", "origin/anthropic", "budget/google token count", "budget/anthropic token count", "boundary/anthropic-input-token-count",
 		// Bedrock sends a chat answer in an AWS event stream, whose framing
 		// fails before there is an answer to decode.
 		"boundary/bedrock-chat",
@@ -53,7 +53,13 @@ func TestUndecodableAnswersAreInvalidResponses(t *testing.T) {
 		"boundary/openai-chat-completions", "boundary/openai-responses", "boundary/anthropic-messages",
 		"origin/xiaomi", "origin/openrouter messages",
 	}
+	// These two upload the audio first. Without a URL they create no job.
+	uploads := []string{"origin/assemblyai", "origin/gladia"}
 	for name, call := range calls {
+		want := invocation.FailureUnknown
+		if slices.Contains(uploads, name) {
+			want = invocation.FailureFailed
+		}
 		for _, answer := range []struct{ contentType, body string }{
 			{"application/json", ""},
 			{"application/json", "null"},
@@ -71,7 +77,7 @@ func TestUndecodableAnswersAreInvalidResponses(t *testing.T) {
 					return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {answer.contentType}}, Body: io.NopCloser(strings.NewReader(answer.body)), Request: request}, nil
 				})})
 				classes := slices.DeleteFunc(slices.Clone(invalid), func(class error) bool { return !errors.Is(err, class) })
-				if len(classes) != 1 || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+				if len(classes) != 1 || invocation.ClassifyFailure(err) != want {
 					t.Fatalf("classes=%v execution=%s error=%v", classes, invocation.ClassifyFailure(err), err)
 				}
 			})

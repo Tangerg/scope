@@ -15,8 +15,10 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
+	"github.com/aws/smithy-go"
 
 	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/httpguard"
 )
 
@@ -155,23 +157,47 @@ func (b *boundedResponseBody) Read(buffer []byte) (int, error) {
 
 func (b *boundedResponseBody) Close() error { return b.closeBody() }
 
-func (a *api) converseStream(ctx context.Context, params bedrockruntime.ConverseStreamInput) (*bedrockruntime.ConverseStreamEventStream, error) {
-	output, err := a.client.ConverseStream(ctx, &params)
+type recordingClient struct {
+	client   bedrockruntime.HTTPClient
+	attempts *httpguard.Attempts
+}
+
+func (r recordingClient) Do(request *http.Request) (*http.Response, error) {
+	return r.attempts.Apply(request, r.client.Do)
+}
+
+func recordAttempts(attempts *httpguard.Attempts) func(*bedrockruntime.Options) {
+	return func(options *bedrockruntime.Options) {
+		options.HTTPClient = recordingClient{client: options.HTTPClient, attempts: attempts}
+	}
+}
+
+func (a *api) converseStream(ctx context.Context, params bedrockruntime.ConverseStreamInput, attempts *httpguard.Attempts) (*bedrockruntime.ConverseStreamEventStream, error) {
+	output, err := a.client.ConverseStream(ctx, &params, recordAttempts(attempts))
 	if err != nil {
-		return nil, err
+		return nil, attempts.Wrap(err)
 	}
 	return output.GetStream(), nil
 }
 
+// An exception after the end of the answer contradicts it.
+func streamFailure(attempts httpguard.Attempts, err error, answered bool) error {
+	if _, stated := errors.AsType[smithy.APIError](err); stated && !answered {
+		return invocation.FailureOf(attempts.ResponseError(err))
+	}
+	return invocation.FailureOf(attempts.Wrap(err))
+}
+
 func (a *api) invokeEmbedding[T any](ctx context.Context, modelID string, body []byte, result *T) error {
+	var attempts httpguard.Attempts
 	output, err := a.client.InvokeModel(ctx, &bedrockruntime.InvokeModelInput{
 		ModelId:     aws.String(modelID),
 		ContentType: aws.String(mediaTypeJSON),
 		Accept:      aws.String(mediaTypeJSON),
 		Body:        body,
-	})
+	}, recordAttempts(&attempts))
 	if err != nil {
-		return err
+		return attempts.Wrap(err)
 	}
 	if err := jsonv2.Unmarshal(output.Body, result); err != nil {
 		return fmt.Errorf("%w: decode Bedrock embedding response: %w", embedding.ErrInvalidResponse, err)

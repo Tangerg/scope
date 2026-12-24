@@ -405,7 +405,7 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 		return nil, fmt.Errorf("azureaisearch: read response: %w", err)
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("azureaisearch: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header))
+		return nil, fmt.Errorf("azureaisearch: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header, nil))
 	}
 	return raw, nil
 }

@@ -51,8 +51,8 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 func (a *api) createGeneration(ctx context.Context, params lumaagents.GenerationNewParams) (*lumaagents.Generation, error) {
-	generation, err := a.exchange(func(into lumaoption.RequestOption) error {
-		_, err := a.client.Generations.New(ctx, params, into)
+	generation, err := a.exchange(func(options ...lumaoption.RequestOption) error {
+		_, err := a.client.Generations.New(ctx, params, options...)
 		return err
 	})
 	if err != nil {
@@ -65,8 +65,8 @@ func (a *api) createGeneration(ctx context.Context, params lumaagents.Generation
 }
 
 func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagents.Generation, error) {
-	generation, err := a.exchange(func(into lumaoption.RequestOption) error {
-		_, err := a.client.Generations.Get(ctx, httpguard.PathSegment(generationID), into)
+	generation, err := a.exchange(func(options ...lumaoption.RequestOption) error {
+		_, err := a.client.Generations.Get(ctx, httpguard.PathSegment(generationID), options...)
 		return err
 	})
 	if err != nil {
@@ -79,10 +79,11 @@ func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagen
 }
 
 // The SDK reports a success that it cannot decode like a failed transport.
-func (a *api) exchange(send func(into lumaoption.RequestOption) error) (*lumaagents.Generation, error) {
+func (a *api) exchange(send func(options ...lumaoption.RequestOption) error) (*lumaagents.Generation, error) {
 	var body []byte
-	if err := send(lumaoption.WithResponseBodyInto(&body)); err != nil {
-		return nil, err
+	var attempts httpguard.Attempts
+	if err := send(lumaoption.WithResponseBodyInto(&body), lumaoption.WithMiddleware(attempts.Apply)); err != nil {
+		return nil, attempts.Wrap(err)
 	}
 	var generation *lumaagents.Generation
 	if err := jsonv2.Unmarshal(body, &generation); err != nil {

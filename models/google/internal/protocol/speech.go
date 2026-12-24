@@ -83,7 +83,7 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 		return nil, err
 	}
 	if err = validateProtocolCompletion(apiResp); err != nil {
-		return nil, fmt.Errorf("google: speech: %w: %w", speech.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("google: speech: %w", GenerationFailure(speech.ErrInvalidResponse, err))
 	}
 	var format speechAudioFormat
 	output, err := format.output(apiResp, s.maxResponseBytes)
@@ -107,7 +107,7 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 		stream := speechStream{model: s}
 		for chunk, err := range s.client.GenerateContentStream(ctx, modelName, contents, config) {
 			if err != nil {
-				yield(nil, err)
+				yield(nil, stream.generation.failure(err))
 				return
 			}
 			released, err := stream.accept(chunk)

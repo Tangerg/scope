@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"google.golang.org/genai"
+
+	"github.com/Tangerg/scope/core/invocation"
 )
 
 type generationStream struct {
@@ -26,7 +28,7 @@ func (g generationStream) advance(response *genai.GenerateContentResponse) (gene
 	}
 	candidate, err := singleGenerationCandidate(response)
 	if err != nil {
-		if _, refused := errors.AsType[*promptBlockError](err); refused && g.candidateSeen {
+		if _, refused := errors.AsType[*refusalError](err); refused && g.candidateSeen {
 			return g, errors.New("prompt block after a generation candidate")
 		}
 		return g, err
@@ -42,6 +44,14 @@ func (g generationStream) advance(response *genai.GenerateContentResponse) (gene
 }
 
 func (g generationStream) finished() bool { return g.finishReason != "" }
+
+// An error after the whole answer contradicts it.
+func (g generationStream) failure(err error) error {
+	if g.finished() {
+		return &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+	}
+	return err
+}
 
 func (g generationStream) admitAfterFinish(candidate *genai.Candidate) error {
 	if candidate == nil || !g.finished() {
@@ -71,11 +81,11 @@ func singleGenerationCandidate(response *genai.GenerateContentResponse) (*genai.
 	if response == nil {
 		return nil, errNilGenerationResponse
 	}
-	if err := protocolPromptBlockError(response); err != nil {
+	if refusal := promptRefusal(response); refusal != nil {
 		if len(response.Candidates) != 0 {
 			return nil, errors.New("prompt block also returned generation candidates")
 		}
-		return nil, err
+		return nil, refusal
 	}
 	if len(response.Candidates) > 1 {
 		return nil, fmt.Errorf("generation returned %d candidates, want at most 1", len(response.Candidates))
@@ -93,27 +103,19 @@ func singleGenerationCandidate(response *genai.GenerateContentResponse) (*genai.
 	return candidate, nil
 }
 
-type promptBlockError struct {
-	reason  genai.BlockedReason
-	message string
-}
-
 // geminiBlockReasonUnspecified is how the Gemini API spells
 // [genai.BlockedReasonUnspecified].
 const geminiBlockReasonUnspecified genai.BlockedReason = "BLOCK_REASON_UNSPECIFIED"
 
-func (p *promptBlockError) Error() string {
-	if p.message != "" {
-		return fmt.Sprintf("google: prompt blocked (%s): %s", p.reason, p.message)
-	}
-	return fmt.Sprintf("google: prompt blocked (%s)", p.reason)
-}
-
-func protocolPromptBlockError(response *genai.GenerateContentResponse) *promptBlockError {
+func promptRefusal(response *genai.GenerateContentResponse) *refusalError {
 	feedback := response.PromptFeedback
 	if feedback == nil || feedback.BlockReason == "" ||
 		feedback.BlockReason == genai.BlockedReasonUnspecified || feedback.BlockReason == geminiBlockReasonUnspecified {
 		return nil
 	}
-	return &promptBlockError{reason: feedback.BlockReason, message: feedback.BlockReasonMessage}
+	reason := fmt.Sprintf("prompt blocked (%s)", feedback.BlockReason)
+	if feedback.BlockReasonMessage != "" {
+		reason += ": " + feedback.BlockReasonMessage
+	}
+	return &refusalError{reason: reason}
 }

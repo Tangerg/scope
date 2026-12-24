@@ -13,6 +13,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/rerank"
@@ -295,8 +296,8 @@ func TestProviderDecidesOnModelsAndValues(t *testing.T) {
 			default:
 				t.Fatalf("the provider was not asked: %v", err)
 			}
-			if err == nil {
-				t.Error("the refusal of the provider was lost")
+			if kind := invocation.ClassifyFailure(err); kind != invocation.FailureFailed {
+				t.Errorf("the refusal of the provider became %q: %v", kind, err)
 			}
 		})
 	}

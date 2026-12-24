@@ -260,7 +260,7 @@ func (r *Retriever) retrievePage(ctx context.Context, body retrievalRequest, bud
 			headers = headers.Clone()
 			headers.Set(canonicalRequestIDHeader, requestID)
 		}
-		return page, fmt.Errorf("bedrockkb: retrieve: %w", httpguard.NewResponseError(response.StatusCode, headers))
+		return page, fmt.Errorf("bedrockkb: retrieve: %w", httpguard.NewResponseError(response.StatusCode, headers, nil))
 	}
 	if err := jsonv2.UnmarshalRead(response.Body, &page); err != nil {
 		return retrievalPage{}, fmt.Errorf("bedrockkb: decode native retrieval: %w", err)

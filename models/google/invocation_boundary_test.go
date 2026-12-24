@@ -53,12 +53,12 @@ func TestNativeInvocationOwnsExternalFailureEvidence(t *testing.T) {
 				})}
 				call := nativeFailureCall(t, binding, client)
 				err := call()
-				evidence := errors.Is(err, cause)
-				if binding == "image" && phase == "error-body" {
+				want, evidence := invocation.FailureUnknown, errors.Is(err, cause)
+				if phase == "error-body" {
 					refused, ok := errors.AsType[*httpguard.ResponseError](err)
-					evidence = ok && refused.HTTPStatus() == http.StatusBadRequest
+					want, evidence = invocation.FailureFailed, ok && refused.HTTPStatus() == http.StatusBadRequest
 				}
-				if calls != 1 || invocation.ClassifyFailure(err) != invocation.FailureUnknown || !evidence {
+				if calls != 1 || invocation.ClassifyFailure(err) != want || !evidence {
 					t.Fatalf("calls=%d kind=%s error=%v", calls, invocation.ClassifyFailure(err), err)
 				}
 			})

@@ -61,7 +61,7 @@ func (m *ModerationModel) Call(ctx context.Context, req *moderation.Request) (*m
 		Input: req.Texts,
 	})
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 
 	outputs := make([]*moderation.Output, 0, len(apiResp.Results))

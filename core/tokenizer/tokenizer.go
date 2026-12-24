@@ -6,7 +6,9 @@ import "context"
 // a provider.
 type TextCounter interface {
 	// CountText returns a count that is not negative. Its error keeps the
-	// identity of a canceled or expired context.
+	// identity of a canceled or expired context, and
+	// [github.com/Tangerg/scope/core/invocation.ClassifyFailure] states what it
+	// proves about a call of the provider.
 	CountText(ctx context.Context, text string) (int, error)
 }
 

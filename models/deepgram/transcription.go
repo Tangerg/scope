@@ -90,7 +90,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	}
 	apiResp, err := t.api.listen(ctx, audio, req.Audio.MIME, query, t.maxResponseBytes)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, invocation.FailureOf(err)
 	}
 	return newTranscriptionResponse(apiResp, req.Options.Model)
 }

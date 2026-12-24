@@ -10,5 +10,5 @@
 // A prompt that Gemini blocks fails with [invocation.FailureFailed], and an
 // answer that it blocks has the finish reason
 // [corechat.FinishReasonContentFilter]. An image, a transcript, or speech that
-// Gemini blocks or cuts is an error.
+// Gemini blocks or cuts also fails with [invocation.FailureFailed].
 package google

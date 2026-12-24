@@ -83,6 +83,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
+	work := invocation.NoEvidence
 	if req.Audio.Source.Kind == media.SourceURI {
 		apiReq.AudioURL = req.Audio.Source.URI
 	} else {
@@ -94,14 +95,15 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 		var uploaded *uploadResponse
 		uploaded, err = t.api.upload(ctx, audio)
 		if err != nil {
-			return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 		}
 		apiReq.AudioURL = uploaded.UploadURL
+		work = invocation.PrerequisiteCompleted
 	}
 
 	job, err := t.api.createTranscript(ctx, *apiReq)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, work.Reconcile(invocation.FailureOf(err))
 	}
 
 	final, err := t.pollUntilDone(ctx, job.ID)

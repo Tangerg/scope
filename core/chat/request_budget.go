@@ -11,7 +11,8 @@ import (
 var ErrContextLimit = errors.New("chat: request exceeds context limit")
 
 // InputTokenCounter counts the input of a request as the model receives it.
-// Counting may call the provider.
+// Counting may call the provider, and [invocation.ClassifyFailure] states what
+// its error proves about that call.
 type InputTokenCounter interface {
 	CountInputTokens(ctx context.Context, request *Request) (int64, error)
 }

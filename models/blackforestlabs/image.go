@@ -115,7 +115,7 @@ func mapImageOptions(options image.Options) (*generateRequest, error) {
 func (i *ImageModel) runGeneration(ctx context.Context, model string, request *generateRequest) (*asyncResponse, *pollResult, error) {
 	async, err := i.api.generate(ctx, model, *request)
 	if err != nil {
-		return nil, nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, nil, invocation.FailureOf(err)
 	}
 	if async.ID == "" {
 		return nil, nil, fmt.Errorf("%w: blackforestlabs: generation response has no task id", image.ErrInvalidResponse)

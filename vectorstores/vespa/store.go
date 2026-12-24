@@ -330,7 +330,7 @@ func (s *Store) wire(ctx context.Context, method, path string, body any, meter *
 		return nil, 0, fmt.Errorf("vespa: read response: %w", err)
 	}
 	if response.StatusCode != http.StatusOK && (method != http.MethodDelete || response.StatusCode != http.StatusPreconditionFailed) {
-		return nil, 0, fmt.Errorf("vespa: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header))
+		return nil, 0, fmt.Errorf("vespa: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header, nil))
 	}
 	return raw, response.StatusCode, nil
 }

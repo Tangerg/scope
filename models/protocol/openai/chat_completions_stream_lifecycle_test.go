@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
 	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
@@ -108,13 +109,24 @@ func TestStreamRejectsMalformedAudio(t *testing.T) {
 	}
 }
 
+func TestStreamNullErrorStatesNoFailure(t *testing.T) {
+	adapter := newChunkStreamModel(t, []string{`{"id":"lifecycle","model":"model","choices":[{"index":0,"delta":{"content":"answer"}}],"error":null}`})
+	if response, err := adapter.Call(t.Context(), newToolStreamRequest(t)); response != nil || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+		t.Fatalf("Call returned %#v, %v; want an unknown outcome", response, err)
+	}
+}
+
 func newLifecycleStreamModel(t *testing.T, choices []string) *scopeopenai.ChatCompletions {
 	t.Helper()
 	chunks := make([]string, 0, len(choices)+1)
 	for _, choice := range choices {
 		chunks = append(chunks, fmt.Sprintf(`{"id":"lifecycle","model":"model","choices":[%s]}`, choice))
 	}
-	chunks = append(chunks, `{"id":"lifecycle","model":"model","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`)
+	return newChunkStreamModel(t, append(chunks, `{"id":"lifecycle","model":"model","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`))
+}
+
+func newChunkStreamModel(t *testing.T, chunks []string) *scopeopenai.ChatCompletions {
+	t.Helper()
 	server := openaitest.ChatCompletionsServer(chunks)
 	t.Cleanup(server.Close)
 	adapter, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{

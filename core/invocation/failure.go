@@ -56,6 +56,37 @@ func (f *Failure) Validate() error {
 	return nil
 }
 
+type exchangeError interface {
+	error
+	Sent() bool
+	Answered() bool
+}
+
+// FailureOf returns err, which ended the exchange of a call with its provider,
+// as a [Failure], and nil for nil. The outermost error in err with these methods
+// decides the Kind:
+//
+//	Sent() bool     // whether the provider can have received a request
+//	Answered() bool // whether the provider answered that the call failed
+//
+// Nothing sent is FailureNotExecuted, an answer is FailureFailed, and anything
+// else, such as an error without the methods, is FailureUnknown.
+func FailureOf(err error) error {
+	if err == nil {
+		return nil
+	}
+	kind := FailureUnknown
+	if exchange, found := errscope.Find[exchangeError](err); found {
+		switch {
+		case !exchange.Sent():
+			kind = FailureNotExecuted
+		case exchange.Answered():
+			kind = FailureFailed
+		}
+	}
+	return &Failure{Kind: kind, Cause: err}
+}
+
 // ClassifyFailure returns the Kind of the one [Failure] that err wraps. An
 // error without a valid Failure, or one that joins several errors, is
 // FailureUnknown.

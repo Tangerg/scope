@@ -186,11 +186,13 @@ func TestSDKJSONResponsesAreBoundedBeforeDecoding(t *testing.T) {
 				}}
 				err := sample.call(t.Context(), &http.Client{Transport: transport})
 				limitErr, limited := errors.AsType[*http.MaxBytesError](err)
-				wantAttempts := 1
+				wantAttempts, wantKind := 1, invocation.FailureUnknown
 				if status == http.StatusOK {
 					wantAttempts += sample.readRetries
+				} else {
+					wantKind = invocation.FailureFailed
 				}
-				if !limited || limitErr.Limit != limit || len(transport.bodies) != wantAttempts || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+				if !limited || limitErr.Limit != limit || len(transport.bodies) != wantAttempts || invocation.ClassifyFailure(err) != wantKind {
 					t.Fatalf("error=%v calls=%d want=%d", err, len(transport.bodies), wantAttempts)
 				}
 				for _, body := range transport.bodies {

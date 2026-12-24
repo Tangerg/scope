@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/models/google/internal/protocol"
@@ -15,6 +16,9 @@ import (
 
 const (
 	imageInteractionCompleted   = "completed"
+	imageInteractionFailed      = "failed"
+	imageInteractionCancelled   = "cancelled" //nolint:misspell // Google spells the status this way.
+	imageInteractionIncomplete  = "incomplete"
 	imageInteractionModelOutput = "model_output"
 	imageContentHolder          = "content"
 	imageSummaryHolder          = "summary"
@@ -63,7 +67,11 @@ func (i imageInteractionOutput) media() (*media.Media, error) {
 }
 
 func (i *imageInteractionResponse) response(document []byte) (*image.Response, error) {
-	if i.Status != imageInteractionCompleted {
+	switch i.Status {
+	case imageInteractionCompleted:
+	case imageInteractionFailed, imageInteractionCancelled, imageInteractionIncomplete:
+		return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: fmt.Errorf("google: image: interaction is %s", i.Status)}
+	default:
 		return nil, fmt.Errorf("%w: google: Interactions status %q is not completed", image.ErrInvalidResponse, i.Status)
 	}
 	var outputs []*image.Output
@@ -73,7 +81,7 @@ func (i *imageInteractionResponse) response(document []byte) (*image.Response, e
 			return nil, fmt.Errorf("%w: google: decode steps[%d]: %w", image.ErrInvalidResponse, stepIndex, err)
 		}
 		if step.Error != nil {
-			return nil, fmt.Errorf("google: image: steps[%d] failed with code %d: %s", stepIndex, step.Error.Code, step.Error.Message)
+			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: fmt.Errorf("google: image: steps[%d] failed with code %d: %s", stepIndex, step.Error.Code, step.Error.Message)}
 		}
 		if step.Type != imageInteractionModelOutput {
 			continue

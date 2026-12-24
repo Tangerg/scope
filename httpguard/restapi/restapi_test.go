@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -111,7 +112,7 @@ func TestReadRefusesABodyPastItsLimit(t *testing.T) {
 	}
 	body = blankStream{}
 	content, header, err = Read(client.R().SetContext(t.Context()), http.MethodGet, "/file", 4)
-	transport, incomplete := errors.AsType[*TransportError](err)
+	transport, incomplete := errors.AsType[*httpguard.TransportError](err)
 	limit, exceeded := errors.AsType[*http.MaxBytesError](err)
 	if content != nil || header != nil || !incomplete || transport.Err == nil || !exceeded || limit.Limit != 4 {
 		t.Fatalf("a body past its limit returned %d bytes, %v, %v", len(content), header, err)
@@ -194,16 +195,23 @@ func TestRequestBodiesReachTheWireAsWritten(t *testing.T) {
 		client.R().SetBody(query),
 		client.R().SetHeader("Content-Type", "audio/wav").SetBody([]byte("RIFF")),
 	} {
-		if _, _, err := Exchange[struct{}](request.SetContext(t.Context()), http.MethodPost, "/moved", errInvalidReply); err != nil {
-			t.Fatal(err)
+		if _, _, sendErr := Exchange[struct{}](request.SetContext(t.Context()), http.MethodPost, "/moved", errInvalidReply); sendErr != nil {
+			t.Fatal(sendErr)
 		}
 	}
 	document, audio := sent{`{"text":"a<b"}`, "application/json", 14}, sent{"RIFF", "audio/wav", 4}
 	if want := []sent{document, document, audio, audio}; !slices.Equal(got, want) {
 		t.Fatalf("wire requests = %+v, want %+v", got, want)
 	}
-	if _, err := Open(client.R().SetContext(t.Context()).SetBody(map[string]any{"text": func() {}}), http.MethodPost, "/search"); err == nil || len(got) != 4 {
+	_, err = Open(client.R().SetContext(t.Context()).SetBody(map[string]any{"text": func() {}}), http.MethodPost, "/search")
+	if _, unsent := errors.AsType[*httpguard.RequestError](err); !unsent || len(got) != 4 {
 		t.Fatalf("an unencodable body: %v, %d requests", err, len(got))
+	}
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = Open(client.R().SetContext(ended).SetBody(query), http.MethodPost, "/search")
+	if _, unsent := errors.AsType[*httpguard.RequestError](err); !unsent || !errors.Is(err, context.Canceled) || len(got) != 4 {
+		t.Fatalf("a request of an ended context: %v, %d requests", err, len(got))
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -80,9 +81,10 @@ func (r *Responses) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool 
 func (r *Responses) CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error) {
 	params, _, err := r.buildResponsesRequest(req)
 	if err != nil {
-		return 0, err
+		return 0, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	return r.api.responseInputTokensCount(ctx, projectResponsesInputTokenCount(params))
+	count, err := r.api.responseInputTokensCount(ctx, projectResponsesInputTokenCount(params))
+	return count, invocation.FailureOf(err)
 }
 
 func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
@@ -92,10 +94,11 @@ func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		stream := r.api.responseNewStream(ctx, *params)
+		var attempts httpguard.Attempts
+		stream := r.api.responseNewStream(ctx, *params, &attempts)
 		defer stream.Close()
 
-		state := newResponsesStreamState(r.dialect.Provider)
+		state := newResponsesStreamState(r.dialect.Provider, &attempts)
 		state.discovery = discovery
 		var terminal *corechat.ResponseDelta
 		for stream.Next() {
@@ -105,7 +108,7 @@ func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2
 			}
 			response, mapErr := state.addEvent(stream.Current())
 			if mapErr != nil {
-				yield(nil, mapErr)
+				yield(nil, invocation.FailureOf(mapErr))
 				return
 			}
 			if r.dialect.PreserveStreamEvents {
@@ -132,7 +135,7 @@ func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2
 			}
 		}
 		if streamErr := errors.Join(ctx.Err(), stream.Err(), stream.Close()); streamErr != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: r.api.wrapError(streamErr)})
+			yield(nil, streamFailure(attempts, streamErr, terminal != nil))
 			return
 		}
 		if terminal == nil {

@@ -10,39 +10,36 @@ import (
 	"net/http"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/invocation"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/httpguard"
 )
 
 // The response types of the SDK do not tell an absent field from zero.
 type nativeResponseTransport struct {
-	next    http.RoundTripper
-	admit   func(document []byte) ([]byte, error)
-	request *embeddingRequest
-	failure *httpguard.ResponseError
+	next     http.RoundTripper
+	admit    func(document []byte) ([]byte, error)
+	request  *embeddingRequest
+	attempts httpguard.Attempts
 }
 
 func (n *nativeResponseTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if n.request != nil {
-		if err := n.request.projectionErr; err != nil {
-			if request.Body != nil {
-				err = errors.Join(err, request.Body.Close())
-			}
-			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	if n.request != nil && n.request.projectionErr != nil {
+		err := n.request.projectionErr
+		if request.Body != nil {
+			err = errors.Join(err, request.Body.Close())
 		}
-		n.request.dispatched = true
+		return nil, err
 	}
-	n.failure = nil
-	response, err := httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, n.next.RoundTrip)
+	response, err := httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, func(request *http.Request) (*http.Response, error) {
+		return n.attempts.Apply(request, n.next.RoundTrip)
+	})
 	if err != nil {
-		return response, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return response, err
 	}
 	if response == nil {
 		return nil, errors.New("google: transport returned no response")
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		n.failure = httpguard.NewResponseError(response.StatusCode, response.Header)
 		return response, nil
 	}
 	if response.Body == nil {
@@ -53,13 +50,6 @@ func (n *nativeResponseTransport) RoundTrip(request *http.Request) (*http.Respon
 	}
 	response.Body = &nativeResponseBody{source: response.Body, admit: n.admit}
 	return response, nil
-}
-
-func (n *nativeResponseTransport) responseError(cause error) error {
-	if n.failure != nil {
-		return fmt.Errorf("%w: %w", n.failure, cause)
-	}
-	return wrapError(cause)
 }
 
 type nativeResponseBody struct {
@@ -79,7 +69,7 @@ func (n *nativeResponseBody) Read(buffer []byte) (int, error) {
 		n.reader = bytes.NewReader(document)
 	}
 	if n.err != nil {
-		return 0, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: n.err}
+		return 0, n.err
 	}
 	return n.reader.Read(buffer)
 }

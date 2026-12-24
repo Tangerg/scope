@@ -2,13 +2,11 @@ package openai
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/openai/openai-go/v4/responses"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/invocation"
 )
 
 func responsesTerminalDelta(response *responses.Response, extensionKey string, identity streamIdentity) (*corechat.ResponseDelta, error) {
@@ -44,10 +42,6 @@ func responsesNativeFinishReason(response *responses.Response) string {
 
 func responsesFinishReason(response *responses.Response) (corechat.FinishReason, error) {
 	switch response.Status {
-	case responses.ResponseStatusFailed:
-		return "", &invocation.Failure{Kind: invocation.FailureFailed, Cause: fmt.Errorf("openai responses: failed: %s: %s", response.Error.Code, response.Error.Message)}
-	case responses.ResponseStatusCancelled:
-		return "", &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("openai responses: response was canceled")}
 	case responses.ResponseStatusIncomplete:
 		switch response.IncompleteDetails.Reason {
 		case responsesIncompleteMaxTokens, responsesIncompleteMaxMessages:

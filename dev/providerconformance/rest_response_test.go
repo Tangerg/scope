@@ -45,8 +45,8 @@ func TestRESTFailuresExposeHTTPFactsWithoutRemoteBody(t *testing.T) {
 			if strings.Contains(err.Error(), "private prompt sentinel") {
 				t.Fatalf("remote body escaped into diagnostics: %v", err)
 			}
-			if invocation.ClassifyFailure(err) != invocation.FailureUnknown {
-				t.Fatalf("HTTP status became execution evidence: %v", err)
+			if invocation.ClassifyFailure(err) != invocation.FailureFailed {
+				t.Fatalf("the refusal left the call open: %v", err)
 			}
 		})
 	}

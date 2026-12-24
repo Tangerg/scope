@@ -9,6 +9,8 @@ import (
 	"net/http"
 )
 
+const DefaultMaxJSONResponseBytes = 32 << 20
+
 // ResponseBodyLimit is the number of bytes a response body may have, and must
 // be positive. A read past it fails with an [http.MaxBytesError]. Its methods
 // are SDK middleware: they send request through next and limit the body of its

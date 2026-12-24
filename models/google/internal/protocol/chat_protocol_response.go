@@ -9,7 +9,6 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 )
 
@@ -35,10 +34,7 @@ func newProtocolResponseMapper(provider string) *protocolResponseMapper {
 func (p *protocolResponseMapper) mapDelta(requestModel string, response *genai.GenerateContentResponse) (*corechat.ResponseDelta, error) {
 	next, err := p.generation.advance(response)
 	if err != nil {
-		if refusal, ok := errors.AsType[*promptBlockError](err); ok {
-			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: refusal}
-		}
-		return nil, fmt.Errorf("google: stream: %w: %w", corechat.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("google: stream: %w", GenerationFailure(corechat.ErrInvalidResponse, err))
 	}
 	metadata, err := p.mapMetadata(requestModel, response, next)
 	if err != nil {

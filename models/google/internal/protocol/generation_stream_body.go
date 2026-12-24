@@ -6,14 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 )
 
 // Google can send a bare JSON error after HTTP 200, even after events.
 type generationStreamBody struct {
 	reader    io.Reader
 	client    *GenerationClient
-	headers   http.Header
 	lineStart bool
 	pending   []byte
 	readErr   error
@@ -68,7 +66,7 @@ func (g *generationStreamBody) decodeError(reader io.Reader) error {
 	if len(raw) > maxGenerationEventBytes {
 		return errors.New("google: generation error exceeds byte limit")
 	}
-	if _, err := g.client.decode(raw, g.headers); err != nil {
+	if _, err := g.client.decode(raw); err != nil {
 		return err
 	}
 	return fmt.Errorf("%w: google: stream contains a bare JSON response instead of an SSE event", g.client.invalid)

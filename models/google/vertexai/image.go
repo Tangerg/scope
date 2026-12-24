@@ -172,7 +172,7 @@ func (i *ImageModel) buildResponse(apiResp *genai.GenerateContentResponse) (*ima
 		return nil, errors.New("vertexai: image: nil GenerateContent response")
 	}
 	if err := protocol.ValidateGenerationCompletion(apiResp); err != nil {
-		return nil, fmt.Errorf("%w: vertexai: image: %w", image.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("vertexai: image: %w", protocol.GenerationFailure(image.ErrInvalidResponse, err))
 	}
 	var outputs []*image.Output
 	for candidateIndex, candidate := range apiResp.Candidates {

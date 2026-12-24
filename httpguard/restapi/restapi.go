@@ -41,19 +41,24 @@ func New(ctx context.Context, config httpguard.Config) (*resty.Client, error) {
 // multipart/form-data, bytes and readers are sent as they are, and any other
 // body is sent as JSON.
 //
-// It fails with a [TransportError] if the exchange is incomplete, and with an
-// [httpguard.ResponseError] if the status is not 2xx.
+// It fails with an [httpguard.RequestError] if the context of request has ended
+// or the body has no encoding, with an [httpguard.TransportError] if the
+// exchange is incomplete, and with an [httpguard.ResponseError] if the status is
+// not 2xx.
 func Open(request *resty.Request, method, path string) (*http.Response, error) {
+	if err := request.Context().Err(); err != nil {
+		return nil, &httpguard.RequestError{Err: err}
+	}
 	if err := encodeBody(request); err != nil {
-		return nil, err
+		return nil, &httpguard.RequestError{Err: err}
 	}
 	response, err := request.SetDoNotParseResponse(true).Execute(method, path)
 	if err != nil {
-		return nil, &TransportError{Err: err}
+		return nil, &httpguard.TransportError{Err: err}
 	}
 	if !response.IsSuccess() {
 		_ = response.RawBody().Close()
-		return nil, httpguard.NewResponseError(response.StatusCode(), response.Header())
+		return nil, httpguard.NewResponseError(response.StatusCode(), response.Header(), nil)
 	}
 	return response.RawResponse, nil
 }
@@ -81,8 +86,8 @@ func encodeBody(request *resty.Request) error {
 }
 
 // Read sends request as [Open] does and returns the whole body and the headers.
-// A body larger than maxBytes fails with a [TransportError] that wraps an
-// [http.MaxBytesError].
+// A body larger than maxBytes fails with an [httpguard.TransportError] that
+// wraps an [http.MaxBytesError].
 func Read(request *resty.Request, method, path string, maxBytes int64) ([]byte, http.Header, error) {
 	response, err := Open(request, method, path)
 	if err != nil {
@@ -90,7 +95,7 @@ func Read(request *resty.Request, method, path string, maxBytes int64) ([]byte, 
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, maxBytes))
 	if err = errors.Join(err, response.Body.Close()); err != nil {
-		return nil, nil, &TransportError{Err: err}
+		return nil, nil, &httpguard.TransportError{Err: err}
 	}
 	return body, response.Header, nil
 }
@@ -126,11 +131,3 @@ func Exchange[T any](request *resty.Request, method, path string, invalid error)
 	}
 	return result, body, nil
 }
-
-// TransportError reports that the request was not sent or its response was not
-// read completely, so its remote outcome is unknown.
-type TransportError struct{ Err error }
-
-func (t *TransportError) Error() string { return t.Err.Error() }
-
-func (t *TransportError) Unwrap() error { return t.Err }
