@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
@@ -75,14 +74,6 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 }
 
 func newJobRequest(options image.Options, prompt string) (*jobRequest, error) {
-	switch options.OutputFormat {
-	case "", mediaTypeJPEG, mediaTypePNG, mediaTypeWebP:
-	default:
-		return nil, errors.New("prodia: image: output_format must be image/jpeg, image/png, or image/webp")
-	}
-	if !strings.Contains(options.Model, textToImageJobSegment) {
-		return nil, errors.New("prodia: image model requires a text-to-image job type containing .txt2img")
-	}
 	native, _, err := options.Extensions.Decode[jobOptions](ImageRequestExtensionKey)
 	if err != nil {
 		return nil, err
