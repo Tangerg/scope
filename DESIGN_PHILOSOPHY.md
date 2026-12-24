@@ -36,6 +36,8 @@ A contract's layer is decided by how widely it applies. A rule every implementat
 
 Concreteness accumulates upward: Core stays provider-neutral, capability modules add reusable semantics, integrations add protocol boundaries, providers add SDK details, and the Host selects implementations and application policy. The composition root is the only place that knows both sides of several boundaries.
 
+A provider owns its models and the values that they accept, and it changes both without a release of Scope. An adapter therefore refuses only an option for which its wire format has no field, or which the provider documents as ignored by every model. A local copy of a model list, a vocabulary, a range, or a count goes stale, and then it refuses what the provider accepts.
+
 Substitutability is behavioral: compile-time assertions prove method shape, and conformance suites prove behavior. A large cohesive parser, engine, or protocol package is not a god package; split it only when each side gains a distinct responsibility and a real coupling is severed.
 
 Domain values own their pure state transitions, and I/O stays in adapters. Pulling an atomic write into a load-modify-store method on an entity loses correctness.

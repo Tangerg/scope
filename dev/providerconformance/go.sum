@@ -28,6 +28,8 @@ github.com/Tangerg/scope/models/cohere v0.84.0 h1:hOHAiL7PcknUgED3lThz6AJulS0i6H
 github.com/Tangerg/scope/models/cohere v0.84.0/go.mod h1:zvJO3NdUe+4C7OFLojm0G2MHmoOM3l55QVtU9vxCoyQ=
 github.com/Tangerg/scope/models/deepgram v0.84.0 h1:Ls6PlyMDfS5UntIUDRSct+M6TJT6tWPwLP3G4SaRotA=
 github.com/Tangerg/scope/models/deepgram v0.84.0/go.mod h1:TYwwZDIwZ6cQ5OBnH49vSThFjBjF/kIgUUlWQP6hkTI=
+github.com/Tangerg/scope/models/deepseek v0.84.0 h1:d9im5Yy5Abr/ZfbDEOn4irSYYqGfqQqJGJ8dS68ev/M=
+github.com/Tangerg/scope/models/deepseek v0.84.0/go.mod h1:vY8m+SkcxR7f9rweWUOe/w18D9Afjm7yEy+OF4EcGVg=
 github.com/Tangerg/scope/models/elevenlabs v0.84.0 h1:7R0PUDcbVrLzp1WB/SQY/Urb7veurDihzeWFskDl+2w=
 github.com/Tangerg/scope/models/elevenlabs v0.84.0/go.mod h1:2yT6X+n7IkwRw/WkT5FSem1iB+4J19u0H+ll4XigQCI=
 github.com/Tangerg/scope/models/gladia v0.84.0 h1:7Hfg95K+/NB2NRItYGw/sVF8noK7Cp+EfqafeWt6vl8=
@@ -38,8 +40,12 @@ github.com/Tangerg/scope/models/jina v0.84.0 h1:hW8V3DuIACBqqr4yCxlKwbed1FoUYcv/
 github.com/Tangerg/scope/models/jina v0.84.0/go.mod h1:uTWVmi0ftPP+we2hCbpekZpnTeRKYLxC4srsCHfaY6A=
 github.com/Tangerg/scope/models/luma v0.84.0 h1:ZzsOxZ6GoyG5LvlPatYrFbfVSHK0swZU1gd/QlrA2CI=
 github.com/Tangerg/scope/models/luma v0.84.0/go.mod h1:rz4rLkDXNBNBPrxQmb/R9oejPogQHYkFxPl/RmoxFjw=
+github.com/Tangerg/scope/models/minimax v0.84.0 h1:sPRWm4a7mQLBQEHAmmCIJVYXU2C/Oe7VZsiOZwbqZTg=
+github.com/Tangerg/scope/models/minimax v0.84.0/go.mod h1:2EHqko/ztjAcaii1rD8GVjcBjqDYOb0DaPRAqBxbD2w=
 github.com/Tangerg/scope/models/mistral v0.84.0 h1:PyFJaASofrvM+/qE+3d3MfQvZYbwGN1xyOk9iT8pJ1w=
 github.com/Tangerg/scope/models/mistral v0.84.0/go.mod h1:sBLMJ4rFQHSZVdV2ZKuHbLhiRYgk3nrUc9HA59lJ07A=
+github.com/Tangerg/scope/models/moonshot v0.84.0 h1:gH5W0NGYs8DHjbbHCo4FcHBbOduhYoMlAjOFlqAxSeg=
+github.com/Tangerg/scope/models/moonshot v0.84.0/go.mod h1:QrBqpYEeGEJHbj2kvBHrEws3KMKIOxXARs9fTWEBPYA=
 github.com/Tangerg/scope/models/nomic v0.84.0 h1:6KpTPCwDy7HU4tskhTkn7IO+vTZywpMV4OKFdzl5oSQ=
 github.com/Tangerg/scope/models/nomic v0.84.0/go.mod h1:TEjGCfuQw/G7etrbfD2L+6suKMRMtnHebXHs9bwIGxw=
 github.com/Tangerg/scope/models/ollama v0.84.0 h1:wJVCJYazZh7d3DqMnNWDjZp021EGisIOB9flAttj0sk=
@@ -48,6 +54,8 @@ github.com/Tangerg/scope/models/openai v0.84.0 h1:PKd9vmOquWYietwfvhqD9OA1GjLPHk
 github.com/Tangerg/scope/models/openai v0.84.0/go.mod h1:HP1sgUBPYL08yxWrPawySakP0intPYJlrvdzVGyWPLc=
 github.com/Tangerg/scope/models/openrouter v0.84.0 h1:UEdhwrvtVdpnTy/TGxo1hHLpnhP0Fr9ViEz1rbBPEPo=
 github.com/Tangerg/scope/models/openrouter v0.84.0/go.mod h1:YgGw0+V3ofYNz3vn2IvCTe36NBlxmPbRqX+Tyh5QSKw=
+github.com/Tangerg/scope/models/perplexity v0.84.0 h1:z2bedpGf7eQjx9Jkk/r4vVhfyX6yK7VrekIkRNlG7EI=
+github.com/Tangerg/scope/models/perplexity v0.84.0/go.mod h1:yPLRPAfbgdbYs0PDxtqzDp5NCQHT2cJVEA0whKhuRkY=
 github.com/Tangerg/scope/models/prodia v0.84.0 h1:z3mbnROwnMXPQJcTeiBQyW0DfSGKBBQCd5ZD/ZXPhpo=
 github.com/Tangerg/scope/models/prodia v0.84.0/go.mod h1:apnXw7SpPG1V1c5NjAE+YbDoz+tTh4JslrtzhAOWTLg=
 github.com/Tangerg/scope/models/protocol/anthropic v0.84.0 h1:yq4hlBuW2Z1y9n6cs/hrw5ng6TnbUa98VZFtjJ6H+ME=

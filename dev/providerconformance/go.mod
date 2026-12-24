@@ -12,16 +12,20 @@ require (
 	github.com/Tangerg/scope/models/blackforestlabs v0.84.0
 	github.com/Tangerg/scope/models/cohere v0.84.0
 	github.com/Tangerg/scope/models/deepgram v0.84.0
+	github.com/Tangerg/scope/models/deepseek v0.84.0
 	github.com/Tangerg/scope/models/elevenlabs v0.84.0
 	github.com/Tangerg/scope/models/gladia v0.84.0
 	github.com/Tangerg/scope/models/google v0.84.0
 	github.com/Tangerg/scope/models/jina v0.84.0
 	github.com/Tangerg/scope/models/luma v0.84.0
+	github.com/Tangerg/scope/models/minimax v0.84.0
 	github.com/Tangerg/scope/models/mistral v0.84.0
+	github.com/Tangerg/scope/models/moonshot v0.84.0
 	github.com/Tangerg/scope/models/nomic v0.84.0
 	github.com/Tangerg/scope/models/ollama v0.84.0
 	github.com/Tangerg/scope/models/openai v0.84.0
 	github.com/Tangerg/scope/models/openrouter v0.84.0
+	github.com/Tangerg/scope/models/perplexity v0.84.0
 	github.com/Tangerg/scope/models/prodia v0.84.0
 	github.com/Tangerg/scope/models/protocol/openai v0.84.0
 	github.com/Tangerg/scope/models/replicate v0.84.0
