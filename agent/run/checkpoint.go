@@ -23,13 +23,11 @@ func (c Checkpoint) process() ProcessID {
 	if len(c.Processes) == 0 {
 		return ProcessID{}
 	}
-	return c.Processes[0].Started.Process.Root()
+	return c.Processes[0].Started.Process
 }
 
 func (c Checkpoint) valid() bool {
-	root := c.process()
-	return root.IsRoot() && c.Processes[0].Started.Process == root && validSet(c.Processes, ProcessCheckpoint.compare) &&
-		!slices.ContainsFunc(c.Processes, func(p ProcessCheckpoint) bool { return p.Started.Process.Root() != root })
+	return c.process().IsRoot() && validSet(c.Processes, ProcessCheckpoint.compare)
 }
 
 func validSet[T interface{ valid() bool }](members []T, compare func(a, b T) int) bool {
