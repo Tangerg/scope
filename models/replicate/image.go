@@ -43,9 +43,6 @@ func (i ImageModelConfig) Validate() error {
 	if i.DefaultOptions.Model == "" {
 		return errors.New("replicate: DefaultOptions.Model is required")
 	}
-	if err := modelReference(i.DefaultOptions.Model).validate(); err != nil {
-		return err
-	}
 	if err := i.DefaultOptions.Validate(); err != nil {
 		return err
 	}
@@ -188,21 +185,6 @@ func (i ImageInputSchema) validateOptions(options image.Options) error {
 		return nil
 	}
 	return fmt.Errorf("replicate: image: unsupported options: %s", strings.Join(unsupported, ", "))
-}
-
-// FluxSchnellImageInputSchema is the schema of black-forest-labs/flux-schnell,
-// which has no dimensions, seed, or negative prompt.
-func FluxSchnellImageInputSchema() ImageInputSchema {
-	return ImageInputSchema{
-		PromptKey:       fieldPrompt,
-		OutputFormatKey: fieldOutputFormat,
-		OutputFormats: map[media.Type]string{
-			mediaTypeJPEG: outputFormatJPG,
-			mediaTypePNG:  outputFormatPNG,
-			mediaTypeWebP: outputFormatWebP,
-		},
-		OutputKind: FileOutputURIList,
-	}
 }
 
 var _ image.Model = (*ImageModel)(nil)

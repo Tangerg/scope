@@ -52,7 +52,7 @@ func outputModel(t *testing.T, client *http.Client) *replicate.ImageModel {
 	t.Helper()
 	model, err := replicate.NewImageModel(t.Context(), replicate.ImageModelConfig{
 		APIKey: "provider-secret", BaseURL: "https://api.example/v1", HTTPClient: client,
-		DefaultOptions: image.Options{Model: replicate.ModelFluxSchnell}, InputSchema: replicate.FluxSchnellImageInputSchema(),
+		DefaultOptions: image.Options{Model: replicate.ModelFluxSchnell}, InputSchema: replicate.ImageInputSchema{PromptKey: "prompt", OutputKind: replicate.FileOutputURIList},
 	})
 	if err != nil {
 		t.Fatal(err)

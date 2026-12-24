@@ -21,13 +21,13 @@ func TestModelConfigsRejectNegativePolling(t *testing.T) {
 			imageConfig := ImageModelConfig{
 				APIKey:         "test-key",
 				DefaultOptions: image.Options{Model: ModelFluxSchnell},
-				InputSchema:    FluxSchnellImageInputSchema(),
+				InputSchema:    ImageInputSchema{PromptKey: "prompt", OutputKind: FileOutputURIList},
 				Polling:        invocation.Polling{Interval: test.interval, Timeout: test.timeout},
 			}
 			speechConfig := SpeechModelConfig{
 				APIKey:         "test-key",
 				DefaultOptions: speech.Options{Model: ModelXTTSV2},
-				InputSchema:    XTTSV2SpeechInputSchema(),
+				InputSchema:    SpeechInputSchema{TextKey: "text", OutputKind: FileOutputURI},
 				Polling:        invocation.Polling{Interval: test.interval, Timeout: test.timeout},
 			}
 			if err := imageConfig.Validate(); err == nil {
@@ -60,7 +60,7 @@ func TestModelPollingDefaultsPreserveEndpointPolicy(t *testing.T) {
 			imageModel, err := NewImageModel(t.Context(), ImageModelConfig{
 				APIKey:         "test-key",
 				DefaultOptions: image.Options{Model: ModelFluxSchnell},
-				InputSchema:    FluxSchnellImageInputSchema(),
+				InputSchema:    ImageInputSchema{PromptKey: "prompt", OutputKind: FileOutputURIList},
 				Polling:        invocation.Polling{Interval: test.interval, Timeout: test.timeout},
 			})
 			if err != nil {
@@ -69,7 +69,7 @@ func TestModelPollingDefaultsPreserveEndpointPolicy(t *testing.T) {
 			speechModel, err := NewSpeechModel(t.Context(), SpeechModelConfig{
 				APIKey:         "test-key",
 				DefaultOptions: speech.Options{Model: ModelXTTSV2},
-				InputSchema:    XTTSV2SpeechInputSchema(),
+				InputSchema:    SpeechInputSchema{TextKey: "text", OutputKind: FileOutputURI},
 				Polling:        invocation.Polling{Interval: test.interval, Timeout: test.timeout},
 			})
 			if err != nil {

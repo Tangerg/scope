@@ -81,7 +81,7 @@ func newAbortTestModel(t *testing.T, server *httptest.Server) *replicate.ImageMo
 	model, err := replicate.NewImageModel(t.Context(), replicate.ImageModelConfig{
 		APIKey:         "test-key",
 		DefaultOptions: options,
-		InputSchema:    replicate.FluxSchnellImageInputSchema(),
+		InputSchema:    replicate.ImageInputSchema{PromptKey: "prompt", OutputKind: replicate.FileOutputURIList},
 		BaseURL:        server.URL,
 		Polling:        invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 300 * time.Millisecond},
 	})

@@ -118,7 +118,7 @@ func modelOriginCalls() []modelOriginCall {
 			return err
 		}},
 		{name: "replicate", safeHTTPError: true, header: "Authorization", call: func(ctx context.Context, endpoint string, client *http.Client) error {
-			model, err := replicate.NewImageModel(ctx, replicate.ImageModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: image.Options{Model: replicate.ModelFluxSchnell}, InputSchema: replicate.FluxSchnellImageInputSchema()})
+			model, err := replicate.NewImageModel(ctx, replicate.ImageModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: image.Options{Model: replicate.ModelFluxSchnell}, InputSchema: replicate.ImageInputSchema{PromptKey: "prompt", OutputKind: replicate.FileOutputURIList}})
 			if err != nil {
 				return err
 			}

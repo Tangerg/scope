@@ -37,9 +37,6 @@ func (s SpeechModelConfig) Validate() error {
 	if s.DefaultOptions.Model == "" {
 		return errors.New("replicate: DefaultOptions.Model is required")
 	}
-	if err := modelReference(s.DefaultOptions.Model).validate(); err != nil {
-		return err
-	}
 	if err := s.DefaultOptions.Validate(); err != nil {
 		return err
 	}
@@ -56,19 +53,15 @@ func (s SpeechModelConfig) Validate() error {
 // SpeechInputSchema names the input fields of a model by the rules of
 // [ImageInputSchema].
 type SpeechInputSchema struct {
-	TextKey       string
-	VoiceKey      string
-	SpeedKey      string
-	VoiceRequired bool
-	OutputKind    FileOutputKind
+	TextKey    string
+	VoiceKey   string
+	SpeedKey   string
+	OutputKind FileOutputKind
 }
 
 func (s SpeechInputSchema) Validate() error {
 	if s.TextKey == "" {
 		return errors.New("replicate: SpeechInputSchema.TextKey is required")
-	}
-	if s.VoiceRequired && s.VoiceKey == "" {
-		return errors.New("replicate: SpeechInputSchema.VoiceRequired requires VoiceKey")
 	}
 	if err := s.OutputKind.validate(); err != nil {
 		return fmt.Errorf("replicate: SpeechInputSchema.%w", err)
@@ -105,16 +98,6 @@ func (s SpeechInputSchema) validateOptions(options speech.Options) error {
 		return nil
 	}
 	return fmt.Errorf("replicate: speech: unsupported options: %s", strings.Join(unsupported, ", "))
-}
-
-// XTTSV2SpeechInputSchema is the schema of [ModelXTTSV2].
-func XTTSV2SpeechInputSchema() SpeechInputSchema {
-	return SpeechInputSchema{
-		TextKey:       fieldText,
-		VoiceKey:      fieldSpeaker,
-		VoiceRequired: true,
-		OutputKind:    FileOutputURI,
-	}
 }
 
 var _ speech.Model = (*SpeechModel)(nil)
@@ -170,9 +153,6 @@ func (s *SpeechModel) prepareRequest(req *speech.Request) (speech.Options, *pred
 	}
 	if req.Options.Model != s.defaultOptions.Model {
 		return speech.Options{}, nil, fmt.Errorf("replicate: speech: model override %q does not match bound schema for %q", req.Options.Model, s.defaultOptions.Model)
-	}
-	if s.inputSchema.VoiceRequired && req.Options.Voice == "" {
-		return speech.Options{}, nil, fmt.Errorf("replicate: speech: model %q requires Options.Voice", s.defaultOptions.Model)
 	}
 	apiReq, err := s.inputSchema.newRequest(req.Options, req.Text)
 	if err != nil {

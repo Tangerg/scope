@@ -78,14 +78,14 @@ func TestAsyncProviderPollingDurationsShareOneContract(t *testing.T) {
 		"replicate-image": func(interval, timeout time.Duration) error {
 			return (replicate.ImageModelConfig{
 				APIKey: "key", DefaultOptions: imageOptions["replicate-image"],
-				InputSchema: replicate.FluxSchnellImageInputSchema(),
+				InputSchema: replicate.ImageInputSchema{PromptKey: "prompt", OutputKind: replicate.FileOutputURIList},
 				Polling:     invocation.Polling{Interval: interval, Timeout: timeout},
 			}).Validate()
 		},
 		"replicate-speech": func(interval, timeout time.Duration) error {
 			return (replicate.SpeechModelConfig{
 				APIKey: "key", DefaultOptions: speechOptions,
-				InputSchema: replicate.XTTSV2SpeechInputSchema(),
+				InputSchema: replicate.SpeechInputSchema{TextKey: "text", OutputKind: replicate.FileOutputURI},
 				Polling:     invocation.Polling{Interval: interval, Timeout: timeout},
 			}).Validate()
 		},

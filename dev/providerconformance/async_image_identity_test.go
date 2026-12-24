@@ -37,7 +37,7 @@ func TestAsyncImageBindsPolledIdentityBeforeDownload(t *testing.T) {
 			return fmt.Sprintf(`{"id":%q,"state":"completed","created_at":"2026-10-26T00:00:00Z","output":[{"type":"image","url":%q}]}`, id, base+"/output.png")
 		}},
 		{"replicate", func(ctx context.Context, base string) (image.Model, error) {
-			return replicate.NewImageModel(ctx, replicate.ImageModelConfig{APIKey: "test", BaseURL: base, DefaultOptions: image.Options{Model: replicate.ModelFluxSchnell}, InputSchema: replicate.FluxSchnellImageInputSchema()})
+			return replicate.NewImageModel(ctx, replicate.ImageModelConfig{APIKey: "test", BaseURL: base, DefaultOptions: image.Options{Model: replicate.ModelFluxSchnell}, InputSchema: replicate.ImageInputSchema{PromptKey: "prompt", OutputKind: replicate.FileOutputURIList}})
 		}, func(id, _ string) string {
 			return fmt.Sprintf(`{"id":%q,"status":"starting"}`, id)
 		}, func(id, base string) string {

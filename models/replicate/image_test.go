@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/replicate"
 )
@@ -70,9 +71,12 @@ func TestImageModel_Call_Mock(t *testing.T) {
 	m, err := replicate.NewImageModel(t.Context(), replicate.ImageModelConfig{
 		APIKey:         "test-key",
 		DefaultOptions: opts,
-		InputSchema:    replicate.FluxSchnellImageInputSchema(),
-		BaseURL:        srv.URL,
-		Polling:        invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 5 * time.Second},
+		InputSchema: replicate.ImageInputSchema{
+			PromptKey: "prompt", OutputFormatKey: "output_format", OutputFormats: map[media.Type]string{"image/jpeg": "jpg"},
+			OutputKind: replicate.FileOutputURIList,
+		},
+		BaseURL: srv.URL,
+		Polling: invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 5 * time.Second},
 	})
 	if err != nil {
 		t.Fatal(err)

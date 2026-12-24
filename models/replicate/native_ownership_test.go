@@ -72,7 +72,7 @@ func TestSpeechRejectsBoundNativeInputBeforeIO(t *testing.T) {
 			if err := opts.Extensions.Set(replicate.SpeechRequestExtensionKey, map[string]any{"input": map[string]any{field: "other"}}); err != nil {
 				t.Fatal(err)
 			}
-			schema := replicate.SpeechInputSchema{TextKey: "text", VoiceKey: "speaker", SpeedKey: "speed", VoiceRequired: true, OutputKind: replicate.FileOutputURI}
+			schema := replicate.SpeechInputSchema{TextKey: "text", VoiceKey: "speaker", SpeedKey: "speed", OutputKind: replicate.FileOutputURI}
 			model, err := replicate.NewSpeechModel(t.Context(), replicate.SpeechModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: opts, InputSchema: schema})
 			if model != nil || !errors.Is(err, metadata.ErrCoreOwnedField) || calls != 0 {
 				t.Fatalf("calls=%d error=%v", calls, err)

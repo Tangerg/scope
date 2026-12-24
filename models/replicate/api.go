@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"time"
 
@@ -145,7 +144,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 type predictionRequest struct {
-	Version modelReference `json:"version"`
+	Version string `json:"version"`
 	predictionOptions
 }
 
@@ -160,39 +159,11 @@ func newPredictionRequest(extensions metadata.Extensions, key, model string, inp
 	if err != nil {
 		return nil, err
 	}
-	if err := native.validate(); err != nil {
-		return nil, err
-	}
 	inputs = slices.DeleteFunc(inputs, func(input metadata.CoreField) bool { return input.Name == "" })
 	if err := native.Input.SetCoreFields(inputs...); err != nil {
 		return nil, fmt.Errorf("replicate: extension %q input: %w", key, err)
 	}
-	return &predictionRequest{Version: modelReference(model), predictionOptions: native}, nil
-}
-
-func (p predictionOptions) validate() error {
-	if p.Webhook != "" {
-		parsed, err := url.Parse(p.Webhook)
-		if err != nil || parsed.Scheme != schemeHTTPS || parsed.Host == "" {
-			return fmt.Errorf("replicate: webhook must be an absolute HTTPS URL: %q", p.Webhook)
-		}
-	}
-	if len(p.WebhookEventsFilter) > 0 && p.Webhook == "" {
-		return errors.New("replicate: webhook_events_filter requires webhook")
-	}
-	seenEvents := make(map[string]struct{}, len(p.WebhookEventsFilter))
-	for index, event := range p.WebhookEventsFilter {
-		switch event {
-		case webhookEventStart, webhookEventOutput, webhookEventLogs, webhookEventCompleted:
-		default:
-			return fmt.Errorf("replicate: webhook_events_filter[%d]: unsupported event %q", index, event)
-		}
-		if _, duplicate := seenEvents[event]; duplicate {
-			return fmt.Errorf("replicate: webhook_events_filter[%d]: duplicate event %q", index, event)
-		}
-		seenEvents[event] = struct{}{}
-	}
-	return nil
+	return &predictionRequest{Version: model, predictionOptions: native}, nil
 }
 
 type predictionStatus string

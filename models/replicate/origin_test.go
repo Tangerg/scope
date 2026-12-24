@@ -38,7 +38,7 @@ func TestModelCallKeepsCredentialsAndBodyAtAPIOrigin(t *testing.T) {
 	const baseURL = "https://api.example/v1"
 	transport := new(redirectTransport)
 	host := &http.Client{Transport: transport}
-	model, err := replicate.NewImageModel(t.Context(), replicate.ImageModelConfig{APIKey: "provider-secret", BaseURL: baseURL, HTTPClient: host, DefaultOptions: image.Options{Model: replicate.ModelFluxSchnell}, InputSchema: replicate.FluxSchnellImageInputSchema()})
+	model, err := replicate.NewImageModel(t.Context(), replicate.ImageModelConfig{APIKey: "provider-secret", BaseURL: baseURL, HTTPClient: host, DefaultOptions: image.Options{Model: replicate.ModelFluxSchnell}, InputSchema: replicate.ImageInputSchema{PromptKey: "prompt", OutputKind: replicate.FileOutputURIList}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -64,7 +64,7 @@ func TestSpeechModel_Call_Mock(t *testing.T) {
 	m, err := replicate.NewSpeechModel(t.Context(), replicate.SpeechModelConfig{
 		APIKey:         "test-key",
 		DefaultOptions: opts,
-		InputSchema:    replicate.XTTSV2SpeechInputSchema(),
+		InputSchema:    replicate.SpeechInputSchema{TextKey: "text", VoiceKey: "speaker", OutputKind: replicate.FileOutputURI},
 		BaseURL:        srv.URL,
 		Polling:        invocation.Polling{Interval: 10 * time.Millisecond, Timeout: 5 * time.Second},
 	})

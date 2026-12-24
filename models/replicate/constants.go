@@ -19,15 +19,18 @@ const (
 )
 
 const (
-	ModelFluxSchnell     = "black-forest-labs/flux-schnell"
-	ModelFluxDev         = "black-forest-labs/flux-dev"
-	ModelFluxPro         = "black-forest-labs/flux-pro"
-	ModelFlux11Pro       = "black-forest-labs/flux-1.1-pro"
-	ModelFlux11ProUltra  = "black-forest-labs/flux-1.1-pro-ultra"
-	ModelFluxKontextPro  = "black-forest-labs/flux-kontext-pro"
-	ModelFluxKontextMax  = "black-forest-labs/flux-kontext-max"
-	ModelIdeogramV2      = "ideogram-ai/ideogram-v2"
-	ModelIdeogramV2Turbo = "ideogram-ai/ideogram-v2-turbo"
+	ModelFluxSchnell    = "black-forest-labs/flux-schnell"
+	ModelFluxDev        = "black-forest-labs/flux-dev"
+	ModelFluxPro        = "black-forest-labs/flux-pro"
+	ModelFlux11Pro      = "black-forest-labs/flux-1.1-pro"
+	ModelFlux11ProUltra = "black-forest-labs/flux-1.1-pro-ultra"
+	ModelFluxKontextPro = "black-forest-labs/flux-kontext-pro"
+	ModelFluxKontextMax = "black-forest-labs/flux-kontext-max"
+	ModelFlux2Pro       = "black-forest-labs/flux-2-pro"
+	ModelFlux2Max       = "black-forest-labs/flux-2-max"
+	ModelFlux3Image     = "black-forest-labs/flux-3-image"
+	ModelFlux31Image    = "black-forest-labs/flux-3.1-image"
+	ModelIdeogram46     = "ideogram-ai/ideogram-4-6"
 )
 
 // Replicate requires a version for a community model.
