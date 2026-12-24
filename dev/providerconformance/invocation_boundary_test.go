@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -42,6 +43,10 @@ func (i invocationBoundaryTransport) RoundTrip(request *http.Request) (*http.Res
 		defer request.Body.Close()
 	}
 	return i(request)
+}
+
+func refusedConnections(cause error) *http.Transport {
+	return &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, cause }}
 }
 
 type invocationBoundaryBody struct{ cause error }
@@ -273,12 +278,14 @@ func TestInvocationBoundaryOwnsExecutionEvidence(t *testing.T) {
 				name    string
 				invalid bool
 				ended   bool
+				offline bool
 				status  int
 				plain   bool
 				want    invocation.FailureKind
 			}{
 				{name: "local admission", invalid: true, want: invocation.FailureNotExecuted},
 				{name: "ended context", ended: true, want: invocation.FailureNotExecuted},
+				{name: "no connection", offline: true, plain: true, want: invocation.FailureNotExecuted},
 				{name: "transport failure", want: invocation.FailureUnknown},
 				{name: "response body failure", status: http.StatusOK, want: invocation.FailureUnknown},
 				{name: "ordinary body failure", status: http.StatusOK, plain: true, want: invocation.FailureUnknown},
@@ -296,7 +303,10 @@ func TestInvocationBoundaryOwnsExecutionEvidence(t *testing.T) {
 						}
 						call := binding.create(&http.Client{Transport: invocationBoundaryTransport(func(request *http.Request) (*http.Response, error) {
 							attempts++
-							if phase.status == 0 {
+							switch {
+							case phase.offline:
+								return refusedConnections(cause).RoundTrip(request)
+							case phase.status == 0:
 								return nil, cause
 							}
 							return &http.Response{StatusCode: phase.status, Header: http.Header{"Content-Type": {"application/json"}}, Body: invocationBoundaryBody{cause: cause}, Request: request}, nil
@@ -312,6 +322,7 @@ func TestInvocationBoundaryOwnsExecutionEvidence(t *testing.T) {
 						}
 						switch refused, found := errors.AsType[*httpguard.ResponseError](err); {
 						case phase.ended && !errors.Is(err, context.Canceled),
+							phase.offline && !errors.Is(err, sentinel),
 							phase.want == invocation.FailureUnknown && !phase.plain && !errors.Is(err, sentinel),
 							phase.want == invocation.FailureFailed && (!found || refused.HTTPStatus() != phase.status):
 							t.Fatalf("cause was lost: %v", err)
@@ -324,7 +335,7 @@ func TestInvocationBoundaryOwnsExecutionEvidence(t *testing.T) {
 }
 
 func TestSDKRetriesDecideTheFailureTogether(t *testing.T) {
-	const lost = 0
+	const lost, unconnected = 0, -1
 	for _, test := range []struct {
 		name     string
 		statuses []int
@@ -337,6 +348,10 @@ func TestSDKRetriesDecideTheFailureTogether(t *testing.T) {
 		{name: "refusal then refusal", statuses: []int{http.StatusServiceUnavailable, http.StatusBadRequest}, want: invocation.FailureFailed, status: http.StatusBadRequest},
 		{name: "refusal of every attempt", statuses: []int{http.StatusBadGateway, http.StatusBadGateway, http.StatusGatewayTimeout}, want: invocation.FailureFailed, status: http.StatusGatewayTimeout},
 		{name: "refusal then the end of the context", statuses: []int{http.StatusTooManyRequests}, stop: true, want: invocation.FailureFailed, status: http.StatusTooManyRequests},
+		{name: "no connection for any attempt", statuses: []int{unconnected, unconnected, unconnected}, want: invocation.FailureNotExecuted},
+		{name: "no connection then refusal", statuses: []int{unconnected, http.StatusBadRequest}, want: invocation.FailureFailed, status: http.StatusBadRequest},
+		{name: "refusal then no connection", statuses: []int{http.StatusServiceUnavailable, unconnected, unconnected}, want: invocation.FailureFailed, status: http.StatusServiceUnavailable},
+		{name: "no response then no connection", statuses: []int{lost, unconnected, unconnected}, want: invocation.FailureUnknown},
 	} {
 		for index, binding := range invocationBoundaryBindings(t) {
 			if !binding.retry {
@@ -356,8 +371,11 @@ func TestSDKRetriesDecideTheFailureTogether(t *testing.T) {
 						}
 						status := test.statuses[attempts]
 						attempts++
-						if status == lost {
+						switch status {
+						case lost:
 							return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: sentinel}
+						case unconnected:
+							return refusedConnections(sentinel).RoundTrip(request)
 						}
 						if test.stop {
 							time.AfterFunc(time.Millisecond, cancel)
@@ -410,6 +428,7 @@ func TestSecondRequestOwnsEarlierExecution(t *testing.T) {
 		}{
 			{name: "no response", want: invocation.FailureUnknown, sent: 2},
 			{name: "refusal", want: invocation.FailureFailed, sent: 2},
+			{name: "no connection", want: invocation.FailureFailed, sent: 2},
 			{name: "ended context", want: invocation.FailureFailed, sent: 1},
 		} {
 			t.Run(name+"/"+second.name, func(t *testing.T) {
@@ -425,6 +444,8 @@ func TestSecondRequestOwnsEarlierExecution(t *testing.T) {
 						response.Body = endingBody{Reader: response.Body, end: cancel}
 					case sent == 2 && second.name == "refusal":
 						response.StatusCode = http.StatusBadRequest
+					case sent == 2 && second.name == "no connection":
+						return refusedConnections(cause).RoundTrip(request)
 					case sent == 2:
 						return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
 					}
@@ -433,7 +454,7 @@ func TestSecondRequestOwnsEarlierExecution(t *testing.T) {
 				if sent != second.sent || invocation.ClassifyFailure(err) != second.want {
 					t.Fatalf("sent=%d classification=%s error=%v", sent, invocation.ClassifyFailure(err), err)
 				}
-				if second.name == "no response" && !errors.Is(err, cause) || second.name == "ended context" && !errors.Is(err, context.Canceled) {
+				if strings.HasPrefix(second.name, "no ") && !errors.Is(err, cause) || second.name == "ended context" && !errors.Is(err, context.Canceled) {
 					t.Fatalf("cause was lost: %v", err)
 				}
 			})

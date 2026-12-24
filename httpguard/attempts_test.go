@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 
@@ -13,7 +15,8 @@ import (
 
 func TestAttemptsStateWhatTheWholeCallProves(t *testing.T) {
 	cause := errors.New("the call failed")
-	const lost = 0
+	const lost, unconnected = 0, -1
+	offline := &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, cause }}}
 	for _, test := range []struct {
 		name           string
 		statuses       []int
@@ -21,6 +24,7 @@ func TestAttemptsStateWhatTheWholeCallProves(t *testing.T) {
 		status         int
 	}{
 		{name: "nothing sent"},
+		{name: "no connection", statuses: []int{unconnected, unconnected}},
 		{name: "no response", statuses: []int{lost}, sent: true},
 		{name: "refusal", statuses: []int{http.StatusBadRequest}, sent: true, answered: true, status: http.StatusBadRequest},
 		{name: "redirect that is not followed", statuses: []int{http.StatusTemporaryRedirect}, sent: true, answered: true, status: http.StatusTemporaryRedirect},
@@ -29,18 +33,25 @@ func TestAttemptsStateWhatTheWholeCallProves(t *testing.T) {
 		{name: "refusal after no response", statuses: []int{lost, http.StatusBadRequest}, sent: true, status: http.StatusBadRequest},
 		{name: "refusal after a broken success", statuses: []int{http.StatusOK, http.StatusBadRequest}, sent: true, status: http.StatusBadRequest},
 		{name: "no response after a refusal", statuses: []int{http.StatusServiceUnavailable, lost}, sent: true},
+		{name: "refusal after no connection", statuses: []int{unconnected, http.StatusBadRequest}, sent: true, answered: true, status: http.StatusBadRequest},
+		{name: "no connection after a refusal", statuses: []int{http.StatusServiceUnavailable, unconnected}, sent: true, answered: true, status: http.StatusServiceUnavailable},
+		{name: "no connection after no response", statuses: []int{lost, unconnected}, sent: true},
+		{name: "no connection after a broken success", statuses: []int{http.StatusOK, unconnected}, sent: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var attempts httpguard.Attempts
 			for _, status := range test.statuses {
 				want := &http.Response{StatusCode: status, Header: http.Header{}}
-				response, err := attempts.Apply(newRequest(t.Context(), t, http.NoBody), func(*http.Request) (*http.Response, error) {
-					if status == lost {
+				response, err := attempts.Apply(newRequest(t.Context(), t, http.NoBody), func(request *http.Request) (*http.Response, error) {
+					switch status {
+					case lost:
 						return nil, cause
+					case unconnected:
+						return offline.Do(request)
 					}
 					return want, nil
 				})
-				if status == lost && (response != nil || !errors.Is(err, cause)) || status != lost && (response != want || err != nil) {
+				if answered := status > 0; !answered && (response != nil || !errors.Is(err, cause)) || answered && (response != want || err != nil) {
 					t.Fatalf("status %d reached the SDK as %v, %v", status, response, err)
 				}
 			}
@@ -74,6 +85,21 @@ func TestAFailureInsideASuccessfulResponseIsAnAnswer(t *testing.T) {
 	err = httpguard.Attempts{nil, {StatusCode: http.StatusOK, Header: header}}.ResponseError(cause)
 	if _, uncertain := errors.AsType[*httpguard.TransportError](err); !uncertain || !errors.Is(err, cause) {
 		t.Fatalf("an answer after a lost attempt = %T %v", err, err)
+	}
+}
+
+func TestAnAnswerCountsWithoutAConnection(t *testing.T) {
+	stale := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}
+	var attempts httpguard.Attempts
+	response, err := attempts.Apply(newRequest(t.Context(), t, http.NoBody), func(request *http.Request) (*http.Response, error) {
+		httptrace.ContextClientTrace(request.Context()).GetConn("api.example:443")
+		return stale, nil
+	})
+	if response != stale || err != nil {
+		t.Fatalf("Apply() = %v, %v", response, err)
+	}
+	if refused, ok := errors.AsType[*httpguard.ResponseError](attempts.Wrap(errors.New("rate limited"))); !ok || refused.HTTPStatus() != stale.StatusCode {
+		t.Fatalf("the answer of a cache = %v", refused)
 	}
 }
 

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -160,6 +162,44 @@ func TestOpenLeavesASuccessUnreadAndReleasesAFailure(t *testing.T) {
 	response, err = Open(client.R().SetContext(t.Context()), http.MethodPost, "/speech")
 	if refused, ok := errors.AsType[*httpguard.ResponseError](err); response != nil || !ok || refused.HTTPStatus() != status || body.closed != 1 {
 		t.Fatalf("refused stream = %v, %v, closed %d", response, err, body.closed)
+	}
+}
+
+func TestOpenStatesWhatBecameOfTheRequest(t *testing.T) {
+	refused := errors.New("connection refused")
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/moved" {
+			http.Redirect(writer, request, "https://elsewhere.example/speech", http.StatusPermanentRedirect)
+			return
+		}
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(server.Close)
+	for _, test := range []struct {
+		name, path     string
+		dial           func(ctx context.Context, network, address string) (net.Conn, error)
+		sent, answered bool
+		cause          error
+	}{
+		{name: "no connection", path: "/speech", dial: func(context.Context, string, string) (net.Conn, error) { return nil, refused }, cause: refused},
+		{name: "unbuildable URL", path: "/%zz"},
+		{name: "no answer", path: "/speech", sent: true},
+		{name: "redirect to another origin", path: "/moved", sent: true, answered: true, cause: httpguard.ErrOriginNotAllowed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, err := New(t.Context(), httpguard.Config{BaseURL: server.URL, HTTPClient: &http.Client{Transport: &http.Transport{DialContext: test.dial}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := Open(client.R().SetContext(t.Context()), http.MethodPost, test.path)
+			stated, ok := err.(interface {
+				Sent() bool
+				Answered() bool
+			})
+			if response != nil || !ok || stated.Sent() != test.sent || stated.Answered() != test.answered || test.cause != nil && !errors.Is(err, test.cause) {
+				t.Fatalf("Open = %v, %T %v", response, err, err)
+			}
+		})
 	}
 }
 

@@ -60,6 +60,7 @@ func TestProviderAnswerDecidesHowAnInteractionEnds(t *testing.T) {
 		{name: "refused twice", answers: []providerAnswer{busy, refused}, want: run.StatusFailed},
 		{name: "refused with a broken body", answers: []providerAnswer{{status: http.StatusBadRequest, body: refusedLevel[:20], cut: true}}, want: run.StatusFailed},
 		{name: "error in the stream", answers: []providerAnswer{{status: http.StatusOK, body: halfAnswer + "data: " + overloaded + "\n\n"}}, want: run.StatusFailed},
+		{name: "no connection", want: run.StatusFailed},
 		{name: "lost connection", answers: []providerAnswer{lost}, want: run.StatusWaiting},
 		{name: "refused after a lost connection", answers: []providerAnswer{lost, refused}, want: run.StatusWaiting},
 		{name: "lost connection after a refusal", answers: []providerAnswer{busy, lost}, want: run.StatusWaiting},
@@ -82,8 +83,11 @@ func TestProviderAnswerDecidesHowAnInteractionEnds(t *testing.T) {
 					test.answers[attempt-1].ServeHTTP(writer, request)
 				}))
 				t.Cleanup(server.Close)
+				if len(test.answers) == 0 {
+					server.Close()
+				}
 				model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
-					APIKey: "test", BaseURL: server.URL, HTTPClient: server.Client(), MaxRetries: new(len(test.answers) - 1),
+					APIKey: "test", BaseURL: server.URL, HTTPClient: server.Client(), MaxRetries: new(max(len(test.answers)-1, 0)),
 					DefaultOptions: chat.Options{Model: "gpt", ReasoningEffort: "new-level"},
 				})
 				if err != nil {

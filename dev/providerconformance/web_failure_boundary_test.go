@@ -92,13 +92,20 @@ func TestProviderIOErrorsCannotOwnToolOutcomes(t *testing.T) {
 	}
 	for _, provider := range testProviders {
 		for _, failure := range causes {
-			for _, phase := range []string{"transport", "success body", "error body"} {
+			for _, phase := range []string{"connection", "transport", "redirect", "success body", "error body"} {
 				t.Run(provider.name+"/"+failure.name+"/"+phase, func(t *testing.T) {
 					calls := 0
 					transport := providerTransport(func(request *http.Request) (*http.Response, error) {
 						calls++
-						if phase == "transport" {
+						switch phase {
+						case "connection":
+							return refusedConnections(failure.err).RoundTrip(request)
+						case "transport":
 							return nil, failure.err
+						case "redirect":
+							response := providerResponse(request, http.StatusTemporaryRedirect, "")
+							response.Header.Set("Location", request.URL.String())
+							return response, nil
 						}
 						status := http.StatusOK
 						if phase == "error body" {
@@ -108,7 +115,10 @@ func TestProviderIOErrorsCannotOwnToolOutcomes(t *testing.T) {
 						response.Body = &providerFailureBody{cause: failure.err}
 						return response, nil
 					})
-					client, buildErr := provider.newClient(t.Context(), "https://provider.example", &http.Client{Transport: transport})
+					client, buildErr := provider.newClient(t.Context(), "https://provider.example", &http.Client{
+						Transport:     transport,
+						CheckRedirect: func(*http.Request, []*http.Request) error { return failure.err },
+					})
 					if buildErr != nil {
 						t.Fatal(buildErr)
 					}

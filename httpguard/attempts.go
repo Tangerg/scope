@@ -6,19 +6,23 @@ import (
 	"slices"
 )
 
-// Attempts is the response to each request of one call, in order, or nil where
-// none arrived. The zero value is ready for one call.
+// Attempts is the response to each request that one call sent, in order, or nil
+// where none arrived. The zero value is ready for one call.
 type Attempts []*http.Response
 
 // Apply is SDK middleware, and must be the one next to the HTTP client. It
-// sends request through next and records the response. It does not send a
-// request whose context has ended.
+// sends request through next and records the response, unless [WithSendTrace]
+// shows that the request was not sent. It does not send a request whose context
+// has ended.
 func (a *Attempts) Apply(request *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
 	if err := request.Context().Err(); err != nil {
 		return nil, refuse(request, err)
 	}
-	response, err := next(request)
-	*a = append(*a, response)
+	ctx, sent := WithSendTrace(request.Context())
+	response, err := next(request.WithContext(ctx))
+	if response != nil || sent() {
+		*a = append(*a, response)
+	}
 	return response, err
 }
 

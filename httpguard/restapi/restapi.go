@@ -41,10 +41,9 @@ func New(ctx context.Context, config httpguard.Config) (*resty.Client, error) {
 // multipart/form-data, bytes and readers are sent as they are, and any other
 // body is sent as JSON.
 //
-// It fails with an [httpguard.RequestError] if the context of request has ended
-// or the body has no encoding, with an [httpguard.TransportError] if the
-// exchange is incomplete, and with an [httpguard.ResponseError] if the status is
-// not 2xx.
+// It fails with an [httpguard.RequestError] if nothing was sent, with an
+// [httpguard.TransportError] if the exchange is incomplete, and with an
+// [httpguard.ResponseError] if the status is not 2xx.
 func Open(request *resty.Request, method, path string) (*http.Response, error) {
 	if err := request.Context().Err(); err != nil {
 		return nil, &httpguard.RequestError{Err: err}
@@ -52,11 +51,15 @@ func Open(request *resty.Request, method, path string) (*http.Response, error) {
 	if err := encodeBody(request); err != nil {
 		return nil, &httpguard.RequestError{Err: err}
 	}
-	response, err := request.SetDoNotParseResponse(true).Execute(method, path)
-	if err != nil {
-		return nil, &httpguard.TransportError{Err: err}
-	}
-	if !response.IsSuccess() {
+	ctx, sent := httpguard.WithSendTrace(request.Context())
+	response, err := request.SetContext(ctx).SetDoNotParseResponse(true).Execute(method, path)
+	switch {
+	// resty returns no response for a request that it could not build.
+	case err != nil && (response == nil || !sent()):
+		return nil, &httpguard.RequestError{Err: err}
+	case err != nil:
+		return nil, httpguard.Attempts{response.RawResponse}.Wrap(err)
+	case !response.IsSuccess():
 		_ = response.RawBody().Close()
 		return nil, httpguard.NewResponseError(response.StatusCode(), response.Header(), nil)
 	}
