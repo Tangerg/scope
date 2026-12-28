@@ -197,95 +197,137 @@ func mapResponsesUserContent(parts []chat.Part) (responses.ResponseInputMessageC
 }
 
 func mapResponsesAssistantItems(parts []chat.Part, reasoning responsesReasoningCodec, discovery *responsesDiscovery) ([]responses.ResponseInputItemUnionParam, error) {
-	items := make([]responses.ResponseInputItemUnionParam, 0, len(parts))
-	replays := make(map[string]*responsesReasoningReplay)
-	for partIndex := range parts {
-		part := parts[partIndex]
-		switch part.Kind {
-		case chat.PartText, chat.PartRefusal:
-			item := responsesEasyMessage(responses.EasyInputMessageRoleAssistant, part.Text)
-			phase, found, err := part.Metadata.Decode[responses.ResponseOutputMessagePhase](responsesMessagePhaseKey)
-			if err != nil {
-				return nil, fmt.Errorf("parts[%d].message phase: %w", partIndex, err)
-			}
-			if found {
-				if !validResponsesPhase(phase) {
-					return nil, fmt.Errorf("parts[%d]: invalid assistant phase %q", partIndex, phase)
-				}
-				item.OfMessage.Phase = responses.EasyInputMessagePhase(phase)
-			}
-			items = append(items, item)
-		case chat.PartReasoning:
-			if len(part.ReasoningState) == 0 {
-				continue
-			}
-			states, err := reasoning.decodeFrames(part.ReasoningState)
-			if err != nil {
-				return nil, fmt.Errorf("parts[%d].reasoning state: %w", partIndex, err)
-			}
-			if len(states) == 0 {
-				continue
-			}
-			id, err := states[0].itemID()
-			if err != nil {
-				return nil, err
-			}
-			replay, exists := replays[id]
-			if !exists {
-				replay = &responsesReasoningReplay{itemID: id}
-				replays[id] = replay
-				items = append(items, responses.ResponseInputItemUnionParam{OfReasoning: &responses.ResponseReasoningItemParam{ID: id}})
-			}
-			if err := replay.add(part, states); err != nil {
-				return nil, fmt.Errorf("parts[%d].reasoning state: %w", partIndex, err)
-			}
-		case chat.PartDiscovery:
-			if part.Discovery.Provider != reasoning.provider {
-				return nil, fmt.Errorf("parts[%d]: %w: discovery item requires its original Responses protocol", partIndex, errors.ErrUnsupported)
-			}
-			item, err := discovery.replay(part.Discovery)
-			if err != nil {
-				return nil, fmt.Errorf("parts[%d]: %w", partIndex, err)
-			}
-			items = append(items, item)
-		case chat.PartToolCall:
-			if discovery != nil && discovery.mode == chat.ToolDiscoveryClient && part.ToolCall.Name == chat.ToolSearchName {
-				item, err := discovery.clientCall(part)
-				if err != nil {
-					return nil, err
-				}
-				items = append(items, item)
-				continue
-			}
-			function := &responses.ResponseFunctionToolCallParam{
-				CallID: part.ToolCall.ID, Name: part.ToolCall.Name, Arguments: part.ToolCall.Arguments,
-			}
-			if discovery != nil {
-				if offer, offered := discovery.offers[function.Name]; offered {
-					function.Name = offer.wireName
-					if offer.namespace != "" {
-						function.Namespace = sdkopenai.String(offer.namespace)
-					}
-				}
-			}
-			items = append(items, responses.ResponseInputItemUnionParam{OfFunctionCall: function})
-		default:
-			return nil, fmt.Errorf("parts[%d]: unsupported assistant part %q", partIndex, part.Kind)
+	assistant := responsesAssistantItems{
+		reasoning: reasoning,
+		discovery: discovery,
+		items:     make([]responses.ResponseInputItemUnionParam, 0, len(parts)),
+		replays:   make(map[string]*responsesReasoningReplay),
+	}
+	for index := range parts {
+		if err := assistant.add(parts[index]); err != nil {
+			return nil, fmt.Errorf("parts[%d]: %w", index, err)
 		}
 	}
-	for index := range items {
-		if items[index].OfReasoning == nil {
+	if err := assistant.resolveReasoning(); err != nil {
+		return nil, err
+	}
+	return assistant.items, nil
+}
+
+// responsesAssistantItems collects the input items of an assistant message. A
+// reasoning item takes its place with its first part, and resolveReasoning
+// fills it once the state of all its parts is known.
+type responsesAssistantItems struct {
+	reasoning responsesReasoningCodec
+	discovery *responsesDiscovery
+	items     []responses.ResponseInputItemUnionParam
+	replays   map[string]*responsesReasoningReplay
+}
+
+func (r *responsesAssistantItems) add(part chat.Part) error {
+	switch part.Kind {
+	case chat.PartText, chat.PartRefusal:
+		return r.addText(part)
+	case chat.PartReasoning:
+		return r.addReasoning(part)
+	case chat.PartDiscovery:
+		return r.addDiscovery(part.Discovery)
+	case chat.PartToolCall:
+		return r.addToolCall(part)
+	default:
+		return fmt.Errorf("unsupported assistant part %q", part.Kind)
+	}
+}
+
+func (r *responsesAssistantItems) addText(part chat.Part) error {
+	item := responsesEasyMessage(responses.EasyInputMessageRoleAssistant, part.Text)
+	phase, found, err := part.Metadata.Decode[responses.ResponseOutputMessagePhase](responsesMessagePhaseKey)
+	if err != nil {
+		return fmt.Errorf("message phase: %w", err)
+	}
+	if found {
+		if !validResponsesPhase(phase) {
+			return fmt.Errorf("invalid assistant phase %q", phase)
+		}
+		item.OfMessage.Phase = responses.EasyInputMessagePhase(phase)
+	}
+	r.items = append(r.items, item)
+	return nil
+}
+
+func (r *responsesAssistantItems) addReasoning(part chat.Part) error {
+	states, err := r.reasoning.decodeFrames(part.ReasoningState)
+	if err != nil {
+		return fmt.Errorf("reasoning state: %w", err)
+	}
+	if len(states) == 0 {
+		return nil
+	}
+	id, err := states[0].itemID()
+	if err != nil {
+		return fmt.Errorf("reasoning state: %w", err)
+	}
+	replay, exists := r.replays[id]
+	if !exists {
+		replay = &responsesReasoningReplay{itemID: id}
+		r.replays[id] = replay
+		r.items = append(r.items, responses.ResponseInputItemUnionParam{OfReasoning: &responses.ResponseReasoningItemParam{ID: id}})
+	}
+	if err = replay.add(part, states); err != nil {
+		return fmt.Errorf("reasoning state: %w", err)
+	}
+	return nil
+}
+
+func (r *responsesAssistantItems) addDiscovery(discovered *chat.ToolDiscoveryItem) error {
+	if discovered.Provider != r.reasoning.provider {
+		return fmt.Errorf("%w: discovery item requires its original Responses protocol", errors.ErrUnsupported)
+	}
+	item, err := r.discovery.replay(discovered)
+	if err != nil {
+		return err
+	}
+	r.items = append(r.items, item)
+	return nil
+}
+
+func (r *responsesAssistantItems) addToolCall(part chat.Part) error {
+	if r.discovery != nil && r.discovery.mode == chat.ToolDiscoveryClient && part.ToolCall.Name == chat.ToolSearchName {
+		item, err := r.discovery.clientCall(part)
+		if err != nil {
+			return err
+		}
+		r.items = append(r.items, item)
+		return nil
+	}
+	function := &responses.ResponseFunctionToolCallParam{
+		CallID: part.ToolCall.ID, Name: part.ToolCall.Name, Arguments: part.ToolCall.Arguments,
+	}
+	if r.discovery != nil {
+		if offer, offered := r.discovery.offers[function.Name]; offered {
+			function.Name = offer.wireName
+			if offer.namespace != "" {
+				function.Namespace = sdkopenai.String(offer.namespace)
+			}
+		}
+	}
+	r.items = append(r.items, responses.ResponseInputItemUnionParam{OfFunctionCall: function})
+	return nil
+}
+
+func (r *responsesAssistantItems) resolveReasoning() error {
+	for index := range r.items {
+		if r.items[index].OfReasoning == nil {
 			continue
 		}
-		id := items[index].OfReasoning.ID
-		replay := replays[id]
-		item, err := replay.param()
+		id := r.items[index].OfReasoning.ID
+		item, err := r.replays[id].param()
 		if err != nil {
-			return nil, fmt.Errorf("reasoning item %q: %w", id, err)
+			return fmt.Errorf("reasoning item %q: %w", id, err)
 		}
-		items[index] = responses.ResponseInputItemUnionParam{OfReasoning: &item}
+		r.items[index] = responses.ResponseInputItemUnionParam{OfReasoning: &item}
 	}
-	return items, nil
+	return nil
 }
 
 func mapResponsesToolResults(parts []chat.Part, discovery *responsesDiscovery) ([]responses.ResponseInputItemUnionParam, error) {

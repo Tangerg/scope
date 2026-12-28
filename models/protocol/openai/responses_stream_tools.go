@@ -33,9 +33,6 @@ func (r responsesStreamTool) matchesCall(call responses.ResponseFunctionToolCall
 type responsesStreamTools map[int64]responsesStreamTool
 
 func (r responsesStreamTools) add(event responses.ResponseOutputItemAddedEvent, logicalName string) (*chat.PartDelta, error) {
-	if event.Item.Type != responsesItemTypeFunctionCall {
-		return nil, nil
-	}
 	call := event.Item.AsFunctionCall()
 	if !event.JSON.OutputIndex.Valid() || event.OutputIndex < 0 || call.CallID == "" || call.Name == "" || !call.JSON.Arguments.Valid() {
 		return nil, fmt.Errorf("%w: openai: responses: function call lacks a valid index, call ID, or name", chat.ErrInvalidResponse)

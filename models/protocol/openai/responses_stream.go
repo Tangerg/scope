@@ -55,9 +55,6 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 	if err := admitResponsesEvent(event, variant); err != nil {
 		return nil, err
 	}
-	var part *chat.PartDelta
-	var key responsesStreamPart
-	var err error
 	switch typed := variant.(type) {
 	case responses.ResponseCreatedEvent:
 		return nil, r.bindResponseIdentity(typed.Response)
@@ -75,59 +72,74 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 		return nil, r.failure(typed.Response)
 	case responses.ResponseErrorEvent:
 		return nil, r.attempts.ResponseError(fmt.Errorf("openai: responses: %s: %s", typed.Code, typed.Message))
-	case responses.ResponseOutputItemAddedEvent:
-		if typed.Item.Type == responsesItemTypeMessage {
-			return nil, r.content.startMessage(typed)
-		}
-		if typed.Item.Type != responsesItemTypeFunctionCall {
-			return nil, nil
-		}
-		call := typed.Item.AsFunctionCall()
-		name, nameErr := r.discovery.callName(call.Name, call.Namespace)
-		if nameErr != nil {
-			return nil, nameErr
-		}
-		part, err = r.tools.add(typed, name)
-		key = responsesStreamPart{output: typed.OutputIndex}
-	case responses.ResponseTextDeltaEvent:
-		part, err = r.content.addText(typed)
-		key = responsesStreamPart{output: typed.OutputIndex, kind: responsesContentTypeText, index: typed.ContentIndex}
-	case responses.ResponseOutputTextAnnotationAddedEvent:
-		part, err = r.content.annotate(typed)
-		key = responsesStreamPart{output: typed.OutputIndex, kind: responsesContentTypeText, index: typed.ContentIndex}
-	case responses.ResponseRefusalDeltaEvent:
-		part, err = r.content.addRefusal(typed)
-		key = responsesStreamPart{output: typed.OutputIndex, kind: responsesContentTypeRefusal, index: typed.ContentIndex}
-	case responses.ResponseFunctionCallArgumentsDeltaEvent:
-		part, err = r.tools.appendArguments(typed)
-		key = responsesStreamPart{output: typed.OutputIndex}
-	case responses.ResponseReasoningTextDeltaEvent:
-		part, key, err = r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.ContentIndex.Valid(), typed.Delta, responsesReasoningSegment{
-			ItemID: typed.ItemID, Kind: responsesReasoningContent, Index: typed.ContentIndex,
-		})
-	case responses.ResponseReasoningSummaryTextDeltaEvent:
-		part, key, err = r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.SummaryIndex.Valid(), typed.Delta, responsesReasoningSegment{
-			ItemID: typed.ItemID, Kind: responsesReasoningSummary, Index: typed.SummaryIndex,
-		})
-	case responses.ResponseReasoningSummaryPartAddedEvent:
-		part, key, err = r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.SummaryIndex.Valid(), typed.Part.Text, responsesReasoningSegment{
-			ItemID: typed.ItemID, Kind: responsesReasoningSummary, Index: typed.SummaryIndex,
-		})
-	case responses.ResponseContentPartAddedEvent:
-		if stateErr := r.content.messages[typed.OutputIndex].requireOpen(); stateErr != nil {
-			return nil, stateErr
-		}
-		if typed.Part.Type != responsesReasoningContentText {
-			return nil, nil
-		}
-		part, key, err = r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.ContentIndex.Valid(), typed.Part.Text, responsesReasoningSegment{
-			ItemID: typed.ItemID, Kind: responsesReasoningContent, Index: typed.ContentIndex,
-		})
 	}
+	part, key, err := r.partDelta(variant)
 	if err != nil || part == nil {
 		return nil, err
 	}
 	return r.deltaResponse(key, *part)
+}
+
+// partDelta returns the content that an event adds to the open response, or
+// nil if it adds none.
+func (r *responsesStreamState) partDelta(variant any) (*chat.PartDelta, responsesStreamPart, error) {
+	switch typed := variant.(type) {
+	case responses.ResponseOutputItemAddedEvent:
+		part, err := r.startItem(typed)
+		return part, responsesStreamPart{output: typed.OutputIndex}, err
+	case responses.ResponseTextDeltaEvent:
+		part, err := r.content.addText(typed)
+		return part, responsesStreamPart{output: typed.OutputIndex, kind: responsesContentTypeText, index: typed.ContentIndex}, err
+	case responses.ResponseOutputTextAnnotationAddedEvent:
+		part, err := r.content.annotate(typed)
+		return part, responsesStreamPart{output: typed.OutputIndex, kind: responsesContentTypeText, index: typed.ContentIndex}, err
+	case responses.ResponseRefusalDeltaEvent:
+		part, err := r.content.addRefusal(typed)
+		return part, responsesStreamPart{output: typed.OutputIndex, kind: responsesContentTypeRefusal, index: typed.ContentIndex}, err
+	case responses.ResponseFunctionCallArgumentsDeltaEvent:
+		part, err := r.tools.appendArguments(typed)
+		return part, responsesStreamPart{output: typed.OutputIndex}, err
+	case responses.ResponseReasoningTextDeltaEvent:
+		return r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.ContentIndex.Valid(), typed.Delta, responsesReasoningSegment{
+			ItemID: typed.ItemID, Kind: responsesReasoningContent, Index: typed.ContentIndex,
+		})
+	case responses.ResponseReasoningSummaryTextDeltaEvent:
+		return r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.SummaryIndex.Valid(), typed.Delta, responsesReasoningSegment{
+			ItemID: typed.ItemID, Kind: responsesReasoningSummary, Index: typed.SummaryIndex,
+		})
+	case responses.ResponseReasoningSummaryPartAddedEvent:
+		return r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.SummaryIndex.Valid(), typed.Part.Text, responsesReasoningSegment{
+			ItemID: typed.ItemID, Kind: responsesReasoningSummary, Index: typed.SummaryIndex,
+		})
+	case responses.ResponseContentPartAddedEvent:
+		if err := r.content.messages[typed.OutputIndex].requireOpen(); err != nil {
+			return nil, responsesStreamPart{}, err
+		}
+		if typed.Part.Type != responsesReasoningContentText {
+			return nil, responsesStreamPart{}, nil
+		}
+		return r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.ContentIndex.Valid(), typed.Part.Text, responsesReasoningSegment{
+			ItemID: typed.ItemID, Kind: responsesReasoningContent, Index: typed.ContentIndex,
+		})
+	default:
+		return nil, responsesStreamPart{}, nil
+	}
+}
+
+func (r *responsesStreamState) startItem(event responses.ResponseOutputItemAddedEvent) (*chat.PartDelta, error) {
+	switch event.Item.Type {
+	case responsesItemTypeMessage:
+		return nil, r.content.startMessage(event)
+	case responsesItemTypeFunctionCall:
+		call := event.Item.AsFunctionCall()
+		name, err := r.discovery.callName(call.Name, call.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		return r.tools.add(event, name)
+	default:
+		return nil, nil
+	}
 }
 
 // The SDK's event union loses the types of its variants.
