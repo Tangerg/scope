@@ -7,7 +7,9 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -39,6 +41,12 @@ const (
 )
 
 var policyFile = policy + "\n\n" + strings.Repeat("Oversized historical return appendix. ", 100)
+
+// originals maps the name of each source to its text.
+var originals = map[string]string{
+	policySource:       policyFile,
+	"support/receipts": "Find your original receipt in order history for a return.\n\nGift cards can be sent by email.",
+}
 
 type encoderCalls struct{ documents, queries int }
 
@@ -130,60 +138,19 @@ type report struct {
 	supportsAnswer, correct bool
 }
 
+// run indexes the originals, retrieves and admits passages for userQuestion,
+// answers it, and checks the citation in the answer against the originals.
 func run(ctx context.Context, userQuestion string) (report, error) {
 	var result report
-	model := embedding.ModelFunc(result.calls.encode)
-	encoder, err := ragvector.NewEncoder(ragvector.EncoderConfig{
-		Space:     "offline/keyword-v1",
-		Documents: embeddingclient.Config{Model: model, Options: embedding.Options{Model: documentEmbeddingModel}},
-		Queries:   embeddingclient.Config{Model: model, Options: embedding.Options{Model: queryEmbeddingModel}},
-	})
+	encoder, err := newEncoder(&result.calls)
 	if err != nil {
 		return result, err
 	}
-	originals := map[string]string{
-		policySource:       policyFile,
-		"support/receipts": "Find your original receipt in order history for a return.\n\nGift cards can be sent by email.",
-	}
-	primary, err := ingest(ctx, encoder, policySource, originals[policySource])
+	search, err := indexOriginals(ctx, encoder)
 	if err != nil {
 		return result, err
 	}
-	notes, err := ingest(ctx, encoder, "support/receipts", originals["support/receipts"])
-	if err != nil {
-		return result, err
-	}
-
-	retrieve := rag.RetrieverFunc(func(ctx context.Context, q rag.Query) (rag.Candidates, error) {
-		coordinates, encodeErr := encoder.EncodeQuery(ctx, q.Text(), vectorstore.SearchOptions{TopK: searchResultsPerStore})
-		if encodeErr != nil {
-			return nil, encodeErr
-		}
-		var candidates rag.Candidates
-		for _, store := range []*inmemory.Store{primary, notes} {
-			res, queryErr := store.Query(ctx, coordinates)
-			if queryErr != nil {
-				return nil, queryErr
-			}
-			for _, row := range res.Results {
-				candidates = append(candidates, rag.Candidate{Document: row.Document, Score: rag.Score(row.Score.Float64())})
-			}
-		}
-		return candidates, nil
-	})
-	contextTokens, err := tokenizer.NewLimit(contextTokenBudget, wordCounter{})
-	if err != nil {
-		return result, err
-	}
-	augmenter, err := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{ContextTokens: contextTokens})
-	if err != nil {
-		return result, err
-	}
-	pipeline, err := returnPolicySearch(retrieve)
-	if err != nil {
-		return result, err
-	}
-	preparer, err := ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: pipeline, Augmenter: augmenter})
+	preparer, err := newPreparer(search)
 	if err != nil {
 		return result, err
 	}
@@ -223,24 +190,87 @@ func run(ctx context.Context, userQuestion string) (report, error) {
 		return result, err
 	}
 	result.answer = response.Text()
-	_, marker, ok := strings.Cut(result.answer, " [")
-	if !ok {
-		return result, errors.New("answer has no citation")
-	}
-	result.marker = "[" + marker
-	result.cited, err = result.citations.Resolve(result.marker)
-	if err != nil {
+	if err = result.checkCitation(userQuestion); err != nil {
 		return result, err
 	}
-	p := result.cited.Provenance
+	return result, nil
+}
+
+func newEncoder(calls *encoderCalls) (*ragvector.Encoder, error) {
+	model := embedding.ModelFunc(calls.encode)
+	return ragvector.NewEncoder(ragvector.EncoderConfig{
+		Space:     "offline/keyword-v1",
+		Documents: embeddingclient.Config{Model: model, Options: embedding.Options{Model: documentEmbeddingModel}},
+		Queries:   embeddingclient.Config{Model: model, Options: embedding.Options{Model: queryEmbeddingModel}},
+	})
+}
+
+// indexOriginals gives each source an index of its own. The retriever encodes a
+// question once and queries every index with it.
+func indexOriginals(ctx context.Context, encoder *ragvector.Encoder) (rag.RetrieverFunc, error) {
+	var stores []*inmemory.Store
+	for _, source := range slices.Sorted(maps.Keys(originals)) {
+		store, err := ingest(ctx, encoder, source, originals[source])
+		if err != nil {
+			return nil, err
+		}
+		stores = append(stores, store)
+	}
+	return func(ctx context.Context, q rag.Query) (rag.Candidates, error) {
+		coordinates, err := encoder.EncodeQuery(ctx, q.Text(), vectorstore.SearchOptions{TopK: searchResultsPerStore})
+		if err != nil {
+			return nil, err
+		}
+		var candidates rag.Candidates
+		for _, store := range stores {
+			res, err := store.Query(ctx, coordinates)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range res.Results {
+				candidates = append(candidates, rag.Candidate{Document: row.Document, Score: rag.Score(row.Score.Float64())})
+			}
+		}
+		return candidates, nil
+	}, nil
+}
+
+func newPreparer(search rag.Retriever) (*ragchat.Preparer, error) {
+	pipeline, err := returnPolicySearch(search)
+	if err != nil {
+		return nil, err
+	}
+	contextTokens, err := tokenizer.NewLimit(contextTokenBudget, wordCounter{})
+	if err != nil {
+		return nil, err
+	}
+	augmenter, err := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{ContextTokens: contextTokens})
+	if err != nil {
+		return nil, err
+	}
+	return ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: pipeline, Augmenter: augmenter})
+}
+
+func (r *report) checkCitation(userQuestion string) error {
+	_, marker, ok := strings.Cut(r.answer, " [")
+	if !ok {
+		return errors.New("answer has no citation")
+	}
+	r.marker = "[" + marker
+	cited, err := r.citations.Resolve(r.marker)
+	if err != nil {
+		return err
+	}
+	r.cited = cited
+	p := cited.Provenance
 	raw, available := originals[p.Source]
 	if !available || document.NewProvenance(p.Source, []byte(raw)).Revision != p.Revision {
-		return result, errors.New("original revision is unavailable")
+		return errors.New("original revision is unavailable")
 	}
-	claim := strings.TrimSpace(strings.TrimSuffix(result.answer, result.marker))
-	result.supportsAnswer = claim != "" && strings.Contains(result.cited.Text, claim) && strings.Contains(raw, result.cited.Text)
-	result.correct = userQuestion == question && claim == policy
-	return result, nil
+	claim := strings.TrimSpace(strings.TrimSuffix(r.answer, r.marker))
+	r.supportsAnswer = claim != "" && strings.Contains(cited.Text, claim) && strings.Contains(raw, cited.Text)
+	r.correct = userQuestion == question && claim == policy
+	return nil
 }
 
 func policyRecall(ctx context.Context, candidates rag.Candidates) (float64, error) {
