@@ -287,7 +287,7 @@ func TestNativeCASPreservesConcurrentReplacement(t *testing.T) {
 			}
 		}
 	}
-	if err := store.DeleteMatching(t.Context(), nativePredicate(t, "value == 'before'"), fixtureBudget); err == nil || !strings.Contains(err.Error(), "changed during filter deletion") || !changed {
+	if err := store.DeleteMatching(t.Context(), nativePredicate(t, "value == 'before'"), fixtureBudget); err == nil || !strings.Contains(err.Error(), `"same"`) || !changed {
 		t.Fatalf("CAS err=%v changed=%v", err, changed)
 	}
 	var content, raw string

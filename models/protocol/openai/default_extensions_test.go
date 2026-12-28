@@ -102,7 +102,7 @@ func TestDisabledRawExtensionIsRejected(t *testing.T) {
 	if err := request.Options.Extensions.Set("test/openai_request", map[string]any{"temperature": 0.7}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := model.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), "not supported by this provider") {
-		t.Fatalf("Call=%v", err)
+	if _, err := model.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), "test/openai_request") {
+		t.Fatalf("Call() = %v, want an error that names the extension", err)
 	}
 }

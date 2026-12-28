@@ -22,20 +22,18 @@ func TestNativeClaudeSamplingContract(t *testing.T) {
 	tests := []struct {
 		name    string
 		options chat.Options
-		want    string
 	}{
-		{name: "top k", options: chat.Options{TopK: new(int64(10))}, want: "top_k is not supported"},
-		{name: "top p", options: chat.Options{TopP: new(0.9)}, want: "top_p is not supported"},
-		{name: "temperature", options: chat.Options{Temperature: new(1.0)}, want: "temperature is not supported"},
+		{name: "top_k", options: chat.Options{TopK: new(int64(10))}},
+		{name: "top_p", options: chat.Options{TopP: new(0.9)}},
+		{name: "temperature", options: chat.Options{Temperature: new(1.0)}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			request := validNativeRequest(t)
 			request.Options = tt.options
-			_, err := mapProtocolRequest(chat.Options{Model: "claude-opus-4-6"}, request, dialect)
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("error = %v, want substring %q", err, tt.want)
+			if _, err := mapProtocolRequest(chat.Options{Model: "claude-opus-4-6"}, request, dialect); err == nil || !strings.Contains(err.Error(), tt.name) {
+				t.Fatalf("mapProtocolRequest() = %v, want an error that names %s", err, tt.name)
 			}
 		})
 	}
@@ -44,9 +42,8 @@ func TestNativeClaudeSamplingContract(t *testing.T) {
 func TestNativeClaudeRejectsZeroMaxTokens(t *testing.T) {
 	request := validNativeRequest(t)
 	request.Options.MaxOutputTokens = new(int64(0))
-	_, err := mapProtocolRequest(chat.Options{Model: "claude-opus-4-6"}, request, Dialect{Provider: "anthropic"})
-	if err == nil || !strings.Contains(err.Error(), "max_output_tokens must be greater than zero") {
-		t.Fatalf("error = %v, want max_output_tokens validation failure", err)
+	if _, err := mapProtocolRequest(chat.Options{Model: "claude-opus-4-6"}, request, Dialect{Provider: "anthropic"}); !errors.Is(err, chat.ErrInvalidOptions) || !strings.Contains(err.Error(), "max_output_tokens") {
+		t.Fatalf("mapProtocolRequest() = %v, want %v for max_output_tokens", err, chat.ErrInvalidOptions)
 	}
 }
 

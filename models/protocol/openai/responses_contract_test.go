@@ -152,13 +152,12 @@ func TestResponsesRejectsUnsupportedAssistantMedia(t *testing.T) {
 	if validateErr := request.Validate(); validateErr != nil {
 		t.Fatal(validateErr)
 	}
-	_, err = model.Call(t.Context(), request)
-	if err == nil || !strings.Contains(err.Error(), `messages[1]: parts[0]: unsupported assistant part "media"`) {
-		t.Fatalf("Call = %v", err)
+	const unsupported = "messages[1]: parts[0]"
+	if _, err = model.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), unsupported) {
+		t.Fatalf("Call() = %v, want an error at %s", err, unsupported)
 	}
-	_, err = model.CountInputTokens(t.Context(), request)
-	if err == nil || !strings.Contains(err.Error(), `messages[1]: parts[0]: unsupported assistant part "media"`) {
-		t.Fatalf("CountInputTokens = %v", err)
+	if _, err = model.CountInputTokens(t.Context(), request); err == nil || !strings.Contains(err.Error(), unsupported) {
+		t.Fatalf("CountInputTokens() = %v, want an error at %s", err, unsupported)
 	}
 }
 

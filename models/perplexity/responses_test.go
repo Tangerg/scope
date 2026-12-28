@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -127,8 +128,8 @@ func TestAgentResponsesRequiresCoreModelBeforeIO(t *testing.T) {
 		t.Fatal(setErr)
 	}
 	_, err = model.Call(t.Context(), request)
-	if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !strings.Contains(err.Error(), "model is required") || calls != 0 {
-		t.Fatalf("error=%v calls=%d", err, calls)
+	if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !errors.Is(err, chat.ErrInvalidOptions) || calls != 0 {
+		t.Fatalf("Call() without a model = %v after %d requests, want %v before execution", err, calls, chat.ErrInvalidOptions)
 	}
 }
 

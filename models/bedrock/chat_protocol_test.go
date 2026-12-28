@@ -338,9 +338,8 @@ func TestInferenceOptionsRejectMaxTokensBeyondInt32(t *testing.T) {
 	t.Parallel()
 
 	beyond := int64(math.MaxInt32) + 1
-	err := ChatConfig{DefaultOptions: chat.Options{MaxOutputTokens: &beyond}}.Validate()
-	if err == nil || !strings.Contains(err.Error(), "exceeds the int32 Converse accepts") {
-		t.Fatalf("Validate() = %v, want an int32 bound error", err)
+	if err := (ChatConfig{DefaultOptions: chat.Options{MaxOutputTokens: &beyond}}).Validate(); err == nil || !strings.Contains(err.Error(), "max_output_tokens") {
+		t.Fatalf("Validate(MaxInt32+1) = %v, want an error that names max_output_tokens", err)
 	}
 
 	within := int64(math.MaxInt32)

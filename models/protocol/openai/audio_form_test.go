@@ -182,11 +182,9 @@ func assertAudioExtensionRejected(t *testing.T, modality string, options transcr
 	request := newAudioExtensionRequest(t, modality, json.RawMessage(raw))
 	request.Options.Model, request.Options.Language = options.Model, options.Language
 	response, err := model.Call(t.Context(), request)
-	if err == nil || response != nil || requests.Load() != 0 {
-		t.Fatalf("response = %v; error = %v; requests = %d", response, err, requests.Load())
-	}
-	if !strings.Contains(err.Error(), "extension") {
-		t.Fatalf("error does not identify the extension: %v", err)
+	extensionKey := audioExtensionKey(t, modality)
+	if response != nil || err == nil || !strings.Contains(err.Error(), extensionKey) || requests.Load() != 0 {
+		t.Fatalf("Call() = %v, %v after %d requests, want a refusal of %s without one", response, err, requests.Load(), extensionKey)
 	}
 	return err
 }
@@ -210,17 +208,21 @@ func newAudioRequestModel(t *testing.T, modality, modelID, baseURL string) trans
 	return model
 }
 
-func newAudioExtensionRequest(t *testing.T, modality string, extension any) *transcription.Request {
+func audioExtensionKey(t *testing.T, modality string) string {
 	t.Helper()
-	var extensionKey string
 	switch modality {
 	case "transcription":
-		extensionKey = openaiprotocol.TranscriptionRequestExtensionKey
+		return openaiprotocol.TranscriptionRequestExtensionKey
 	case "translation":
-		extensionKey = openaiprotocol.TranslationRequestExtensionKey
+		return openaiprotocol.TranslationRequestExtensionKey
 	default:
 		t.Fatalf("unknown audio modality %q", modality)
+		return ""
 	}
+}
+
+func newAudioExtensionRequest(t *testing.T, modality string, extension any) *transcription.Request {
+	t.Helper()
 	audio, err := media.NewBytes("audio/wav", []byte("offline audio"))
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +231,7 @@ func newAudioExtensionRequest(t *testing.T, modality string, extension any) *tra
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := request.Options.Extensions.Set(extensionKey, extension); err != nil {
+	if err := request.Options.Extensions.Set(audioExtensionKey(t, modality), extension); err != nil {
 		t.Fatal(err)
 	}
 	return request

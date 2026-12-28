@@ -7,40 +7,25 @@ import (
 
 	"google.golang.org/genai"
 
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 )
 
 func TestMapResponseReportsBlockedPrompt(t *testing.T) {
 	t.Parallel()
 
-	for _, sample := range []struct {
-		name     string
-		feedback *genai.GenerateContentResponsePromptFeedback
-		want     string
-	}{
-		{
-			name: "reason only",
-			feedback: &genai.GenerateContentResponsePromptFeedback{
-				BlockReason: genai.BlockedReasonSafety,
-			},
-			want: "prompt blocked (SAFETY)",
-		},
-		{
-			name: "reason and message",
-			feedback: &genai.GenerateContentResponsePromptFeedback{
-				BlockReason:        genai.BlockedReasonProhibitedContent,
-				BlockReasonMessage: "the prompt names a prohibited topic",
-			},
-			want: "prompt blocked (PROHIBITED_CONTENT): the prompt names a prohibited topic",
+	for name, feedback := range map[string]*genai.GenerateContentResponsePromptFeedback{
+		"reason only": {BlockReason: genai.BlockedReasonSafety},
+		"reason and message": {
+			BlockReason:        genai.BlockedReasonProhibitedContent,
+			BlockReasonMessage: "the prompt names a prohibited topic",
 		},
 	} {
-		t.Run(sample.name, func(t *testing.T) {
-			response := &genai.GenerateContentResponse{PromptFeedback: sample.feedback}
-
+		t.Run(name, func(t *testing.T) {
+			response := &genai.GenerateContentResponse{PromptFeedback: feedback}
 			_, err := newProtocolResponseMapper("google").mapDelta("model", response)
-			failure, ok := errors.AsType[*invocation.Failure](err)
-			if !ok || failure.Kind != invocation.FailureFailed || failure.Cause.Error() != sample.want {
-				t.Fatalf("mapDelta() = %v, want %q", err, sample.want)
+			if invocation.ClassifyFailure(err) != invocation.FailureFailed || !strings.Contains(err.Error(), string(feedback.BlockReason)) || !strings.Contains(err.Error(), feedback.BlockReasonMessage) {
+				t.Fatalf("mapDelta() = %v, want a failure that states %s and %q", err, feedback.BlockReason, feedback.BlockReasonMessage)
 			}
 		})
 	}
@@ -56,9 +41,8 @@ func TestMapResponseIgnoresUnspecifiedBlockReason(t *testing.T) {
 		{SafetyRatings: []*genai.SafetyRating{{Category: genai.HarmCategoryHarassment}}},
 	} {
 		response := &genai.GenerateContentResponse{PromptFeedback: feedback}
-		_, err := aggregateProtocolResponse(t, "google", response)
-		if err == nil || strings.Contains(err.Error(), "prompt blocked") {
-			t.Fatalf("mapResponse() = %v, want missing terminal response", err)
+		if _, err := aggregateProtocolResponse(t, "google", response); !errors.Is(err, chat.ErrInvalidResponse) || invocation.ClassifyFailure(err) == invocation.FailureFailed {
+			t.Fatalf("response with feedback %+v = %v, want %v and no refusal", feedback, err, chat.ErrInvalidResponse)
 		}
 	}
 }

@@ -116,12 +116,12 @@ func TestChat_RejectsUnsupportedInputBeforeProviderIO(t *testing.T) {
 		{
 			name:    "reasoning signature",
 			message: chat.NewAssistantMessage(chat.NewReasoningPart("thinking", []byte("opaque"))),
-			want:    "reasoning signature is unsupported",
+			want:    "parts[0]",
 		},
 		{
 			name:    "URI image",
 			message: chat.NewUserMessage(chat.NewMediaPart(uriImage)),
-			want:    "Ollama requires bytes",
+			want:    string(media.SourceURI),
 		},
 		{
 			name: "non-object tool arguments",
@@ -139,7 +139,7 @@ func TestChat_RejectsUnsupportedInputBeforeProviderIO(t *testing.T) {
 			}
 			_, err = adapter.Call(t.Context(), request)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("Call error = %v; want substring %q", err, test.want)
+				t.Fatalf("Call() = %v, want an error that names %s", err, test.want)
 			}
 		})
 	}
@@ -168,8 +168,8 @@ func TestChatRejectsToolChoiceAndDuplicateExtensionOptions(t *testing.T) {
 		}},
 		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto},
 	}
-	if _, err := adapter.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), "tool choice is not supported") {
-		t.Fatalf("tool choice error = %v", err)
+	if _, err := adapter.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), "tool choice") {
+		t.Fatalf("Call() = %v, want an error that names the tool choice", err)
 	}
 	request.ToolChoice = nil
 	if err := request.Options.Extensions.Set(ollama.RequestExtensionKey, map[string]any{

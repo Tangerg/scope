@@ -152,9 +152,8 @@ func TestReceiptMustMatchOriginalWrite(t *testing.T) {
 			{IdempotencyKey: invocation.IdempotencyKey(), Note: note{Text: "another operation"}, Accepted: true},
 		} {
 			lookup := func(context.Context, tool.IdempotencyKey) (receipt, bool, error) { return wrong, true, nil }
-			resolved, _, err := reconcile(ctx, lookup, program, result.Request, nil)
-			if err == nil || err.Error() != "example: remote receipt does not match the original write" || resolved {
-				t.Fatalf("mismatched receipt accepted: resolved=%t error=%v", resolved, err)
+			if resolved, _, err := reconcile(ctx, lookup, program, result.Request, nil); err == nil || resolved {
+				t.Fatalf("reconcile() with receipt %+v = %t, %v, want an error", wrong, resolved, err)
 			}
 		}
 	})

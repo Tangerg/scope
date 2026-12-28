@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
@@ -85,8 +85,8 @@ func TestChatAudioRetainsPayloadAndReplayIdentity(t *testing.T) {
 			request.Messages = append(request.Messages, response.Message.Clone(), chat.NewUserMessage(chat.NewTextPart("again")))
 			_, err = model.Call(t.Context(), request)
 			if test.id == "" {
-				if err == nil || !strings.Contains(err.Error(), "provider reference") || len(captured) != 1 {
-					t.Fatalf("unidentified replay = %v, calls=%d", err, len(captured))
+				if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || len(captured) != 1 {
+					t.Fatalf("replay of audio without an identity = %v after %d requests, want a refusal before execution", err, len(captured))
 				}
 			} else {
 				if err != nil {
@@ -102,20 +102,19 @@ func TestChatAudioRetainsPayloadAndReplayIdentity(t *testing.T) {
 
 func TestChatMediaInputWireContract(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		mime    string
-		kind    media.SourceKind
-		source  string
-		want    string
-		wantErr string
+		name   string
+		mime   string
+		kind   media.SourceKind
+		source string
+		want   string
 	}{
-		{"MP3 MIME", "audio/mpeg", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"mp3"}}`, ""},
-		{"WAV MIME", "audio/wav", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}}`, ""},
-		{"registered WAVE MIME", "audio/vnd.wave", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}}`, ""},
-		{"format that OpenAI itself lacks", "audio/x-m4a", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"m4a"}}`, ""},
-		{"file bytes", "application/pdf", media.SourceBytes, "pdf", `{"type":"file","file":{"file_data":"data:application/pdf;base64,cGRm","filename":"file.pdf"}}`, ""},
-		{"file reference", "application/pdf", media.SourceReference, "file-1", `{"type":"file","file":{"file_id":"file-1","filename":"file.pdf"}}`, ""},
-		{"file URI", "application/pdf", media.SourceURI, "https://example.com/report.pdf", "", "does not support file URIs"},
+		{"MP3 MIME", "audio/mpeg", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"mp3"}}`},
+		{"WAV MIME", "audio/wav", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}}`},
+		{"registered WAVE MIME", "audio/vnd.wave", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}}`},
+		{"format that OpenAI itself lacks", "audio/x-m4a", media.SourceBytes, "audio", `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"m4a"}}`},
+		{"file bytes", "application/pdf", media.SourceBytes, "pdf", `{"type":"file","file":{"file_data":"data:application/pdf;base64,cGRm","filename":"file.pdf"}}`},
+		{"file reference", "application/pdf", media.SourceReference, "file-1", `{"type":"file","file":{"file_id":"file-1","filename":"file.pdf"}}`},
+		{"unsupported file URI", "application/pdf", media.SourceURI, "https://example.com/report.pdf", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var captured json.RawMessage
@@ -152,9 +151,9 @@ func TestChatMediaInputWireContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewMediaPart(value))}})
-			if test.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), test.wantErr) || len(captured) != 0 {
-					t.Fatalf("Call = %v, wire = %s", err, captured)
+			if test.want == "" {
+				if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || len(captured) != 0 {
+					t.Fatalf("Call() = %v after sending %s, want a refusal before execution", err, captured)
 				}
 				return
 			}

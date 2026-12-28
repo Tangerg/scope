@@ -118,8 +118,8 @@ func TestConfigurationNamesItsInvalidField(t *testing.T) {
 		want   string
 		change func(*sqlstore.StoreConfig)
 	}{
-		{"DB is required", func(c *sqlstore.StoreConfig) { c.DB = nil }},
-		{"Table is required", func(c *sqlstore.StoreConfig) { c.Table = (*table)(nil) }},
+		{"DB", func(c *sqlstore.StoreConfig) { c.DB = nil }},
+		{"Table", func(c *sqlstore.StoreConfig) { c.Table = (*table)(nil) }},
 		{"space ID", func(c *sqlstore.StoreConfig) { c.Space = "" }},
 		{"CreateDimensions", func(c *sqlstore.StoreConfig) { c.CreateDimensions = -1 }},
 		{"SchemaName", func(c *sqlstore.StoreConfig) { c.Names.Schema = "bad.schema" }},
@@ -128,13 +128,13 @@ func TestConfigurationNamesItsInvalidField(t *testing.T) {
 		{"ContentColumn", func(c *sqlstore.StoreConfig) { c.Names.Content = "1content" }},
 		{"MetadataColumn", func(c *sqlstore.StoreConfig) { c.Names.Metadata = "bad metadata" }},
 		{"EmbeddingColumn", func(c *sqlstore.StoreConfig) { c.Names.Embedding = `"embedding"` }},
-		{"IDColumn and EmbeddingColumn must name distinct columns", func(c *sqlstore.StoreConfig) { c.Names.Embedding = "ID" }},
+		{"IDColumn and EmbeddingColumn", func(c *sqlstore.StoreConfig) { c.Names.Embedding = "ID" }},
 	} {
 		t.Run(test.want, func(t *testing.T) {
 			config := valid
 			test.change(&config)
 			if err := config.Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("Validate = %v", err)
+				t.Fatalf("Validate() = %v, want an error that names %s", err, test.want)
 			}
 			if store, err := sqlstore.NewStore(t.Context(), config); store != nil || err == nil {
 				t.Fatalf("NewStore = %v, %v", store, err)

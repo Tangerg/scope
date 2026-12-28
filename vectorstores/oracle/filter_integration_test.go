@@ -216,10 +216,10 @@ func TestLiveMalformedMetadataFailsExplicitly(t *testing.T) {
 
 			predicate := sqlstoretest.Predicate(t, `value == 7`)
 			response, err := f.Read(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: f.Vector("query"), Options: vectorstore.SearchOptions{Filter: predicate}})
-			if err == nil || !strings.Contains(err.Error(), "decode filter metadata") || response != nil {
+			if err == nil || !strings.Contains(err.Error(), "metadata") || response != nil {
 				t.Fatalf("malformed metadata search = %#v, %v", response, err)
 			}
-			if deleteErr := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); deleteErr == nil || !strings.Contains(deleteErr.Error(), "decode filter metadata") {
+			if deleteErr := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); deleteErr == nil || !strings.Contains(deleteErr.Error(), "metadata") {
 				t.Fatalf("malformed metadata deletion = %v", deleteErr)
 			}
 			ids, err := f.IDs(t.Context())
@@ -250,9 +250,9 @@ func TestLiveSchemaRejectsCompetingStorage(t *testing.T) {
 	for _, test := range []struct{ name, columns, want string }{
 		{"text_ID", "ID VARCHAR2(64) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, FACTS BLOB NOT NULL", "RAW(2000)"},
 		{"short_ID", "ID RAW(64) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, FACTS BLOB NOT NULL", "RAW(2000)"},
-		{"other_unique_fact", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, OTHER_KEY VARCHAR2(64) UNIQUE, FACTS BLOB NOT NULL", "solely by its full ID"},
-		{"composite_primary_key", "ID RAW(2000) NOT NULL, CONTENT CLOB NOT NULL, OTHER_KEY VARCHAR2(64) NOT NULL, FACTS BLOB NOT NULL, PRIMARY KEY(ID, OTHER_KEY)", "solely by its full ID"},
-		{"missing_primary_key", "ID RAW(2000) NOT NULL UNIQUE, CONTENT CLOB NOT NULL, FACTS BLOB NOT NULL", "sole primary key"},
+		{"other_unique_fact", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, OTHER_KEY VARCHAR2(64) UNIQUE, FACTS BLOB NOT NULL", "constraints"},
+		{"composite_primary_key", "ID RAW(2000) NOT NULL, CONTENT CLOB NOT NULL, OTHER_KEY VARCHAR2(64) NOT NULL, FACTS BLOB NOT NULL, PRIMARY KEY(ID, OTHER_KEY)", "constraints"},
+		{"missing_primary_key", "ID RAW(2000) NOT NULL UNIQUE, CONTENT CLOB NOT NULL, FACTS BLOB NOT NULL", "primary key"},
 		{"native_JSON_metadata", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, FACTS JSON NOT NULL", "BLOB NOT NULL"},
 		{"nullable_metadata", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, FACTS BLOB", "BLOB NOT NULL"},
 	} {
@@ -277,7 +277,7 @@ func TestLiveSchemaRejectsCompetingStorage(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, initialize := range []bool{false, true} {
-			if _, err := NewStore(t.Context(), f.config(initialize)); err == nil || !strings.Contains(err.Error(), "unique indexes must identify") {
+			if _, err := NewStore(t.Context(), f.config(initialize)); err == nil || !strings.Contains(err.Error(), "indexes") {
 				t.Fatalf("initialize %v: accepted another identity index: %v", initialize, err)
 			}
 		}

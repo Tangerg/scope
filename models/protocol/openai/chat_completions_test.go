@@ -182,8 +182,8 @@ func TestCompatibleChatRejectsResultCountOption(t *testing.T) {
 			}
 			model, err := openaiprotocol.NewChatCompletions(t.Context(), config, dialect)
 			if source == "defaults" {
-				if err == nil || !strings.Contains(err.Error(), "produces one output") {
-					t.Fatalf("NewChatCompletions error = %v; want output-count rejection", err)
+				if err == nil || !strings.Contains(err.Error(), `"n"`) {
+					t.Fatalf("NewChatCompletions() = %v, want an error that names the field n", err)
 				}
 				return
 			}
@@ -191,8 +191,8 @@ func TestCompatibleChatRejectsResultCountOption(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = model.Call(t.Context(), request)
-			if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !strings.Contains(err.Error(), "produces one output") {
-				t.Fatalf("Call error = %v; want preflight output-count rejection", err)
+			if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !strings.Contains(err.Error(), `"n"`) {
+				t.Fatalf("Call() = %v, want a refusal of the field n before execution", err)
 			}
 		})
 	}

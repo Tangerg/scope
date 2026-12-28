@@ -21,7 +21,7 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 	tests := []struct {
 		name, status, detail, output string
 		want                         chat.FinishReason
-		wantError                    string
+		failed                       bool
 	}{
 		{name: "completed", status: "completed", want: chat.FinishReasonStop},
 		{name: "length", status: "incomplete", detail: `"incomplete_details":{"reason":"max_output_tokens"},`, want: chat.FinishReasonLength},
@@ -29,7 +29,7 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 		{name: "unknown incomplete reason", status: "incomplete", detail: `"incomplete_details":{"reason":"unknown"},`, want: chat.FinishReasonOther},
 		{name: "partial tool call", status: "incomplete", detail: `"incomplete_details":{"reason":"max_output_tokens"},`, output: `{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{"}`, want: chat.FinishReasonLength},
 		{name: "refusal and tool call", status: "completed", output: `{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{}"},{"type":"message","id":"refusal-1","role":"assistant","content":[{"type":"refusal","refusal":"declined"}]}`, want: chat.FinishReasonRefusal},
-		{name: "failed", status: "failed", detail: `"error":{"code":"server_error","message":"generation failed"},`, wantError: "invocation: failed: http response: status 200: openai: responses: failed: server_error: generation failed"},
+		{name: "failed", status: "failed", detail: `"error":{"code":"server_error","message":"generation failed"},`, failed: true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -59,16 +59,13 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 				}
 				terminal = delta
 			}
-			if test.wantError != "" {
-				if callErr == nil || callErr.Error() != test.wantError || streamErr == nil || streamErr.Error() != test.wantError {
-					t.Fatalf("Call error = %v, Stream error = %v; want %q", callErr, streamErr, test.wantError)
-				}
+			if test.failed {
 				if response != nil || terminal != nil {
-					t.Fatal("failed response exposed a successful result")
+					t.Fatalf("Call() = %+v, Stream() = %+v, want no response of a failed generation", response, terminal)
 				}
-				for _, err := range []error{callErr, streamErr} {
-					if invocation.ClassifyFailure(err) != invocation.FailureFailed {
-						t.Fatalf("native failure lost execution evidence: %v", err)
+				for source, err := range map[string]error{"Call": callErr, "Stream": streamErr} {
+					if invocation.ClassifyFailure(err) != invocation.FailureFailed || !strings.Contains(err.Error(), "server_error") || !strings.Contains(err.Error(), "generation failed") {
+						t.Fatalf("%s() error = %v, want the failure that the provider reported", source, err)
 					}
 				}
 				return
@@ -125,14 +122,14 @@ func TestResponsesCallRejectsNonSuccessfulStates(t *testing.T) {
 
 func TestResponsesStreamRejectsErrorAndPrematureEOF(t *testing.T) {
 	for _, test := range []struct {
-		name      string
-		events    []modeltest.SSEEvent
-		kind      invocation.FailureKind
-		wantError string
+		name     string
+		events   []modeltest.SSEEvent
+		kind     invocation.FailureKind
+		wantText string
 	}{
-		{name: "empty EOF", kind: invocation.FailureUnknown, wantError: "stream ended without a terminal response"},
-		{name: "partial EOF", events: []modeltest.SSEEvent{{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","item_id":"message-1","output_index":0,"content_index":0,"delta":"partial"}`}}, kind: invocation.FailureUnknown, wantError: "stream ended without a terminal response"},
-		{name: "error event", events: []modeltest.SSEEvent{{Event: "error", Data: `{"type":"error","code":"server_error","message":"generation failed"}`}}, kind: invocation.FailureFailed, wantError: "server_error: generation failed"},
+		{name: "empty EOF", kind: invocation.FailureUnknown},
+		{name: "partial EOF", events: []modeltest.SSEEvent{{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","item_id":"message-1","output_index":0,"content_index":0,"delta":"partial"}`}}, kind: invocation.FailureUnknown},
+		{name: "error event", events: []modeltest.SSEEvent{{Event: "error", Data: `{"type":"error","code":"server_error","message":"generation failed"}`}}, kind: invocation.FailureFailed, wantText: "generation failed"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := modeltest.SSEServer(test.events)
@@ -147,8 +144,8 @@ func TestResponsesStreamRejectsErrorAndPrematureEOF(t *testing.T) {
 					got = err
 				}
 			}
-			if got == nil || !strings.Contains(got.Error(), test.wantError) {
-				t.Fatalf("error = %v, want %q", got, test.wantError)
+			if got == nil || !strings.Contains(got.Error(), test.wantText) {
+				t.Fatalf("Stream() error = %v, want one with %q", got, test.wantText)
 			}
 			response, callErr := newResponsesModel(t, server.URL, "gpt-5").Call(t.Context(), request)
 			if response != nil || callErr == nil || callErr.Error() != got.Error() {

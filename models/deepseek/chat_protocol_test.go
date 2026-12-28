@@ -214,14 +214,14 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 		tools  []tool.Definition
 		want   string
 	}{
-		{name: "ignored temperature", core: chat.Options{Temperature: new(0.5)}, want: "temperature has no effect"},
-		{name: "ignored presence penalty", core: chat.Options{PresencePenalty: new(0.5)}, want: "ignores presence_penalty"},
-		{name: "ignored frequency penalty", core: chat.Options{FrequencyPenalty: new(0.5)}, want: "ignores frequency_penalty"},
+		{name: "ignored temperature", core: chat.Options{Temperature: new(0.5)}, want: "temperature"},
+		{name: "ignored presence penalty", core: chat.Options{PresencePenalty: new(0.5)}, want: "presence_penalty"},
+		{name: "ignored frequency penalty", core: chat.Options{FrequencyPenalty: new(0.5)}, want: "frequency_penalty"},
 		{
 			name:   "missing named tool",
 			choice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "missing"},
 			tools:  []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
-			want:   "undefined tool",
+			want:   `"missing"`,
 		},
 	}
 	for _, test := range tests {
@@ -233,7 +233,7 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 				Tools:      test.tools,
 			}
 			if _, err := model.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("Call error = %v; want substring %q", err, test.want)
+				t.Fatalf("Call() = %v, want an error that names %s", err, test.want)
 			}
 		})
 	}

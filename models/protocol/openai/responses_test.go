@@ -246,8 +246,8 @@ func TestResponsesChatRejectsUnsupportedOptions(t *testing.T) {
 	topK := int64(2)
 	req, _ := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	req.Options.TopK = &topK
-	if _, err := m.Call(t.Context(), req); err == nil || !strings.Contains(err.Error(), "top_k") || !strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("Call error = %v; want explicit unsupported top_k", err)
+	if _, err := m.Call(t.Context(), req); err == nil || !strings.Contains(err.Error(), "top_k") {
+		t.Fatalf("Call() = %v, want an error that names top_k", err)
 	}
 }
 

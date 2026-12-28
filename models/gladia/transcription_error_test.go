@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -14,14 +15,15 @@ import (
 )
 
 func TestTranscriptionReportsProviderFailureCode(t *testing.T) {
+	errorCode := regexp.MustCompile(`\d+`)
 	for _, test := range []struct {
-		name string
-		body string
-		want string
+		name     string
+		body     string
+		wantCode string
 	}{
-		{name: "integer", body: `{"id":"job-1","status":"error","error_code":500}`, want: "gladia: transcription failed with error code 500"},
-		{name: "null", body: `{"id":"job-1","status":"error","error_code":null}`, want: "gladia: transcription failed"},
-		{name: "missing", body: `{"id":"job-1","status":"error"}`, want: "gladia: transcription failed"},
+		{name: "integer", body: `{"id":"job-1","status":"error","error_code":500}`, wantCode: "500"},
+		{name: "null", body: `{"id":"job-1","status":"error","error_code":null}`},
+		{name: "missing", body: `{"id":"job-1","status":"error"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
@@ -43,8 +45,8 @@ func TestTranscriptionReportsProviderFailureCode(t *testing.T) {
 			}
 			response, err := model.Call(t.Context(), &transcription.Request{Audio: audio})
 			failure, ok := errors.AsType[*invocation.Failure](err)
-			if response != nil || !ok || failure.Kind != invocation.FailureFailed || failure.Cause.Error() != test.want {
-				t.Fatalf("Call = %#v, %v; want %q", response, err, test.want)
+			if response != nil || !ok || failure.Kind != invocation.FailureFailed || errorCode.FindString(failure.Cause.Error()) != test.wantCode {
+				t.Fatalf("Call() = %#v, %v, want a failed transcription with code %q", response, err, test.wantCode)
 			}
 			if calls != 2 {
 				t.Fatalf("requests = %d; want one create and one terminal poll", calls)

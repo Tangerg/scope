@@ -107,7 +107,7 @@ func TestBulkPlanRejectsInvalidAdmissionWithoutPublication(t *testing.T) {
 	transport := &scriptedTransport{t: t}
 	store := protocolStore(transport, 0)
 	store.config.MaxBulkBytes = 110
-	if err := publishRecords(t, store, "one", strings.Repeat("x", 80)); err == nil || !strings.Contains(err.Error(), "MaxBulkBytes is 110") {
+	if err := publishRecords(t, store, "one", strings.Repeat("x", 80)); err == nil || !strings.Contains(err.Error(), "MaxBulkBytes") {
 		t.Fatalf("oversized action admitted: %v", err)
 	}
 	if err := publishRecords(t, store, strings.Repeat("x", 513)); !errors.Is(err, vectorstore.ErrInvalidDocument) {

@@ -33,7 +33,7 @@ func TestMiMoProtocolsShareRequestPolicy(t *testing.T) {
 			{name: "required tool", choice: &chat.ToolChoice{Mode: chat.ToolChoiceRequired}, wantErr: "tool_choice"},
 			{name: "forbidden tools", choice: &chat.ToolChoice{Mode: chat.ToolChoiceNone}, wantErr: "tool_choice"},
 			{name: "disabled thinking sampling", thinking: xiaomi.ThinkingDisabled, temperature: new(0.7), topP: new(0.9)},
-			{name: "duplicate thinking source", nativeThinking: true, wantErr: "thinking is owned"},
+			{name: "duplicate thinking source", nativeThinking: true, wantErr: xiaomi.RequestExtensionKey},
 		} {
 			t.Run(protocol+"/"+test.name, func(t *testing.T) {
 				calls := 0

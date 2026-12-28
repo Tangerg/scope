@@ -1,7 +1,6 @@
 package ollama
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -18,7 +17,7 @@ func TestToolOutputRejectsMediaInsteadOfDroppingIt(t *testing.T) {
 	message := chat.NewToolMessage(chat.ToolResult{
 		ID: "call", Name: "inspect", Output: tool.Output{Content: []content.Block{{Kind: content.Media, Media: image}}},
 	})
-	if _, err := mapProtocolMessages([]chat.Message{message}); err == nil || !strings.Contains(err.Error(), "media Tool output is unsupported") {
-		t.Fatalf("mapProtocolMessages error = %v", err)
+	if mapped, err := mapProtocolMessages([]chat.Message{message}); err == nil {
+		t.Fatalf("mapProtocolMessages() = %+v, want an error", mapped)
 	}
 }

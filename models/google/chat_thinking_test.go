@@ -86,7 +86,7 @@ func TestChatAdmitsOneThinkingControlAfterDefaults(t *testing.T) {
 					model, err = vertexai.NewChat(t.Context(), vertexai.ChatConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: defaults})
 				}
 				if test.defaultsConflict {
-					if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
+					if err == nil || !strings.Contains(err.Error(), "thinkingBudget") {
 						t.Fatalf("construction error = %v", err)
 					}
 					return
@@ -96,7 +96,7 @@ func TestChatAdmitsOneThinkingControlAfterDefaults(t *testing.T) {
 				}
 				response, err := model.Call(t.Context(), request)
 				if test.conflict {
-					if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !strings.Contains(err.Error(), "mutually exclusive") || calls.Load() != 0 {
+					if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !strings.Contains(err.Error(), "thinkingBudget") || calls.Load() != 0 {
 						t.Fatalf("response=%v error=%v provider calls=%d", response, err, calls.Load())
 					}
 					return

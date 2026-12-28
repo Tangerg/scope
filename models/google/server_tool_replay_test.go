@@ -143,8 +143,8 @@ func TestServerToolReplayCannotShadowCoreContent(t *testing.T) {
 				t.Fatal(err)
 			}
 			response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewAssistantMessage(part)}})
-			if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !strings.Contains(err.Error(), "replay") && !strings.Contains(err.Error(), "generation part") {
-				t.Fatalf("response=%#v error=%v", response, err)
+			if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || !strings.Contains(err.Error(), "google/part_state") {
+				t.Fatalf("Call() = %#v, %v, want a refusal of google/part_state before execution", response, err)
 			}
 		})
 	}

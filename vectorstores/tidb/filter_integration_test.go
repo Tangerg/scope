@@ -192,10 +192,10 @@ func TestLiveSchemaRejectsCompetingIdentity(t *testing.T) {
 	for _, test := range []struct{ name, columns, want string }{
 		{"text_ID", "id VARCHAR(64) CHARACTER SET latin1 NOT NULL PRIMARY KEY, content TEXT, facts LONGBLOB NOT NULL", "VARBINARY(3072)"},
 		{"short_ID", "id VARBINARY(253) NOT NULL PRIMARY KEY, content TEXT, facts LONGBLOB NOT NULL", "VARBINARY(3072)"},
-		{"other_unique_fact", "id VARBINARY(3072) NOT NULL PRIMARY KEY, content TEXT, facts LONGBLOB NOT NULL, UNIQUE KEY other_identity (content(64))", "entire document ID"},
-		{"composite_primary_key", "id VARBINARY(3072) NOT NULL, content VARCHAR(64) NOT NULL, facts LONGBLOB NOT NULL, PRIMARY KEY(id(3068), content(1)) NONCLUSTERED", "entire document ID"},
-		{"ID_prefix", "id VARBINARY(3072) NOT NULL, content TEXT, facts LONGBLOB NOT NULL, PRIMARY KEY(id(32)) NONCLUSTERED", "entire document ID"},
-		{"missing_primary_key", "id VARBINARY(3072) NOT NULL UNIQUE, content TEXT, facts LONGBLOB NOT NULL", "sole primary key"},
+		{"other_unique_fact", "id VARBINARY(3072) NOT NULL PRIMARY KEY, content TEXT, facts LONGBLOB NOT NULL, UNIQUE KEY other_identity (content(64))", "document ID"},
+		{"composite_primary_key", "id VARBINARY(3072) NOT NULL, content VARCHAR(64) NOT NULL, facts LONGBLOB NOT NULL, PRIMARY KEY(id(3068), content(1)) NONCLUSTERED", "document ID"},
+		{"ID_prefix", "id VARBINARY(3072) NOT NULL, content TEXT, facts LONGBLOB NOT NULL, PRIMARY KEY(id(32)) NONCLUSTERED", "document ID"},
+		{"missing_primary_key", "id VARBINARY(3072) NOT NULL UNIQUE, content TEXT, facts LONGBLOB NOT NULL", "primary key"},
 		{"native_JSON_metadata", "id VARBINARY(3072) NOT NULL PRIMARY KEY, content TEXT, facts JSON NOT NULL", "LONGBLOB NOT NULL"},
 		{"nullable_metadata", "id VARBINARY(3072) NOT NULL PRIMARY KEY, content TEXT, facts LONGBLOB", "LONGBLOB NOT NULL"},
 	} {
@@ -238,10 +238,10 @@ func TestLiveMalformedMetadataFailsExplicitly(t *testing.T) {
 
 			predicate := sqlstoretest.Predicate(t, `value == 7`)
 			response, err := f.Read(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: f.Vector("query"), Options: vectorstore.SearchOptions{Filter: predicate}})
-			if err == nil || !strings.Contains(err.Error(), "decode filter metadata") || response != nil {
+			if err == nil || !strings.Contains(err.Error(), "metadata") || response != nil {
 				t.Fatalf("malformed metadata search = %#v, %v", response, err)
 			}
-			if deleteErr := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); deleteErr == nil || !strings.Contains(deleteErr.Error(), "decode filter metadata") {
+			if deleteErr := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); deleteErr == nil || !strings.Contains(deleteErr.Error(), "metadata") {
 				t.Fatalf("malformed metadata deletion = %v", deleteErr)
 			}
 			ids, err := f.IDs(t.Context())

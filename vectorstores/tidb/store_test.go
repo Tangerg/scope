@@ -124,13 +124,13 @@ func TestConfigurationIsRejectedBeforeConnecting(t *testing.T) {
 		want   string
 		config StoreConfig
 	}{
-		{"DB is required", StoreConfig{Space: fixtureSpace}},
-		{"unsupported DistanceMetric", StoreConfig{DB: db, Space: fixtureSpace, DistanceMetric: "cosine"}},
+		{"DB", StoreConfig{Space: fixtureSpace}},
+		{"DistanceMetric", StoreConfig{DB: db, Space: fixtureSpace, DistanceMetric: "cosine"}},
 		{"IDColumn and ContentColumn", StoreConfig{DB: db, Space: fixtureSpace, IDColumn: "Content"}},
 		{"MetadataColumn and EmbeddingColumn", StoreConfig{DB: db, Space: fixtureSpace, MetadataColumn: "EMBEDDING"}},
 	} {
 		if err := test.config.Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
-			t.Fatalf("Validate = %v, want %s", err, test.want)
+			t.Fatalf("Validate() = %v, want an error that names %s", err, test.want)
 		}
 		if store, err := NewStore(t.Context(), test.config); store != nil || err == nil || db.Stats().OpenConnections != 0 {
 			t.Fatalf("%s: store=%v error=%v", test.want, store, err)

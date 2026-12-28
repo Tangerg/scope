@@ -3,8 +3,6 @@ package protocol
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
-	"strings"
 	"testing"
 
 	"google.golang.org/genai"
@@ -36,15 +34,18 @@ func TestGenerationDecoderRejectsEveryConflictingPartPayload(t *testing.T) {
 	}
 	for _, backend := range []genai.Backend{genai.BackendGeminiAPI, genai.BackendVertexAI} {
 		client := &GenerationClient{config: genai.ClientConfig{Backend: backend}, invalid: chat.ErrInvalidResponse}
+		decode := func(part string) error {
+			_, err := client.decode([]byte(`{"candidates":[{"content":{"parts":[{` + part + `}]},"finishReason":"STOP"}]}`))
+			return err
+		}
 		for left, first := range payloads {
-			for right := left + 1; right < len(payloads); right++ {
-				t.Run(fmt.Sprintf("backend=%d/%d+%d", backend, left, right), func(t *testing.T) {
-					frame := `{"candidates":[{"content":{"parts":[{` + first + "," + payloads[right] + `}]},"finishReason":"STOP"}]}`
-					response, err := client.decode([]byte(frame))
-					if response != nil || err == nil || !strings.Contains(err.Error(), "multiple data payloads") {
-						t.Fatalf("conflicting Part accepted: response=%#v error=%v", response, err)
-					}
-				})
+			if err := decode(first); err != nil {
+				t.Errorf("decode() of a part with %s = %v, want nil", first, err)
+			}
+			for _, second := range payloads[left+1:] {
+				if err := decode(first + "," + second); !errors.Is(err, chat.ErrInvalidResponse) {
+					t.Errorf("decode() of a part with %s and %s = %v, want %v", first, second, err, chat.ErrInvalidResponse)
+				}
 			}
 		}
 	}

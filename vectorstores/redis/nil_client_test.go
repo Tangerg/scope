@@ -11,9 +11,7 @@ type nilClient struct{ sdkredis.UniversalClient }
 
 func TestConfigRejectsTypedNilClient(t *testing.T) {
 	var client *nilClient
-	config := StoreConfig{Client: client}
-	err := config.Validate()
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "client") {
-		t.Fatalf("typed nil client error = %v", err)
+	if err := (StoreConfig{Client: client}).Validate(); err == nil || !strings.Contains(err.Error(), "Client") {
+		t.Fatalf("Validate() with a typed nil client = %v, want an error that names Client", err)
 	}
 }

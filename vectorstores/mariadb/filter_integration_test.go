@@ -83,7 +83,7 @@ func TestLiveSchemaRejectsNullableMetadata(t *testing.T) {
 	if _, err := f.DB.ExecContext(t.Context(), "ALTER TABLE "+f.Table+" MODIFY facts JSON NULL"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewStore(t.Context(), f.config(false)); err == nil || !strings.Contains(err.Error(), "metadata column must be NOT NULL") {
+	if _, err := NewStore(t.Context(), f.config(false)); err == nil || !strings.Contains(err.Error(), "NOT NULL") {
 		t.Fatalf("a second representation of absent metadata was admitted: %v", err)
 	}
 }
@@ -163,9 +163,9 @@ func TestLiveSchemaRejectsCompetingIdentity(t *testing.T) {
 	for _, test := range []struct{ name, ddl, want string }{
 		{"text_ID", "MODIFY id VARCHAR(64) CHARACTER SET latin1 NOT NULL", "VARBINARY(3072)"},
 		{"short_ID", "MODIFY id VARBINARY(253) NOT NULL", "VARBINARY(3072)"},
-		{"other_unique_fact", "ADD UNIQUE KEY other_identity (content(64))", "entire document ID"},
+		{"other_unique_fact", "ADD UNIQUE KEY other_identity (content(64))", "document ID"},
 		{"composite_primary_key", "MODIFY id VARBINARY(64) NOT NULL, DROP PRIMARY KEY, ADD PRIMARY KEY(id, content(1))", "VARBINARY(3072)"},
-		{"ID_prefix", "DROP PRIMARY KEY, ADD PRIMARY KEY(id(32))", "entire document ID"},
+		{"ID_prefix", "DROP PRIMARY KEY, ADD PRIMARY KEY(id(32))", "document ID"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newNativeFixture(t)

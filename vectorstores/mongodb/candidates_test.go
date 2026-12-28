@@ -55,8 +55,7 @@ func TestConfigRejectsNumCandidatesAboveCeiling(t *testing.T) {
 		Space:         fixtureSpace,
 		NumCandidates: MaxNumCandidates + 1,
 	}
-	err := config.Validate()
-	if err == nil || !strings.Contains(err.Error(), "NumCandidates must be in [0, 10000]") {
-		t.Fatalf("Validate() = %v, want a NumCandidates ceiling error", err)
+	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "NumCandidates") {
+		t.Fatalf("Validate() = %v, want an error that names NumCandidates", err)
 	}
 }

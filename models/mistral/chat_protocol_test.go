@@ -319,8 +319,8 @@ func TestChatStreamSurfacesMalformedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, streamErr := range model.Stream(t.Context(), request) {
-		if streamErr == nil || !strings.Contains(streamErr.Error(), "decode chat stream chunk") {
-			t.Fatalf("Stream error = %v, want malformed event error", streamErr)
+		if !errors.Is(streamErr, chat.ErrInvalidResponse) {
+			t.Fatalf("Stream() error = %v, want %v", streamErr, chat.ErrInvalidResponse)
 		}
 		return
 	}

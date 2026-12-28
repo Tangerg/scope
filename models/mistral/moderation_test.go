@@ -1,9 +1,9 @@
 package mistral_test
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/modeltest"
@@ -67,7 +67,7 @@ func TestModerationRejectsDuplicateProviderJSONMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := model.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), "duplicate object member") {
-		t.Fatalf("Call=%v", err)
+	if _, err := model.Call(t.Context(), request); !errors.Is(err, jsontext.ErrDuplicateName) {
+		t.Fatalf("Call() = %v, want %v", err, jsontext.ErrDuplicateName)
 	}
 }

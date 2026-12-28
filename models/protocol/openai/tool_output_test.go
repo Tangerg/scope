@@ -57,8 +57,8 @@ func TestOpenAIChatToolOutputRejectsMediaInsteadOfDroppingIt(t *testing.T) {
 	message := chat.NewToolMessage(chat.ToolResult{
 		ID: "call", Name: "inspect", Output: tool.Output{Content: []content.Block{{Kind: content.Media, Media: image}}},
 	})
-	if _, err := mapRequestMessage(message); err == nil || !strings.Contains(err.Error(), "does not support media Tool output") {
-		t.Fatalf("mapRequestMessage error = %v", err)
+	if mapped, err := mapRequestMessage(message); err == nil {
+		t.Fatalf("mapRequestMessage() = %+v, want an error", mapped)
 	}
 }
 

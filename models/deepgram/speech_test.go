@@ -1,8 +1,8 @@
 package deepgram_test
 
 import (
+	"errors"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/modeltest"
@@ -55,8 +55,8 @@ func TestSpeechModel_Call_Mock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = limited.Call(t.Context(), req); err == nil || !strings.Contains(err.Error(), "4-byte limit") {
-		t.Fatalf("limited Call error = %v", err)
+	if _, err = limited.Call(t.Context(), req); !errors.Is(err, speech.ErrInvalidResponse) {
+		t.Fatalf("Call() with audio above the limit = %v, want %v", err, speech.ErrInvalidResponse)
 	}
 }
 

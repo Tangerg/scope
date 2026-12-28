@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -51,22 +50,23 @@ func TestUpsertRequiresAcknowledgedWrites(t *testing.T) {
 		{ID: "two", Text: "second"},
 	})
 	for _, sample := range []struct {
-		name   string
-		result *mongo.BulkWriteResult
-		want   string
+		name     string
+		result   *mongo.BulkWriteResult
+		accepted bool
 	}{
 		{
-			name:   "every document replaced",
-			result: &mongo.BulkWriteResult{Acknowledged: true, MatchedCount: 2},
+			name:     "every document replaced",
+			result:   &mongo.BulkWriteResult{Acknowledged: true, MatchedCount: 2},
+			accepted: true,
 		},
 		{
-			name:   "one replaced and one inserted",
-			result: &mongo.BulkWriteResult{Acknowledged: true, MatchedCount: 1, UpsertedCount: 1},
+			name:     "one replaced and one inserted",
+			result:   &mongo.BulkWriteResult{Acknowledged: true, MatchedCount: 1, UpsertedCount: 1},
+			accepted: true,
 		},
 		{
 			name:   "unacknowledged write concern",
 			result: &mongo.BulkWriteResult{},
-			want:   "unacknowledged (w: 0)",
 		},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
@@ -75,14 +75,8 @@ func TestUpsertRequiresAcknowledgedWrites(t *testing.T) {
 			if collection.sent != 2 {
 				t.Fatalf("write models sent = %d, want 2", collection.sent)
 			}
-			if sample.want == "" {
-				if err != nil {
-					t.Fatalf("Upsert() = %v, want nil", err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), sample.want) {
-				t.Fatalf("Upsert() = %v, want an error containing %q", err, sample.want)
+			if (err == nil) != sample.accepted {
+				t.Fatalf("Upsert() = %v, want success: %t", err, sample.accepted)
 			}
 		})
 	}

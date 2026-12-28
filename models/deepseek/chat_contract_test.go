@@ -21,12 +21,12 @@ func TestThinkingUsesEffectiveCoreOptions(t *testing.T) {
 		wantErr     string
 	}{
 		{name: "none permits temperature", effort: "none", temperature: new(0.7)},
-		{name: "thinking ignores temperature", effort: "max", temperature: new(0.7), wantErr: "options.temperature has no effect"},
-		{name: "default thinking ignores temperature", temperature: new(0.7), wantErr: "options.temperature has no effect"},
-		{name: "minimal alias", effort: "minimal", wantErr: "as another level"},
-		{name: "medium alias", effort: "medium", wantErr: "as another level"},
-		{name: "xhigh alias", effort: "xhigh", wantErr: "as another level"},
-		{name: "ultra alias", effort: "ultra", wantErr: "as another level"},
+		{name: "thinking ignores temperature", effort: "max", temperature: new(0.7), wantErr: "options.temperature"},
+		{name: "default thinking ignores temperature", temperature: new(0.7), wantErr: "options.temperature"},
+		{name: "minimal alias", effort: "minimal", wantErr: `"minimal"`},
+		{name: "medium alias", effort: "medium", wantErr: `"medium"`},
+		{name: "xhigh alias", effort: "xhigh", wantErr: `"xhigh"`},
+		{name: "ultra alias", effort: "ultra", wantErr: `"ultra"`},
 		{name: "level of DeepSeek", effort: "low", topP: new(0.8)},
 	} {
 		for _, defaults := range []bool{false, true} {

@@ -3,6 +3,7 @@ package oracle
 import (
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -146,33 +147,34 @@ func TestNewStoreAdmitsOnlyItsOwnLosslessTable(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		want   string
+		cause  error
 		change func(*catalog)
 	}{
-		{"single-byte database", "AL32UTF8", func(c *catalog) { c.characterSet = "WE8MSWIN1252" }},
-		{"CESU-8 database", "AL32UTF8", func(c *catalog) { c.characterSet = "UTF8" }},
-		{"text ID", "RAW(2000)", func(c *catalog) { c.columns["PRIMARY"][0] = "VARCHAR2" }},
-		{"short ID", "RAW(2000)", func(c *catalog) { c.columns["PRIMARY"][1] = int64(64) }},
-		{"missing ID", "document ID schema", func(c *catalog) { delete(c.columns, "PRIMARY") }},
-		{"bounded content", "CLOB NOT NULL", func(c *catalog) { c.columns["FROM"][0] = "VARCHAR2" }},
-		{"nullable content", "CLOB NOT NULL", func(c *catalog) { c.columns["FROM"][2] = "Y" }},
-		{"JSON metadata", "BLOB NOT NULL", func(c *catalog) { c.columns["SELECT"][0] = "JSON" }},
-		{"nullable metadata", "BLOB NOT NULL", func(c *catalog) { c.columns["SELECT"][2] = "Y" }},
-		{"unvalidated key", "solely by its full ID", func(c *catalog) { c.constraints[0][2] = "NOT VALIDATED" }},
-		{"another unique fact", "solely by its full ID", func(c *catalog) {
+		{name: "single-byte database", want: "AL32UTF8", change: func(c *catalog) { c.characterSet = "WE8MSWIN1252" }},
+		{name: "CESU-8 database", want: "AL32UTF8", change: func(c *catalog) { c.characterSet = "UTF8" }},
+		{name: "text ID", want: "RAW(2000)", change: func(c *catalog) { c.columns["PRIMARY"][0] = "VARCHAR2" }},
+		{name: "short ID", want: "RAW(2000)", change: func(c *catalog) { c.columns["PRIMARY"][1] = int64(64) }},
+		{name: "missing ID", want: "document ID", cause: sql.ErrNoRows, change: func(c *catalog) { delete(c.columns, "PRIMARY") }},
+		{name: "bounded content", want: "CLOB NOT NULL", change: func(c *catalog) { c.columns["FROM"][0] = "VARCHAR2" }},
+		{name: "nullable content", want: "CLOB NOT NULL", change: func(c *catalog) { c.columns["FROM"][2] = "Y" }},
+		{name: "JSON metadata", want: "BLOB NOT NULL", change: func(c *catalog) { c.columns["SELECT"][0] = "JSON" }},
+		{name: "nullable metadata", want: "BLOB NOT NULL", change: func(c *catalog) { c.columns["SELECT"][2] = "Y" }},
+		{name: "unvalidated key", want: "constraints", change: func(c *catalog) { c.constraints[0][2] = "NOT VALIDATED" }},
+		{name: "another unique fact", want: "constraints", change: func(c *catalog) {
 			c.constraints = append(c.constraints, []driver.Value{"U", "ENABLED", "VALIDATED", "FROM", int64(1)})
 		}},
-		{"no primary key", "sole primary key", func(c *catalog) { c.constraints[0][0] = "U" }},
-		{"another unique index", "unique indexes", func(c *catalog) { c.indexes[0][0] = "SYS_NC00005$" }},
-		{"variable vector", "dense FLOAT32", func(c *catalog) { c.vector = "VECTOR(*, *)" }},
-		{"another space", vectorstore.ErrIncompatibleSpace.Error(), func(c *catalog) { c.markers = nil }},
+		{name: "no primary key", want: "primary key", change: func(c *catalog) { c.constraints[0][0] = "U" }},
+		{name: "another unique index", want: "indexes", change: func(c *catalog) { c.indexes[0][0] = "SYS_NC00005$" }},
+		{name: "variable vector", want: "FLOAT32", change: func(c *catalog) { c.vector = "VECTOR(*, *)" }},
+		{name: "another space", cause: vectorstore.ErrIncompatibleSpace, change: func(c *catalog) { c.markers = nil }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			catalog := fixtureCatalog()
 			test.change(catalog)
 			database := &sqlstoretest.Database{Query: catalog.query}
 			store, err := NewStore(t.Context(), fixtureConfig(database.Open(t)))
-			if store != nil || err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("store=%v error=%v", store, err)
+			if store != nil || err == nil || test.cause != nil && !errors.Is(err, test.cause) || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("NewStore() = %v, %v, want an error that names %q (cause %v)", store, err, test.want, test.cause)
 			}
 		})
 	}
@@ -220,13 +222,13 @@ func TestConfigurationIsRejectedBeforeConnecting(t *testing.T) {
 		want   string
 		config StoreConfig
 	}{
-		{"DB is required", StoreConfig{Space: fixtureSpace}},
-		{"unsupported DistanceMetric", StoreConfig{DB: db, Space: fixtureSpace, DistanceMetric: "cosine"}},
+		{"DB", StoreConfig{Space: fixtureSpace}},
+		{"DistanceMetric", StoreConfig{DB: db, Space: fixtureSpace, DistanceMetric: "cosine"}},
 		{"IDColumn and ContentColumn", StoreConfig{DB: db, Space: fixtureSpace, IDColumn: "Content"}},
 		{"MetadataColumn and EmbeddingColumn", StoreConfig{DB: db, Space: fixtureSpace, MetadataColumn: "EMBEDDING"}},
 	} {
 		if err := test.config.Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
-			t.Fatalf("Validate = %v, want %s", err, test.want)
+			t.Fatalf("Validate() = %v, want an error that names %s", err, test.want)
 		}
 		if store, err := NewStore(t.Context(), test.config); store != nil || err == nil || db.Stats().OpenConnections != 0 {
 			t.Fatalf("%s: store=%v error=%v", test.want, store, err)

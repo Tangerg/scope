@@ -108,7 +108,7 @@ func TestNewStoreRequiresTransactionalStorageAndBoundedMetadata(t *testing.T) {
 		change func(*sqlstoretest.MySQLCatalog)
 	}{
 		{"InnoDB", func(c *sqlstoretest.MySQLCatalog) { c.Engine = "MyISAM" }},
-		{"native TEXT type", func(c *sqlstoretest.MySQLCatalog) { c.Columns["select"][0] = "varchar" }},
+		{`"select"`, func(c *sqlstoretest.MySQLCatalog) { c.Columns["select"][0] = "varchar" }},
 		{"utf8mb4", func(c *sqlstoretest.MySQLCatalog) { c.Columns["select"][3] = "latin1" }},
 		{"NOT NULL", func(c *sqlstoretest.MySQLCatalog) { c.Columns["select"][4] = int64(1) }},
 	} {
@@ -159,13 +159,13 @@ func TestConfigurationIsRejectedBeforeConnecting(t *testing.T) {
 		want   string
 		config StoreConfig
 	}{
-		{"DB is required", StoreConfig{Space: fixtureSpace}},
-		{"unsupported DistanceMetric", StoreConfig{DB: db, Space: fixtureSpace, DistanceMetric: "COSINE"}},
+		{"DB", StoreConfig{Space: fixtureSpace}},
+		{"DistanceMetric", StoreConfig{DB: db, Space: fixtureSpace, DistanceMetric: "COSINE"}},
 		{"IDColumn and ContentColumn", StoreConfig{DB: db, Space: fixtureSpace, IDColumn: "Content"}},
 		{"MetadataColumn and EmbeddingColumn", StoreConfig{DB: db, Space: fixtureSpace, MetadataColumn: "EMBEDDING"}},
 	} {
 		if err := test.config.Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
-			t.Fatalf("Validate = %v, want %s", err, test.want)
+			t.Fatalf("Validate() = %v, want an error that names %s", err, test.want)
 		}
 		if store, err := NewStore(t.Context(), test.config); store != nil || err == nil || db.Stats().OpenConnections != 0 {
 			t.Fatalf("%s: store=%v error=%v", test.want, store, err)

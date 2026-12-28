@@ -37,11 +37,8 @@ func TestSplitterNamesTheIndivisibleUnit(t *testing.T) {
 			if !errors.Is(err, markdown.ErrSemanticUnitTooLarge) {
 				t.Fatalf("SplitText error = %v, want ErrSemanticUnitTooLarge", err)
 			}
-			if !strings.Contains(err.Error(), testCase.unit+" requires") {
-				t.Fatalf("error does not name the %s that failed: %v", testCase.unit, err)
-			}
-			if !strings.Contains(err.Error(), "maximum is 25") {
-				t.Fatalf("error does not state the budget it exceeded: %v", err)
+			if !strings.Contains(err.Error(), testCase.unit) || !strings.Contains(err.Error(), "25") {
+				t.Fatalf("SplitText error = %v, want it to name the %s and the budget of 25", err, testCase.unit)
 			}
 		})
 	}

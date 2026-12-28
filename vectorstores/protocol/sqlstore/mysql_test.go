@@ -76,21 +76,21 @@ func TestMySQLTableRejectsAnotherContract(t *testing.T) {
 		{name: "short ID", want: "VARBINARY(3072)", change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["id"][2] = int64(253) }},
 		{name: "unbounded ID", want: "VARBINARY(3072)", change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["id"][2] = nil }},
 		{name: "nullable ID", want: "VARBINARY(3072)", change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["id"][4] = int64(1) }},
-		{name: "ID prefix key", want: "entire document ID", change: func(c *sqlstoretest.MySQLCatalog) { c.Keys[0][3] = int64(32) }},
-		{name: "composite key", want: "entire document ID", change: func(c *sqlstoretest.MySQLCatalog) {
+		{name: "ID prefix key", want: "document ID", change: func(c *sqlstoretest.MySQLCatalog) { c.Keys[0][3] = int64(32) }},
+		{name: "composite key", want: "document ID", change: func(c *sqlstoretest.MySQLCatalog) {
 			c.Keys = append(c.Keys, []driver.Value{"PRIMARY", "body", int64(2), nil})
 		}},
-		{name: "another unique fact", want: "entire document ID", change: func(c *sqlstoretest.MySQLCatalog) {
+		{name: "another unique fact", want: "document ID", change: func(c *sqlstoretest.MySQLCatalog) {
 			c.Keys = append(c.Keys, []driver.Value{"other", "body", int64(1), nil})
 		}},
-		{name: "no primary key", want: "sole primary key", change: func(c *sqlstoretest.MySQLCatalog) { c.Keys[0][0] = "other" }},
-		{name: "character-bound content", want: "native TEXT type", change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["body"][0] = "varchar" }},
+		{name: "no primary key", want: "primary key", change: func(c *sqlstoretest.MySQLCatalog) { c.Keys[0][0] = "other" }},
+		{name: "character-bound content", want: `"body"`, change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["body"][0] = "varchar" }},
 		{name: "non-Unicode content", want: "utf8mb4", change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["body"][3] = "latin1" }},
 		{name: "binary content", want: "utf8mb4", change: func(c *sqlstoretest.MySQLCatalog) {
 			c.Columns["body"] = []driver.Value{"blob", "blob", int64(65535), nil, int64(0)}
 		}},
-		{name: "variable vector", want: "fixed native vector width", change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["vector"][1] = "vector" }},
-		{name: "empty vector", want: "fixed native vector width", change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["vector"][1] = "vector(0)" }},
+		{name: "variable vector", want: `"vector"`, change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["vector"][1] = "vector" }},
+		{name: "empty vector", want: `"vector"`, change: func(c *sqlstoretest.MySQLCatalog) { c.Columns["vector"][1] = "vector(0)" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			catalog := sqlstoretest.NewMySQLCatalog(mysqlNames, fixtureSpace)
