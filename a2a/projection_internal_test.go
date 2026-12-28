@@ -10,7 +10,7 @@ import (
 
 func requireText(t *testing.T, parts sdka2a.ContentParts) string {
 	t.Helper()
-	s, err := (textProjection{}).parts(parts)
+	s, err := joinText(parts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,11 +20,11 @@ func requireText(t *testing.T, parts sdka2a.ContentParts) string {
 func TestTextBoundaryRejectsLossyConversions(t *testing.T) {
 	for _, part := range []*sdka2a.Part{sdka2a.NewDataPart(map[string]any{"cost": 42}), sdka2a.NewFileURLPart("https://example.com/a", "image/png"), sdka2a.NewRawPart([]byte{0xff}), {Content: sdka2a.Text("body"), Filename: "header"}} {
 		parts := sdka2a.ContentParts{sdka2a.NewTextPart("prefix"), part}
-		if got, err := (textProjection{}).parts(parts); got != "" || !errors.Is(err, ErrUnsupportedContent) {
+		if got, err := joinText(parts); got != "" || !errors.Is(err, ErrUnsupportedContent) {
 			t.Fatalf("lossy projection: %q %v", got, err)
 		}
 	}
-	if _, err := (textProjection{}).parts(sdka2a.ContentParts{nil}); !errors.Is(err, ErrInvalidResult) {
+	if _, err := joinText(sdka2a.ContentParts{nil}); !errors.Is(err, ErrInvalidResult) {
 		t.Fatal(err)
 	}
 	if text := requireText(t, sdka2a.ContentParts{sdka2a.NewTextPart("first "), sdka2a.NewTextPart("second")}); text != "first second" {

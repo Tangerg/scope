@@ -63,7 +63,7 @@ func NewHTTPHandler(config ServerConfig) (http.Handler, error) {
 		if enforcerErr != nil {
 			return nil, fmt.Errorf("%w %q: %w", ErrInvalidCard, card.Name, enforcerErr)
 		}
-		if err := (textProjection{}).validateCard(card); err != nil {
+		if err := validateCard(card); err != nil {
 			return nil, err
 		}
 		return a2asrv.NewHandler(exec,

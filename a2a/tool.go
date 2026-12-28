@@ -142,8 +142,7 @@ func (r remoteTool) Call(ctx context.Context, invocation tool.Invocation) (out t
 		return tool.Result{}, inputFailure(fmt.Errorf("a2a: decode arguments for agent %q: %w", r.definition.Name, err))
 	}
 
-	projection := textProjection{}
-	req := &sdka2a.SendMessageRequest{Message: projection.userMessage(input.Message)}
+	req := &sdka2a.SendMessageRequest{Message: newUserMessage(input.Message)}
 	if key := invocation.IdempotencyKey(); key != "" {
 		req.Message.ID = string(key)
 	}
@@ -179,7 +178,7 @@ func (r remoteTool) Call(ctx context.Context, invocation tool.Invocation) (out t
 			return r.awaitInput(task, invocation)
 		}
 	}
-	text, err := projection.result(result)
+	text, err := resultText(result)
 	if err != nil {
 		return tool.Result{}, fmt.Errorf("a2a: result from agent %q: %w", r.definition.Name, err)
 	}
@@ -265,7 +264,7 @@ func parseRemoteQuestion(msg *sdka2a.Message) (remoteQuestion, error) {
 	if hasWait {
 		return parseBoundQuestion(declared, rawSchema, msg.Parts)
 	}
-	prompt, err := (textProjection{}).parts(msg.Parts)
+	prompt, err := joinText(msg.Parts)
 	if err != nil {
 		return remoteQuestion{}, err
 	}
@@ -323,7 +322,7 @@ func (r remoteTool) reply(inv tool.Invocation, c tool.Continuation) (*sdka2a.Mes
 	var answer string
 	var message *sdka2a.Message
 	if err := jsonv2.Unmarshal(c.Response(), &answer); err == nil && string(c.Response()) != "null" {
-		message = (textProjection{}).userMessage(answer)
+		message = newUserMessage(answer)
 	} else if turn.Wait != "" {
 		p := sdka2a.NewTextPart(string(c.Response()))
 		p.MediaType = MediaTypeJSON

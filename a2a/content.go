@@ -17,11 +17,9 @@ const (
 	MediaTypeJSON      = "application/json"
 )
 
-type textProjection struct{}
-
-func (t textProjection) requireTextExchange(card *sdka2a.AgentCard) error {
+func requireTextExchange(card *sdka2a.AgentCard) error {
 	if len(card.Skills) == 0 {
-		if err := t.requireTextMode(card.DefaultInputModes, card.DefaultOutputModes); err != nil {
+		if err := requireTextMode(card.DefaultInputModes, card.DefaultOutputModes); err != nil {
 			return fmt.Errorf("%w %q: default modes: %w", ErrInvalidCard, card.Name, err)
 		}
 	}
@@ -33,38 +31,38 @@ func (t textProjection) requireTextExchange(card *sdka2a.AgentCard) error {
 		if len(output) == 0 {
 			output = card.DefaultOutputModes
 		}
-		if err := t.requireTextMode(input, output); err != nil {
+		if err := requireTextMode(input, output); err != nil {
 			return fmt.Errorf("%w %q: skill %q: %w", ErrInvalidCard, card.Name, skill.ID, err)
 		}
 	}
 	return nil
 }
 
-func (t textProjection) requireTextMode(groups ...[]string) error {
+func requireTextMode(groups ...[]string) error {
 	for _, modes := range groups {
-		if len(modes) != 0 && !slices.ContainsFunc(modes, t.supportsMediaType) {
+		if len(modes) != 0 && !slices.ContainsFunc(modes, isPlainText) {
 			return fmt.Errorf("%w: declared modes %q exclude plain text", ErrUnsupportedContent, modes)
 		}
 	}
 	return nil
 }
 
-func (t textProjection) validateCard(card *sdka2a.AgentCard) error {
-	if err := t.validateModes(card.DefaultInputModes, card.DefaultOutputModes); err != nil {
+func validateCard(card *sdka2a.AgentCard) error {
+	if err := validateModes(card.DefaultInputModes, card.DefaultOutputModes); err != nil {
 		return fmt.Errorf("%w %q: default modes: %w", ErrInvalidCard, card.Name, err)
 	}
 	for _, skill := range card.Skills {
-		if err := t.validateModes(skill.InputModes, skill.OutputModes); err != nil {
+		if err := validateModes(skill.InputModes, skill.OutputModes); err != nil {
 			return fmt.Errorf("%w %q: skill %q: %w", ErrInvalidCard, card.Name, skill.ID, err)
 		}
 	}
 	return nil
 }
 
-func (t textProjection) validateModes(groups ...[]string) error {
+func validateModes(groups ...[]string) error {
 	for _, modes := range groups {
 		for _, mode := range modes {
-			if !t.supportsMediaType(mode) {
+			if !isPlainText(mode) {
 				return fmt.Errorf("%w: mode %q cannot be projected as plain text", ErrUnsupportedContent, mode)
 			}
 		}
@@ -72,12 +70,12 @@ func (t textProjection) validateModes(groups ...[]string) error {
 	return nil
 }
 
-func (textProjection) supportsMediaType(value string) bool {
+func isPlainText(value string) bool {
 	mediaType, err := media.ParseType(value)
 	return err == nil && mediaType == MediaTypePlainText
 }
 
-func (textProjection) userMessage(text string) *sdka2a.Message {
+func newUserMessage(text string) *sdka2a.Message {
 	return sdka2a.NewMessage(sdka2a.MessageRoleUser, sdka2a.NewTextPart(text))
 }
 
@@ -88,21 +86,21 @@ func requireAgentMessage(message *sdka2a.Message) error {
 	return nil
 }
 
-func (t textProjection) agentText(message *sdka2a.Message) (string, error) {
+func agentText(message *sdka2a.Message) (string, error) {
 	if err := requireAgentMessage(message); err != nil {
 		return "", err
 	}
-	return t.parts(message.Parts)
+	return joinText(message.Parts)
 }
 
-func (t textProjection) parts(parts sdka2a.ContentParts) (string, error) {
+func joinText(parts sdka2a.ContentParts) (string, error) {
 	var out strings.Builder
 	for index, part := range parts {
 		if part == nil {
 			return "", fmt.Errorf("%w: nil part %d", ErrInvalidResult, index)
 		}
 		text, ok := part.Content.(sdka2a.Text)
-		if !ok || part.Filename != "" || len(part.Metadata) > 0 || (part.MediaType != "" && !t.supportsMediaType(part.MediaType)) {
+		if !ok || part.Filename != "" || len(part.Metadata) > 0 || (part.MediaType != "" && !isPlainText(part.MediaType)) {
 			return "", fmt.Errorf("%w at part %d (%T)", ErrUnsupportedContent, index, part.Content)
 		}
 		out.WriteString(string(text))
@@ -110,21 +108,21 @@ func (t textProjection) parts(parts sdka2a.ContentParts) (string, error) {
 	return out.String(), nil
 }
 
-func (t textProjection) result(result sdka2a.SendMessageResult) (string, error) {
+func resultText(result sdka2a.SendMessageResult) (string, error) {
 	switch r := result.(type) {
 	case *sdka2a.Message:
-		return t.agentText(r)
+		return agentText(r)
 	case *sdka2a.Task:
 		if r == nil {
 			return "", fmt.Errorf("%w: nil task", ErrInvalidResult)
 		}
 		switch r.Status.State {
 		case sdka2a.TaskStateCompleted:
-			return t.task(r)
+			return taskText(r)
 		case sdka2a.TaskStateFailed, sdka2a.TaskStateCanceled, sdka2a.TaskStateRejected:
-			return "", t.failure(r)
+			return "", taskFailure(r)
 		default:
-			detail, err := t.status(r)
+			detail, err := statusText(r)
 			return "", errors.Join(&RemoteAgentError{State: r.Status.State, Detail: detail}, err)
 		}
 	default:
@@ -132,11 +130,11 @@ func (t textProjection) result(result sdka2a.SendMessageResult) (string, error) 
 	}
 }
 
-func (t textProjection) failure(task *sdka2a.Task) error {
-	detail, detailErr := t.status(task)
+func taskFailure(task *sdka2a.Task) error {
+	detail, detailErr := statusText(task)
 	cause := &RemoteAgentError{State: task.Status.State, Detail: detail}
 	text := cause.Error()
-	artifacts, artifactErr := t.artifacts(task)
+	artifacts, artifactErr := artifactText(task)
 	if artifacts != "" {
 		text += "\n\nOutput published before the task ended:\n" + artifacts
 	}
@@ -152,14 +150,14 @@ func (t textProjection) failure(task *sdka2a.Task) error {
 	return failure
 }
 
-func (t textProjection) task(task *sdka2a.Task) (string, error) {
+func taskText(task *sdka2a.Task) (string, error) {
 	if len(task.Artifacts) > 0 {
-		return t.artifacts(task)
+		return artifactText(task)
 	}
-	return t.status(task)
+	return statusText(task)
 }
 
-func (t textProjection) artifacts(task *sdka2a.Task) (string, error) {
+func artifactText(task *sdka2a.Task) (string, error) {
 	var b strings.Builder
 	var problems []error
 	for index, a := range task.Artifacts {
@@ -167,7 +165,7 @@ func (t textProjection) artifacts(task *sdka2a.Task) (string, error) {
 			problems = append(problems, fmt.Errorf("%w: nil artifact %d", ErrInvalidResult, index))
 			continue
 		}
-		text, err := t.parts(a.Parts)
+		text, err := joinText(a.Parts)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("artifact %d: %w", index, err))
 			continue
@@ -177,9 +175,9 @@ func (t textProjection) artifacts(task *sdka2a.Task) (string, error) {
 	return b.String(), errors.Join(problems...)
 }
 
-func (t textProjection) status(task *sdka2a.Task) (string, error) {
+func statusText(task *sdka2a.Task) (string, error) {
 	if task.Status.Message == nil {
 		return "", nil
 	}
-	return t.agentText(task.Status.Message)
+	return agentText(task.Status.Message)
 }

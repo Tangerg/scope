@@ -141,7 +141,7 @@ func (e Endpoint) open(ctx context.Context, policy endpointOriginPolicy, offered
 		}
 	}
 	if card != nil {
-		if err := (textProjection{}).requireTextExchange(card); err != nil {
+		if err := requireTextExchange(card); err != nil {
 			return nil, selected, err
 		}
 	}

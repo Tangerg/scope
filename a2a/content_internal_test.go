@@ -9,8 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-func TestTextProjectionRequiresSuccessfulResult(t *testing.T) {
-	projection := textProjection{}
+func TestResultTextRequiresSuccessfulResult(t *testing.T) {
 	detail := sdka2a.NewMessage(sdka2a.MessageRoleAgent, sdka2a.NewTextPart("more input needed"))
 	unfinished := []sdka2a.TaskState{
 		sdka2a.TaskStateUnspecified,
@@ -21,10 +20,10 @@ func TestTextProjectionRequiresSuccessfulResult(t *testing.T) {
 	}
 	for _, state := range unfinished {
 		t.Run(string(state), func(t *testing.T) {
-			_, err := projection.result(&sdka2a.Task{Status: sdka2a.TaskStatus{State: state, Message: detail}})
+			_, err := resultText(&sdka2a.Task{Status: sdka2a.TaskStatus{State: state, Message: detail}})
 			remote, ok := errors.AsType[*RemoteAgentError](err)
 			if !ok || remote.State != state || remote.Detail != "more input needed" {
-				t.Fatalf("textProjection.result error = %#v, want RemoteAgentError for %q", err, state)
+				t.Fatalf("resultText error = %#v, want RemoteAgentError for %q", err, state)
 			}
 			if _, definite := errors.AsType[*tool.Failure](err); definite {
 				t.Fatalf("unfinished %q task became a definite failure", state)
@@ -34,7 +33,7 @@ func TestTextProjectionRequiresSuccessfulResult(t *testing.T) {
 
 	for _, state := range []sdka2a.TaskState{sdka2a.TaskStateFailed, sdka2a.TaskStateCanceled, sdka2a.TaskStateRejected} {
 		t.Run(string(state), func(t *testing.T) {
-			_, err := projection.result(&sdka2a.Task{
+			_, err := resultText(&sdka2a.Task{
 				Status:    sdka2a.TaskStatus{State: state, Message: detail},
 				Artifacts: []*sdka2a.Artifact{{Parts: sdka2a.ContentParts{sdka2a.NewTextPart("partial answer")}}},
 			})
@@ -59,18 +58,17 @@ func TestTextProjectionRequiresSuccessfulResult(t *testing.T) {
 			Parts: sdka2a.ContentParts{sdka2a.NewTextPart("done")},
 		}},
 	}
-	if text, err := projection.result(completed); err != nil || text != "done" {
-		t.Fatalf("textProjection.result(completed) = %q, %v; want done, nil", text, err)
+	if text, err := resultText(completed); err != nil || text != "done" {
+		t.Fatalf("resultText(completed) = %q, %v; want done, nil", text, err)
 	}
 }
 
-func TestTextProjectionRejectsNilProtocolValues(t *testing.T) {
-	projection := textProjection{}
+func TestResultTextRejectsNilProtocolValues(t *testing.T) {
 	var message *sdka2a.Message
 	var task *sdka2a.Task
 	for _, result := range []sdka2a.SendMessageResult{nil, message, task} {
-		if _, err := projection.result(result); !errors.Is(err, ErrInvalidResult) {
-			t.Fatalf("textProjection.result(%T) error = %v, want ErrInvalidResult", result, err)
+		if _, err := resultText(result); !errors.Is(err, ErrInvalidResult) {
+			t.Fatalf("resultText(%T) error = %v, want ErrInvalidResult", result, err)
 		}
 	}
 }

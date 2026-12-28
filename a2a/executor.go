@@ -53,8 +53,6 @@ func newExecutor(agent Agent) (*executor, error) {
 
 func (e *executor) Execute(ctx context.Context, execCtx *a2asrv.ExecutorContext) iter.Seq2[sdka2a.Event, error] {
 	return func(yield func(sdka2a.Event, error) bool) {
-		projection := textProjection{}
-
 		spanCtx, span := a2aTracer.Start(ctx, "a2a.agent.serve",
 			trace.WithSpanKind(trace.SpanKindServer),
 			trace.WithAttributes(
@@ -72,7 +70,7 @@ func (e *executor) Execute(ctx context.Context, execCtx *a2asrv.ExecutorContext)
 
 		input := ""
 		if execCtx.Message != nil {
-			input, executionErr = projection.parts(execCtx.Message.Parts)
+			input, executionErr = joinText(execCtx.Message.Parts)
 			if executionErr != nil {
 				executionErr = fmt.Errorf("%w: %w", sdka2a.ErrUnsupportedContentType, executionErr)
 				yield(nil, executionErr)
