@@ -3,14 +3,12 @@ package mcp_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/require"
 
-	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/mcp"
 )
@@ -20,7 +18,9 @@ func TestAuthorizationOutcomeSurvivesMCPBoundary(t *testing.T) {
 		Kind: tool.FailureKindRejected, Output: tool.NewTextOutput("private dependency output"),
 		Cause: errors.New("private policy detail"),
 	})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name  string
 		cause error
@@ -36,39 +36,48 @@ func TestAuthorizationOutcomeSurvivesMCPBoundary(t *testing.T) {
 				executions.Add(1)
 				return "executed", nil
 			})
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			guard, err := tool.NewGuard(tool.GuardConfig{
 				Authorizer: tool.AuthorizerFunc(func(context.Context, tool.Authorization) (bool, error) {
 					return false, test.cause
 				}),
 			})
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			binding, err := tool.Bind(tool.Wrap(executable, guard.Call))
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "authorization"}, nil)
-			require.NoError(t, mcp.Register(server, binding))
+			if err = mcp.Register(server, binding); err != nil {
+				t.Fatal(err)
+			}
 			session, cleanup := connectServer(t, t.Context(), server)
 			defer cleanup()
-			remote, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-			require.NoError(t, err)
-			require.Len(t, remote, 1)
-			_, err = invokeTestTool(t.Context(), remote[0], `{}`)
-			require.Error(t, err)
-			require.Zero(t, executions.Load())
-			require.NotContains(t, err.Error(), "private")
-			failure, found := errors.AsType[*tool.Failure](err)
-			if test.cause == nil {
-				require.True(t, found)
-				require.Equal(t, tool.FailureKindFailed, failure.Kind())
-				text, textOnly := failure.Output().Text()
-				require.True(t, textOnly)
-				require.Equal(t, `tool "inspect" is not authorized`, text)
-			} else {
-				require.False(t, found, "undecided authorization became a definite Tool result")
-				protocolError, found := errors.AsType[*jsonrpc.Error](err)
-				require.True(t, found)
-				require.Equal(t, int64(jsonrpc.CodeInternalError), protocolError.Code)
-				require.Empty(t, protocolError.Data)
+			remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+			_, err = invokeTestTool(t.Context(), remote, `{}`)
+			if got := executions.Load(); got != 0 {
+				t.Fatalf("the refused tool ran %d times", got)
+			}
+			if err == nil || strings.Contains(err.Error(), "private") {
+				t.Fatalf("call error = %v, want one without private details", err)
+			}
+			failure, definite := errors.AsType[*tool.Failure](err)
+			if test.cause != nil {
+				if definite {
+					t.Fatalf("undecided authorization became a definite tool result: %v", err)
+				}
+				internalError(t, err)
+				return
+			}
+			if !definite || failure.Kind() != tool.FailureKindFailed {
+				t.Fatalf("call error = %v, want a definite failure", err)
+			}
+			if text, textOnly := failure.Output().Text(); !textOnly || text != `tool "inspect" is not authorized` {
+				t.Fatalf("failure output = %q, want the refusal", text)
 			}
 		})
 	}
@@ -79,17 +88,16 @@ func TestInvalidFailureCannotBecomeRemoteDefiniteOutcome(t *testing.T) {
 		executable, err := tool.NewFunc(tool.FuncConfig{Name: "invalid"}, func(context.Context, struct{}) (string, error) {
 			return "", invalid
 		})
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		session, cleanup := connectPair(t, t.Context(), executable)
-		remote, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-		require.NoError(t, err)
-		require.Len(t, remote, 1)
-		_, err = invokeTestTool(t.Context(), remote[0], `{}`)
-		_, definite := errors.AsType[*tool.Failure](err)
-		require.False(t, definite)
-		protocolError, found := errors.AsType[*jsonrpc.Error](err)
-		require.True(t, found, "call error = %v", err)
-		require.Equal(t, int64(jsonrpc.CodeInternalError), protocolError.Code)
+		remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+		_, err = invokeTestTool(t.Context(), remote, `{}`)
+		if _, definite := errors.AsType[*tool.Failure](err); definite {
+			t.Fatalf("invalid failure became definite: %v", err)
+		}
+		internalError(t, err)
 		cleanup()
 	}
 }

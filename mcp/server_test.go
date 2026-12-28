@@ -6,16 +6,14 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/Tangerg/scope/core/content"
-	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/mcp"
@@ -70,7 +68,9 @@ func (t testTool) Call(ctx context.Context, invocation tool.Invocation) (tool.Re
 func connectPair(t *testing.T, ctx context.Context, registered ...tool.Tool) (*sdkmcp.ClientSession, func()) {
 	t.Helper()
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "scope-srv"}, nil)
-	require.NoError(t, registerTestTools(srv, registered...))
+	if err := registerTestTools(srv, registered...); err != nil {
+		t.Fatal(err)
+	}
 	return connectServer(t, ctx, srv)
 }
 
@@ -79,11 +79,15 @@ func connectServer(t *testing.T, ctx context.Context, srv *sdkmcp.Server) (*sdkm
 	srvT, cliT := sdkmcp.NewInMemoryTransports()
 
 	ss, err := srv.Connect(ctx, srvT, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cli := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-cli"}, nil)
 	cs, err := cli.Connect(ctx, cliT, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	return cs, func() {
 		_ = cs.Close()
@@ -97,25 +101,30 @@ func TestRegister_RoundTrip(t *testing.T) {
 	defer cleanup()
 
 	list, err := cs.ListTools(ctx, nil)
-	require.NoError(t, err)
-	require.Len(t, list.Tools, 1)
-	assert.Equal(t, "echo", list.Tools[0].Name)
-	assert.Equal(t, "echo the input", list.Tools[0].Description)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Tools) != 1 {
+		t.Fatalf("listed %d tools, want 1", len(list.Tools))
+	}
+	listed := list.Tools[0]
+	if listed.Name != "echo" || listed.Description != "echo the input" {
+		t.Errorf("listed tool = %q, %q, want the registered name and description", listed.Name, listed.Description)
+	}
+	if schema, object := listed.InputSchema.(map[string]any); !object || schema["type"] != "object" {
+		t.Errorf("input schema = %v, want the registered object schema", listed.InputSchema)
+	}
 
-	schema, ok := list.Tools[0].InputSchema.(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "object", schema["type"])
-
-	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{
+	result, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{
 		Name:      "echo",
 		Arguments: map[string]any{"text": "round trip"},
 	})
-	require.NoError(t, err)
-	assert.False(t, res.IsError)
-	require.Len(t, res.Content, 1)
-	tc, ok := res.Content[0].(*sdkmcp.TextContent)
-	require.True(t, ok)
-	assert.Equal(t, "round trip", tc.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := onlyText(t, result); result.IsError || text != "round trip" {
+		t.Errorf("result = %q (error: %t), want the text of the call", text, result.IsError)
+	}
 }
 
 func TestRegisterUnknownOutcomeRemainsProtocolError(t *testing.T) {
@@ -135,13 +144,13 @@ func TestRegisterUnknownOutcomeRemainsProtocolError(t *testing.T) {
 	cs, cleanup := connectPair(t, ctx, failing)
 	defer cleanup()
 
-	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "boom", Arguments: map[string]any{}})
-	require.Nil(t, res)
-	protocolError, found := errors.AsType[*jsonrpc.Error](err)
-	require.True(t, found, "call error = %v", err)
-	assert.Equal(t, jsonrpc.CodeInternalError, int(protocolError.Code))
-	assert.Equal(t, "tool call did not produce a valid result", protocolError.Message)
-	assert.Empty(t, protocolError.Data)
+	result, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "boom", Arguments: map[string]any{}})
+	if result != nil {
+		t.Fatalf("result = %+v, want none", result)
+	}
+	if message := internalError(t, err).Message; message != "tool call did not produce a valid result" {
+		t.Errorf("message = %q, want the published one without the cause", message)
+	}
 }
 
 func TestRegisterInputValidatorDefectStaysInternal(t *testing.T) {
@@ -163,14 +172,16 @@ func TestRegisterInputValidatorDefectStaysInternal(t *testing.T) {
 	cs, cleanup := connectPair(t, ctx, defect)
 	defer cleanup()
 
-	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "defective", Arguments: map[string]any{}})
-	require.Nil(t, res)
-	protocolError, found := errors.AsType[*jsonrpc.Error](err)
-	require.True(t, found, "call error = %v", err)
-	assert.Equal(t, jsonrpc.CodeInternalError, int(protocolError.Code))
-	assert.NotContains(t, protocolError.Message, "secret diagnostic")
-	assert.Empty(t, protocolError.Data)
-	assert.EqualValues(t, 0, calls.Load(), "a validator defect must not run the tool")
+	result, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "defective", Arguments: map[string]any{}})
+	if result != nil {
+		t.Fatalf("result = %+v, want none", result)
+	}
+	if message := internalError(t, err).Message; strings.Contains(message, "secret diagnostic") {
+		t.Errorf("message = %q, want it without the panic value", message)
+	}
+	if count := calls.Load(); count != 0 {
+		t.Errorf("the tool ran %d times, want 0", count)
+	}
 }
 
 func TestRegisterInvalidArgumentsStayModelVisible(t *testing.T) {
@@ -198,13 +209,16 @@ func TestRegisterInvalidArgumentsStayModelVisible(t *testing.T) {
 	cs, cleanup := connectPair(t, ctx, picky)
 	defer cleanup()
 
-	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "picky", Arguments: map[string]any{}})
-	require.NoError(t, err)
-	require.NotNil(t, res)
-	assert.True(t, res.IsError, "model-correctable argument errors stay visible")
-	require.Len(t, res.Content, 1)
-	require.Equal(t, "argument is out of range", res.Content[0].(*sdkmcp.TextContent).Text)
-	assert.EqualValues(t, 0, calls.Load())
+	result, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "picky", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := onlyText(t, result); !result.IsError || text != "argument is out of range" {
+		t.Errorf("result = %q (error: %t), want the rejection as an error the model can correct", text, result.IsError)
+	}
+	if count := calls.Load(); count != 0 {
+		t.Errorf("the tool ran %d times, want 0", count)
+	}
 }
 
 func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
@@ -213,7 +227,9 @@ func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
 		Details: json.RawMessage(`{"files":["one"],"complete":false}`),
 	}
 	failure, err := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Cause: errors.New("partial execution"), Output: want})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	executable := testTool{
 		definition: tool.Definition{Name: "partial", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))},
 		call: func(context.Context, tool.Invocation) (tool.Output, error) {
@@ -222,19 +238,26 @@ func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
 	}
 	session, cleanup := connectPair(t, t.Context(), executable)
 	defer cleanup()
-	remote, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, remote, 1)
-	_, err = invokeTestTool(t.Context(), remote[0], `{}`)
+	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+	_, err = invokeTestTool(t.Context(), remote, `{}`)
 	received, found := errors.AsType[*tool.Failure](err)
-	require.True(t, found, "round-trip error = %v", err)
-	assert.Equal(t, want.Content, received.Output().Content)
-	assert.JSONEq(t, string(want.Details), string(received.Output().Details))
+	if !found {
+		t.Fatalf("round-trip error = %v", err)
+	}
+	output := received.Output()
+	if !reflect.DeepEqual(output.Content, want.Content) {
+		t.Errorf("content = %+v, want %+v", output.Content, want.Content)
+	}
+	if orderedStructuredContent(t, output.Details) != orderedStructuredContent(t, want.Details) {
+		t.Errorf("details = %s, want %s", output.Details, want.Details)
+	}
 }
 
 func TestRegister_RejectsNilArgs(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "x"}, nil)
-	require.ErrorIs(t, registerTestTools(nil, newEchoTool()), mcp.ErrNilServer)
+	if err := registerTestTools(nil, newEchoTool()); !errors.Is(err, mcp.ErrNilServer) {
+		t.Fatalf("error = %v, want %v", err, mcp.ErrNilServer)
+	}
 
 	for _, test := range []struct {
 		name string
@@ -245,7 +268,9 @@ func TestRegister_RejectsNilArgs(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := registerTestTools(srv, test.tool)
-			require.ErrorIs(t, err, tool.ErrInvalidTool)
+			if !errors.Is(err, tool.ErrInvalidTool) {
+				t.Fatalf("error = %v, want %v", err, tool.ErrInvalidTool)
+			}
 		})
 	}
 }
@@ -267,7 +292,9 @@ func TestRegister_RefusesEverySchemaShapeTheServerCannotHold(t *testing.T) {
 			}
 			err := registerTestTools(srv, testTool{definition: definition})
 
-			require.ErrorIs(t, err, tool.ErrInvalidDefinition)
+			if !errors.Is(err, tool.ErrInvalidDefinition) {
+				t.Fatalf("error = %v, want %v", err, tool.ErrInvalidDefinition)
+			}
 		})
 	}
 }
@@ -275,21 +302,30 @@ func TestRegister_RefusesEverySchemaShapeTheServerCannotHold(t *testing.T) {
 func TestRegister_RejectsDuplicateBatchAtomically(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "x"}, nil)
 	err := registerTestTools(srv, newConstantTool("duplicate"), newConstantTool("duplicate"))
-	require.ErrorIs(t, err, tool.ErrDuplicateTool)
+	if !errors.Is(err, tool.ErrDuplicateTool) {
+		t.Fatalf("error = %v, want %v", err, tool.ErrDuplicateTool)
+	}
 
-	require.NoError(t, registerTestTools(srv, newConstantTool("after")))
+	if err = registerTestTools(srv, newConstantTool("after")); err != nil {
+		t.Fatal(err)
+	}
 	client, cleanup := connectServer(t, t.Context(), srv)
 	defer cleanup()
 	listed, err := client.ListTools(t.Context(), nil)
-	require.NoError(t, err)
-	require.Len(t, listed.Tools, 1)
-	assert.Equal(t, "after", listed.Tools[0].Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Tools) != 1 || listed.Tools[0].Name != "after" {
+		t.Errorf("listed tools = %+v, want only the tool of the second batch", listed.Tools)
+	}
 }
 
 func TestRegister_SnapshotsDefinitionOnce(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "x"}, nil)
 	once := &definitionOnceTool{}
-	require.NoError(t, registerTestTools(srv, once))
+	if err := registerTestTools(srv, once); err != nil {
+		t.Fatal(err)
+	}
 
 	client, cleanup := connectServer(t, t.Context(), srv)
 	defer cleanup()
@@ -297,9 +333,15 @@ func TestRegister_SnapshotsDefinitionOnce(t *testing.T) {
 		Name:      "stable",
 		Arguments: map[string]any{},
 	})
-	require.NoError(t, err)
-	require.False(t, result.IsError)
-	assert.EqualValues(t, 1, once.definitionCalls.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError {
+		t.Fatalf("result = %+v, want success", result)
+	}
+	if count := once.definitionCalls.Load(); count != 1 {
+		t.Errorf("the definition was read %d times, want 1", count)
+	}
 }
 
 type validatingTool struct {
@@ -348,7 +390,7 @@ func TestDirectRegistrationCannotReplayAContinuationAsANewWrite(t *testing.T) {
 	defer done()
 	out, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "write", Arguments: map[string]any{}, RequestState: "unknown-opaque-state"})
 	if err == nil || out != nil || calls.Load() != 0 {
-		t.Fatalf("unexpected fresh write: %v %v calls=%d", out, err, calls.Load())
+		t.Fatalf("call = %v, %v with %d writes, want only an error", out, err, calls.Load())
 	}
 }
 
@@ -370,9 +412,13 @@ func registerTestTools(server *sdkmcp.Server, executables ...tool.Tool) error {
 func TestRegisterValidatorDiagnosticsNeverBecomeModelFeedback(t *testing.T) {
 	secret := errors.New("credential and internal host secret")
 	rejection, err := tool.NewInputRejection(tool.InputRejectionConfig{Message: "use an even count", Cause: secret})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	failure, err := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Cause: secret, Output: tool.NewTextOutput("another invocation's output")})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range []struct {
 		name      string
 		validator func([]byte) error
@@ -394,13 +440,15 @@ func TestRegisterValidatorDiagnosticsNeverBecomeModelFeedback(t *testing.T) {
 			session, cleanup := connectPair(t, t.Context(), executable)
 			defer cleanup()
 			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "checked", Arguments: map[string]any{}})
-			require.Nil(t, result)
-			protocolError, found := errors.AsType[*jsonrpc.Error](err)
-			require.True(t, found, "call error = %v", err)
-			require.Equal(t, jsonrpc.CodeInternalError, int(protocolError.Code))
-			require.Equal(t, "tool input validation failed", protocolError.Message)
-			require.Empty(t, protocolError.Data)
-			require.Zero(t, calls.Load())
+			if result != nil {
+				t.Fatalf("result = %+v, want none", result)
+			}
+			if message := internalError(t, err).Message; message != "tool input validation failed" {
+				t.Errorf("message = %q, want the published one without the diagnostic", message)
+			}
+			if count := calls.Load(); count != 0 {
+				t.Errorf("the tool ran %d times, want 0", count)
+			}
 		})
 	}
 }
@@ -439,17 +487,23 @@ func TestRegisterTypedAdmissionPublishesOnlyExplicitCorrections(t *testing.T) {
 		calls.Add(1)
 		return "unexpected", nil
 	})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	decoder, err := tool.NewFunc(tool.FuncConfig{Name: "decoder"}, func(context.Context, privateDecoderInput) (string, error) {
 		calls.Add(1)
 		return "unexpected", nil
 	})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	correctable, err := tool.NewFunc(tool.FuncConfig{Name: "correctable"}, func(context.Context, publicValidatorInput) (string, error) {
 		calls.Add(1)
 		return "unexpected", nil
 	})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range []struct {
 		executable tool.Tool
 		message    string
@@ -463,32 +517,39 @@ func TestRegisterTypedAdmissionPublishesOnlyExplicitCorrections(t *testing.T) {
 			defer cleanup()
 			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: row.executable.Definition().Name, Arguments: map[string]any{"value": "bad"}})
 			if row.message == "" {
-				require.Nil(t, result)
-				protocolError, found := errors.AsType[*jsonrpc.Error](err)
-				require.True(t, found, "error = %v", err)
-				require.Equal(t, "tool input validation failed", protocolError.Message)
-				require.Empty(t, protocolError.Data)
+				if result != nil {
+					t.Fatalf("result = %+v, want none", result)
+				}
+				if message := internalError(t, err).Message; message != "tool input validation failed" {
+					t.Errorf("message = %q, want the published one without the diagnostic", message)
+				}
 			} else {
-				require.NoError(t, err)
-				require.True(t, result.IsError)
-				require.Len(t, result.Content, 1)
-				require.Equal(t, row.message, result.Content[0].(*sdkmcp.TextContent).Text)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if text := onlyText(t, result); !result.IsError || text != row.message {
+					t.Errorf("result = %q (error: %t), want the correction %q", text, result.IsError, row.message)
+				}
 			}
-			require.Zero(t, calls.Load())
+			if count := calls.Load(); count != 0 {
+				t.Errorf("the tool ran %d times, want 0", count)
+			}
 		})
 	}
 }
 
 func TestRegisteredToolTitleReachesDiscovery(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "titles"}, nil)
-	require.NoError(t, registerTestTools(srv, testTool{definition: tool.Definition{
+	if err := registerTestTools(srv, testTool{definition: tool.Definition{
 		Name: "create", Title: "Create a document",
 		InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`)),
-	}}))
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	client, cleanup := connectServer(t, t.Context(), srv)
 	defer cleanup()
-	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Name: "docs", Session: client}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, tools, 1)
-	assert.Equal(t, "Create a document", tools[0].Definition().Title)
+	remote := discoverTool(t, mcp.ToolSource{Name: "docs", Session: client}, mcp.ToolDiscoveryConfig{})
+	if title := remote.Definition().Title; title != "Create a document" {
+		t.Errorf("title = %q, want the registered one", title)
+	}
 }

@@ -8,7 +8,6 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/mcp"
 )
@@ -41,11 +40,8 @@ func TestFormAllowsSchemaKeywordAsPropertyName(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer cs.Close()
-			candidates, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: cs}}, mcp.ToolDiscoveryConfig{}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			bound, inv, err := prepareTestTool(candidates[0], "{}")
+			remote := discoverTool(t, mcp.ToolSource{Session: cs}, mcp.ToolDiscoveryConfig{})
+			bound, inv, err := prepareTestTool(remote, "{}")
 			if err != nil {
 				t.Fatal(err)
 			}

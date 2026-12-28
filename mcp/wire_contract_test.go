@@ -19,7 +19,6 @@ import (
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"golang.org/x/oauth2"
 
-	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/mcp"
@@ -158,16 +157,10 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 					}
 					return result + `}`
 				}})
-				tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Name: "wire", Session: session}}, mcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
+				remote := discoverTool(t, mcp.ToolSource{Name: "wire", Session: session}, mcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 					return sdkmcp.Meta{"n": json.RawMessage(`9007199254740993`)}
-				}}))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(tools) != 1 {
-					t.Fatalf("tools = %d", len(tools))
-				}
-				output, callErr := invokeTestTool(t.Context(), tools[0], `{"n":9007199254740993}`)
+				}})
+				output, callErr := invokeTestTool(t.Context(), remote, `{"n":9007199254740993}`)
 				if failed {
 					failure, ok := errors.AsType[*tool.Failure](callErr)
 					if !ok || failure.Kind() != tool.FailureKindFailed {
@@ -187,11 +180,8 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 
 func TestWireFailurePreservesEmptyOutput(t *testing.T) {
 	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"resultType":"complete","isError":true,"content":[]}` }})
-	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-	if err != nil || len(tools) != 1 {
-		t.Fatalf("discover tools: %v, %v", tools, err)
-	}
-	_, err = invokeTestTool(t.Context(), tools[0], "{}")
+	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+	_, err := invokeTestTool(t.Context(), remote, "{}")
 	failure, ok := tool.ClassifyFailure(err)
 	if !ok || failure.Kind() != tool.FailureKindFailed || failure.Cause() != nil || len(failure.Output().Content) != 0 || len(failure.Output().Details) != 0 {
 		t.Fatalf("unexpected remote outcome: %#v, %v", failure, err)
@@ -202,11 +192,8 @@ func TestContradictoryToolResultIsNotAnOutcome(t *testing.T) {
 	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string {
 		return `{"resultType":"input_required","inputRequests":{},"content":[{"type":"text","text":"unfinished"}],"isError":true}`
 	}})
-	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-	if err != nil || len(tools) != 1 {
-		t.Fatalf("discover tools: %v, %v", tools, err)
-	}
-	output, err := invokeTestTool(t.Context(), tools[0], "{}")
+	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+	output, err := invokeTestTool(t.Context(), remote, "{}")
 	if _, failure := tool.ClassifyFailure(err); err == nil || failure || errors.Is(err, mcp.ErrIncompleteResult) || len(output.Content) != 0 || len(output.Details) != 0 {
 		t.Fatalf("contradictory result yielded %+v, %v", output, err)
 	}
@@ -229,11 +216,8 @@ func TestWireInputRequiredIsNotACompletion(t *testing.T) {
 		}
 		return `{"resultType":"complete","content":[],"structuredContent":{"n":9007199254740993}}`
 	}})
-	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	output, err := invokeTestTool(t.Context(), tools[0], `{}`)
+	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+	output, err := invokeTestTool(t.Context(), remote, `{}`)
 	if !errors.Is(err, mcp.ErrIncompleteResult) || len(output.Content) != 0 || len(output.Details) != 0 {
 		t.Fatalf("incomplete result = %+v, %v", output, err)
 	}
@@ -361,19 +345,16 @@ func TestWireNativeMetadataThroughDiscoveryAndRegistration(t *testing.T) {
 		}
 		return `{"resultType":"complete","content":` + contents + `}`
 	}})
-	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
+	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 		return sdkmcp.Meta{"native": json.RawMessage(exact)}
-	}}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	}})
 	ctx := t.Context()
-	output, err := invokeTestTool(ctx, tools[0], `{}`)
+	output, err := invokeTestTool(ctx, remote, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	proxy := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "proxy"}, nil)
-	if registerErr := registerTestTools(proxy, tools[0]); registerErr != nil {
+	if registerErr := registerTestTools(proxy, remote); registerErr != nil {
 		t.Fatal(registerErr)
 	}
 	proxySession := connectContentServer(t, proxy)
@@ -429,12 +410,9 @@ func TestWireToolRefusedBeforeSend(t *testing.T) {
 			return `{"resultType":"complete","content":[]}`
 		},
 	})
-	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-	if err != nil || len(tools) != 1 {
-		t.Fatalf("discover tools: %v, %v", tools, err)
-	}
+	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 	credentials.refusal = errors.New("private token source error")
-	_, err = invokeTestTool(t.Context(), tools[0], "{}")
+	_, err := invokeTestTool(t.Context(), remote, "{}")
 	failure, definite := tool.ClassifyFailure(err)
 	if !definite || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), credentials.refusal) {
 		t.Fatalf("local refusal lost: %v", err)
@@ -461,11 +439,8 @@ func TestWireContent(t *testing.T) {
 	for _, sample := range cases {
 		t.Run(sample.Name, func(t *testing.T) {
 			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return string(sample.Result) }})
-			tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-			if err != nil || len(tools) != 1 {
-				t.Fatalf("discover tools: %v, %v", tools, err)
-			}
-			out, err := invokeTestTool(t.Context(), tools[0], "{}")
+			remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+			out, err := invokeTestTool(t.Context(), remote, "{}")
 			if (err == nil) != sample.Valid {
 				t.Fatalf("accepted=%t, want %t: %v", err == nil, sample.Valid, err)
 			}

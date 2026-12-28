@@ -8,18 +8,13 @@ import (
 	"testing"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
-	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/mcp"
 )
 
 func startServerWithFailing(t *testing.T, ctx context.Context) (*sdkmcp.ClientSession, func()) {
 	t.Helper()
-	srvT, cliT := sdkmcp.NewInMemoryTransports()
-
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "fail-srv"}, nil)
 	srv.AddTool(
 		&sdkmcp.Tool{Name: "boom", Description: "always fails", InputSchema: json.RawMessage(`{"type":"object"}`)},
@@ -31,17 +26,7 @@ func startServerWithFailing(t *testing.T, ctx context.Context) (*sdkmcp.ClientSe
 			}, nil
 		},
 	)
-	ss, err := srv.Connect(ctx, srvT, nil)
-	require.NoError(t, err)
-
-	cli := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "fail-cli"}, nil)
-	cs, err := cli.Connect(ctx, cliT, nil)
-	require.NoError(t, err)
-
-	return cs, func() {
-		_ = cs.Close()
-		_ = ss.Close()
-	}
+	return connectServer(t, ctx, srv)
 }
 
 func TestTool_IsErrorPreservesCompleteFailure(t *testing.T) {
@@ -49,22 +34,20 @@ func TestTool_IsErrorPreservesCompleteFailure(t *testing.T) {
 	cs, cleanup := startServerWithFailing(t, ctx)
 	defer cleanup()
 
-	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "s", Session: cs}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, tools, 1)
+	remote := discoverTool(t, mcp.ToolSource{Name: "s", Session: cs}, mcp.ToolDiscoveryConfig{})
 
-	callable := tools[0]
-	out, err := invokeTestTool(ctx, callable, "{}")
-	require.Error(t, err)
-	assert.Empty(t, out)
-
-	failure, ok := errors.AsType[*tool.Failure](err)
-	require.True(t, ok, "expected tool.Failure, got %v", err)
-	content := failure.Output()
-	require.Len(t, content.Content, 2)
-	assert.Equal(t, "kaboom", content.Content[0].Text)
-	assert.Equal(t, "field name is required", content.Content[1].Text)
-	assert.JSONEq(t, `{"field":"name","code":"required"}`, string(content.Details))
+	out, err := invokeTestTool(ctx, remote, "{}")
+	failure, definite := errors.AsType[*tool.Failure](err)
+	if !definite || len(out.Content) != 0 || len(out.Details) != 0 {
+		t.Fatalf("call = %+v, %v, want only a definite failure", out, err)
+	}
+	output := failure.Output()
+	if len(output.Content) != 2 || output.Content[0].Text != "kaboom" || output.Content[1].Text != "field name is required" {
+		t.Errorf("failure content = %+v, want both texts of the server", output.Content)
+	}
+	if want := `{"field":"name","code":"required"}`; orderedStructuredContent(t, output.Details) != orderedStructuredContent(t, []byte(want)) {
+		t.Errorf("failure details = %s, want %s", output.Details, want)
+	}
 }
 
 type openTransport struct{ connection sdkmcp.Connection }
@@ -74,30 +57,35 @@ func (o openTransport) Connect(context.Context) (sdkmcp.Connection, error) { ret
 func TestRemoteCallAroundTheEndOfItsSession(t *testing.T) {
 	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
 	connection, err := serverTransport.Connect(t.Context())
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	definition := newConstantTool("leave").Definition()
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "remote"}, nil)
-	require.NoError(t, registerTestTools(server, testTool{definition: definition, call: func(context.Context, tool.Invocation) (tool.Output, error) {
+	if err = registerTestTools(server, testTool{definition: definition, call: func(context.Context, tool.Invocation) (tool.Output, error) {
 		return tool.Output{}, connection.Close()
-	}}))
-	_, err = server.Connect(t.Context(), openTransport{connection}, nil)
-	require.NoError(t, err)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = server.Connect(t.Context(), openTransport{connection}, nil); err != nil {
+		t.Fatal(err)
+	}
 	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "client"}, nil).Connect(t.Context(), clientTransport, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = session.Close() })
-	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, tools, 1)
+	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 
-	_, interrupted := invokeTestTool(t.Context(), tools[0], "{}")
-	require.ErrorIs(t, interrupted, sdkmcp.ErrConnectionClosed)
-	_, definite := tool.ClassifyFailure(interrupted)
-	require.False(t, definite, "interrupted call = %v", interrupted)
+	_, interrupted := invokeTestTool(t.Context(), remote, "{}")
+	if _, definite := tool.ClassifyFailure(interrupted); definite || !errors.Is(interrupted, sdkmcp.ErrConnectionClosed) {
+		t.Fatalf("interrupted call error = %v, want an unknown outcome and %v", interrupted, sdkmcp.ErrConnectionClosed)
+	}
 
-	_, unsent := invokeTestTool(t.Context(), tools[0], "{}")
-	failure, definite := tool.ClassifyFailure(unsent)
-	require.True(t, definite, "call on the ended session = %v", unsent)
-	require.ErrorIs(t, failure.Cause(), sdkmcp.ErrConnectionClosed)
+	_, unsent := invokeTestTool(t.Context(), remote, "{}")
+	if failure, definite := tool.ClassifyFailure(unsent); !definite || !errors.Is(failure.Cause(), sdkmcp.ErrConnectionClosed) {
+		t.Fatalf("error of a call on the ended session = %v, want a definite failure and %v", unsent, sdkmcp.ErrConnectionClosed)
+	}
 }
 
 func TestTool_EmptyArgumentsAreValidatedAsEmptyObject(t *testing.T) {
@@ -105,19 +93,14 @@ func TestTool_EmptyArgumentsAreValidatedAsEmptyObject(t *testing.T) {
 	cs, _, cleanup := startServerWithEcho(t, ctx)
 	defer cleanup()
 
-	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "s", Session: cs}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
+	remote := discoverTool(t, mcp.ToolSource{Name: "s", Session: cs}, mcp.ToolDiscoveryConfig{})
 
-	callable := tools[0]
-
-	_, err = invokeTestTool(ctx, callable, "")
-	require.Error(t, err)
+	if _, err := invokeTestTool(ctx, remote, ""); err == nil {
+		t.Fatal("empty arguments were admitted without the required text")
+	}
 }
 
 func TestTool_MetaForwardedToServer(t *testing.T) {
-	ctx := t.Context()
-	srvT, cliT := sdkmcp.NewInMemoryTransports()
-
 	receivedMeta := make(chan sdkmcp.Meta, 1)
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "meta-srv"}, nil)
 	srv.AddTool(
@@ -127,28 +110,22 @@ func TestTool_MetaForwardedToServer(t *testing.T) {
 			return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "ok"}}}, nil
 		},
 	)
-	ss, err := srv.Connect(ctx, srvT, nil)
-	require.NoError(t, err)
-	defer ss.Close()
-
-	cli := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "meta-cli"}, nil)
-	cs, err := cli.Connect(ctx, cliT, nil)
-	require.NoError(t, err)
-	defer cs.Close()
-
 	userID := json.RawMessage(`"u-42"`)
-	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "src", Session: cs}}, mcp.ToolDiscoveryConfig{
+	remote := discoverTool(t, mcp.ToolSource{Name: "src", Session: connectContentServer(t, srv)}, mcp.ToolDiscoveryConfig{
 		RequestMeta: func(_ context.Context, invocation tool.Invocation) sdkmcp.Meta {
 			return sdkmcp.Meta{"userId": userID, "tool": json.RawMessage(strconv.Quote(invocation.Definition().Name))}
 		},
-	}))
-	require.NoError(t, err)
+	})
 
-	out, err := invokeTestTool(ctx, tools[0], "{}")
-	require.NoError(t, err)
-	assert.Equal(t, "ok", testOutputText(out))
-
-	got := <-receivedMeta
-	assert.JSONEq(t, `"u-42"`, string(got["userId"]))
-	assert.JSONEq(t, `"src/snitch"`, string(got["tool"]))
+	out, err := invokeTestTool(t.Context(), remote, "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := testOutputText(out); text != "ok" {
+		t.Errorf("output = %q, want ok", text)
+	}
+	meta := <-receivedMeta
+	if user, name := string(meta["userId"]), string(meta["tool"]); user != string(userID) || name != `"src/snitch"` {
+		t.Errorf("server received user %s and tool %s, want %s and the public name", user, name, userID)
+	}
 }

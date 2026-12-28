@@ -11,9 +11,7 @@ import (
 	"testing"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/require"
 
-	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/mcp"
 )
@@ -43,7 +41,9 @@ func TestRemoteCallStatesWhatBecameOfAnUnansweredRequest(t *testing.T) {
 	broken := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
 	t.Cleanup(broken.Close)
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "remote"}, nil)
-	require.NoError(t, registerTestTools(server, newConstantTool("probe")))
+	if err := registerTestTools(server, newConstantTool("probe")); err != nil {
+		t.Fatal(err)
+	}
 	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, nil)
 	for _, test := range []struct {
 		name  string
@@ -64,31 +64,37 @@ func TestRemoteCallStatesWhatBecameOfAnUnansweredRequest(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			remote := httptest.NewServer(handler)
-			t.Cleanup(remote.Close)
+			endpoint := httptest.NewServer(handler)
+			t.Cleanup(endpoint.Close)
 			session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "client"}, nil).Connect(t.Context(), &sdkmcp.StreamableClientTransport{
-				Endpoint: remote.URL, DisableStandaloneSSE: true,
+				Endpoint: endpoint.URL, DisableStandaloneSSE: true,
 				HTTPClient: &http.Client{Transport: toolCallTransport{
 					call:  &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return test.dial(ctx, cancel) }},
-					other: remote.Client().Transport,
+					other: endpoint.Client().Transport,
 				}},
 			}, nil)
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			t.Cleanup(func() { _ = session.Close() })
-			tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-			require.NoError(t, err)
-			require.Len(t, tools, 1)
-			_, err = invokeTestTool(ctx, tools[0], `{}`)
+			remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+			_, err = invokeTestTool(ctx, remote, `{}`)
 			failure, definite := tool.ClassifyFailure(err)
-			require.Equal(t, !test.sent, definite, "call error = %v", err)
-			if !definite {
-				require.ErrorIs(t, err, test.cause)
+			if definite == test.sent {
+				t.Fatalf("call error = %v, want a definite failure: %t", err, !test.sent)
+			}
+			if test.sent {
+				if !errors.Is(err, test.cause) {
+					t.Fatalf("call error = %v, want %v", err, test.cause)
+				}
 				return
 			}
-			text, textOnly := failure.Output().Text()
-			require.True(t, textOnly)
-			require.Equal(t, "The remote tool request could not be sent.", text)
-			require.ErrorIs(t, failure.Cause(), test.cause)
+			if !errors.Is(failure.Cause(), test.cause) {
+				t.Fatalf("failure cause = %v, want %v", failure.Cause(), test.cause)
+			}
+			if text, textOnly := failure.Output().Text(); !textOnly || text != "The remote tool request could not be sent." {
+				t.Fatalf("failure output = %q, want that the request was not sent", text)
+			}
 		})
 	}
 }

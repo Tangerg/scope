@@ -5,12 +5,11 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
@@ -51,17 +50,34 @@ func startServerWithEcho(t *testing.T, ctx context.Context) (*sdkmcp.ClientSessi
 	)
 
 	ss, err := srv.Connect(ctx, srvT, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cli := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client"}, nil)
 	cs, err := cli.Connect(ctx, cliT, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cleanup := func() {
 		_ = cs.Close()
 		_ = ss.Close()
 	}
 	return cs, srv, cleanup
+}
+
+// discoverNames returns the public names in the order of discovery.
+func discoverNames(t *testing.T, sources []mcp.ToolSource) []string {
+	t.Helper()
+	var names []string
+	for remote, err := range mcp.DiscoverTools(t.Context(), sources, mcp.ToolDiscoveryConfig{}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, remote.Definition().Name)
+	}
+	return names
 }
 
 func TestToolsDefaultNamingPreservesRemoteIdentity(t *testing.T) {
@@ -76,30 +92,22 @@ func TestToolsDefaultNamingPreservesRemoteIdentity(t *testing.T) {
 		{"a b", "c/d", "a%20b/c%2Fd"},
 	}
 	for _, c := range cases {
-		srvT, cliT := sdkmcp.NewInMemoryTransports()
 		srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test-server"}, nil)
 		srv.AddTool(&sdkmcp.Tool{Name: c.tool, InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 			return &sdkmcp.CallToolResult{}, nil
 		})
-		ss, err := srv.Connect(t.Context(), srvT, nil)
-		require.NoError(t, err)
-		defer ss.Close()
+		remote := discoverTool(t, mcp.ToolSource{Name: c.source, Session: connectContentServer(t, srv)}, mcp.ToolDiscoveryConfig{})
 
-		cli := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client"}, nil)
-		cs, err := cli.Connect(t.Context(), cliT, nil)
-		require.NoError(t, err)
-		defer cs.Close()
-
-		tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Name: c.source, Session: cs}}, mcp.ToolDiscoveryConfig{}))
-		require.NoError(t, err)
-		require.Len(t, tools, 1)
-
-		source, remote := tools[0].Identity()
-		require.Equal(t, c.source, source)
-		require.Equal(t, c.tool, remote)
-		got := tools[0].Definition().Name
-		assert.Equal(t, c.want, got)
-		assert.NoError(t, tools[0].Definition().Validate())
+		if source, name := remote.Identity(); source != c.source || name != c.tool {
+			t.Errorf("Identity() = %q, %q, want %q, %q", source, name, c.source, c.tool)
+		}
+		definition := remote.Definition()
+		if definition.Name != c.want {
+			t.Errorf("public name = %q, want %q", definition.Name, c.want)
+		}
+		if err := definition.Validate(); err != nil {
+			t.Error(err)
+		}
 	}
 }
 
@@ -108,19 +116,20 @@ func TestToolsDiscoversAndCallsTool(t *testing.T) {
 	cs, _, cleanup := startServerWithEcho(t, ctx)
 	defer cleanup()
 
-	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "primary", Session: cs}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, tools, 1)
+	remote := discoverTool(t, mcp.ToolSource{Name: "primary", Session: cs}, mcp.ToolDiscoveryConfig{})
 
-	def := tools[0].Definition()
-	assert.Equal(t, "primary/echo", def.Name)
-	assert.Equal(t, "echo the input", def.Description)
-	assert.True(t, def.InputSchema.Valid())
+	definition := remote.Definition()
+	if definition.Name != "primary/echo" || definition.Description != "echo the input" || !definition.InputSchema.Valid() {
+		t.Errorf("definition = %+v, want the remote one under its public name", definition)
+	}
 
-	callable := tools[0]
-	out, err := invokeTestTool(ctx, callable, `{"text":"hello world"}`)
-	require.NoError(t, err)
-	assert.Equal(t, "hello world", testOutputText(out))
+	out, err := invokeTestTool(ctx, remote, `{"text":"hello world"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := testOutputText(out); text != "hello world" {
+		t.Errorf("output = %q, want the text of the call", text)
+	}
 }
 
 func TestToolsTwoSourcesAreNamespaced(t *testing.T) {
@@ -130,15 +139,13 @@ func TestToolsTwoSourcesAreNamespaced(t *testing.T) {
 	cs2, _, c2 := startServerWithEcho(t, ctx)
 	defer c2()
 
-	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{
+	names := discoverNames(t, []mcp.ToolSource{
 		{Name: "alpha", Session: cs1},
 		{Name: "beta", Session: cs2},
-	}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, tools, 2)
-
-	names := []string{tools[0].Definition().Name, tools[1].Definition().Name}
-	assert.ElementsMatch(t, []string{"alpha/echo", "beta/echo"}, names)
+	})
+	if want := []string{"alpha/echo", "beta/echo"}; !slices.Equal(names, want) {
+		t.Errorf("names = %q, want %q", names, want)
+	}
 }
 
 func TestToolsFailsOnDuplicateNames(t *testing.T) {
@@ -152,8 +159,9 @@ func TestToolsFailsOnDuplicateNames(t *testing.T) {
 		{Name: "samename", Session: cs1},
 		{Name: "samename", Session: cs2},
 	}, mcp.ToolDiscoveryConfig{}))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "duplicate tool name")
+	if !errors.Is(err, tool.ErrDuplicateTool) {
+		t.Fatalf("error = %v, want %v", err, tool.ErrDuplicateTool)
+	}
 }
 
 func TestToolsCustomNaming(t *testing.T) {
@@ -161,14 +169,14 @@ func TestToolsCustomNaming(t *testing.T) {
 	cs, _, cleanup := startServerWithEcho(t, ctx)
 	defer cleanup()
 
-	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "src", Session: cs}}, mcp.ToolDiscoveryConfig{
+	remote := discoverTool(t, mcp.ToolSource{Name: "src", Session: cs}, mcp.ToolDiscoveryConfig{
 		PublicName: func(_, toolName string) string {
 			return "mcp__" + toolName
 		},
-	}))
-	require.NoError(t, err)
-	require.Len(t, tools, 1)
-	assert.Equal(t, "mcp__echo", tools[0].Definition().Name)
+	})
+	if name := remote.Definition().Name; name != "mcp__echo" {
+		t.Errorf("public name = %q, want mcp__echo", name)
+	}
 }
 
 func TestToolsConcurrencyPolicyReceivesRemoteIdentity(t *testing.T) {
@@ -177,31 +185,29 @@ func TestToolsConcurrencyPolicyReceivesRemoteIdentity(t *testing.T) {
 	defer cleanup()
 
 	var gotSource, gotTool, gotArguments string
-	wrapped, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "primary", Session: cs}}, mcp.ToolDiscoveryConfig{
+	remote := discoverTool(t, mcp.ToolSource{Name: "primary", Session: cs}, mcp.ToolDiscoveryConfig{
 		ConcurrencyPolicy: func(sourceName, toolName string, annotations sdkmcp.ToolAnnotations, invocation tool.Invocation) (string, bool) {
 			gotSource = sourceName
 			gotTool = toolName
 			gotArguments = invocation.Arguments()
 			return "tenant:acme", true
 		},
-	}))
-	require.NoError(t, err)
-	require.Len(t, wrapped, 1)
+	})
 
-	scheduled, ok := wrapped[0].(concurrencyDeclarer)
-	require.True(t, ok)
-	_, invocation, err := prepareTestTool(wrapped[0], `{"text":"acme"}`)
-	require.NoError(t, err)
-	key, concurrent := scheduled.ConcurrencyPolicy()(invocation)
-	assert.True(t, concurrent)
-	assert.Equal(t, "tenant:acme", key)
-	assert.Equal(t, "primary", gotSource)
-	assert.Equal(t, "echo", gotTool)
-	assert.Equal(t, `{"text":"acme"}`, gotArguments)
+	_, invocation, err := prepareTestTool(remote, `{"text":"acme"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, concurrent := remote.(concurrencyDeclarer).ConcurrencyPolicy()(invocation)
+	if key != "tenant:acme" || !concurrent {
+		t.Errorf("policy = %q, %t, want the answer of the configured one", key, concurrent)
+	}
+	if gotSource != "primary" || gotTool != "echo" || gotArguments != `{"text":"acme"}` {
+		t.Errorf("policy received %q, %q, %s, want the remote identity and the arguments", gotSource, gotTool, gotArguments)
+	}
 }
 
 func TestToolsConcurrencyPolicyCannotMutateDescriptor(t *testing.T) {
-	ctx := t.Context()
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "policy-test"}, nil)
 	server.AddTool(&sdkmcp.Tool{
 		Name: "echo", Description: "echo the input", InputSchema: json.RawMessage(echoSchema),
@@ -211,40 +217,45 @@ func TestToolsConcurrencyPolicyCannotMutateDescriptor(t *testing.T) {
 	})
 	cs := connectContentServer(t, server)
 	var destructive, openWorld []bool
-	wrapped, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "primary", Session: cs}}, mcp.ToolDiscoveryConfig{
+	remote := discoverTool(t, mcp.ToolSource{Name: "primary", Session: cs}, mcp.ToolDiscoveryConfig{
 		ConcurrencyPolicy: func(_, _ string, annotations sdkmcp.ToolAnnotations, _ tool.Invocation) (string, bool) {
-			require.NotNil(t, annotations.DestructiveHint)
-			require.NotNil(t, annotations.OpenWorldHint)
+			if annotations.DestructiveHint == nil || annotations.OpenWorldHint == nil {
+				t.Fatalf("annotations = %+v, want both hints", annotations)
+			}
 			destructive = append(destructive, *annotations.DestructiveHint)
 			openWorld = append(openWorld, *annotations.OpenWorldHint)
 			*annotations.DestructiveHint = true
 			*annotations.OpenWorldHint = true
 			return "", true
 		},
-	}))
-	require.NoError(t, err)
-	require.Len(t, wrapped, 1)
+	})
 
-	definition := wrapped[0].Definition()
-	assert.Equal(t, "primary/echo", definition.Name)
-	assert.Equal(t, "echo the input", definition.Description)
-
-	scheduled := wrapped[0].(concurrencyDeclarer)
-	policy := scheduled.ConcurrencyPolicy()
-	_, invocation, err := prepareTestTool(wrapped[0], `{"text":"stable"}`)
-	require.NoError(t, err)
-	for range 2 {
-		_, concurrent := policy(invocation)
-		assert.True(t, concurrent)
+	if definition := remote.Definition(); definition.Name != "primary/echo" || definition.Description != "echo the input" {
+		t.Errorf("definition = %+v, want the remote one under its public name", definition)
 	}
-	_, concurrent := scheduled.ConcurrencyPolicy()(invocation)
-	assert.True(t, concurrent)
-	assert.Equal(t, []bool{false, false, false}, destructive)
-	assert.Equal(t, []bool{false, false, false}, openWorld)
 
-	out, err := invokeTestTool(ctx, wrapped[0], `{"text":"stable"}`)
-	require.NoError(t, err)
-	assert.Equal(t, "stable", testOutputText(out))
+	scheduled := remote.(concurrencyDeclarer)
+	policy := scheduled.ConcurrencyPolicy()
+	_, invocation, err := prepareTestTool(remote, `{"text":"stable"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decide := range []func(tool.Invocation) (string, bool){policy, policy, scheduled.ConcurrencyPolicy()} {
+		if _, concurrent := decide(invocation); !concurrent {
+			t.Error("concurrent = false, want the answer of the configured policy")
+		}
+	}
+	if unchanged := []bool{false, false, false}; !slices.Equal(destructive, unchanged) || !slices.Equal(openWorld, unchanged) {
+		t.Errorf("hints = %t, %t, want the declared ones in every call", destructive, openWorld)
+	}
+
+	out, err := invokeTestTool(t.Context(), remote, `{"text":"stable"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := testOutputText(out); text != "stable" {
+		t.Errorf("output = %q, want stable", text)
+	}
 }
 
 func TestToolsDefaultConcurrencyIsExclusive(t *testing.T) {
@@ -252,13 +263,11 @@ func TestToolsDefaultConcurrencyIsExclusive(t *testing.T) {
 	cs, _, cleanup := startServerWithEcho(t, ctx)
 	defer cleanup()
 
-	wrapped, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "primary", Session: cs}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, wrapped, 1)
+	remote := discoverTool(t, mcp.ToolSource{Name: "primary", Session: cs}, mcp.ToolDiscoveryConfig{})
 
-	scheduled, ok := wrapped[0].(concurrencyDeclarer)
-	require.True(t, ok)
-	assert.Nil(t, scheduled.ConcurrencyPolicy())
+	if remote.(concurrencyDeclarer).ConcurrencyPolicy() != nil {
+		t.Error("the tool has a concurrency policy that nobody configured")
+	}
 }
 
 func TestToolsRejectsInvalidPublicName(t *testing.T) {
@@ -270,7 +279,9 @@ func TestToolsRejectsInvalidPublicName(t *testing.T) {
 		_, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "src", Session: cs}}, mcp.ToolDiscoveryConfig{
 			PublicName: func(string, string) string { return name },
 		}))
-		require.ErrorIs(t, err, tool.ErrInvalidDefinition, "public name %q", name)
+		if !errors.Is(err, tool.ErrInvalidDefinition) {
+			t.Fatalf("public name %q: error = %v, want %v", name, err, tool.ErrInvalidDefinition)
+		}
 	}
 }
 
@@ -279,9 +290,8 @@ func TestToolsReadsCurrentRemoteList(t *testing.T) {
 	cs, srv, cleanup := startServerWithEcho(t, ctx)
 	defer cleanup()
 
-	first, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "p", Session: cs}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, first, 1)
+	source := mcp.ToolSource{Name: "p", Session: cs}
+	discoverTool(t, source, mcp.ToolDiscoveryConfig{})
 
 	srv.AddTool(
 		&sdkmcp.Tool{Name: "ping", Description: "ping", InputSchema: json.RawMessage(`{"type":"object"}`)},
@@ -290,17 +300,18 @@ func TestToolsReadsCurrentRemoteList(t *testing.T) {
 		},
 	)
 
-	refreshed, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "p", Session: cs}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, refreshed, 2)
-
-	names := []string{refreshed[0].Definition().Name, refreshed[1].Definition().Name}
-	assert.ElementsMatch(t, []string{"p/echo", "p/ping"}, names)
+	names := discoverNames(t, []mcp.ToolSource{source})
+	slices.Sort(names)
+	if want := []string{"p/echo", "p/ping"}; !slices.Equal(names, want) {
+		t.Errorf("names = %q, want %q", names, want)
+	}
 }
 
 func TestToolsRejectsNilSession(t *testing.T) {
 	_, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Name: "x"}}, mcp.ToolDiscoveryConfig{}))
-	require.Error(t, err)
+	if !errors.Is(err, mcp.ErrNilSession) {
+		t.Fatalf("error = %v, want %v", err, mcp.ErrNilSession)
+	}
 }
 
 func TestIncompleteRemoteToolResultIsNotACompletion(t *testing.T) {
@@ -308,10 +319,14 @@ func TestIncompleteRemoteToolResultIsNotACompletion(t *testing.T) {
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "pending-server"}, nil)
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "manual-client"}, &sdkmcp.ClientOptions{MultiRoundTrip: &sdkmcp.MultiRoundTripOptions{Disabled: true}})
 	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer serverSession.Close()
 	session, err := client.Connect(t.Context(), clientTransport, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer session.Close()
 	server.AddTool(&sdkmcp.Tool{Name: "pending", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		return &sdkmcp.CallToolResult{InputRequests: sdkmcp.InputRequestMap{}, RequestState: "pending"}, nil
@@ -323,14 +338,18 @@ func TestIncompleteRemoteToolResultIsNotACompletion(t *testing.T) {
 		return &sdkmcp.CallToolResult{RequestState: "pending", InputRequests: sdkmcp.InputRequestMap{"form": &sdkmcp.ElicitParams{Mode: "form", Message: "Choose", RequestedSchema: json.RawMessage(`{"type":"object","properties":{"value":{"$ref":"#/$defs/number"}},"$defs":{"number":{"type":"integer"}}}`)}}}, nil
 	})
 	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, tools, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) != 3 {
+		t.Fatalf("discovered %d tools, want 3", len(tools))
+	}
 	for _, candidate := range tools {
 		output, callErr := invokeTestTool(t.Context(), candidate, `{}`)
-		require.ErrorIs(t, callErr, mcp.ErrIncompleteResult)
-		assert.Empty(t, output.Content)
+		if !errors.Is(callErr, mcp.ErrIncompleteResult) || len(output.Content) != 0 {
+			t.Errorf("%s: call = %+v, %v, want only %v", candidate.Definition().Name, output, callErr, mcp.ErrIncompleteResult)
+		}
 	}
-
 }
 
 func TestFormAnswerResumesOnlyOriginalBinding(t *testing.T) {
@@ -349,29 +368,36 @@ func TestFormAnswerResumesOnlyOriginalBinding(t *testing.T) {
 		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "confirmed"}}}, nil
 	})
 	ss, err := server.Connect(t.Context(), st, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer ss.Close()
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "host"}, &sdkmcp.ClientOptions{MultiRoundTrip: &sdkmcp.MultiRoundTripOptions{Disabled: true}})
 	cs, err := client.Connect(t.Context(), ct, nil)
-	require.NoError(t, err)
-	defer cs.Close()
-	discover := func() tool.Tool {
-		ts, discoverToolsErr := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: cs}}, mcp.ToolDiscoveryConfig{}))
-		require.NoError(t, discoverToolsErr)
-		return ts[0]
+	if err != nil {
+		t.Fatal(err)
 	}
-	b, inv, err := prepareTestTool(discover(), "{}")
-	require.NoError(t, err)
-	pending, err := b.Call(t.Context(), inv)
-	require.NoError(t, err)
-	require.NotNil(t, pending.InputRequest)
+	defer cs.Close()
+	source := mcp.ToolSource{Session: cs}
+	original, invocation, err := prepareTestTool(discoverTool(t, source, mcp.ToolDiscoveryConfig{}), "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := original.Call(t.Context(), invocation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.InputRequest == nil {
+		t.Fatalf("first call = %+v, want an input request", pending)
+	}
 	for _, answer := range []string{
 		`{"action":"decline"}`,
 		`{"action":"cancel"}`,
 		`{"action":"accept","content":{"name":"Paris"}}`,
 	} {
-		_, answerErr := pending.InputRequest.Continuation(json.RawMessage(answer))
-		require.NoError(t, answerErr, answer)
+		if _, answerErr := pending.InputRequest.Continuation(json.RawMessage(answer)); answerErr != nil {
+			t.Errorf("Continuation(%s) error = %v", answer, answerErr)
+		}
 	}
 	for _, answer := range []string{
 		`{"action":"accept","content":{}}`,
@@ -382,25 +408,38 @@ func TestFormAnswerResumesOnlyOriginalBinding(t *testing.T) {
 		`{"action":"other"}`,
 		`{"action":"accept","content":{"name":"Paris"},"extra":true}`,
 	} {
-		_, answerErr := pending.InputRequest.Continuation(json.RawMessage(answer))
-		require.Error(t, answerErr, answer)
+		if _, answerErr := pending.InputRequest.Continuation(json.RawMessage(answer)); answerErr == nil {
+			t.Errorf("Continuation(%s) succeeded, want an error", answer)
+		}
 	}
-	c, err := pending.InputRequest.Continuation(json.RawMessage(`{"action":"accept","content":{"name":"Paris"}}`))
-	require.NoError(t, err)
+	continuation, err := pending.InputRequest.Continuation(json.RawMessage(`{"action":"accept","content":{"name":"Paris"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	call := tool.Request{Name: "book", Arguments: "{}"}
-	other, _, err := prepareTestTool(discover(), "{}")
-	require.NoError(t, err)
-	retry, err := other.Contract().Prepare(call, tool.Admission{Continuation: &c})
-	require.NoError(t, err)
+	other, _, err := prepareTestTool(discoverTool(t, source, mcp.ToolDiscoveryConfig{}), "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := other.Contract().Prepare(call, tool.Admission{Continuation: &continuation})
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = other.Call(t.Context(), retry)
-	require.ErrorIs(t, err, mcp.ErrContinuationBinding)
-	require.EqualValues(t, 1, calls.Load())
-	retry, err = b.Contract().Prepare(call, tool.Admission{Continuation: &c})
-	require.NoError(t, err)
-	result, err := b.Call(t.Context(), retry)
-	require.NoError(t, err)
-	require.Equal(t, "confirmed", testOutputText(result.Output))
-	require.EqualValues(t, 2, calls.Load())
+	if !errors.Is(err, mcp.ErrContinuationBinding) || calls.Load() != 1 {
+		t.Fatalf("other binding: error = %v after %d server calls, want %v without a second one", err, calls.Load(), mcp.ErrContinuationBinding)
+	}
+	retry, err = original.Contract().Prepare(call, tool.Admission{Continuation: &continuation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := original.Call(t.Context(), retry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := testOutputText(result.Output); text != "confirmed" || calls.Load() != 2 {
+		t.Fatalf("original binding: output = %q after %d server calls, want confirmed after 2", text, calls.Load())
+	}
 }
 
 func TestDiscoveryStopsBeforeNextSource(t *testing.T) {
@@ -412,11 +451,15 @@ func TestDiscoveryStopsBeforeNextSource(t *testing.T) {
 		PublicName: func(source, remote string) string { visited = append(visited, source); return source },
 	})
 	for candidate, err := range seq {
-		require.NoError(t, err)
-		source, name := candidate.Identity()
-		require.Equal(t, "first", source)
-		require.Equal(t, "echo", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if source, name := candidate.Identity(); source != "first" || name != "echo" {
+			t.Fatalf("Identity() = %q, %q, want first, echo", source, name)
+		}
 		break
 	}
-	require.Equal(t, []string{"first"}, visited)
+	if !slices.Equal(visited, []string{"first"}) {
+		t.Fatalf("visited sources = %q, want only the first", visited)
+	}
 }

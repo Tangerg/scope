@@ -14,7 +14,6 @@ import (
 
 	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/mcp"
@@ -47,22 +46,19 @@ func TestWireSchemaPreservesNumericConstraints(t *testing.T) {
 					}
 					return `{"resultType":"complete","content":[],"structuredContent":` + value + `}`
 				}})
-				tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-				if err != nil {
-					t.Fatal(err)
-				}
-				output, err := invokeTestTool(t.Context(), tools[0], valid)
+				remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+				output, err := invokeTestTool(t.Context(), remote, valid)
 				if err != nil || orderedStructuredContent(t, output.Details) != orderedStructuredContent(t, []byte(valid)) {
 					t.Fatalf("valid result = %+v, %v", output, err)
 				}
-				if _, invalidErr := invokeTestTool(t.Context(), tools[0], invalid); invalidErr == nil {
+				if _, invalidErr := invokeTestTool(t.Context(), remote, invalid); invalidErr == nil {
 					t.Fatal("invalid input admitted")
 				}
 				if calls.Load() != 1 {
 					t.Fatalf("invalid input reached remote: calls=%d", calls.Load())
 				}
 				invalidOutput.Store(true)
-				output, err = invokeTestTool(t.Context(), tools[0], valid)
+				output, err = invokeTestTool(t.Context(), remote, valid)
 				if err == nil || len(output.Content) != 0 || len(output.Details) != 0 {
 					t.Fatalf("invalid output = %+v, %v", output, err)
 				}
@@ -96,11 +92,8 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"read","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"resultType":"complete","content":[` + test.content + `]}` }})
-			tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			output, callErr := invokeTestTool(t.Context(), tools[0], `{}`)
+			remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+			output, callErr := invokeTestTool(t.Context(), remote, `{}`)
 			if test.valid {
 				if callErr != nil || len(output.Content) != 1 {
 					t.Fatalf("result = %+v, %v", output, callErr)

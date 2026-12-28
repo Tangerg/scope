@@ -4,12 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
-	"github.com/Tangerg/go-sdk/jsonrpc"
-	"github.com/stretchr/testify/require"
-
-	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/mcp"
 )
@@ -18,11 +15,15 @@ func TestMCPPublishesOnlyOneCompleteInvocationFailure(t *testing.T) {
 	failure, err := tool.NewFailure(tool.FailureConfig{
 		Kind: tool.FailureKindFailed, Cause: errors.New("internal cause"), Output: tool.NewTextOutput("complete failure"),
 	})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	otherFailure, err := tool.NewFailure(tool.FailureConfig{
 		Kind: tool.FailureKindFailed, Cause: errors.New("another cause"), Output: tool.NewTextOutput("other failure"),
 	})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name     string
 		cause    error
@@ -39,30 +40,32 @@ func TestMCPPublishesOnlyOneCompleteInvocationFailure(t *testing.T) {
 			executable, err := tool.NewFunc(tool.FuncConfig{Name: "execute"}, func(context.Context, struct{}) (string, error) {
 				return "", test.cause
 			})
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			session, cleanup := connectPair(t, t.Context(), executable)
 			defer cleanup()
-			remote, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
-			require.NoError(t, err)
-			require.Len(t, remote, 1)
-			result, err := invokeTestTool(t.Context(), remote[0], `{}`)
-			require.Error(t, err)
-			require.Empty(t, result.Content)
-			require.Empty(t, result.Details)
+			remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+			result, err := invokeTestTool(t.Context(), remote, `{}`)
+			if err == nil || len(result.Content) != 0 || len(result.Details) != 0 {
+				t.Fatalf("call = %+v, %v, want only an error", result, err)
+			}
 			observed, definite := tool.ClassifyFailure(err)
-			require.Equal(t, test.definite, definite)
+			if definite != test.definite {
+				t.Fatalf("definite = %t, want %t: %v", definite, test.definite, err)
+			}
 			if test.definite {
-				text, textOnly := observed.Output().Text()
-				require.True(t, textOnly)
-				require.Equal(t, "complete failure", text)
+				if text, textOnly := observed.Output().Text(); !textOnly || text != "complete failure" {
+					t.Fatalf("failure output = %q, want the published one", text)
+				}
 				return
 			}
-			protocolError, found := errors.AsType[*jsonrpc.Error](err)
-			require.True(t, found)
-			require.Equal(t, int64(jsonrpc.CodeInternalError), protocolError.Code)
-			require.Empty(t, protocolError.Data)
-			require.NotContains(t, err.Error(), "complete failure")
-			require.NotContains(t, err.Error(), "uncertain external operation")
+			internalError(t, err)
+			for _, private := range []string{"complete failure", "uncertain external operation"} {
+				if strings.Contains(err.Error(), private) {
+					t.Fatalf("call error = %v, want it without %q", err, private)
+				}
+			}
 		})
 	}
 }

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -20,66 +20,46 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-type failingTraceTool struct{}
-
-func (f failingTraceTool) Definition() tool.Definition {
-	return tool.Definition{Name: "fail", Description: "Return a failure", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
-}
-
-func (f failingTraceTool) Call(context.Context, tool.Invocation) (tool.Result, error) {
-	return tool.Result{}, errors.New("private-tool-error-marker")
-}
-
 func TestRoundTripErrorTelemetryExcludesContent(t *testing.T) {
+	const privateDiagnostic = "private-tool-error-marker"
 	recorder := recordTraceSpans(t)
-
-	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test-server"}, nil)
-	binding, err := tool.Bind(failingTraceTool{})
-	require.NoError(t, err)
-	require.NoError(t, Register(server, binding))
-	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
-	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
-	require.NoError(t, err)
-	defer func() { require.NoError(t, serverSession.Close()) }()
-	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client"}, nil)
-	clientSession, err := client.Connect(t.Context(), clientTransport, nil)
-	require.NoError(t, err)
-	defer func() { require.NoError(t, clientSession.Close()) }()
-	executables, err := modeltest.Collect(DiscoverTools(t.Context(), []ToolSource{{Name: "test", Session: clientSession}}, ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Len(t, executables, 1)
-	binding, err = tool.Bind(executables[0])
-	require.NoError(t, err)
-	invocation, err := binding.Contract().Prepare(tool.Request{Name: executables[0].Definition().Name, Arguments: `{}`}, tool.Admission{})
-	require.NoError(t, err)
-	_, err = binding.Call(t.Context(), invocation)
-	_, ok := errors.AsType[*tool.Failure](err)
-	require.False(t, ok, "unknown outcome became definite: %v", err)
-	require.Error(t, err)
-	require.NotContains(t, err.Error(), "private-tool-error-marker")
+	session := traceSession(t, traceTool{call: func() (tool.Result, error) { return tool.Result{}, errors.New(privateDiagnostic) }})
+	binding, invocation := prepareTracedCall(t, session, ToolDiscoveryConfig{})
+	_, err := binding.Call(t.Context(), invocation)
+	if err == nil || strings.Contains(err.Error(), privateDiagnostic) {
+		t.Fatalf("call error = %v, want one without the private diagnostic", err)
+	}
+	if _, definite := errors.AsType[*tool.Failure](err); definite {
+		t.Fatalf("unknown outcome became definite: %v", err)
+	}
 	spans := recorder.Ended()
-	require.Len(t, spans, 2)
+	if len(spans) != 2 {
+		t.Fatalf("recorded %d spans, want 2", len(spans))
+	}
 	for _, span := range spans {
-		want := "*errors.errorString"
-		if span.Name() == "mcp.tool.call fail" {
-			want = "*jsonrpc2.WireError"
+		class := "*errors.errorString"
+		if span.Name() == "mcp.tool.call trace" {
+			class = "*jsonrpc2.WireError"
 		}
-		assertSpanErrorClassification(t, span, want)
-
-		require.Equal(t, codes.Error, span.Status().Code)
-		require.Equal(t, want, span.Status().Description)
-		require.NotContains(t, fmt.Sprint(span.Attributes(), span.Events(), span.Status()), "private-tool-error-marker")
+		assertFailedSpan(t, span, class, privateDiagnostic)
 	}
 }
 
-func assertSpanErrorClassification(t *testing.T, span sdktrace.ReadOnlySpan, want string) {
+// assertFailedSpan checks that span reports a failure by its class alone.
+func assertFailedSpan(t *testing.T, span sdktrace.ReadOnlySpan, class, privateDiagnostic string) {
 	t.Helper()
+	if status := span.Status(); status.Code != codes.Error || status.Description != class {
+		t.Errorf("status = %+v, want an error described as %s", status, class)
+	}
+	if recorded := fmt.Sprint(span.Attributes(), span.Events(), span.Status()); strings.Contains(recorded, privateDiagnostic) {
+		t.Errorf("span records %s, want it without %q", recorded, privateDiagnostic)
+	}
 	found := false
 	for _, attr := range span.Attributes() {
 		if attr.Key == "error.type" {
 			found = true
-			if attr.Value.AsString() != want {
-				t.Errorf("error.type = %s, want %s", attr.Value.AsString(), want)
+			if attr.Value.AsString() != class {
+				t.Errorf("error.type = %s, want %s", attr.Value.AsString(), class)
 			}
 		}
 	}
@@ -91,8 +71,8 @@ func assertSpanErrorClassification(t *testing.T, span sdktrace.ReadOnlySpan, wan
 		t.Fatalf("events = %v, want one exception event with only a type", events)
 	}
 	attr := events[0].Attributes[0]
-	if attr.Key != "exception.type" || attr.Value.AsString() != want {
-		t.Errorf("exception attribute = %v, want exception.type=%s", attr, want)
+	if attr.Key != "exception.type" || attr.Value.AsString() != class {
+		t.Errorf("exception attribute = %v, want exception.type=%s", attr, class)
 	}
 }
 
@@ -110,17 +90,49 @@ func traceSession(t *testing.T, executable tool.Tool) *sdkmcp.ClientSession {
 	t.Helper()
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "trace-server"}, nil)
 	binding, err := tool.Bind(executable)
-	require.NoError(t, err)
-	require.NoError(t, Register(server, binding))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = Register(server, binding); err != nil {
+		t.Fatal(err)
+	}
 	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
 	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, serverSession.Close()) })
+	if err != nil {
+		t.Fatal(err)
+	}
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "trace-client"}, nil)
 	clientSession, err := client.Connect(t.Context(), clientTransport, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, clientSession.Close()) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := errors.Join(clientSession.Close(), serverSession.Close()); err != nil {
+			t.Error(err)
+		}
+	})
 	return clientSession
+}
+
+// prepareTracedCall prepares a call of the only tool of session.
+func prepareTracedCall(t *testing.T, session *sdkmcp.ClientSession, config ToolDiscoveryConfig) (tool.Binding, tool.Invocation) {
+	t.Helper()
+	remote, err := modeltest.Collect(DiscoverTools(t.Context(), []ToolSource{{Session: session}}, config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remote) != 1 {
+		t.Fatalf("discovered %d tools, want 1", len(remote))
+	}
+	binding, err := tool.Bind(remote[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: binding.Contract().Name(), Arguments: `{}`}, tool.Admission{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return binding, invocation
 }
 
 func recordTraceSpans(t *testing.T) *tracetest.SpanRecorder {
@@ -131,47 +143,48 @@ func recordTraceSpans(t *testing.T) *tracetest.SpanRecorder {
 	mcpTracer = provider.Tracer("test")
 	t.Cleanup(func() {
 		mcpTracer = previous
-		require.NoError(t, provider.Shutdown(context.Background()))
+		if err := provider.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
 	})
 	return recorder
 }
 
 func TestClientPanicTelemetryPreservesPanicWithoutContent(t *testing.T) {
+	const privateDiagnostic = "private-request-meta-panic"
 	recorder := recordTraceSpans(t)
 	session := traceSession(t, traceTool{call: func() (tool.Result, error) { return tool.Result{}, nil }})
-	privateDiagnostic := errors.New("private-request-meta-panic")
-	executables, err := modeltest.Collect(DiscoverTools(t.Context(), []ToolSource{{Session: session}}, ToolDiscoveryConfig{
+	binding, invocation := prepareTracedCall(t, session, ToolDiscoveryConfig{
 		RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta { panic(privateDiagnostic) },
-	}))
-	require.NoError(t, err)
-	require.Len(t, executables, 1)
-	binding, err := tool.Bind(executables[0])
-	require.NoError(t, err)
-	invocation, err := binding.Contract().Prepare(tool.Request{Name: binding.Contract().Name(), Arguments: `{}`}, tool.Admission{})
-	require.NoError(t, err)
+	})
 	var panicked any
 	func() {
 		defer func() { panicked = recover() }()
 		_, _ = binding.Call(t.Context(), invocation)
 	}()
-	require.Same(t, privateDiagnostic, panicked)
+	if panicked != privateDiagnostic {
+		t.Fatalf("recovered %v, want the original panic", panicked)
+	}
 	spans := recorder.Ended()
-	require.Len(t, spans, 1)
-	assertSpanErrorClassification(t, spans[0], "panic")
-	require.Equal(t, codes.Error, spans[0].Status().Code)
-	require.Equal(t, "panic", spans[0].Status().Description)
-	require.NotContains(t, fmt.Sprint(spans[0].Attributes(), spans[0].Events(), spans[0].Status()), privateDiagnostic.Error())
+	if len(spans) != 1 {
+		t.Fatalf("recorded %d spans, want 1", len(spans))
+	}
+	assertFailedSpan(t, spans[0], "panic", privateDiagnostic)
 }
 
 func TestServerTelemetryRecordsOneOutcome(t *testing.T) {
 	const privateDiagnostic = "private-server-boundary-diagnostic"
 	reference, err := media.NewReference("image/png", "provider-image")
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	failure, err := tool.NewFailure(tool.FailureConfig{
 		Kind: tool.FailureKindFailed, Cause: errors.New(privateDiagnostic),
 		Output: tool.Output{Content: []content.Block{{Kind: content.Media, Media: reference}}},
 	})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name           string
 		state          string
@@ -199,23 +212,26 @@ func TestServerTelemetryRecordsOneOutcome(t *testing.T) {
 				Name: "trace", Arguments: map[string]any{}, RequestState: test.state,
 			})
 			spans := recorder.Ended()
-			require.Len(t, spans, 1)
+			if len(spans) != 1 {
+				t.Fatalf("recorded %d spans, want 1", len(spans))
+			}
 			if test.classification == "" {
-				require.NoError(t, callErr)
-				require.NotNil(t, result)
-				require.Empty(t, spans[0].Events())
-				require.NotEqual(t, codes.Error, spans[0].Status().Code)
+				if callErr != nil || result == nil {
+					t.Fatalf("call = %+v, %v, want a result", result, callErr)
+				}
+				if events, status := spans[0].Events(), spans[0].Status(); len(events) != 0 || status.Code == codes.Error {
+					t.Fatalf("span of a successful call has events %v and status %+v", events, status)
+				}
 				return
 			}
 			protocolError, found := errors.AsType[*jsonrpc.Error](callErr)
-			require.True(t, found, "error = %v", callErr)
-			require.Equal(t, test.code, protocolError.Code)
-			require.Nil(t, result)
-			require.NotContains(t, callErr.Error(), privateDiagnostic)
-			assertSpanErrorClassification(t, spans[0], test.classification)
-			require.Equal(t, codes.Error, spans[0].Status().Code)
-			require.Equal(t, test.classification, spans[0].Status().Description)
-			require.NotContains(t, fmt.Sprint(spans[0].Attributes(), spans[0].Events(), spans[0].Status()), privateDiagnostic)
+			if !found || protocolError.Code != test.code || result != nil {
+				t.Fatalf("call = %+v, %v, want only a protocol error with code %d", result, callErr, test.code)
+			}
+			if strings.Contains(callErr.Error(), privateDiagnostic) {
+				t.Fatalf("call error = %v, want it without the private diagnostic", callErr)
+			}
+			assertFailedSpan(t, spans[0], test.classification, privateDiagnostic)
 		})
 	}
 }

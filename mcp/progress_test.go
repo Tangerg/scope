@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
@@ -40,7 +38,9 @@ func TestServedToolReportsProgressToTheRequestingClient(t *testing.T) {
 	var progress []sdkmcp.ProgressNotificationParams
 
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test-srv"}, nil)
-	require.NoError(t, registerTestTools(server, progressTool{}))
+	if err := registerTestTools(server, progressTool{}); err != nil {
+		t.Fatal(err)
+	}
 
 	cli := sdkmcp.NewClient(
 		&sdkmcp.Implementation{Name: "test-cli"},
@@ -55,26 +55,41 @@ func TestServedToolReportsProgressToTheRequestingClient(t *testing.T) {
 
 	srvT, cliT := sdkmcp.NewInMemoryTransports()
 	srvSession, err := server.Connect(ctx, srvT, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer srvSession.Close()
 
 	cliSession, err := cli.Connect(ctx, cliT, nil)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer cliSession.Close()
 
 	params := &sdkmcp.CallToolParams{Name: "progress_demo"}
 	params.SetProgressToken("p1")
 	res, err := cliSession.CallTool(ctx, params)
-	require.NoError(t, err)
-	assert.False(t, res.IsError, "tool result: %#v", res)
-	_, err = cliSession.CallTool(ctx, &sdkmcp.CallToolParams{Name: "progress_demo"})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Errorf("call failed: %+v", res)
+	}
+	if _, err = cliSession.CallTool(ctx, &sdkmcp.CallToolParams{Name: "progress_demo"}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Closing the sessions flushes queued SDK notifications.
-	require.NoError(t, cliSession.Close())
-	require.NoError(t, srvSession.Wait())
+	if err = cliSession.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = srvSession.Wait(); err != nil {
+		t.Fatal(err)
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	assert.Len(t, progress, 3, "only the call that supplied a token receives notifications")
+	if len(progress) != 3 {
+		t.Errorf("got %d progress notifications, want the 3 of the call with a token", len(progress))
+	}
 }

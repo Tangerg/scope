@@ -61,7 +61,7 @@ func (t ToolDiscoveryConfig) publicName(sourceName, remoteName string) string {
 }
 
 // DiscoverTools yields the tools of each source in turn and stops at the first
-// error, such as two tools with the same name.
+// error, such as [tool.ErrDuplicateTool] for two tools with the same name.
 func DiscoverTools(ctx context.Context, sources []ToolSource, config ToolDiscoveryConfig) iter.Seq2[RemoteTool, error] {
 	return func(yield func(RemoteTool, error) bool) {
 		seen := make(map[string]struct{})
@@ -86,7 +86,7 @@ func DiscoverTools(ctx context.Context, sources []ToolSource, config ToolDiscove
 				}
 				name := executable.Definition().Name
 				if _, exists := seen[name]; exists {
-					yield(nil, fmt.Errorf("mcp: duplicate tool name %q after public naming", name))
+					yield(nil, fmt.Errorf("%w: mcp: source %q names a second tool %q", tool.ErrDuplicateTool, source.Name, name))
 					return
 				}
 				seen[name] = struct{}{}

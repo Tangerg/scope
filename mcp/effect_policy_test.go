@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/require"
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
@@ -21,42 +20,54 @@ func TestToolEffectsRequireAnExplicitHostPolicy(t *testing.T) {
 	}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		return &sdkmcp.CallToolResult{}, nil
 	})
-	session := connectContentServer(t, server)
-	sources := []mcp.ToolSource{{Name: "trusted", Session: session}}
-	untrusted, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), sources, mcp.ToolDiscoveryConfig{}))
-	require.NoError(t, err)
-	require.Equal(t, tool.EffectUnsafe, untrusted[0].Definition().Effect)
+	source := mcp.ToolSource{Name: "trusted", Session: connectContentServer(t, server)}
+	untrusted := discoverTool(t, source, mcp.ToolDiscoveryConfig{})
+	if effect := untrusted.Definition().Effect; effect != tool.EffectUnsafe {
+		t.Fatalf("effect without a policy = %q, want %q", effect, tool.EffectUnsafe)
+	}
 
 	calls := 0
-	trusted, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), sources, mcp.ToolDiscoveryConfig{
+	trusted := discoverTool(t, source, mcp.ToolDiscoveryConfig{
 		EffectPolicy: func(source, name string, annotations sdkmcp.ToolAnnotations) tool.Effect {
 			calls++
-			require.Equal(t, "trusted", source)
-			require.Equal(t, "inspect", name)
-			require.True(t, annotations.ReadOnlyHint)
+			if source != "trusted" || name != "inspect" || !annotations.ReadOnlyHint {
+				t.Errorf("policy got %q, %q, %+v, want the read-only tool inspect of trusted", source, name, annotations)
+			}
 			*annotations.DestructiveHint = true
 			return tool.EffectSafe
 		},
-	}))
-	require.NoError(t, err)
-	binding, err := tool.Bind(trusted[0])
-	require.NoError(t, err)
-	for range 2 {
-		definition := trusted[0].Definition()
-		require.Equal(t, tool.EffectSafe, definition.Effect)
-		definition.Effect = tool.EffectUnsafe
-		require.Equal(t, tool.EffectSafe, binding.Contract().Effect())
-		invocation, prepareErr := binding.Contract().Prepare(tool.Request{Name: definition.Name, Arguments: `{}`}, tool.Admission{})
-		require.NoError(t, prepareErr)
-		_, callErr := binding.Call(t.Context(), invocation)
-		require.NoError(t, callErr)
+	})
+	binding, err := tool.Bind(trusted)
+	if err != nil {
+		t.Fatal(err)
 	}
-	require.Equal(t, 1, calls)
+	for range 2 {
+		definition := trusted.Definition()
+		if definition.Effect != tool.EffectSafe {
+			t.Fatalf("effect of the definition = %q, want %q", definition.Effect, tool.EffectSafe)
+		}
+		definition.Effect = tool.EffectUnsafe
+		if effect := binding.Contract().Effect(); effect != tool.EffectSafe {
+			t.Fatalf("effect of the contract = %q, want %q", effect, tool.EffectSafe)
+		}
+		invocation, prepareErr := binding.Contract().Prepare(tool.Request{Name: definition.Name, Arguments: `{}`}, tool.Admission{})
+		if prepareErr != nil {
+			t.Fatal(prepareErr)
+		}
+		if _, callErr := binding.Call(t.Context(), invocation); callErr != nil {
+			t.Fatal(callErr)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("policy ran %d times, want once", calls)
+	}
 
-	_, err = modeltest.Collect(mcp.DiscoverTools(t.Context(), sources, mcp.ToolDiscoveryConfig{
+	_, err = modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{source}, mcp.ToolDiscoveryConfig{
 		EffectPolicy: func(_, _ string, _ sdkmcp.ToolAnnotations) tool.Effect { return tool.Effect("invalid") },
 	}))
-	require.Error(t, err)
+	if err == nil {
+		t.Fatal("a policy could return an invalid effect")
+	}
 }
 
 func TestRegistrationPublishesOnlySupportedEffectGuarantees(t *testing.T) {
@@ -64,22 +75,36 @@ func TestRegistrationPublishesOnlySupportedEffectGuarantees(t *testing.T) {
 		t.Run(string(effect), func(t *testing.T) {
 			executable, err := tool.NewFunc(tool.FuncConfig{Name: "inspect", Effect: effect},
 				func(context.Context, struct{}) (string, error) { return "done", nil })
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			binding, err := tool.Bind(executable)
-			require.NoError(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "registered"}, nil)
-			require.NoError(t, mcp.Register(server, binding))
+			if err = mcp.Register(server, binding); err != nil {
+				t.Fatal(err)
+			}
 			session := connectContentServer(t, server)
 			listed, err := session.ListTools(t.Context(), nil)
-			require.NoError(t, err)
-			require.Len(t, listed.Tools, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(listed.Tools) != 1 {
+				t.Fatalf("listed %d tools, want 1", len(listed.Tools))
+			}
+			safe := effect == tool.EffectSafe
 			annotations := listed.Tools[0].Annotations
 			if annotations == nil {
-				require.NotEqual(t, tool.EffectSafe, effect)
+				if safe {
+					t.Fatal("a safe tool has no annotations")
+				}
 				return
 			}
-			require.Equal(t, effect == tool.EffectSafe, annotations.ReadOnlyHint)
-			require.False(t, annotations.IdempotentHint)
+			if annotations.ReadOnlyHint != safe || annotations.IdempotentHint {
+				t.Fatalf("annotations = %+v, want only a read-only hint of %t", annotations, safe)
+			}
 		})
 	}
 }

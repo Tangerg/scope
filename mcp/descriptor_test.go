@@ -4,14 +4,15 @@ import (
 	"testing"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestDescriptorRejectsMissingOrNonObjectSchema(t *testing.T) {
 	for _, schema := range []any{nil, "", `{"type":"object"}`, []any{}, map[string]any{"type": "array"}} {
-		_, err := newDescriptorSnapshot(sdkmcp.Tool{Name: "remote", InputSchema: schema}, "public")
-		require.Error(t, err)
+		if _, err := newDescriptorSnapshot(sdkmcp.Tool{Name: "remote", InputSchema: schema}, "public"); err == nil {
+			t.Fatalf("input schema %#v was admitted", schema)
+		}
 	}
 }
 
@@ -24,20 +25,34 @@ func TestDescriptorSnapshotOwnsOnlyProjectedSDKValues(t *testing.T) {
 		Annotations:  &sdkmcp.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: new(false)},
 	}
 	snapshot, err := newDescriptorSnapshot(original, "public")
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	original.Name = "mutated"
 	original.Description = "mutated"
 	original.InputSchema.(map[string]any)["type"] = "array"
 	original.OutputSchema.(map[string]any)["type"] = "string"
 	*original.Annotations.DestructiveHint = true
 	*original.Annotations.OpenWorldHint = true
-	assert.Equal(t, "remote", snapshot.remoteName)
-	assert.Equal(t, "public", snapshot.definition.Name)
-	assert.Equal(t, "original", snapshot.definition.Description)
-	assert.JSONEq(t, `{"type":"object","properties":{"x":{"type":"string"}}}`, string(snapshot.definition.InputSchema.JSON()))
-	schema := snapshot.definition.OutputSchema
-	require.NoError(t, schema.Validate([]byte(`3`)))
-	require.Error(t, schema.Validate([]byte(`"3"`)))
-	assert.False(t, *snapshot.toolAnnotations.DestructiveHint)
-	assert.False(t, *snapshot.toolAnnotations.OpenWorldHint)
+	definition := snapshot.definition
+	if snapshot.remoteName != "remote" || definition.Name != "public" || definition.Description != "original" {
+		t.Errorf("snapshot of %q = %q, %q, want remote, public, original", snapshot.remoteName, definition.Name, definition.Description)
+	}
+	for _, test := range []struct {
+		schema         jsonschema.Schema
+		valid, invalid string
+	}{
+		{schema: definition.InputSchema, valid: `{"x":"text"}`, invalid: `{"x":1}`},
+		{schema: definition.OutputSchema, valid: `3`, invalid: `"3"`},
+	} {
+		if err := test.schema.Validate([]byte(test.valid)); err != nil {
+			t.Errorf("schema %s rejects %s: %v", test.schema.JSON(), test.valid, err)
+		}
+		if err := test.schema.Validate([]byte(test.invalid)); err == nil {
+			t.Errorf("schema %s admits %s", test.schema.JSON(), test.invalid)
+		}
+	}
+	if hints := snapshot.toolAnnotations; *hints.DestructiveHint || *hints.OpenWorldHint {
+		t.Errorf("destructive and open-world hints = %t, %t, want false", *hints.DestructiveHint, *hints.OpenWorldHint)
+	}
 }

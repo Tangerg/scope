@@ -116,13 +116,13 @@ func (c coreContentEnvelope) describesMedia() bool {
 
 func (c coreContentEnvelope) restore(part *content.Block, kind contentKind) error {
 	if c.Metadata.Has(ContentMetadataKey) {
-		return errors.New("Core content metadata contains a nested MCP envelope")
+		return errors.New("nested MCP envelope in Core content metadata")
 	}
 	if c.describesMedia() && part.Kind != content.Media {
-		return errors.New("Core content metadata describes media on non-media content")
+		return errors.New("media fields in Core content metadata of non-media content")
 	}
 	if c.Name != "" && kind == contentLink {
-		return errors.New("Core content metadata duplicates the resource link name")
+		return errors.New("resource link name repeated in Core content metadata")
 	}
 	if part.Kind == content.Media {
 		if c.Name != "" {

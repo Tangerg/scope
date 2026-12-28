@@ -2,12 +2,12 @@ package mcp
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -52,16 +52,19 @@ func TestRemoteResultContent(t *testing.T) {
 				Content:           test.content,
 				StructuredContent: test.structured,
 			}}).content()
-			require.NoError(t, err)
-			assert.Len(t, got.Content, test.wantParts)
-			text, textOK := got.Text()
-			if test.wantMedia {
-				assert.False(t, textOK)
-				assert.Equal(t, "media", string(got.Content[0].Kind))
-				return
+			if err != nil {
+				t.Fatal(err)
 			}
-			assert.True(t, textOK)
-			assert.Equal(t, test.wantText, text)
+			if len(got.Content) != test.wantParts {
+				t.Fatalf("got %d content blocks, want %d", len(got.Content), test.wantParts)
+			}
+			text, textOnly := got.Text()
+			if textOnly == test.wantMedia || text != test.wantText {
+				t.Errorf("Text() = %q, %t, want %q, %t", text, textOnly, test.wantText, !test.wantMedia)
+			}
+			if test.wantMedia && got.Content[0].Kind != content.Media {
+				t.Errorf("kind = %q, want %q", got.Content[0].Kind, content.Media)
+			}
 		})
 	}
 }
@@ -76,9 +79,15 @@ func TestRemoteFailureRetainsMediaAndStructuredDetails(t *testing.T) {
 		StructuredContent: map[string]any{"code": "invalid"},
 	}}
 	want, err := result.content()
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = result.unwrap()
-	failure, ok := errors.AsType[*tool.Failure](err)
-	require.True(t, ok)
-	assert.Equal(t, want, failure.Output())
+	failure, definite := errors.AsType[*tool.Failure](err)
+	if !definite {
+		t.Fatalf("unwrap error = %v, want a definite failure", err)
+	}
+	if got := failure.Output(); !reflect.DeepEqual(got, want) {
+		t.Errorf("failure output = %+v, want %+v", got, want)
+	}
 }
