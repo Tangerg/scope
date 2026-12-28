@@ -174,11 +174,7 @@ func (l Literal) AsFloat32() (float32, error) {
 func (l Literal) pathSegment() (PathSegment, error) {
 	switch {
 	case l.IsString():
-		key, err := l.AsString()
-		if err != nil {
-			return PathSegment{}, err
-		}
-		return PathSegment{key: key}, nil
+		return PathSegment{key: l.text}, nil
 	case l.IsNumber():
 		index, ok := l.integerIndex()
 		if !ok {
@@ -222,7 +218,7 @@ func (l Literal) numberForm() numberForm {
 	if strings.ContainsAny(l.text, ".eE") {
 		return decimalNumber
 	}
-	if l.text[0] != '-' && (len(l.text) > len(largestSignedInteger) || len(l.text) == len(largestSignedInteger) && l.text > largestSignedInteger) {
+	if compareDecimals(l.text, largestSignedInteger) > 0 {
 		return unsignedInteger
 	}
 	return signedInteger
