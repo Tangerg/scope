@@ -192,7 +192,7 @@ func TestLiveConditionalDeletionRetainsMetadataUpdateAndRejectsCorruption(t *tes
 	if err != nil || len(hits) != 1 || hits[0].Id.GetNum() != 1 || hits[0].Payload[metadataField].GetStringValue() != `{"value":"b"}` {
 		t.Fatalf("native deletion lost changed fact: %v, %v", hits, err)
 	}
-	updated, err := client.SetPayload(t.Context(), &sdkqdrant.SetPayloadPoints{CollectionName: name, Wait: new(true), PointsSelector: sdkqdrant.NewPointsSelector(sdkqdrant.NewIDNum(1)), Payload: map[string]*sdkqdrant.Value{"legacy": {Kind: &sdkqdrant.Value_StringValue{StringValue: "extra"}}}})
+	updated, err := client.SetPayload(t.Context(), &sdkqdrant.SetPayloadPoints{CollectionName: name, Wait: new(true), PointsSelector: sdkqdrant.NewPointsSelector(sdkqdrant.NewIDNum(1)), Payload: map[string]*sdkqdrant.Value{metadataField: sdkqdrant.NewValueString(`{"value":1,"value":2}`)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,8 +200,8 @@ func TestLiveConditionalDeletionRetainsMetadataUpdateAndRejectsCorruption(t *tes
 		t.Fatal(err)
 	}
 	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{MinScore: 1}})
-	if err == nil || response != nil {
-		t.Fatalf("native corrupt source became success: %v, %v", response, err)
+	if !errors.Is(err, metadata.ErrInvalidValue) || response != nil {
+		t.Fatalf("Query() = %v, %v, want %v", response, err, metadata.ErrInvalidValue)
 	}
 	if rebound, constructorErr := NewStore(t.Context(), StoreConfig{Client: client, CollectionName: name, Space: fixtureSpace}); constructorErr != nil || rebound == nil {
 		t.Fatalf("constructor enumerated stored records: %v", constructorErr)

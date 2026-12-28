@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -156,12 +157,12 @@ func TestLocalNativeConditionalDeleteFailureAndStrictSource(t *testing.T) {
 	if err != nil || len(page.Vectors) != 2 || page.Vectors["changed"] == nil || page.Vectors["unchanged"] == nil || page.Vectors["changed"].Metadata.Fields[metadataField].GetStringValue() != `{"value":"b"}` {
 		t.Fatalf("rejected deletion lost records: %v, %v", page, err)
 	}
-	if err = native.UpdateVector(t.Context(), &sdkpinecone.UpdateVectorRequest{Id: "changed", Metadata: &structpb.Struct{Fields: map[string]*structpb.Value{"legacy": structpb.NewStringValue("extra")}}}); err != nil {
+	if err = native.UpdateVector(t.Context(), &sdkpinecone.UpdateVectorRequest{Id: "changed", Metadata: &structpb.Struct{Fields: map[string]*structpb.Value{metadataField: structpb.NewStringValue(`{"value":1,"value":2}`)}}}); err != nil {
 		t.Fatal(err)
 	}
 	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{MinScore: 1}})
-	if err == nil || response != nil {
-		t.Fatalf("native corrupt source became an empty result: %v, %v", response, err)
+	if !errors.Is(err, metadata.ErrInvalidValue) || response != nil {
+		t.Fatalf("Query() = %v, %v, want %v", response, err, metadata.ErrInvalidValue)
 	}
 }
 

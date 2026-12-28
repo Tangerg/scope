@@ -5,6 +5,7 @@ package mongodb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -117,12 +118,12 @@ func TestLiveConditionalDeletionAndBinaryIdentity(t *testing.T) {
 			t.Fatal("native conditional deletion retained unchanged record")
 		}
 	}
-	if _, err = collection.UpdateOne(t.Context(), bson.M{idField: "changed"}, bson.M{"$set": bson.M{"legacy": true}}); err != nil {
+	if _, err = collection.UpdateOne(t.Context(), bson.M{idField: "changed"}, bson.M{"$set": bson.M{metadataField: `{"value":1,"value":2}`}}); err != nil {
 		t.Fatal(err)
 	}
 	response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: filter.EQ("value", "outside"), MinScore: 1}})
-	if err == nil || response != nil {
-		t.Fatalf("corrupt native source became success: %v %v", response, err)
+	if !errors.Is(err, metadata.ErrInvalidValue) || response != nil {
+		t.Fatalf("QueryByScan() = %v, %v, want %v", response, err, metadata.ErrInvalidValue)
 	}
 }
 
