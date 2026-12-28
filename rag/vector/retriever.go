@@ -54,7 +54,7 @@ func NewRetriever(config RetrieverConfig) (*Retriever, error) {
 	}
 	options := vectorstore.SearchOptions{TopK: config.TopK, MinScore: config.MinScore, Mode: config.SearchMode}
 	if err := options.Validate(); err != nil {
-		return nil, fmt.Errorf("rag: vector-store search options: %w", err)
+		return nil, fmt.Errorf("rag/vector: search options: %w", err)
 	}
 	if err := config.VectorStore.CheckOptions(options); err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 	if r.filterFunc != nil {
 		expr, err := r.filterFunc(ctx, query)
 		if err != nil {
-			return nil, fmt.Errorf("rag: build vector-store filter: %w", err)
+			return nil, fmt.Errorf("rag/vector: build filter: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -102,7 +102,7 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 		return nil, ctxErr
 	}
 	if err := response.ValidateFor(options); err != nil {
-		return nil, fmt.Errorf("rag: vector-store response: %w", err)
+		return nil, fmt.Errorf("rag/vector: response: %w", err)
 	}
 	candidates := make(rag.Candidates, 0, len(response.Results))
 	for _, result := range response.Results {

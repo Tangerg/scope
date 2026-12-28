@@ -87,7 +87,7 @@ func (c *Chat) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*chat.Re
 			return
 		}
 		if terminal == nil {
-			yield(nil, fmt.Errorf("ollama: stream: %w: missing terminal response", chat.ErrInvalidResponse))
+			yield(nil, fmt.Errorf("%w: ollama: stream: missing terminal response", chat.ErrInvalidResponse))
 			return
 		}
 		yield(terminal, nil)

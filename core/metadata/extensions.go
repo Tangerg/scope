@@ -82,7 +82,7 @@ func (e Extensions) MarshalJSONTo(encoder *jsontext.Encoder) error {
 func (e *Extensions) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var values Map
 	if err := values.UnmarshalJSONFrom(decoder); err != nil {
-		return fmt.Errorf("metadata: decode extensions: %w", err)
+		return err
 	}
 	if values.Len() == 0 {
 		values = Map{}

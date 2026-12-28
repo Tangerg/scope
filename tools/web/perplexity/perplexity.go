@@ -64,7 +64,7 @@ type searchRequest struct {
 func newSearchRequest(request *web.SearchRequest) (*searchRequest, error) {
 	recencyFilter, supported := searchRecencyFilter(request.Recency)
 	if !supported {
-		return nil, fmt.Errorf("perplexity: %w: %s recency", web.ErrUnsupportedFilter, request.Recency)
+		return nil, fmt.Errorf("%w: perplexity: %s recency", web.ErrUnsupportedFilter, request.Recency)
 	}
 	domains := request.AllowedDomains
 	if len(request.BlockedDomains) > 0 {
@@ -113,12 +113,12 @@ type searchResponse struct {
 
 func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Results == nil {
-		return nil, fmt.Errorf("perplexity: %w: response is missing results", web.ErrInvalidSearchResponse)
+		return nil, fmt.Errorf("%w: perplexity: response is missing results", web.ErrInvalidSearchResponse)
 	}
 	results := make([]*web.SearchResult, 0, len(s.Results))
 	for index, searchResult := range s.Results {
 		if searchResult == nil {
-			return nil, fmt.Errorf("perplexity: %w: result %d is null", web.ErrInvalidSearchResponse, index)
+			return nil, fmt.Errorf("%w: perplexity: result %d is null", web.ErrInvalidSearchResponse, index)
 		}
 		results = append(results, &web.SearchResult{
 			Title:         searchResult.Title,

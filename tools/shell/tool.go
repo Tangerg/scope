@@ -87,11 +87,11 @@ func NewTool(config Config) (tool.Tool, error) {
 			if err == nil {
 				return response, nil
 			}
-			return Response{}, toolresult.Classify("shell.tool: run", response, err, ErrEmptyCommand, ErrInvalidInput)
+			return Response{}, toolresult.Classify("shell: run", response, err, ErrEmptyCommand, ErrInvalidInput)
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("shell.NewTool: %w", err)
+		return nil, fmt.Errorf("shell: build tool: %w", err)
 	}
 	return typed, nil
 }

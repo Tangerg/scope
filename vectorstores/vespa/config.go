@@ -3,7 +3,6 @@ package vespa
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -61,7 +60,7 @@ func (s StoreConfig) Validate() error {
 		{"QueryTensorName", s.QueryTensorName}, {"RankingProfile", s.RankingProfile},
 	} {
 		if err := identifier(field.value).validate(field.name); err != nil {
-			return fmt.Errorf("vespa: config: %w", err)
+			return err
 		}
 	}
 	return nil

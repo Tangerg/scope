@@ -59,13 +59,13 @@ func NewWriteTool(executor Writer) (*WriteTool, error) {
 		func(ctx context.Context, req WriteRequest) (WriteResponse, error) {
 			response, err := executor.Write(ctx, req)
 			if err != nil {
-				return WriteResponse{}, toolresult.Classify("fs.write", response, err, ErrMutationRejected)
+				return WriteResponse{}, toolresult.Classify("fs: write", response, err, ErrMutationRejected)
 			}
 			return response, nil
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("fs.NewWriteTool: %w", err)
+		return nil, fmt.Errorf("fs: build write tool: %w", err)
 	}
 	return &WriteTool{typed}, nil
 }

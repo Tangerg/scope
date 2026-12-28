@@ -69,7 +69,7 @@ func validateKey(key string) error {
 		return ErrEmptyKey
 	}
 	if !utf8.ValidString(key) {
-		return fmt.Errorf("metadata: key %q: %w", key, ErrInvalidValue)
+		return fmt.Errorf("%w: key %q is not valid UTF-8", ErrInvalidValue, key)
 	}
 	return nil
 }
@@ -85,7 +85,7 @@ func (m *Map) Set(key string, value any) error {
 	}
 	encoded, err := jsonv2.Marshal(value, jsonv2.Deterministic(true), jsontext.PreserveRawStrings(true))
 	if err != nil {
-		return fmt.Errorf("metadata: encode %q: %w: %w", key, ErrInvalidValue, err)
+		return fmt.Errorf("%w: encode %q: %w", ErrInvalidValue, key, err)
 	}
 	if m.fields == nil {
 		m.fields = make(map[string]json.RawMessage)
@@ -162,7 +162,7 @@ func (m Map) Value(key string) (any, error) {
 	}
 	v, err := jsoncodec.Unmarshal[any](raw)
 	if err != nil {
-		return nil, fmt.Errorf("metadata: decode %q: %w: %w", key, ErrInvalidValue, err)
+		return nil, fmt.Errorf("%w: decode %q: %w", ErrInvalidValue, key, err)
 	}
 	return v, nil
 }
@@ -200,7 +200,7 @@ func (m Map) MarshalJSONTo(encoder *jsontext.Encoder) error {
 func (m *Map) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	fields, err := jsoncodec.Decode[map[string]json.RawMessage](decoder)
 	if err != nil {
-		return fmt.Errorf("metadata: decode map: %w: %w", ErrInvalidValue, err)
+		return fmt.Errorf("%w: decode map: %w", ErrInvalidValue, err)
 	}
 	if _, empty := fields[""]; empty {
 		return ErrEmptyKey

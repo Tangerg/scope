@@ -64,13 +64,13 @@ func NewGlobTool(executor Globber) (tool.Tool, error) {
 		func(ctx context.Context, req GlobRequest) (GlobResponse, error) {
 			response, err := executor.Glob(ctx, req)
 			if err != nil {
-				return GlobResponse{}, lookupError("fs.glob", req.Path, err)
+				return GlobResponse{}, lookupError("fs: glob", req.Path, err)
 			}
 			return response, nil
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("fs.NewGlobTool: %w", err)
+		return nil, fmt.Errorf("fs: build glob tool: %w", err)
 	}
 	return typed, nil
 }

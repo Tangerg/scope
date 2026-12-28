@@ -89,17 +89,17 @@ func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*chat.ResponseDel
 	if len(chunk.Choices) == expectedResponseChoices {
 		wireChoice := chunk.Choices[0]
 		if wireChoice.Index != firstChoiceIndex {
-			return nil, fmt.Errorf("mistral: %w: stream choice index is %d, want %d", chat.ErrInvalidResponse, wireChoice.Index, firstChoiceIndex)
+			return nil, fmt.Errorf("%w: mistral: stream choice index is %d, want %d", chat.ErrInvalidResponse, wireChoice.Index, firstChoiceIndex)
 		}
 		if c.terminated() && len(wireChoice.Delta.ToolCalls) != 0 {
-			return nil, fmt.Errorf("mistral: stream: %w: tool calls after finish_reason", chat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: mistral: stream: tool calls after finish_reason", chat.ErrInvalidResponse)
 		}
 		parts, err := c.mapContentDeltas(wireChoice.Delta.Content)
 		if err != nil {
 			return nil, fmt.Errorf("%w: mistral: stream output content: %w", chat.ErrInvalidResponse, err)
 		}
 		if c.terminated() && len(parts) != 0 {
-			return nil, fmt.Errorf("mistral: stream: %w: content after finish_reason", chat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: mistral: stream: content after finish_reason", chat.ErrInvalidResponse)
 		}
 		toolParts, err := c.mapToolDeltas(wireChoice.Delta.ToolCalls)
 		if err != nil {
@@ -109,7 +109,7 @@ func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*chat.ResponseDel
 		response.Parts = parts
 		if wireChoice.FinishReason != "" {
 			if c.terminated() {
-				return nil, fmt.Errorf("mistral: stream: %w: more than one finish_reason", chat.ErrInvalidResponse)
+				return nil, fmt.Errorf("%w: mistral: stream: more than one finish_reason", chat.ErrInvalidResponse)
 			}
 			c.finish = wireChoice.FinishReason
 		}
@@ -122,10 +122,10 @@ func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*chat.ResponseDel
 
 func (c *chatStreamState) bindIdentity(chunk chatCompletionChunk) error {
 	if chunk.ID != "" && c.responseID != "" && chunk.ID != c.responseID {
-		return fmt.Errorf("mistral: stream: %w: response id changed from %q to %q", chat.ErrInvalidResponse, c.responseID, chunk.ID)
+		return fmt.Errorf("%w: mistral: stream: response id changed from %q to %q", chat.ErrInvalidResponse, c.responseID, chunk.ID)
 	}
 	if chunk.Model != "" && c.model != "" && chunk.Model != c.model {
-		return fmt.Errorf("mistral: stream: %w: model changed from %q to %q", chat.ErrInvalidResponse, c.model, chunk.Model)
+		return fmt.Errorf("%w: mistral: stream: model changed from %q to %q", chat.ErrInvalidResponse, c.model, chunk.Model)
 	}
 	if chunk.ID != "" {
 		c.responseID = chunk.ID
@@ -138,7 +138,7 @@ func (c *chatStreamState) bindIdentity(chunk chatCompletionChunk) error {
 
 func (c *chatStreamState) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || !c.terminated() {
-		return nil, fmt.Errorf("mistral: stream: %w: missing terminal response", chat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: mistral: stream: missing terminal response", chat.ErrInvalidResponse)
 	}
 	if err := c.requireIdentifiedTools(); err != nil {
 		return nil, err
@@ -157,7 +157,7 @@ func (c *chatStreamState) requireIdentifiedTools() error {
 		if tool.id != "" && tool.name != "" {
 			continue
 		}
-		return fmt.Errorf("mistral: stream: %w: tool call %d ended with id=%q name=%q and %d buffered argument byte(s), so the call cannot be reported",
+		return fmt.Errorf("%w: mistral: stream: tool call %d ended with id=%q name=%q and %d buffered argument byte(s), so the call cannot be reported",
 			chat.ErrInvalidResponse, index, tool.id, tool.name, len(tool.pendingArguments))
 	}
 	return nil

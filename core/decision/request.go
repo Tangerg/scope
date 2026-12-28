@@ -24,7 +24,7 @@ func NewRequest(input jsontext.Value, questions []Question) (Request, error) {
 		r.questions[i] = wireQuestion(question.Clone())
 	}
 	if err := r.admit(); err != nil {
-		return Request{}, fmt.Errorf("decision: create request: %w", err)
+		return Request{}, err
 	}
 	return r, nil
 }

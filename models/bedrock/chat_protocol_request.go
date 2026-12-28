@@ -148,7 +148,7 @@ func mapProtocolPart(part chat.Part) (types.ContentBlock, bool, error) {
 		}
 		return block, true, nil
 	case chat.PartReasoning:
-		kind, found, err := ReasoningBlockKindOf(part)
+		kind, found, err := decodeReasoningKind(part)
 		if err != nil {
 			return nil, false, err
 		}
@@ -157,7 +157,7 @@ func mapProtocolPart(part chat.Part) (types.ContentBlock, bool, error) {
 		}
 		if kind == ReasoningBlockRedacted {
 			if len(part.ReasoningState) == 0 {
-				return nil, false, errors.New("bedrock redacted reasoning requires opaque content")
+				return nil, false, errors.New("redacted reasoning requires opaque content")
 			}
 			return &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberRedactedContent{Value: part.ReasoningState}}, true, nil
 		}
@@ -167,7 +167,7 @@ func mapProtocolPart(part chat.Part) (types.ContentBlock, bool, error) {
 			return nil, false, nil
 		}
 		if part.Text == "" {
-			return nil, false, errors.New("bedrock reasoning text requires text and its unmodified signature")
+			return nil, false, errors.New("reasoning text requires text and its unmodified signature")
 		}
 		reasoning := types.ReasoningTextBlock{Text: aws.String(part.Text), Signature: aws.String(string(part.ReasoningState))}
 		return &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberReasoningText{Value: reasoning}}, true, nil

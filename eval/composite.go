@@ -139,10 +139,10 @@ func (c *CompositeEvaluator[T]) Evaluate(ctx context.Context, subject T) (Report
 	}
 	for index, report := range reports {
 		if report.Score == nil {
-			return Report{}, fmt.Errorf("eval: component %d: %w: composite components require a score", index, ErrInvalidReport)
+			return Report{}, fmt.Errorf("%w: component %d: composite components require a score", ErrInvalidReport, index)
 		}
 		if c.rule != nil && report.Decision == nil {
-			return Report{}, fmt.Errorf("eval: component %d: %w: pass policy requires a decision", index, ErrInvalidReport)
+			return Report{}, fmt.Errorf("%w: component %d: pass policy requires a decision", ErrInvalidReport, index)
 		}
 	}
 	return c.combine(reports)
@@ -222,11 +222,7 @@ func compositeMetric[T any](components []Component[T]) (Metric, error) {
 	}{Weights: weights}); err != nil {
 		return Metric{}, fmt.Errorf("eval: composite metric identity: %w", err)
 	}
-	metric, err := NewMetric(MetricConfig{Name: MetricNameComposite, Parameters: parameters})
-	if err != nil {
-		return Metric{}, fmt.Errorf("eval: composite metric identity: %w", err)
-	}
-	return metric, nil
+	return NewMetric(MetricConfig{Name: MetricNameComposite, Parameters: parameters})
 }
 
 func compositeRule[T any](components []Component[T], policy PassPolicy, minimumPassed int) (Decision, error) {

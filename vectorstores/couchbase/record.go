@@ -28,7 +28,7 @@ type scannedRow struct {
 func decodeScannedRow(raw []byte) (scannedRow, error) {
 	var row scannedRow
 	if err := jsonv2.Unmarshal(raw, &row, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return scannedRow{}, fmt.Errorf("couchbase: decode scanned row: %w", err)
+		return scannedRow{}, fmt.Errorf("decode row: %w", err)
 	}
 	return row, nil
 }
@@ -36,7 +36,7 @@ func decodeScannedRow(raw []byte) (scannedRow, error) {
 func (s scannedRow) document() (*document.Document, error) {
 	doc := &document.Document{ID: s.ID, Text: s.Content}
 	if err := doc.UnmarshalStoredMetadata([]byte(s.Metadata)); err != nil {
-		return nil, fmt.Errorf("couchbase: decode metadata of %s: %w", s.ID, err)
+		return nil, fmt.Errorf("decode metadata of %s: %w", s.ID, err)
 	}
 	return doc, nil
 }
@@ -55,7 +55,7 @@ func encodeStoredDocument(doc *document.Document, coordinates vector.Coordinates
 	}
 	// The limit of Couchbase applies to the uncompressed value.
 	if len(payload) > maximumDocumentBytes {
-		return nil, fmt.Errorf("couchbase: %w: encoded document requires %d bytes; native value limit is %d", vectorstore.ErrInvalidDocument, len(payload), maximumDocumentBytes)
+		return nil, fmt.Errorf("%w: couchbase: encoded document requires %d bytes; native value limit is %d", vectorstore.ErrInvalidDocument, len(payload), maximumDocumentBytes)
 	}
 	return payload, nil
 }

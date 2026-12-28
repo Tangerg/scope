@@ -28,7 +28,7 @@ type ParseBudget struct {
 
 func (p ParseBudget) limits() (parser.Limits, error) {
 	if p.MaxWork < 0 || p.MaxDecodedBytes < 0 || p.MaxObjects < 0 {
-		return parser.Limits{}, errors.New("pdf reader: parser resource limits must not be negative")
+		return parser.Limits{}, errors.New("pdf: parser resource limits must not be negative")
 	}
 	return parser.Limits{
 		MaxWork:         cmp.Or(p.MaxWork, DefaultMaxParseWork),

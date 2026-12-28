@@ -103,7 +103,7 @@ func (r *Responses) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*ch
 		var terminal *chat.ResponseDelta
 		for stream.Next() {
 			if terminal != nil {
-				yield(nil, fmt.Errorf("%w: openai responses: event after terminal response", chat.ErrInvalidResponse))
+				yield(nil, fmt.Errorf("%w: openai: responses: event after terminal response", chat.ErrInvalidResponse))
 				return
 			}
 			response, mapErr := state.addEvent(stream.Current())
@@ -139,7 +139,7 @@ func (r *Responses) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*ch
 			return
 		}
 		if terminal == nil {
-			yield(nil, fmt.Errorf("%w: openai responses: stream ended without a terminal response", chat.ErrInvalidResponse))
+			yield(nil, fmt.Errorf("%w: openai: responses: stream ended without a terminal response", chat.ErrInvalidResponse))
 			return
 		}
 		yield(terminal, nil)
@@ -148,7 +148,7 @@ func (r *Responses) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*ch
 
 func (r *Responses) buildResponsesRequest(req *chat.Request) (*responses.ResponseNewParams, *responsesDiscovery, error) {
 	if r == nil || r.api == nil {
-		return nil, nil, errors.New("openai responses: nil Responses")
+		return nil, nil, errors.New("openai: responses: nil Responses")
 	}
 	projection, err := newResponsesRequestProjection(req, r.defaults, r.dialect)
 	if err != nil {

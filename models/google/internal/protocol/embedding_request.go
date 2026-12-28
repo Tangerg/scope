@@ -31,7 +31,7 @@ func (e *embeddingRequest) configure(backend genai.Backend) error {
 		return nil
 	}
 	if backend != genai.BackendVertexAI {
-		return fmt.Errorf("google: embedding: %w: autoTruncate requires Vertex AI", errors.ErrUnsupported)
+		return fmt.Errorf("%w: google: embedding: autoTruncate requires Vertex AI", errors.ErrUnsupported)
 	}
 	e.config.HTTPOptions = &genai.HTTPOptions{ExtrasRequestProvider: e.projectTruncation}
 	return nil

@@ -43,10 +43,10 @@ func (r *ResponseAccumulator) Add(delta *ResponseDelta) error {
 		return errors.New("chat: nil response accumulator")
 	}
 	if err := delta.Validate(); err != nil {
-		return fmt.Errorf("chat: accumulate: %w", err)
+		return err
 	}
 	if r.finishReason != "" {
-		return fmt.Errorf("chat: accumulate: %w: stream emitted a delta after its finish reason", ErrInvalidResponse)
+		return fmt.Errorf("%w: stream emitted a delta after its finish reason", ErrInvalidResponse)
 	}
 
 	var opened map[int]*accumulatedPart
@@ -62,7 +62,7 @@ func (r *ResponseAccumulator) Add(delta *ResponseDelta) error {
 			}
 			opened[part.Index] = openPart(part)
 		} else if err := current.admit(part); err != nil {
-			return fmt.Errorf("chat: accumulate: %w: part %d at index %d: %w", ErrInvalidResponse, i, part.Index, err)
+			return fmt.Errorf("%w: part %d at index %d: %w", ErrInvalidResponse, i, part.Index, err)
 		}
 	}
 	r.merge(delta, opened)
@@ -152,7 +152,7 @@ func (r *ResponseAccumulator) Response() (*Response, error) {
 		response.Metadata = r.metadata.clone()
 	}
 	if err := response.Validate(); err != nil {
-		return nil, fmt.Errorf("chat: accumulated response: %w", err)
+		return nil, err
 	}
 	return response, nil
 }

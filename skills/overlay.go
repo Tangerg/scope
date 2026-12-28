@@ -102,7 +102,7 @@ func (o *OverlaySource) ownedSummary(ctx context.Context, listed listedSummary) 
 	case missingSkill(err):
 		return listed.summary, nil
 	default:
-		return Summary{}, fmt.Errorf("skills: list: %w", err)
+		return Summary{}, err
 	}
 }
 
@@ -180,7 +180,7 @@ func (o *OverlaySource) resolve[T any](ctx context.Context, name, operation stri
 		errs = append(errs, err)
 	}
 	if len(errs) == 0 {
-		return zero, fmt.Errorf("skills: skill %q: %w", name, ErrSkillNotFound)
+		return zero, fmt.Errorf("%w: skill %q", ErrSkillNotFound, name)
 	}
 	return zero, errors.Join(errs...)
 }

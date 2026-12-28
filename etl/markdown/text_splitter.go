@@ -29,7 +29,7 @@ const (
 
 // ErrSemanticUnitTooLarge reports a table row, a list item, or another unit
 // that a [TextSplitter] does not cut and that exceeds MaxTokensPerChunk.
-var ErrSemanticUnitTooLarge = errors.New("markdown splitter: semantic unit exceeds token limit")
+var ErrSemanticUnitTooLarge = errors.New("markdown: semantic unit exceeds token limit")
 
 // TextSplitterConfig configures a [TextSplitter]. Zero limits select defaults.
 type TextSplitterConfig struct {
@@ -58,10 +58,10 @@ type TextSplitter struct {
 
 func NewTextSplitter(config TextSplitterConfig) (*TextSplitter, error) {
 	if lo.IsNil(config.Tokenizer) {
-		return nil, errors.New("markdown splitter: tokenizer is required")
+		return nil, errors.New("markdown: tokenizer is required")
 	}
 	if config.MaxTokensPerChunk < 0 || config.MaxChunks < 0 || config.MaxSearchWork < 0 {
-		return nil, errors.New("markdown splitter: limits must not be negative")
+		return nil, errors.New("markdown: limits must not be negative")
 	}
 	if config.MaxTokensPerChunk == 0 {
 		config.MaxTokensPerChunk = defaultMaxTokensPerChunk
@@ -94,7 +94,7 @@ func (t *TextSplitter) SplitText(ctx context.Context, source string) ([]string, 
 		return nil, err
 	}
 	if !utf8.ValidString(source) {
-		return nil, fmt.Errorf("markdown splitter: %w: source is not valid UTF-8", etl.ErrInvalidTextEncoding)
+		return nil, fmt.Errorf("%w: markdown: source is not valid UTF-8", etl.ErrInvalidTextEncoding)
 	}
 	if strings.TrimSpace(source) == "" {
 		return nil, nil
@@ -365,7 +365,7 @@ func (t *TextSplitter) splitParagraph(ctx context.Context, prefix, paragraph str
 		}
 		selected, err := window.Prefix(ctx, t.tokenizer, paragraph, t.maxTokensPerChunk, t.maxSearchWork, render)
 		if err != nil {
-			return nil, fmt.Errorf("markdown splitter: select paragraph token window: %w", err)
+			return nil, fmt.Errorf("markdown: select paragraph token window: %w", err)
 		}
 		if selected == "" {
 			_, size := utf8.DecodeRuneInString(paragraph)
@@ -446,7 +446,7 @@ func (t *TextSplitter) semanticUnitError(kind blockKind, count int) error {
 func (t *TextSplitter) tokenCount(ctx context.Context, value string) (int, error) {
 	tokens, err := t.tokenizer.Encode(ctx, value)
 	if err != nil {
-		return 0, fmt.Errorf("markdown splitter: measure chunk: %w", err)
+		return 0, fmt.Errorf("markdown: measure chunk: %w", err)
 	}
 	return len(tokens), ctx.Err()
 }

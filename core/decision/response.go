@@ -21,7 +21,7 @@ type Response struct {
 func NewResponse(answers []Answer, responseMetadata *ResponseMetadata) (*Response, error) {
 	response := &Response{Answers: slices.Clone(answers), Metadata: responseMetadata}
 	if err := response.Validate(); err != nil {
-		return nil, fmt.Errorf("decision: create response: %w", err)
+		return nil, err
 	}
 	return response, nil
 }

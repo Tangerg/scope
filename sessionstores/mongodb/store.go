@@ -130,7 +130,7 @@ func (s *Store) writeConversation(ctx context.Context, id session.ConversationID
 		return createErr
 	}
 	if createErr == nil && !result.Acknowledged {
-		return errUnacknowledged("initialize conversation")
+		return errUnacknowledged("conversation initialization")
 	}
 	return s.transact(ctx, func(ctx context.Context) error {
 		gate, err := s.lockGate(ctx, id)
@@ -176,7 +176,7 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 			return err
 		}
 		if gate.NextSequence == math.MaxInt64 {
-			return errors.New("mongodb: conversation sequence exhausted")
+			return errors.New("conversation sequence exhausted")
 		}
 		record := appendRecord{ID: id, ConversationID: receipt.ConversationID.String(), Kind: kindAppend, AppendID: receipt.ID.String(), Digest: receipt.Digest, Sequence: gate.NextSequence + 1, Messages: batch.Transcript().JSON()}
 		result, err := s.collection.InsertOne(ctx, record)
@@ -191,7 +191,7 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 			return err
 		}
 		if !updated.Acknowledged || updated.MatchedCount != 1 {
-			return errUnacknowledged("advance conversation sequence")
+			return errUnacknowledged("sequence advance")
 		}
 		return nil
 	})
@@ -228,7 +228,7 @@ func (s *Store) Read(ctx context.Context, id session.ConversationID) ([]chat.Mes
 		}
 		for _, record := range records {
 			if record.Sequence <= 0 || record.Messages == "" {
-				return errors.New("mongodb: invalid stored append record")
+				return errors.New("invalid stored append record")
 			}
 			batch, err := session.DecodeMessages([]byte(record.Messages))
 			if err != nil {
@@ -257,23 +257,27 @@ func (s *Store) Clear(ctx context.Context, id session.ConversationID) error {
 			return err
 		}
 		if !updated.Acknowledged || updated.MatchedCount != 1 {
-			return errUnacknowledged("close conversation")
+			return errUnacknowledged("closure")
 		}
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("mongodb: close conversation: %w", err)
 	}
-	return s.transact(ctx, func(ctx context.Context) error {
+	deleteErr := s.transact(ctx, func(ctx context.Context) error {
 		deleted, err := s.collection.DeleteMany(ctx, bson.D{{Key: fieldConversationID, Value: id.String()}, {Key: fieldKind, Value: kindAppend}}, options.DeleteMany().SetCollation(&options.Collation{Locale: simpleCollation}))
 		if err != nil {
 			return err
 		}
 		if !deleted.Acknowledged {
-			return errUnacknowledged("clear messages")
+			return errUnacknowledged("deletion")
 		}
 		return nil
 	})
+	if deleteErr != nil {
+		return fmt.Errorf("mongodb: clear messages: %w", deleteErr)
+	}
+	return nil
 }
 
 func (s *Store) Conversations(ctx context.Context) ([]session.ConversationID, error) {
@@ -322,8 +326,8 @@ func (s *Store) Conversations(ctx context.Context) ([]session.ConversationID, er
 	return ids, nil
 }
 
-func errUnacknowledged(operation string) error {
-	return fmt.Errorf("mongodb: %s: write was not acknowledged", operation)
+func errUnacknowledged(write string) error {
+	return fmt.Errorf("%s was not acknowledged", write)
 }
 
 // The collation of a collection can make two strings equal, but not two binary

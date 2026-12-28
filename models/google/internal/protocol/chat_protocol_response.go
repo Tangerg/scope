@@ -60,7 +60,7 @@ func (p *protocolResponseMapper) finished() bool {
 
 func (p *protocolResponseMapper) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || !p.finished() {
-		return nil, fmt.Errorf("google: stream: %w: missing terminal response", chat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: google: stream: missing terminal response", chat.ErrInvalidResponse)
 	}
 	delta.FinishReason = normalizeProtocolFinishReason(p.generation.finishReason, p.hasToolCalls)
 	if len(p.pendingServerParts) != 0 {

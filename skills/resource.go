@@ -66,11 +66,11 @@ type contextReader struct {
 }
 
 func (c contextReader) Read(buffer []byte) (int, error) {
-	if err := contextError(c.ctx, "read"); err != nil {
+	if err := contextCause(c.ctx); err != nil {
 		return 0, err
 	}
 	read, err := c.reader.Read(buffer)
-	if contextErr := contextError(c.ctx, "read"); contextErr != nil {
+	if contextErr := contextCause(c.ctx); contextErr != nil {
 		return read, errors.Join(err, contextErr)
 	}
 	return read, err
@@ -101,7 +101,7 @@ func receivedResourceFile(
 		return nil, errors.Join(err, closeResourceFile(ctx, name, resource, file))
 	}
 	if lo.IsNil(file) {
-		return nil, fmt.Errorf("skills: %s: %w", operation, ErrNilResourceFile)
+		return nil, fmt.Errorf("%w: %s", ErrNilResourceFile, operation)
 	}
 	return file, nil
 }
@@ -121,7 +121,7 @@ func checkedResourceFile(ctx context.Context, operation, name, resource string, 
 	}
 	if !info.Mode().IsRegular() {
 		return nil, errors.Join(
-			fmt.Errorf("skills: %s: %w: mode %s", operation, ErrResourceNotRegular, info.Mode().Type()),
+			fmt.Errorf("%w: %q/%q has mode %s", ErrResourceNotRegular, name, resource, info.Mode().Type()),
 			closeResourceFile(ctx, name, resource, file),
 		)
 	}

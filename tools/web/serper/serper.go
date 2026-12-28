@@ -82,7 +82,7 @@ func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	results := make([]*web.SearchResult, 0, len(s.Organic))
 	for index, searchResult := range s.Organic {
 		if searchResult == nil {
-			return nil, fmt.Errorf("serper: %w: result %d is null", web.ErrInvalidSearchResponse, index)
+			return nil, fmt.Errorf("%w: serper: result %d is null", web.ErrInvalidSearchResponse, index)
 		}
 		results = append(results, &web.SearchResult{
 			Title:         searchResult.Title,

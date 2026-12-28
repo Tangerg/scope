@@ -110,12 +110,12 @@ type searchResponse struct {
 
 func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Results == nil {
-		return nil, fmt.Errorf("exa: %w: response is missing results", web.ErrInvalidSearchResponse)
+		return nil, fmt.Errorf("%w: exa: response is missing results", web.ErrInvalidSearchResponse)
 	}
 	results := make([]*web.SearchResult, 0, len(s.Results))
 	for index, searchResult := range s.Results {
 		if searchResult == nil {
-			return nil, fmt.Errorf("exa: %w: result %d is null", web.ErrInvalidSearchResponse, index)
+			return nil, fmt.Errorf("%w: exa: result %d is null", web.ErrInvalidSearchResponse, index)
 		}
 		results = append(results, &web.SearchResult{
 			Title:         searchResult.Title,
@@ -151,7 +151,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	}
 	format := prepared.Format
 	if format == web.FormatText {
-		cause := fmt.Errorf("exa: %w: plain text is not available; use markdown or html", web.ErrUnsupportedFormat)
+		cause := fmt.Errorf("%w: exa: plain text is not available; use markdown or html", web.ErrUnsupportedFormat)
 		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{

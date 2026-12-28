@@ -292,14 +292,14 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 func (s *Store) searchPage(ctx context.Context, body any) ([]metadata.Map, map[string]json.RawMessage, error) {
 	raw, err := s.sendJSON(ctx, http.MethodPost, s.indexPath(searchDocumentsPath), body)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("azureaisearch: search documents: %w", err)
 	}
 	var page struct {
 		Value          []metadata.Map             `json:"value"`
 		NextParameters map[string]json.RawMessage `json:"@search.nextPageParameters"`
 	}
 	if err = jsonv2.Unmarshal(raw, &page); err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("azureaisearch: decode search page: %w", err)
 	}
 	return page.Value, page.NextParameters, nil
 }
@@ -354,7 +354,7 @@ func (s *Store) writeActions(ctx context.Context, actions []indexingAction) erro
 			return vectorstore.NewWriteError(cause, vectorstore.WriteOutcome{Acknowledged: ids[:start], Unconfirmed: ids[start:end], Unattempted: ids[end:]})
 		}
 		if err != nil {
-			return uncertain(err)
+			return uncertain(fmt.Errorf("azureaisearch: index documents: %w", err))
 		}
 		outcome, err := readIndexingEvidence(raw, actions[start:end])
 		if err != nil {
@@ -384,7 +384,7 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 			return nil, err
 		}
 		if len(encoded) > maximumRequestBytes {
-			return nil, errors.New("azureaisearch: request exceeds the native 16 MiB limit")
+			return nil, errors.New("request exceeds the native 16 MiB limit")
 		}
 		reqBody = bytes.NewReader(encoded)
 	}
@@ -402,10 +402,10 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 	defer response.Body.Close()
 	raw, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, s.maxResponseBytes))
 	if err != nil {
-		return nil, fmt.Errorf("azureaisearch: read response: %w", err)
+		return nil, fmt.Errorf("read response: %w", err)
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("azureaisearch: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header, nil))
+		return nil, fmt.Errorf("%s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header, nil))
 	}
 	return raw, nil
 }

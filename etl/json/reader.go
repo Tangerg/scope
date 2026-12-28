@@ -28,7 +28,7 @@ type ReaderConfig struct {
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
 	if err != nil {
-		return nil, fmt.Errorf("json reader: %w", err)
+		return nil, fmt.Errorf("json: %w", err)
 	}
 	return &Reader{source: stream}, nil
 }
@@ -36,7 +36,7 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	data, provenance, err := r.source.Read(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("json reader: read source: %w", err)
+		return nil, fmt.Errorf("json: read source: %w", err)
 	}
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	var docs []*document.Document
@@ -51,7 +51,7 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 		return nil, err
 	}
 	if _, err = dec.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("json reader: invalid trailing input")
+		return nil, errors.New("json: invalid trailing input")
 	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func readElements(ctx context.Context, dec *jsontext.Decoder, provenance *docume
 func readValue(dec *jsontext.Decoder, provenance *document.Provenance) (*document.Document, error) {
 	raw, err := dec.ReadValue()
 	if err != nil {
-		return nil, fmt.Errorf("json reader: decode value: %w", err)
+		return nil, fmt.Errorf("json: decode value: %w", err)
 	}
 	doc, err := document.NewDocument(string(raw), nil)
 	if err != nil {

@@ -53,7 +53,7 @@ func mapProtocolRequest(provider string, defaults chat.Options, req *chat.Reques
 		return "", nil, nil, fmt.Errorf("google: request: %w", err)
 	}
 	if req.Discovery != nil {
-		return "", nil, nil, fmt.Errorf("google: %w: native tool discovery", errors.ErrUnsupported)
+		return "", nil, nil, fmt.Errorf("%w: google: native tool discovery", errors.ErrUnsupported)
 	}
 	config, err := mapProtocolOptions(provider, req.Options)
 	if err != nil {

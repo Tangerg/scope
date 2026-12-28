@@ -37,7 +37,7 @@ type callArguments struct {
 
 func (c callArguments) validate() error {
 	if strings.TrimSpace(c.Message) == "" {
-		return errors.New("a2a: message must not be empty")
+		return errors.New("message must not be empty")
 	}
 	return nil
 }
@@ -180,7 +180,7 @@ func (r remoteTool) Call(ctx context.Context, invocation tool.Invocation) (out t
 	}
 	text, err := resultText(result)
 	if err != nil {
-		return tool.Result{}, fmt.Errorf("a2a: result from agent %q: %w", r.definition.Name, err)
+		return tool.Result{}, fmt.Errorf("%w (agent %q)", err, r.definition.Name)
 	}
 	return tool.Result{Output: tool.NewTextOutput(text)}, nil
 }

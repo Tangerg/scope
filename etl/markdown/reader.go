@@ -48,7 +48,7 @@ type Reader struct {
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
 	if err != nil {
-		return nil, fmt.Errorf("markdown reader: %w", err)
+		return nil, fmt.Errorf("markdown: %w", err)
 	}
 	references, err := newReferenceResolver(parser.New(), config.MaxExpandedBytes)
 	if err != nil {
@@ -62,11 +62,11 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 	}
 	for _, key := range [...]string{MetadataHeading, MetadataHeadingLevel, MetadataHeadingPath} {
 		if r.extraMetadata.Has(key) {
-			return nil, fmt.Errorf("markdown reader: metadata key %q is owned by the reader", key)
+			return nil, fmt.Errorf("markdown: metadata key %q is owned by the reader", key)
 		}
 	}
 	if r.headingSplitLevel < 0 || r.headingSplitLevel > 6 {
-		return nil, fmt.Errorf("markdown reader: heading split level %d is outside [1, 6]", r.headingSplitLevel)
+		return nil, fmt.Errorf("markdown: heading split level %d is outside [1, 6]", r.headingSplitLevel)
 	}
 	return r, nil
 }

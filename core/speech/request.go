@@ -58,10 +58,10 @@ func (o Options) resolve(override Options) (Options, error) {
 	effective := o.Clone()
 	effective.Extensions.Merge(override.Extensions)
 	if err := effective.Validate(); err != nil {
-		return Options{}, fmt.Errorf("speech: resolve options: %w", err)
+		return Options{}, err
 	}
 	if err := modelid.RequireResolved(effective.Model); err != nil {
-		return Options{}, fmt.Errorf("speech: resolve options: %w: %w", ErrInvalidOptions, err)
+		return Options{}, fmt.Errorf("%w: %w", ErrInvalidOptions, err)
 	}
 	return effective, nil
 }
@@ -88,7 +88,7 @@ type Request struct {
 func NewRequest(text string) (*Request, error) {
 	r := &Request{Text: text}
 	if err := r.Validate(); err != nil {
-		return nil, fmt.Errorf("speech: create request: %w", err)
+		return nil, err
 	}
 	return r, nil
 }

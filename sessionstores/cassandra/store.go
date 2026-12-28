@@ -126,7 +126,7 @@ func (s *Store) gate(ctx context.Context, id session.ConversationID) (conversati
 	err := s.session.Query(s.gateCQL, id.String(), recordConversation, conversationRecordID).
 		Consistency(gocql.Serial).ScanContext(ctx, &gate.closed, &gate.sequence, &gate.closedWriteTimestamp)
 	if err == nil && gate.sequence < 0 {
-		return conversationGate{}, errors.New("cassandra: invalid stored conversation sequence")
+		return conversationGate{}, errors.New("invalid stored conversation sequence")
 	}
 	return gate, err
 }

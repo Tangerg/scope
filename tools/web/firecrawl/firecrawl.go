@@ -65,7 +65,7 @@ type searchRequest struct {
 
 func newSearchRequest(request *web.SearchRequest) (*searchRequest, error) {
 	if utf8.RuneCountInString(request.Query) > maxQueryCharacters {
-		return nil, fmt.Errorf("firecrawl: %w: query exceeds %d characters", web.ErrInvalidQuery, maxQueryCharacters)
+		return nil, fmt.Errorf("%w: firecrawl: query exceeds %d characters", web.ErrInvalidQuery, maxQueryCharacters)
 	}
 	return &searchRequest{
 		Query:          request.Query,
@@ -93,12 +93,12 @@ type searchResponse struct {
 
 func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Data == nil {
-		return nil, fmt.Errorf("firecrawl: %w: response is missing data", web.ErrInvalidSearchResponse)
+		return nil, fmt.Errorf("%w: firecrawl: response is missing data", web.ErrInvalidSearchResponse)
 	}
 	results := make([]*web.SearchResult, 0, len(s.Data.Web))
 	for index, searchResult := range s.Data.Web {
 		if searchResult == nil {
-			return nil, fmt.Errorf("firecrawl: %w: result %d is null", web.ErrInvalidSearchResponse, index)
+			return nil, fmt.Errorf("%w: firecrawl: result %d is null", web.ErrInvalidSearchResponse, index)
 		}
 		results = append(results, &web.SearchResult{
 			Title:   searchResult.Title,
@@ -139,7 +139,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	format := prepared.Format
 	scrapeFormat, supported := contentScrapeFormat(format)
 	if !supported {
-		cause := fmt.Errorf("firecrawl: %w: %s", web.ErrUnsupportedFormat, format)
+		cause := fmt.Errorf("%w: firecrawl: %s", web.ErrUnsupportedFormat, format)
 		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{

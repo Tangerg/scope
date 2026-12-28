@@ -84,23 +84,23 @@ func binding(collection Collection, space vectorstore.SpaceID) (v2.Space, int, e
 	}
 	marker, ok := facts.GetString(SpaceMetadataKey)
 	if !ok || marker != string(space) {
-		return "", 0, fmt.Errorf("chroma: %w: collection must declare %s=%q", vectorstore.ErrIncompatibleSpace, SpaceMetadataKey, space)
+		return "", 0, fmt.Errorf("%w: chroma: collection must declare %s=%q", vectorstore.ErrIncompatibleSpace, SpaceMetadataKey, space)
 	}
 	width := collection.Dimension()
 	if width <= 0 {
-		return "", 0, fmt.Errorf("chroma: %w: the native collection must already have a fixed dimension", vectorstore.ErrIncompatibleSpace)
+		return "", 0, fmt.Errorf("%w: chroma: the native collection must already have a fixed dimension", vectorstore.ErrIncompatibleSpace)
 	}
 	schema := collection.Schema()
 	if schema == nil {
-		return "", 0, fmt.Errorf("chroma: %w: native embedding schema is required", vectorstore.ErrIncompatibleSpace)
+		return "", 0, fmt.Errorf("%w: chroma: native embedding schema is required", vectorstore.ErrIncompatibleSpace)
 	}
 	key, ok := schema.GetKey(v2.EmbeddingKey)
 	if !ok || key == nil || key.FloatList == nil || key.FloatList.VectorIndex == nil || !key.FloatList.VectorIndex.Enabled || key.FloatList.VectorIndex.Config == nil {
-		return "", 0, fmt.Errorf("chroma: %w: native embedding vector index is required", vectorstore.ErrIncompatibleSpace)
+		return "", 0, fmt.Errorf("%w: chroma: native embedding vector index is required", vectorstore.ErrIncompatibleSpace)
 	}
 	metric := key.FloatList.VectorIndex.Config.Space
 	if metric != v2.SpaceCosine && metric != v2.SpaceL2 && metric != v2.SpaceIP {
-		return "", 0, fmt.Errorf("chroma: %w: unsupported native distance space %q", vectorstore.ErrIncompatibleSpace, metric)
+		return "", 0, fmt.Errorf("%w: chroma: unsupported native distance space %q", vectorstore.ErrIncompatibleSpace, metric)
 	}
 	return metric, width, nil
 }

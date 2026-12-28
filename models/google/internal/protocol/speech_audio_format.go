@@ -18,11 +18,11 @@ type speechAudioFormat string
 func (s *speechAudioFormat) accept(value string) error {
 	mediaType, parameters, err := mime.ParseMediaType(value)
 	if err != nil || media.Type(mediaType).TopLevel() != media.TopLevelAudio {
-		return fmt.Errorf("google: %w: invalid speech MIME type %q", speech.ErrInvalidResponse, value)
+		return fmt.Errorf("%w: google: invalid speech MIME type %q", speech.ErrInvalidResponse, value)
 	}
 	canonical := speechAudioFormat(mime.FormatMediaType(mediaType, parameters))
 	if *s != "" && *s != canonical {
-		return fmt.Errorf("google: %w: speech format changed from %q to %q", speech.ErrInvalidResponse, *s, canonical)
+		return fmt.Errorf("%w: google: speech format changed from %q to %q", speech.ErrInvalidResponse, *s, canonical)
 	}
 	*s = canonical
 	return nil
@@ -44,7 +44,7 @@ func (s *speechAudioFormat) output(apiResp *genai.GenerateContentResponse, maxAu
 		received := false
 		for index, part := range apiResp.Candidates[0].Content.Parts {
 			if err := validateGenerationPart(part); err != nil {
-				yield(nil, fmt.Errorf("google: speech: %w: content.parts[%d]: %w", speech.ErrInvalidResponse, index, err))
+				yield(nil, fmt.Errorf("%w: google: speech: content.parts[%d]: %w", speech.ErrInvalidResponse, index, err))
 				return
 			}
 			if part.InlineData == nil || len(part.InlineData.Data) == 0 {

@@ -89,7 +89,7 @@ func New(ctx context.Context, config Config) (*Process, error) {
 	}
 	directory, err := filepath.Abs(config.Directory)
 	if err != nil {
-		return nil, fmt.Errorf("process.New: resolve directory %q: %w", config.Directory, err)
+		return nil, fmt.Errorf("process: resolve directory %q: %w", config.Directory, err)
 	}
 	argv := slices.Clone(config.Argv)
 	lifetime, cancel := context.WithCancel(ctx)

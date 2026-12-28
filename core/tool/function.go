@@ -62,7 +62,7 @@ func (f Func[In, Out]) Call(ctx context.Context, invocation Invocation) (Result,
 	}
 	result, err := f.signature.Encode(output)
 	if err != nil {
-		return Result{}, fmt.Errorf("tool: encode function result: %w", err)
+		return Result{}, err
 	}
 	return Result{Output: result}, nil
 }

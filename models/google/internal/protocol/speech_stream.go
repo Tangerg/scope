@@ -48,7 +48,7 @@ func (s *speechStream) finish() (*speech.Response, error) {
 		return nil, fmt.Errorf("google: speech stream: %w", io.ErrUnexpectedEOF)
 	}
 	if s.pending == nil {
-		return nil, fmt.Errorf("google: %w: speech stream returned no audio", speech.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: google: speech stream returned no audio", speech.ErrInvalidResponse)
 	}
 	return s.pending, nil
 }

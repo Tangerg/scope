@@ -194,7 +194,7 @@ func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, er
 		return nil, fmt.Errorf("blackforestlabs: invalid polling URL: %w", err)
 	}
 	if !a.polling.Contains(endpoint.Origin()) {
-		return nil, fmt.Errorf("blackforestlabs: polling URL: %w: %s", httpguard.ErrOriginNotAllowed, endpoint.Origin())
+		return nil, fmt.Errorf("%w: blackforestlabs: polling URL: %s", httpguard.ErrOriginNotAllowed, endpoint.Origin())
 	}
 	client, err := a.credentialedClient(ctx, endpoint.Origin().String())
 	if err != nil {

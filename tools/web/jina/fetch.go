@@ -32,10 +32,10 @@ func (f *fetchResponse) content(format web.ContentFormat) (string, error) {
 	case web.FormatText:
 		content = f.Data.Text
 	default:
-		return "", fmt.Errorf("jina: %w: unknown requested format %q", web.ErrInvalidFetchResponse, format)
+		return "", fmt.Errorf("%w: jina: unknown requested format %q", web.ErrInvalidFetchResponse, format)
 	}
 	if content == nil {
-		return "", fmt.Errorf("jina: %w: response is missing the %s payload", web.ErrInvalidFetchResponse, format)
+		return "", fmt.Errorf("%w: jina: response is missing the %s payload", web.ErrInvalidFetchResponse, format)
 	}
 	return *content, nil
 }

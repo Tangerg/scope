@@ -50,7 +50,7 @@ func NewLocalExecutor(root *os.Root) (*LocalExecutor, error) {
 	}
 	directory, err := root.OpenRoot(".")
 	if err != nil {
-		return nil, fmt.Errorf("fs.NewLocalExecutor: acquire root %q: %w", root.Name(), err)
+		return nil, fmt.Errorf("fs: open executor root %q: %w", root.Name(), err)
 	}
 	return &LocalExecutor{rootPath: filepath.Clean(root.Name()), root: directory}, nil
 }
@@ -265,10 +265,10 @@ func (l *LocalExecutor) Grep(ctx context.Context, in GrepRequest) (_ GrepRespons
 		return GrepResponse{}, err
 	}
 	if !info.Mode().IsRegular() && !info.IsDir() {
-		return GrepResponse{}, fmt.Errorf("fs.LocalExecutor.Grep: %s: unsupported file mode %s", in.Path, info.Mode().Type())
+		return GrepResponse{}, fmt.Errorf("fs: %s: unsupported file mode %s", in.Path, info.Mode().Type())
 	}
 	if err = errors.Join(search.run(base, info.IsDir()), ctx.Err()); err != nil {
-		return GrepResponse{}, fmt.Errorf("fs.LocalExecutor.Grep: %w", err)
+		return GrepResponse{}, err
 	}
 	return search.response, nil
 }
@@ -297,7 +297,7 @@ func (l *LocalExecutor) Glob(ctx context.Context, in GlobRequest) (_ GlobRespons
 		return GlobResponse{}, err
 	}
 	if !info.IsDir() {
-		return GlobResponse{}, fmt.Errorf("fs.LocalExecutor.Glob: %s is not a directory", in.Path)
+		return GlobResponse{}, fmt.Errorf("fs: %s is not a directory", in.Path)
 	}
 	directory, err := root.OpenRoot(base)
 	if err != nil {
@@ -325,7 +325,7 @@ func (l *LocalExecutor) Glob(ctx context.Context, in GlobRequest) (_ GlobRespons
 		return nil
 	}, options...)
 	if err = errors.Join(err, ctx.Err()); err != nil {
-		return GlobResponse{}, fmt.Errorf("fs.LocalExecutor.Glob: %w", err)
+		return GlobResponse{}, fmt.Errorf("fs: glob: %w", err)
 	}
 	return GlobResponse{Paths: matches.paths, Truncated: matches.truncated}, nil
 }

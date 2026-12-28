@@ -51,7 +51,7 @@ func NewChatCompletions(ctx context.Context, config ChatModelConfig, dialect Dia
 	}
 	boundDialect, err := dialect.bind()
 	if err != nil {
-		return nil, fmt.Errorf("openai: dialect: %w", err)
+		return nil, err
 	}
 	if err = boundDialect.validateOptions(config.DefaultOptions); err != nil {
 		return nil, err
@@ -130,7 +130,7 @@ func (c *ChatCompletions) buildRequest(req *chat.Request) (*sdkopenai.ChatComple
 		return nil, fmt.Errorf("openai: request: %w", err)
 	}
 	if req.Discovery != nil {
-		return nil, fmt.Errorf("openai chat completions: %w: native tool discovery", errors.ErrUnsupported)
+		return nil, fmt.Errorf("%w: openai: chat completions: native tool discovery", errors.ErrUnsupported)
 	}
 	if err = c.dialect.validateOptions(req.Options); err != nil {
 		return nil, err

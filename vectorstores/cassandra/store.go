@@ -177,7 +177,7 @@ func (s *Store) loadSchema(ctx context.Context, keyspace, table string) error {
 		return err
 	}
 	if binding != s.tableBinding() {
-		return fmt.Errorf("cassandra: table must declare the Paxos-only space binding: %w", vectorstore.ErrIncompatibleSpace)
+		return fmt.Errorf("%w: table must declare the Paxos-only space binding", vectorstore.ErrIncompatibleSpace)
 	}
 	iter := s.session.Query("SELECT * FROM " + s.fullTable + " LIMIT 1").IterContext(ctx)
 	columns := iter.Columns()
@@ -191,21 +191,21 @@ func (s *Store) loadSchema(ctx context.Context, keyspace, table string) error {
 		switch column.Name {
 		case s.idColumn, s.contentColumn, s.metadataColumn:
 			if column.TypeInfo.Type() != gocql.TypeVarchar && column.TypeInfo.Type() != gocql.TypeText {
-				return fmt.Errorf("cassandra: column %q must be text", column.Name)
+				return fmt.Errorf("column %q must be text", column.Name)
 			}
 		case s.embeddingColumn:
 			nativeType, ok := column.TypeInfo.(gocql.VectorType)
 			if !ok || nativeType.SubType.Type() != gocql.TypeFloat || nativeType.Dimensions <= 0 {
-				return errors.New("cassandra: embedding must be vector<float,N>")
+				return errors.New("embedding must be vector<float,N>")
 			}
 			s.dimensions = nativeType.Dimensions
 		default:
-			return fmt.Errorf("cassandra: unexpected column %q", column.Name)
+			return fmt.Errorf("unexpected column %q", column.Name)
 		}
 	}
 	for _, name := range []string{s.idColumn, s.contentColumn, s.metadataColumn, s.embeddingColumn} {
 		if !found[name] {
-			return fmt.Errorf("cassandra: missing column %q", name)
+			return fmt.Errorf("missing column %q", name)
 		}
 	}
 	if err := s.verifyPrimaryKey(ctx, keyspace, table); err != nil {
@@ -226,13 +226,13 @@ func (s *Store) verifyPrimaryKey(ctx context.Context, keyspace, table string) (e
 	for iter.Scan(&name, &kind) {
 		if kind == gocql.ColumnPartitionKey || kind == gocql.ColumnClusteringKey {
 			if name != s.idColumn || kind != gocql.ColumnPartitionKey {
-				return errors.New("cassandra: document ID must be the sole primary key")
+				return errors.New("document ID must be the sole primary key")
 			}
 			primaryKeys++
 		}
 	}
 	if primaryKeys != 1 {
-		return errors.New("cassandra: document ID must be the sole primary key")
+		return errors.New("document ID must be the sole primary key")
 	}
 	return nil
 }
@@ -271,7 +271,7 @@ func (s *Store) nativeSimilarity(ctx context.Context, left, right []float32) (fl
 	query := fmt.Sprintf("SELECT similarity_%s((vector<float,%d>)?, (vector<float,%d>)?) FROM system.local WHERE key='local'", s.similarity, s.dimensions, s.dimensions)
 	var value float32
 	if err := s.session.Query(query, left, right).ScanContext(ctx, &value); err != nil {
-		return 0, fmt.Errorf("cassandra: native similarity: %w", err)
+		return 0, fmt.Errorf("native similarity: %w", err)
 	}
 	return float64(value), nil
 }
@@ -285,7 +285,7 @@ func (s *Store) validateNativeVector(ctx context.Context, vector []float32) erro
 	}
 	raw, err := s.nativeSimilarity(ctx, vector, right)
 	if err != nil {
-		return err
+		return fmt.Errorf("cassandra: %w", err)
 	}
 	return s.similarity.score(raw).Validate()
 }

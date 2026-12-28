@@ -50,7 +50,7 @@ type Reader struct {
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
 	if err != nil {
-		return nil, fmt.Errorf("html reader: %w", err)
+		return nil, fmt.Errorf("html: %w", err)
 	}
 	r := &Reader{
 		source:          stream,
@@ -60,13 +60,13 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 	}
 	for _, key := range [...]string{MetadataTitle, MetadataDescription, MetadataCanonical, MetadataSelector} {
 		if r.extraMetadata.Has(key) {
-			return nil, fmt.Errorf("html reader: metadata key %q is owned by the reader", key)
+			return nil, fmt.Errorf("html: metadata key %q is owned by the reader", key)
 		}
 	}
 	if r.selector != "" {
 		matcher, err := cascadia.Compile(r.selector)
 		if err != nil {
-			return nil, fmt.Errorf("html reader: invalid selector %q: %w", r.selector, err)
+			return nil, fmt.Errorf("html: invalid selector %q: %w", r.selector, err)
 		}
 		r.matcher = matcher
 	}
@@ -82,7 +82,7 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 		return nil, nil
 	}
 	if !utf8.Valid(raw) {
-		return nil, fmt.Errorf("html: %w: source is not valid UTF-8", document.ErrInvalidDocument)
+		return nil, fmt.Errorf("%w: html: source is not valid UTF-8", document.ErrInvalidDocument)
 	}
 	p = p.Excerpt()
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(raw))

@@ -188,7 +188,7 @@ func verifyRejectedStep(
 func validateConformanceTurns(first run.Turn, following ...run.Turn) error {
 	for index, turn := range append([]run.Turn{first}, following...) {
 		if !turn.Valid() {
-			return fmt.Errorf("runtest: turn %d is invalid", index)
+			return fmt.Errorf("turn %d is invalid", index)
 		}
 	}
 	return nil

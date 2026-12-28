@@ -67,7 +67,7 @@ func (r ReasoningDetailsConfig) Validate() error {
 
 func (r ReasoningDetailsConfig) bind(provider string) (requestDialect, func() responseDialect, error) {
 	if len(provider) > int(^uint16(0)) {
-		return nil, nil, errors.New("reasoning provider exceeds framing limit")
+		return nil, nil, errors.New("openai: reasoning provider exceeds framing limit")
 	}
 	codec := reasoningDetailsCodec{provider: provider, config: r}
 	return codec, func() responseDialect { return codec }, nil

@@ -198,13 +198,13 @@ func validFieldName(name string) bool {
 
 func validateID(id string) error {
 	if len(id) == 0 || len(id) > maximumDocumentKeyLength || id[0] == '_' {
-		return fmt.Errorf("azureaisearch: %w: unsupported native document key %q", vectorstore.ErrInvalidDocument, id)
+		return fmt.Errorf("%w: azureaisearch: unsupported native document key %q", vectorstore.ErrInvalidDocument, id)
 	}
 	for _, character := range []byte(id) {
 		if (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9') || character == '-' || character == '_' || character == '=' {
 			continue
 		}
-		return fmt.Errorf("azureaisearch: %w: unsupported native document key %q", vectorstore.ErrInvalidDocument, id)
+		return fmt.Errorf("%w: azureaisearch: unsupported native document key %q", vectorstore.ErrInvalidDocument, id)
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package tokenwindow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -80,7 +81,7 @@ func (p *prefixSearch) encode(ctx context.Context, text string) ([]int, error) {
 	}
 	tokens, err := p.codec.Encode(ctx, text)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("etl: encode token window: %w", err)
 	}
 	return tokens, ctx.Err()
 }
@@ -160,7 +161,7 @@ func (p *prefixSearch) decodedPrefix(ctx context.Context, probe string, tokens [
 		}
 		decoded, err := p.codec.Decode(ctx, tokens[:count])
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("etl: decode token window: %w", err)
 		}
 		if decoded != "" && utf8.ValidString(decoded) && strings.HasPrefix(probe, decoded) {
 			return decoded, nil

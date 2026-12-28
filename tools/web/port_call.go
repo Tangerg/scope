@@ -21,11 +21,11 @@ func invokePort[Q, P, R any](
 	}
 	payload, err := perform(ctx, prepared)
 	if err != nil {
-		return zero, fmt.Errorf("web.%s: %w", operation, err)
+		return zero, fmt.Errorf("web: %s: %w", operation, err)
 	}
 	response, err := respond(prepared, payload)
 	if err != nil {
-		return zero, fmt.Errorf("web: validate %s response: %w", operation, err)
+		return zero, err
 	}
 	return response, nil
 }

@@ -19,15 +19,15 @@ type descriptorSnapshot struct {
 
 func newDescriptorSnapshot(descriptor sdkmcp.Tool, publicName string) (descriptorSnapshot, error) {
 	if descriptor.Name == "" {
-		return descriptorSnapshot{}, errors.New("mcp: descriptor name must not be empty")
+		return descriptorSnapshot{}, errors.New("descriptor name must not be empty")
 	}
 	raw, err := jsonv2.Marshal(descriptor.InputSchema)
 	if err != nil {
-		return descriptorSnapshot{}, fmt.Errorf("mcp: encode tool input schema: %w", err)
+		return descriptorSnapshot{}, fmt.Errorf("encode input schema: %w", err)
 	}
 	input, err := jsonschema.Parse(raw)
 	if err != nil {
-		return descriptorSnapshot{}, fmt.Errorf("mcp: input schema: %w", err)
+		return descriptorSnapshot{}, fmt.Errorf("input schema: %w", err)
 	}
 	definition := tool.Definition{
 		Name: publicName, Title: displayTitle(descriptor), Description: descriptor.Description, InputSchema: input,
@@ -39,11 +39,11 @@ func newDescriptorSnapshot(descriptor sdkmcp.Tool, publicName string) (descripto
 	if descriptor.OutputSchema != nil {
 		raw, err := jsonv2.Marshal(descriptor.OutputSchema)
 		if err != nil {
-			return descriptorSnapshot{}, fmt.Errorf("mcp: encode tool output schema: %w", err)
+			return descriptorSnapshot{}, fmt.Errorf("encode output schema: %w", err)
 		}
 		compiled, err := jsonschema.Parse(raw)
 		if err != nil {
-			return descriptorSnapshot{}, fmt.Errorf("mcp: output schema: %w", err)
+			return descriptorSnapshot{}, fmt.Errorf("output schema: %w", err)
 		}
 		snapshot.definition.OutputSchema = compiled
 	}

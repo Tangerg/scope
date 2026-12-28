@@ -52,7 +52,7 @@ type CompatibleRequest struct {
 // SetExtraField sets a top-level field of the request.
 func (c *CompatibleRequest) SetExtraField(name string, value any) error {
 	if err := validateChatExtraField(name); err != nil {
-		return err
+		return fmt.Errorf("openai: %w", err)
 	}
 	if c.extraFields == nil {
 		c.extraFields = make(map[string]any)
@@ -128,16 +128,16 @@ type ReasoningWire interface {
 
 func (d DialectConfig) Validate() error {
 	if err := metadata.ValidateExtensionNamespace(d.Provider); err != nil {
-		return fmt.Errorf("provider: %w", err)
+		return fmt.Errorf("openai: Provider: %w", err)
 	}
 	if !d.TokenLimitField.Valid() {
-		return fmt.Errorf("token limit field %q is invalid", d.TokenLimitField)
+		return fmt.Errorf("openai: token limit field %q is invalid", d.TokenLimitField)
 	}
 	if d.Reasoning == nil {
 		return nil
 	}
 	if lo.IsNil(d.Reasoning) {
-		return errors.New("reasoning wire must not be a nil pointer")
+		return errors.New("openai: reasoning wire must not be a nil pointer")
 	}
 	return d.Reasoning.Validate()
 }

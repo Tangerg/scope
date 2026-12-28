@@ -28,7 +28,7 @@ func (r ResponsesDialect) Validate() error { return metadata.ValidateExtensionNa
 
 func (r ResponsesDialect) validateOptions(options chat.Options) error {
 	if options.FrequencyPenalty != nil || options.PresencePenalty != nil || options.TopK != nil || len(options.Stop) != 0 {
-		return errors.New("openai responses: frequency_penalty, presence_penalty, top_k, and stop are not supported")
+		return errors.New("openai: responses: frequency_penalty, presence_penalty, top_k, and stop are not supported")
 	}
 	if options.OutputFormat != nil {
 		if _, err := mapResponsesOutputFormat(options.OutputFormat); err != nil {
@@ -70,10 +70,10 @@ func (c CompatibleResponsesRequest) Validate() error {
 			Type string `json:"type"`
 		}
 		if err := jsonv2.Unmarshal(raw, &tool); err != nil {
-			return fmt.Errorf("openai responses: built-in tools[%d]: %w", index, err)
+			return fmt.Errorf("openai: responses: built-in tools[%d]: %w", index, err)
 		}
 		if tool.Type == "" || tool.Type == string(constant.ValueOf[constant.Function]()) {
-			return fmt.Errorf("openai responses: built-in tools[%d] must name a native tool; function tools belong to request.Tools", index)
+			return fmt.Errorf("openai: responses: built-in tools[%d] must name a native tool; function tools belong to request.Tools", index)
 		}
 	}
 	return nil
@@ -81,10 +81,10 @@ func (c CompatibleResponsesRequest) Validate() error {
 
 func (c *CompatibleResponsesRequest) SetExtraField(name string, value any) error {
 	if strings.TrimSpace(name) == "" || strings.TrimSpace(name) != name {
-		return errors.New("openai responses: extra field name must be nonempty without surrounding whitespace")
+		return errors.New("openai: responses: extra field name must be nonempty without surrounding whitespace")
 	}
 	if responsesRequestField(name).typedOwner() {
-		return fmt.Errorf("openai responses: extra field %q already has a typed owner", name)
+		return fmt.Errorf("openai: responses: extra field %q already has a typed owner", name)
 	}
 	if c.extraFields == nil {
 		c.extraFields = make(map[string]any)

@@ -26,10 +26,10 @@ const (
 
 // ErrPartialRead reports pages that could not be read. [Reader.Read] returns it
 // together with the text of the other pages.
-var ErrPartialRead = errors.New("pdf reader: one or more pages could not be read")
+var ErrPartialRead = errors.New("pdf: one or more pages could not be read")
 
 // ErrPageLimit reports a file that declares more than MaxPages pages.
-var ErrPageLimit = errors.New("pdf reader: page limit exceeded")
+var ErrPageLimit = errors.New("pdf: page limit exceeded")
 
 var ErrInvalidPassword = parser.ErrInvalidPassword
 
@@ -65,24 +65,24 @@ type Reader struct {
 // NewReader returns the reader of a source with size bytes.
 func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, error) {
 	if lo.IsNil(source) {
-		return nil, fmt.Errorf("pdf reader: %w", etl.ErrNilSource)
+		return nil, fmt.Errorf("pdf: %w", etl.ErrNilSource)
 	}
 	if err := document.SourceName(config.SourceName).Validate(); err != nil {
-		return nil, fmt.Errorf("pdf reader: %w", err)
+		return nil, fmt.Errorf("pdf: %w", err)
 	}
 	if size <= 0 {
-		return nil, errors.New("pdf reader: size must be positive")
+		return nil, errors.New("pdf: size must be positive")
 	}
 	if size > config.SourceBudget.MaxBytes() {
 		return nil, fmt.Errorf(
-			"pdf reader: %w: source is %d bytes; maximum is %d bytes",
+			"%w: pdf: source is %d bytes; maximum is %d bytes",
 			etl.ErrSourceTooLarge,
 			size,
 			config.SourceBudget.MaxBytes(),
 		)
 	}
 	if config.MaxPages < 0 {
-		return nil, errors.New("pdf reader: maximum pages must not be negative")
+		return nil, errors.New("pdf: maximum pages must not be negative")
 	}
 	limits, err := config.ParseBudget.limits()
 	if err != nil {
@@ -99,7 +99,7 @@ func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, er
 		parseLimits:   limits,
 	}
 	if r.extraMetadata.Has(MetadataPagesTotal) {
-		return nil, fmt.Errorf("pdf reader: metadata key %q is owned by the reader", MetadataPagesTotal)
+		return nil, fmt.Errorf("pdf: metadata key %q is owned by the reader", MetadataPagesTotal)
 	}
 	return r, nil
 }

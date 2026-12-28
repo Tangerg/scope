@@ -79,7 +79,7 @@ func (s *Splitter) Split(ctx context.Context, docs []*document.Document) ([]*doc
 			return nil, err
 		}
 		if doc == nil {
-			return nil, fmt.Errorf("etl: split document %d: %w", index, ErrNilDocument)
+			return nil, fmt.Errorf("%w: document %d", ErrNilDocument, index)
 		}
 		if err := doc.Validate(); err != nil {
 			return nil, fmt.Errorf("etl: split document %d: %w", index, err)

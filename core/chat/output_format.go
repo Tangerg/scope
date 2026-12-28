@@ -46,7 +46,7 @@ type OutputFormat struct {
 func NewOutputFormat(formatType OutputFormatType) (OutputFormat, error) {
 	format := OutputFormat{Type: formatType}
 	if err := format.Validate(); err != nil {
-		return OutputFormat{}, fmt.Errorf("chat: create output format: %w", err)
+		return OutputFormat{}, err
 	}
 	return format, nil
 }
@@ -69,7 +69,7 @@ func NewJSONSchemaOutputFormat(config JSONSchemaConfig) (OutputFormat, error) {
 		Schema:      schema,
 	}
 	if err := format.Validate(); err != nil {
-		return OutputFormat{}, fmt.Errorf("chat: create JSON Schema output format: %w", err)
+		return OutputFormat{}, err
 	}
 	return format, nil
 }

@@ -47,12 +47,12 @@ func (v vectorPolicy) admit(values vector.Coordinates[float64]) error {
 	var squaredNorm float64
 	for index, value := range values {
 		if value < -math.MaxFloat32 || value > math.MaxFloat32 {
-			return fmt.Errorf("couchbase: %w: coordinate %d is outside the native float32 range", vectorstore.ErrInvalidRequest, index)
+			return fmt.Errorf("%w: couchbase: coordinate %d is outside the native float32 range", vectorstore.ErrInvalidRequest, index)
 		}
 		squaredNorm += value * value
 	}
 	if v.similarity == SimilarityCosine && squaredNorm == 0 {
-		return fmt.Errorf("couchbase: %w: cosine requires a positive float64 squared norm", vectorstore.ErrInvalidRequest)
+		return fmt.Errorf("%w: couchbase: cosine requires a positive float64 squared norm", vectorstore.ErrInvalidRequest)
 	}
 	return nil
 }

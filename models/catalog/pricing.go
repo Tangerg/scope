@@ -144,7 +144,7 @@ func (p PricingSchedule) Clone() PricingSchedule {
 func (p PricingSchedule) Validate() error {
 	for index, band := range p {
 		if err := band.Validate(); err != nil {
-			return fmt.Errorf("catalog: pricing band[%d]: %w", index, err)
+			return fmt.Errorf("%w (pricing band %d)", err, index)
 		}
 		if index == 0 && band.Threshold != 0 {
 			return errors.New("catalog: pricing schedule requires a base band with threshold zero")

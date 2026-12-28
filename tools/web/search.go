@@ -257,7 +257,7 @@ func NewSearchResponse(prepared *SearchRequest, results []*SearchResult) (*Searc
 	}
 	for index, result := range results {
 		if err := result.Validate(); err != nil {
-			return nil, fmt.Errorf("web: result %d: %w", index, err)
+			return nil, fmt.Errorf("%w (result %d)", err, index)
 		}
 	}
 	return &SearchResponse{Query: prepared.Query, Results: results}, nil

@@ -27,9 +27,17 @@ type Skill struct {
 // Parse parses a SKILL.md. The instructions are everything after the
 // frontmatter, unchanged.
 func Parse(content []byte) (*Skill, error) {
-	metadata, consumed, err := readFrontmatter(context.Background(), bytes.NewReader(content), int64(len(content)))
+	skill, err := parse(content)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidSkill, err)
+	}
+	return skill, nil
+}
+
+func parse(content []byte) (*Skill, error) {
+	metadata, consumed, err := readFrontmatter(context.Background(), bytes.NewReader(content), int64(len(content)))
+	if err != nil {
+		return nil, err
 	}
 	return parseSkill(metadata, content[consumed:])
 }
@@ -37,7 +45,7 @@ func Parse(content []byte) (*Skill, error) {
 func parseSkill(header, body []byte) (*Skill, error) {
 	var metadata Frontmatter
 	if err := yaml.Unmarshal(header, &metadata); err != nil {
-		return nil, fmt.Errorf("%w: parse frontmatter: %w", ErrInvalidSkill, err)
+		return nil, fmt.Errorf("parse frontmatter: %w", err)
 	}
 
 	skill := &Skill{
@@ -45,7 +53,7 @@ func parseSkill(header, body []byte) (*Skill, error) {
 		Instructions: string(body),
 	}
 	if err := skill.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidSkill, err)
+		return nil, err
 	}
 	return skill, nil
 }
@@ -59,7 +67,7 @@ func readFrontmatter(ctx context.Context, reader io.Reader, maxBytes int64) ([]b
 	var bytesRead int64
 	for lineNumber := 0; ; lineNumber++ {
 		text, readErr := buffered.ReadString('\n')
-		if contextErr := contextError(ctx, "read frontmatter"); contextErr != nil {
+		if contextErr := contextCause(ctx); contextErr != nil {
 			return nil, 0, errors.Join(readErr, input.failure, contextErr)
 		}
 		if input.failure != nil {

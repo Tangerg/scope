@@ -32,13 +32,13 @@ type RequestFields map[string]any
 
 func validateChatExtraField(name string) error {
 	if name == "" || strings.TrimSpace(name) != name {
-		return errors.New("openai: extra field name is required and must not have surrounding whitespace")
+		return errors.New("extra field name is required and must not have surrounding whitespace")
 	}
 	switch name {
 	case chatFieldModel, chatFieldMessages, chatFieldTools, chatFieldFunctions, chatFieldFunctionCall, string(ChatOptionFrequencyPenalty), string(TokenLimitMaxTokens), string(TokenLimitMaxCompletionTokens), chatFieldParallelToolCalls, string(ChatOptionPresencePenalty), string(ChatOptionReasoningEffort), chatFieldResponseFormat, chatFieldStop, chatFieldStream, string(ChatOptionTemperature), chatFieldToolChoice, chatFieldTopK, string(ChatOptionTopP):
-		return fmt.Errorf("openai: extra field %q: %w", name, metadata.ErrCoreOwnedField)
+		return fmt.Errorf("extra field %q: %w", name, metadata.ErrCoreOwnedField)
 	case chatFieldOutputCount:
-		return fmt.Errorf("openai: extra field %q is unsupported; Core Chat produces one output", name)
+		return fmt.Errorf("extra field %q is unsupported; Core Chat produces one output", name)
 	default:
 		return nil
 	}

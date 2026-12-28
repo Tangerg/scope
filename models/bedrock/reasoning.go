@@ -47,9 +47,17 @@ func NewRedactedReasoningPart(content []byte) (chat.Part, error) {
 // and false if part has none. A text block without a signature does not go back
 // to Bedrock.
 func ReasoningBlockKindOf(part chat.Part) (ReasoningBlockKind, bool, error) {
+	kind, found, err := decodeReasoningKind(part)
+	if err != nil {
+		return "", found, fmt.Errorf("bedrock: %w", err)
+	}
+	return kind, found, nil
+}
+
+func decodeReasoningKind(part chat.Part) (ReasoningBlockKind, bool, error) {
 	kind, found, err := part.Metadata.Decode[ReasoningBlockKind](reasoningKindKey)
 	if err != nil {
-		return "", found, fmt.Errorf("bedrock: reasoning metadata: %w", err)
+		return "", found, fmt.Errorf("reasoning metadata: %w", err)
 	}
 	if !found {
 		return "", false, nil
@@ -58,7 +66,7 @@ func ReasoningBlockKindOf(part chat.Part) (ReasoningBlockKind, bool, error) {
 	case ReasoningBlockText, ReasoningBlockRedacted:
 		return kind, true, nil
 	default:
-		return "", true, fmt.Errorf("bedrock: unknown reasoning block kind %q", kind)
+		return "", true, fmt.Errorf("unknown reasoning block kind %q", kind)
 	}
 }
 

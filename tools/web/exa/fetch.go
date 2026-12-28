@@ -32,7 +32,7 @@ type fetchResponse struct {
 
 func (f *fetchResponse) content(requestedURL string) (string, error) {
 	if len(f.Statuses) > 1 {
-		return "", fmt.Errorf("exa: %w: one requested URL has multiple statuses", web.ErrInvalidFetchResponse)
+		return "", fmt.Errorf("%w: exa: one requested URL has multiple statuses", web.ErrInvalidFetchResponse)
 	}
 	if len(f.Statuses) == 1 {
 		if err := f.Statuses[0].validateFor(requestedURL); err != nil {
@@ -40,11 +40,11 @@ func (f *fetchResponse) content(requestedURL string) (string, error) {
 		}
 	}
 	if len(f.Results) != 1 || f.Results[0] == nil || f.Results[0].Text == nil {
-		return "", fmt.Errorf("exa: %w: one requested URL requires one text result", web.ErrInvalidFetchResponse)
+		return "", fmt.Errorf("%w: exa: one requested URL requires one text result", web.ErrInvalidFetchResponse)
 	}
 	result := f.Results[0]
 	if err := (&web.FetchRequest{URL: result.URL}).Validate(); err != nil {
-		return "", fmt.Errorf("exa: %w: fetched result has no valid URL: %w", web.ErrInvalidFetchResponse, err)
+		return "", fmt.Errorf("%w: exa: fetched result has no valid URL: %w", web.ErrInvalidFetchResponse, err)
 	}
 	// After a redirect Exa returns the final URL, so only the status names the
 	// requested one.
@@ -71,12 +71,12 @@ type fetchStatus struct {
 
 func (f *fetchStatus) validateFor(requestedURL string) error {
 	if f == nil || f.ID != requestedURL {
-		return fmt.Errorf("exa: %w: status has no requested URL identity", web.ErrInvalidFetchResponse)
+		return fmt.Errorf("%w: exa: status has no requested URL identity", web.ErrInvalidFetchResponse)
 	}
 	switch f.Status {
 	case fetchSucceeded:
 		if f.Error != nil {
-			return fmt.Errorf("exa: %w: successful status contains an error", web.ErrInvalidFetchResponse)
+			return fmt.Errorf("%w: exa: successful status contains an error", web.ErrInvalidFetchResponse)
 		}
 		return nil
 	case fetchFailed:
@@ -85,6 +85,6 @@ func (f *fetchStatus) validateFor(requestedURL string) error {
 		}
 		return fmt.Errorf("exa: fetch response reported %s (HTTP %d)", f.Error.Tag, f.Error.HTTPStatusCode)
 	default:
-		return fmt.Errorf("exa: %w: unknown fetch status %q", web.ErrInvalidFetchResponse, f.Status)
+		return fmt.Errorf("%w: exa: unknown fetch status %q", web.ErrInvalidFetchResponse, f.Status)
 	}
 }

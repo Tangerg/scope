@@ -49,7 +49,7 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 	if err := validateResponseWire[struct {
 		Type responseWireString `json:"type"`
 	}](event.RawJSON()); err != nil {
-		return nil, fmt.Errorf("%w: openai responses: event: %w", chat.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("%w: openai: responses: event: %w", chat.ErrInvalidResponse, err)
 	}
 	variant := event.AsAny()
 	if err := admitResponsesEvent(event, variant); err != nil {
@@ -74,7 +74,7 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 	case responses.ResponseFailedEvent:
 		return nil, r.failure(typed.Response)
 	case responses.ResponseErrorEvent:
-		return nil, r.attempts.ResponseError(fmt.Errorf("openai responses: %s: %s", typed.Code, typed.Message))
+		return nil, r.attempts.ResponseError(fmt.Errorf("openai: responses: %s: %s", typed.Code, typed.Message))
 	case responses.ResponseOutputItemAddedEvent:
 		if typed.Item.Type == responsesItemTypeMessage {
 			return nil, r.content.startMessage(typed)
@@ -182,7 +182,7 @@ func (r *responsesStreamState) bindResponseIdentity(response responses.Response)
 
 func (r *responsesStreamState) admitTerminal(response responses.Response, status responses.ResponseStatus) error {
 	if response.Status != status {
-		return fmt.Errorf("%w: openai responses: response.%s carries status %q", chat.ErrInvalidResponse, status, response.Status)
+		return fmt.Errorf("%w: openai: responses: response.%s carries status %q", chat.ErrInvalidResponse, status, response.Status)
 	}
 	return r.bindResponseIdentity(response)
 }
@@ -191,7 +191,7 @@ func (r *responsesStreamState) failure(response responses.Response) error {
 	if err := r.admitTerminal(response, responses.ResponseStatusFailed); err != nil {
 		return err
 	}
-	return r.attempts.ResponseError(fmt.Errorf("openai responses: failed: %s: %s", response.Error.Code, response.Error.Message))
+	return r.attempts.ResponseError(fmt.Errorf("openai: responses: failed: %s: %s", response.Error.Code, response.Error.Message))
 }
 
 func (r *responsesStreamState) terminalDelta(response responses.Response, status responses.ResponseStatus) (*chat.ResponseDelta, error) {
@@ -326,6 +326,6 @@ func responsesStreamCitation(annotation responses.ResponseOutputTextAnnotationAd
 	case nil:
 		return content.Citation{}, false, nil
 	default:
-		return content.Citation{}, false, fmt.Errorf("openai responses: unsupported stream annotation %T", typed)
+		return content.Citation{}, false, fmt.Errorf("openai: responses: unsupported stream annotation %T", typed)
 	}
 }

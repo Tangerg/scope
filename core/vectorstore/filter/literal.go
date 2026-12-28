@@ -159,7 +159,7 @@ func (l Literal) AsFloat64() (float64, error) {
 func (l Literal) AsFloat32() (float32, error) {
 	value, err := l.AsFloat64()
 	if err != nil {
-		return 0, fmt.Errorf("filter: convert literal to float32: %w", err)
+		return 0, err
 	}
 	converted := float32(value)
 	if math.IsInf(float64(converted), 0) {

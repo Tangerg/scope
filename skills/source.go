@@ -3,7 +3,6 @@ package skills
 import (
 	"context"
 	"errors"
-	"fmt"
 )
 
 // Source finds and loads skills. It must honor ctx, and [errors.Is] must find
@@ -28,15 +27,19 @@ type ResourceSource interface {
 }
 
 func contextError(ctx context.Context, operation string) error {
+	return operationError(operation, contextCause(ctx))
+}
+
+// contextCause returns the error of ctx together with its cause. A helper
+// returns it to a caller that names the operation.
+func contextCause(ctx context.Context) error {
 	err := ctx.Err()
 	if err == nil {
 		return nil
 	}
 	cause := context.Cause(ctx)
 	if errors.Is(cause, err) {
-		err = cause
-	} else {
-		err = errors.Join(err, cause)
+		return cause
 	}
-	return fmt.Errorf("skills: %s: %w", operation, err)
+	return errors.Join(err, cause)
 }

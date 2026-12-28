@@ -48,7 +48,7 @@ func NewReadTool(executor Reader) (tool.Tool, error) {
 				MaxLines: req.MaxLines,
 			})
 			if err != nil {
-				return ReadResponse{}, lookupError("fs.read", req.Path, err)
+				return ReadResponse{}, lookupError("fs: read", req.Path, err)
 			}
 			return ReadResponse{
 				Content:    response.Content,
@@ -60,7 +60,7 @@ func NewReadTool(executor Reader) (tool.Tool, error) {
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("fs.NewReadTool: %w", err)
+		return nil, fmt.Errorf("fs: build read tool: %w", err)
 	}
 	return typed, nil
 }

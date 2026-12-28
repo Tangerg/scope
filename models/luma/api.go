@@ -59,7 +59,7 @@ func (a *api) createGeneration(ctx context.Context, params lumaagents.Generation
 		return nil, err
 	}
 	if generation.ID == "" {
-		return nil, fmt.Errorf("%w: luma: generation response requires id", image.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: generation response requires id", image.ErrInvalidResponse)
 	}
 	return generation, nil
 }
@@ -73,7 +73,7 @@ func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagen
 		return nil, err
 	}
 	if generation.ID != generationID {
-		return nil, fmt.Errorf("%w: luma: polled generation id %q differs from submitted id %q", image.ErrInvalidResponse, generation.ID, generationID)
+		return nil, fmt.Errorf("%w: polled generation id %q differs from submitted id %q", image.ErrInvalidResponse, generation.ID, generationID)
 	}
 	return generation, nil
 }
@@ -87,10 +87,10 @@ func (a *api) exchange(send func(options ...lumaoption.RequestOption) error) (*l
 	}
 	var generation *lumaagents.Generation
 	if err := jsonv2.Unmarshal(body, &generation); err != nil {
-		return nil, fmt.Errorf("%w: luma: decode generation: %w", image.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("%w: decode generation: %w", image.ErrInvalidResponse, err)
 	}
 	if generation == nil {
-		return nil, fmt.Errorf("%w: luma: generation response must be an object", image.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: generation response must be an object", image.ErrInvalidResponse)
 	}
 	return generation, nil
 }

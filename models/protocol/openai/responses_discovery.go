@@ -48,7 +48,7 @@ func newResponsesDiscovery(request *chat.Request, provider string) (*responsesDi
 		return nil, nil
 	}
 	if provider != Provider {
-		return nil, fmt.Errorf("openai responses: %w: native tool discovery", errors.ErrUnsupported)
+		return nil, fmt.Errorf("%w: openai: responses: native tool discovery", errors.ErrUnsupported)
 	}
 	catalog := &responsesDiscovery{mode: request.Discovery.Mode, offers: make(map[string]discoveryOffer), active: make(map[string]bool), groups: request.Discovery.Groups, pending: make(map[string]bool), names: make(map[discoveryWireName]string)}
 	for _, definition := range request.Tools {

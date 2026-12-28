@@ -182,7 +182,7 @@ func (s *Store) verify(ctx context.Context) error {
 			return nil, err
 		}
 		if count != 1 {
-			return nil, fmt.Errorf("neo4j: missing uniqueness constraint bound to the requested space and width: %w", vectorstore.ErrIncompatibleSpace)
+			return nil, fmt.Errorf("%w: missing uniqueness constraint bound to the requested space and width", vectorstore.ErrIncompatibleSpace)
 		}
 		return nil, s.requireNativeVector(ctx, tx, []float64{1, 0})
 	})
@@ -239,6 +239,7 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) error {
 		return true, nil
 	})
 	if err != nil {
+		err = fmt.Errorf("neo4j: upsert: %w", err)
 		if ack == true {
 			return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Acknowledged: ids})
 		}
@@ -280,7 +281,7 @@ func column[T sdkneo4j.RecordValue](record *sdkneo4j.Record, name string) (T, er
 		err = errors.New("value is null")
 	}
 	if err != nil {
-		return value, fmt.Errorf("neo4j: read %s: %w", name, err)
+		return value, fmt.Errorf("read %s: %w", name, err)
 	}
 	return value, nil
 }
@@ -319,11 +320,11 @@ func decodeDocument(record *sdkneo4j.Record) (*document.Document, error) {
 	}
 	encoded, err := column[string](record, metadataColumn)
 	if err != nil {
-		return nil, fmt.Errorf("neo4j: node %q: %w", id, err)
+		return nil, fmt.Errorf("node %q: %w", id, err)
 	}
 	doc := &document.Document{ID: id}
 	if err := doc.UnmarshalStoredMetadata([]byte(encoded)); err != nil {
-		return nil, fmt.Errorf("neo4j: decode metadata for %q: %w", id, err)
+		return nil, fmt.Errorf("decode metadata for %q: %w", id, err)
 	}
 	return doc, nil
 }
@@ -358,7 +359,7 @@ func (s *Store) scan(tx sdkneo4j.ManagedTransaction, meter *vectorstore.ScanMete
 		}
 		match, err := filter.Match(predicate, doc.Metadata)
 		if err != nil {
-			return fmt.Errorf("neo4j: filter node %q: %w", doc.ID, err)
+			return fmt.Errorf("filter node %q: %w", doc.ID, err)
 		}
 		if !match {
 			continue
@@ -399,7 +400,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 			text, textErr := column[string](record, textColumn)
 			measured, scoreErr := score(record)
 			if rowErr := errors.Join(textErr, scoreErr); rowErr != nil {
-				return fmt.Errorf("neo4j: node %q: %w", doc.ID, rowErr)
+				return fmt.Errorf("node %q: %w", doc.ID, rowErr)
 			}
 			doc.Text = text
 			return ranking.Add(doc, measured)

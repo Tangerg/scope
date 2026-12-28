@@ -43,12 +43,12 @@ type FileWriter struct {
 
 func NewFileWriter(config FileWriterConfig) (*FileWriter, error) {
 	if config.Path == "" {
-		return nil, errors.New("etl: output path is required")
+		return nil, errors.New("text: output path is required")
 	}
 	if config.Formatter == nil {
 		config.Formatter = document.TextFormatter{}
 	} else if lo.IsNil(config.Formatter) {
-		return nil, errors.New("etl: formatter must not be a typed nil")
+		return nil, errors.New("text: formatter must not be a typed nil")
 	}
 	return &FileWriter{
 		path:            config.Path,
@@ -76,7 +76,7 @@ func (f *FileWriter) Write(ctx context.Context, docs []*document.Document) error
 		err = f.replace(payload)
 	}
 	if err != nil {
-		return fmt.Errorf("etl: write output %q: %w", f.path, err)
+		return fmt.Errorf("text: write output %q: %w", f.path, err)
 	}
 	return nil
 }
@@ -144,14 +144,14 @@ func (f *FileWriter) render(ctx context.Context, docs []*document.Document) (str
 			return "", err
 		}
 		if doc == nil {
-			return "", fmt.Errorf("etl: render output %q: document %d: %w", f.path, i, etl.ErrNilDocument)
+			return "", fmt.Errorf("text: render output %q: document %d: %w", f.path, i, etl.ErrNilDocument)
 		}
 		if err := doc.Validate(); err != nil {
-			return "", fmt.Errorf("etl: render output %q: validate document %d: %w", f.path, i, err)
+			return "", fmt.Errorf("text: render output %q: validate document %d: %w", f.path, i, err)
 		}
 		rendered, err := f.formatter.Format(doc)
 		if err != nil {
-			return "", fmt.Errorf("etl: render output %q: document %d: %w", f.path, i, err)
+			return "", fmt.Errorf("text: render output %q: document %d: %w", f.path, i, err)
 		}
 		if f.documentMarkers {
 			payload.WriteString("### Index: ")

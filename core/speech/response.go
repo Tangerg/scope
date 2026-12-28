@@ -27,7 +27,7 @@ type Output struct {
 func NewOutput(mimeType string, audio []byte, outputMetadata metadata.Map) (*Output, error) {
 	output := &Output{MIME: mimeType, Audio: slices.Clone(audio), Metadata: outputMetadata.Clone()}
 	if err := output.Validate(); err != nil {
-		return nil, fmt.Errorf("speech: create output: %w", err)
+		return nil, err
 	}
 	return output, nil
 }
@@ -101,7 +101,7 @@ type Response struct {
 func NewResponse(output *Output, responseMetadata *ResponseMetadata) (*Response, error) {
 	response := &Response{Output: output, Metadata: responseMetadata}
 	if err := response.Validate(); err != nil {
-		return nil, fmt.Errorf("speech: create response: %w", err)
+		return nil, err
 	}
 	return response, nil
 }

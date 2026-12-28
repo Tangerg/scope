@@ -70,11 +70,11 @@ type searchRequest struct {
 func newSearchRequest(request *web.SearchRequest) (*searchRequest, error) {
 	query := request.QueryWithSiteOperators()
 	if utf8.RuneCountInString(query) > maximumQueryCharacters || len(strings.Fields(query)) > maximumQueryWords {
-		return nil, fmt.Errorf("brave: %w: final query must contain at most %d characters and %d words", web.ErrInvalidQuery, maximumQueryCharacters, maximumQueryWords)
+		return nil, fmt.Errorf("%w: brave: final query must contain at most %d characters and %d words", web.ErrInvalidQuery, maximumQueryCharacters, maximumQueryWords)
 	}
 	freshness, supported := recencyFreshness(request.Recency)
 	if !supported {
-		return nil, fmt.Errorf("brave: %w: %s recency", web.ErrUnsupportedFilter, request.Recency)
+		return nil, fmt.Errorf("%w: brave: %s recency", web.ErrUnsupportedFilter, request.Recency)
 	}
 	return &searchRequest{
 		Q:         query,
@@ -149,7 +149,7 @@ func (s *searchResponse) results() ([]*web.SearchResult, error) {
 		results = make([]*web.SearchResult, 0, len(s.Web.Results))
 		for index, searchResult := range s.Web.Results {
 			if searchResult == nil {
-				return nil, fmt.Errorf("brave: %w: result %d is null", web.ErrInvalidSearchResponse, index)
+				return nil, fmt.Errorf("%w: brave: result %d is null", web.ErrInvalidSearchResponse, index)
 			}
 			results = append(results, &web.SearchResult{
 				Title:   searchResult.Title,

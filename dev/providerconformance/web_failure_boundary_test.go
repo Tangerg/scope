@@ -195,18 +195,18 @@ func TestProviderAdmissionOwnsCorrectableFailuresBeforeIO(t *testing.T) {
 			switch provider.name {
 			case "brave":
 				searchCases = append(searchCases,
-					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "brave: web: search filter is not supported by provider: hour recency"},
-					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 601)}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"},
-					searchAdmission{&web.SearchRequest{Query: strings.Repeat("word ", 76)}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"},
-					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 595), AllowedDomains: []string{"example.com"}}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"})
+					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "web: search filter is not supported by provider: brave: hour recency"},
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 601)}, web.ErrInvalidQuery, "web: invalid search query: brave: final query must contain at most 600 characters and 75 words"},
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("word ", 76)}, web.ErrInvalidQuery, "web: invalid search query: brave: final query must contain at most 600 characters and 75 words"},
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 595), AllowedDomains: []string{"example.com"}}, web.ErrInvalidQuery, "web: invalid search query: brave: final query must contain at most 600 characters and 75 words"})
 			case "tavily":
 				searchCases = append(searchCases,
-					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "tavily: web: search filter is not supported by provider: hour recency"},
-					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 1501)}, web.ErrInvalidQuery, "tavily: web: invalid search query: query must contain at most 1500 characters"})
+					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "web: search filter is not supported by provider: tavily: hour recency"},
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 1501)}, web.ErrInvalidQuery, "web: invalid search query: tavily: query must contain at most 1500 characters"})
 			case "jina":
 				searchCases = append(searchCases,
-					searchAdmission{&web.SearchRequest{Query: "scope", BlockedDomains: []string{"example.com"}}, web.ErrUnsupportedFilter, "jina: web: search filter is not supported by provider: blocked_domains"},
-					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyDay}, web.ErrUnsupportedFilter, "jina: web: search filter is not supported by provider: recency"})
+					searchAdmission{&web.SearchRequest{Query: "scope", BlockedDomains: []string{"example.com"}}, web.ErrUnsupportedFilter, "web: search filter is not supported by provider: jina: blocked_domains"},
+					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyDay}, web.ErrUnsupportedFilter, "web: search filter is not supported by provider: jina: recency"})
 			}
 			for _, rejection := range searchCases {
 				response, callErr := client.Search(t.Context(), rejection.request)
@@ -242,13 +242,13 @@ func TestProviderAdmissionOwnsCorrectableFailuresBeforeIO(t *testing.T) {
 			switch provider.name {
 			case "exa":
 				format, want = web.FormatText, web.ErrUnsupportedFormat
-				feedback = "exa: web: content format is not supported by provider: plain text is not available; use markdown or html"
+				feedback = "web: content format is not supported by provider: exa: plain text is not available; use markdown or html"
 			case "firecrawl":
 				format, want = web.FormatText, web.ErrUnsupportedFormat
-				feedback = "firecrawl: web: content format is not supported by provider: text"
+				feedback = "web: content format is not supported by provider: firecrawl: text"
 			case "tavily":
 				format, want = web.FormatHTML, web.ErrUnsupportedFormat
-				feedback = "tavily: web: content format is not supported by provider: html"
+				feedback = "web: content format is not supported by provider: tavily: html"
 			}
 			request := &web.FetchRequest{URL: "https://example.com", Format: format}
 			for _, rejection := range []struct {

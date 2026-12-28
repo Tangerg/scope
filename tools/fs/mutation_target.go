@@ -104,16 +104,21 @@ func (m *mutationTarget) readText(ctx context.Context) (sourceText, error) {
 	return sourceText{text: text, mode: info.Mode().Perm(), hadBOM: hadBOM, hadCRLF: hadCRLF}, nil
 }
 
-func (m *mutationTarget) write(ctx context.Context, data []byte, preservedMode *os.FileMode) error {
+func (m *mutationTarget) write(ctx context.Context, data []byte, preservedMode *os.FileMode) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("fs: write %s: %w", m.path, err)
+		}
+	}()
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
-	if err := m.createParents(); err != nil {
+	if err = m.createParents(); err != nil {
 		return err
 	}
 	if info, statErr := m.parent.Lstat(m.name); statErr == nil {
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("fs: %s: unsupported file mode %s", m.path, info.Mode().Type())
+			return fmt.Errorf("unsupported file mode %s", info.Mode().Type())
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return statErr

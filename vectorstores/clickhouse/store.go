@@ -168,7 +168,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	}
 	transaction, err := newNativeTransaction(ctx, config.DB)
 	if err != nil {
-		return nil, fmt.Errorf("clickhouse: native transactions are required: %w", err)
+		return nil, err
 	}
 	if err = transaction.Close(); err != nil {
 		return nil, err

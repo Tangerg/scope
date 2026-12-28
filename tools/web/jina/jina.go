@@ -132,12 +132,12 @@ type searchResponse struct {
 
 func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Data == nil {
-		return nil, fmt.Errorf("jina: %w: response is missing data", web.ErrInvalidSearchResponse)
+		return nil, fmt.Errorf("%w: jina: response is missing data", web.ErrInvalidSearchResponse)
 	}
 	results := make([]*web.SearchResult, 0, len(s.Data))
 	for index, searchResult := range s.Data {
 		if searchResult == nil {
-			return nil, fmt.Errorf("jina: %w: result %d is null", web.ErrInvalidSearchResponse, index)
+			return nil, fmt.Errorf("%w: jina: result %d is null", web.ErrInvalidSearchResponse, index)
 		}
 		results = append(results, &web.SearchResult{
 			Title:         searchResult.Title,
@@ -156,11 +156,11 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	if len(prepared.BlockedDomains) > 0 {
-		cause := fmt.Errorf("jina: %w: blocked_domains", web.ErrUnsupportedFilter)
+		cause := fmt.Errorf("%w: jina: blocked_domains", web.ErrUnsupportedFilter)
 		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	if prepared.Recency != "" {
-		cause := fmt.Errorf("jina: %w: recency", web.ErrUnsupportedFilter)
+		cause := fmt.Errorf("%w: jina: recency", web.ErrUnsupportedFilter)
 		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	search := newSearchRequest(prepared)
@@ -180,7 +180,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	}
 	respondWith, supported := contentRespondWith(prepared.Format)
 	if !supported {
-		cause := fmt.Errorf("jina: %w: %s", web.ErrUnsupportedFormat, prepared.Format)
+		cause := fmt.Errorf("%w: jina: %s", web.ErrUnsupportedFormat, prepared.Format)
 		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	httpRequest := c.fetchHTTP.R().SetContext(ctx).

@@ -146,7 +146,7 @@ func mapGenerationOptions(effectiveOptions image.Options) (lumaagents.Generation
 		return lumaagents.GenerationNewParams{}, err
 	}
 	if err := options.Validate(); err != nil {
-		return lumaagents.GenerationNewParams{}, fmt.Errorf("luma: extension %q: %w", ImageRequestExtensionKey, err)
+		return lumaagents.GenerationNewParams{}, fmt.Errorf("%w (extension %q)", err, ImageRequestExtensionKey)
 	}
 	params := lumaagents.GenerationNewParams{
 		Model: lumaagents.F(lumaagents.Model(effectiveOptions.Model)),

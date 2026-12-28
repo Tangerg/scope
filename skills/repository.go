@@ -90,13 +90,13 @@ func (r *Repository) List(ctx context.Context) (summaries []Summary, err error) 
 	}
 	directory, err := r.fsys.Open(".")
 	if err != nil {
-		if contextErr := contextError(ctx, "list"); contextErr != nil {
-			return nil, errors.Join(err, contextErr)
+		if contextErr := contextCause(ctx); contextErr != nil {
+			return nil, operationError("list", err, contextErr)
 		}
 		if onlyMissing(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("skills: list: %w", err)
+		return nil, operationError("list", err)
 	}
 	defer func() {
 		if closeErr := directory.Close(); closeErr != nil {
@@ -130,8 +130,8 @@ func (r *Repository) readSummaries(ctx context.Context, reader fs.ReadDirFile) (
 			return nil, err
 		}
 		entries, readErr := reader.ReadDir(directoryReadBatchSize)
-		if err := contextError(ctx, "list"); err != nil {
-			return nil, errors.Join(readErr, err)
+		if err := contextCause(ctx); err != nil {
+			return nil, operationError("list", readErr, err)
 		}
 		if readErr != nil && readErr != io.EOF { //nolint:errorlint // A joined EOF can include an I/O failure; only the bare sentinel ends discovery.
 			return nil, fmt.Errorf("skills: list directory: %w", readErr)
@@ -172,7 +172,7 @@ func (r *Repository) summaryForEntry(ctx context.Context, entry fs.DirEntry) (Su
 	if errors.Is(err, ErrInvalidSkill) {
 		return Summary{}, false, nil
 	}
-	return Summary{}, false, fmt.Errorf("skills: list: %w", err)
+	return Summary{}, false, err
 }
 
 func (r *Repository) Load(ctx context.Context, name string) (*Skill, error) {
@@ -186,12 +186,12 @@ func (r *Repository) Load(ctx context.Context, name string) (*Skill, error) {
 	if err := contextError(ctx, operation); err != nil {
 		return nil, err
 	}
-	data, err := r.readSkillFile(ctx, name, r.limits.maxSkillBytes)
+	data, err := r.readSkillFile(ctx, operation, name)
 	if err != nil {
 		return nil, err
 	}
 
-	skill, err := Parse(data)
+	skill, err := parse(data)
 	if ctxErr := contextError(ctx, operation); ctxErr != nil {
 		return nil, ctxErr
 	}
@@ -214,20 +214,19 @@ func (r *Repository) Lookup(ctx context.Context, name string) (Summary, error) {
 		return Summary{}, err
 	}
 	operation := fmt.Sprintf("load summary %q", name)
-	file, err := r.openSkillFile(ctx, name)
+	file, err := r.openSkillFile(ctx, operation, name)
 	if err != nil {
-		return Summary{}, fmt.Errorf("skills: %s: %w", operation, err)
+		return Summary{}, err
 	}
 	frontmatter, _, readErr := readFrontmatter(ctx, file, r.limits.maxFrontmatterBytes)
-	closeErr := errors.Join(file.Close(), contextError(ctx, "close skill"))
-	if closeErr != nil {
-		return Summary{}, fmt.Errorf("skills: %s: %w", operation, errors.Join(readErr, closeErr))
+	if closeErr := errors.Join(file.Close(), contextCause(ctx)); closeErr != nil {
+		return Summary{}, operationError(operation, closeErr, readErr)
 	}
 	if readErr != nil {
 		if errors.Is(readErr, ErrNoFrontmatter) || errors.Is(readErr, ErrContentTooLarge) {
 			return Summary{}, invalidSkill(name, readErr)
 		}
-		return Summary{}, fmt.Errorf("skills: %s: %w", operation, readErr)
+		return Summary{}, operationError(operation, readErr)
 	}
 	skill, err := parseSkill(frontmatter, nil)
 	if ctxErr := contextError(ctx, operation); ctxErr != nil {
@@ -242,63 +241,62 @@ func (r *Repository) Lookup(ctx context.Context, name string) (Summary, error) {
 	return skill.Summary(), nil
 }
 
-func (r *Repository) readSkillFile(ctx context.Context, name string, maxBytes int64) ([]byte, error) {
-	file, err := r.openSkillFile(ctx, name)
+func (r *Repository) readSkillFile(ctx context.Context, operation, name string) ([]byte, error) {
+	file, err := r.openSkillFile(ctx, operation, name)
 	if err != nil {
-		return nil, fmt.Errorf("skills: load %q: %w", name, err)
+		return nil, err
 	}
-	data, truncated, readErr := readBounded(ctx, file, maxBytes)
-	closeErr := file.Close()
-	if readErr = errors.Join(readErr, closeErr, contextError(ctx, "read skill")); readErr != nil {
-		return nil, fmt.Errorf("skills: load %q: %w", name, readErr)
+	data, truncated, readErr := readBounded(ctx, file, r.limits.maxSkillBytes)
+	if err := operationError(operation, readErr, file.Close(), contextCause(ctx)); err != nil {
+		return nil, err
 	}
 	if truncated {
-		return nil, fmt.Errorf("%w: skill %q exceeds %d bytes", ErrContentTooLarge, name, maxBytes)
+		return nil, fmt.Errorf("%w: skill %q exceeds %d bytes", ErrContentTooLarge, name, r.limits.maxSkillBytes)
 	}
 	return data, nil
 }
 
-func (r *Repository) openSkillFile(ctx context.Context, name string) (fs.File, error) {
-	if err := contextError(ctx, "open skill"); err != nil {
+func (r *Repository) openSkillFile(ctx context.Context, operation, name string) (fs.File, error) {
+	if err := contextError(ctx, operation); err != nil {
 		return nil, err
 	}
 	file, err := r.fsys.Open(name + "/" + SkillFile)
 	if err != nil {
-		return nil, r.missingSkillFileError(ctx, name, err)
+		return nil, r.missingSkillFileError(ctx, operation, name, err)
 	}
 	info, statErr := file.Stat()
-	if statErr = errors.Join(statErr, contextError(ctx, "open skill")); statErr != nil {
-		return nil, errors.Join(statErr, file.Close(), contextError(ctx, "close skill"))
+	if statErr = errors.Join(statErr, contextCause(ctx)); statErr != nil {
+		return nil, operationError(operation, statErr, file.Close(), contextCause(ctx))
 	}
 	if !info.Mode().IsRegular() {
 		cause := fmt.Errorf("%s must be a regular file: mode %s", SkillFile, info.Mode().Type())
-		if closeErr := errors.Join(file.Close(), contextError(ctx, "close skill")); closeErr != nil {
-			return nil, errors.Join(cause, closeErr)
+		if closeErr := errors.Join(file.Close(), contextCause(ctx)); closeErr != nil {
+			return nil, operationError(operation, cause, closeErr)
 		}
 		return nil, invalidSkill(name, cause)
 	}
 	return file, nil
 }
 
-func (r *Repository) missingSkillFileError(ctx context.Context, name string, err error) error {
-	if ctxErr := contextError(ctx, "open skill"); ctxErr != nil {
-		return errors.Join(err, ctxErr)
+func (r *Repository) missingSkillFileError(ctx context.Context, operation, name string, err error) error {
+	if ctxErr := contextCause(ctx); ctxErr != nil {
+		return operationError(operation, err, ctxErr)
 	}
 	if !onlyMissing(err) {
-		return err
+		return operationError(operation, err)
 	}
 	entry, openErr := r.fsys.Open(name)
 	if openErr != nil {
-		if ctxErr := contextError(ctx, "open skill directory"); ctxErr != nil {
-			return errors.Join(err, openErr, ctxErr)
+		if ctxErr := contextCause(ctx); ctxErr != nil {
+			return operationError(operation, err, openErr, ctxErr)
 		}
 		if onlyMissing(openErr) {
 			return errors.Join(ErrSkillNotFound, err, openErr)
 		}
-		return errors.Join(err, openErr)
+		return operationError(operation, err, openErr)
 	}
-	if closeErr := errors.Join(entry.Close(), contextError(ctx, "close skill directory")); closeErr != nil {
-		return errors.Join(err, closeErr)
+	if closeErr := errors.Join(entry.Close(), contextCause(ctx)); closeErr != nil {
+		return operationError(operation, err, closeErr)
 	}
 	return invalidSkill(name, err)
 }
@@ -319,12 +317,5 @@ func (r *Repository) OpenResource(ctx context.Context, name, resource string) (f
 	}
 
 	file, err := r.fsys.OpenInDir(name, resource)
-	if err != nil {
-		err = fmt.Errorf("skills: open resource %q/%q: %w", name, resource, err)
-	}
-	return checkedResourceFile(ctx, operation, name, resource, file, err)
-}
-
-func invalidSkill(name string, cause error) error {
-	return fmt.Errorf("%w %q: %w", ErrInvalidSkill, name, cause)
+	return checkedResourceFile(ctx, operation, name, resource, file, operationError(operation, err))
 }

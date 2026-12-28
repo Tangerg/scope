@@ -25,7 +25,7 @@ type ReaderConfig struct {
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
 	if err != nil {
-		return nil, fmt.Errorf("text reader: %w", err)
+		return nil, fmt.Errorf("text: %w", err)
 	}
 	return &Reader{source: stream}, nil
 }
@@ -33,7 +33,7 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	data, p, err := r.source.Read(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("text reader: read source: %w", err)
+		return nil, fmt.Errorf("text: read source: %w", err)
 	}
 	text := string(data)
 	if strings.TrimSpace(text) == "" {
@@ -42,7 +42,7 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 
 	doc, err := document.NewDocument(text, nil)
 	if err != nil {
-		return nil, fmt.Errorf("text reader: build document: %w", err)
+		return nil, fmt.Errorf("text: build document: %w", err)
 	}
 	doc.Provenance = origin.Span(p, 0, int64(len(data)))
 	return []*document.Document{doc}, nil

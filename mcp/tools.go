@@ -67,7 +67,7 @@ func DiscoverTools(ctx context.Context, sources []ToolSource, config ToolDiscove
 		seen := make(map[string]struct{})
 		for index, source := range sources {
 			if source.Session == nil {
-				yield(nil, fmt.Errorf("mcp: tool source %d %q: %w", index, source.Name, ErrNilSession))
+				yield(nil, fmt.Errorf("%w: tool source %d %q", ErrNilSession, index, source.Name))
 				return
 			}
 			for descriptor, err := range source.Session.Tools(ctx, nil) {

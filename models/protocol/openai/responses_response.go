@@ -11,7 +11,7 @@ import (
 
 func responsesTerminalDelta(response *responses.Response, extensionKey string, identity streamIdentity) (*chat.ResponseDelta, error) {
 	if response == nil {
-		return nil, fmt.Errorf("%w: openai responses: nil response", chat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: openai: responses: nil response", chat.ErrInvalidResponse)
 	}
 	finishReason, err := responsesFinishReason(response)
 	if err != nil {
@@ -24,7 +24,7 @@ func responsesTerminalDelta(response *responses.Response, extensionKey string, i
 		return nil, err
 	}
 	if err := metadata.Extra.Set(extensionKey, json.RawMessage(response.RawJSON())); err != nil {
-		return nil, fmt.Errorf("openai responses: preserve native response: %w", err)
+		return nil, fmt.Errorf("openai: responses: preserve native response: %w", err)
 	}
 	delta := &chat.ResponseDelta{FinishReason: finishReason, Metadata: metadata}
 	if err := delta.Validate(); err != nil {
@@ -53,7 +53,7 @@ func responsesFinishReason(response *responses.Response) (chat.FinishReason, err
 		}
 	case responses.ResponseStatusCompleted:
 	default:
-		return "", fmt.Errorf("%w: openai responses: nonterminal or unknown status %q", chat.ErrInvalidResponse, response.Status)
+		return "", fmt.Errorf("%w: openai: responses: nonterminal or unknown status %q", chat.ErrInvalidResponse, response.Status)
 	}
 	finishReason := chat.FinishReasonStop
 	for _, item := range response.Output {

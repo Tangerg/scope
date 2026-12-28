@@ -70,7 +70,7 @@ func (c Candidates) Clone() Candidates {
 func (c Candidates) Validate() error {
 	for index, candidate := range c {
 		if err := candidate.Validate(); err != nil {
-			return fmt.Errorf("rag: candidate %d: %w", index, err)
+			return fmt.Errorf("%w (candidate %d)", err, index)
 		}
 	}
 	return nil

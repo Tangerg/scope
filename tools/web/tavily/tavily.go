@@ -72,11 +72,11 @@ type searchRequest struct {
 
 func newSearchRequest(request *web.SearchRequest) (*searchRequest, error) {
 	if utf8.RuneCountInString(request.Query) > maximumQueryCharacters {
-		return nil, fmt.Errorf("tavily: %w: query must contain at most %d characters", web.ErrInvalidQuery, maximumQueryCharacters)
+		return nil, fmt.Errorf("%w: tavily: query must contain at most %d characters", web.ErrInvalidQuery, maximumQueryCharacters)
 	}
 	timeRange, supported := recencyTimeRange(request.Recency)
 	if !supported {
-		return nil, fmt.Errorf("tavily: %w: %s recency", web.ErrUnsupportedFilter, request.Recency)
+		return nil, fmt.Errorf("%w: tavily: %s recency", web.ErrUnsupportedFilter, request.Recency)
 	}
 	return &searchRequest{
 		Query:          request.Query,
@@ -103,12 +103,12 @@ type searchResponse struct {
 
 func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Results == nil {
-		return nil, fmt.Errorf("tavily: %w: response is missing results", web.ErrInvalidSearchResponse)
+		return nil, fmt.Errorf("%w: tavily: response is missing results", web.ErrInvalidSearchResponse)
 	}
 	results := make([]*web.SearchResult, 0, len(s.Results))
 	for index, searchResult := range s.Results {
 		if searchResult == nil {
-			return nil, fmt.Errorf("tavily: %w: result %d is null", web.ErrInvalidSearchResponse, index)
+			return nil, fmt.Errorf("%w: tavily: result %d is null", web.ErrInvalidSearchResponse, index)
 		}
 		results = append(results, &web.SearchResult{
 			Title:      searchResult.Title,
@@ -147,7 +147,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	format := prepared.Format
 	extractFormat, supported := contentExtractFormat(format)
 	if !supported {
-		cause := fmt.Errorf("tavily: %w: %s", web.ErrUnsupportedFormat, format)
+		cause := fmt.Errorf("%w: tavily: %s", web.ErrUnsupportedFormat, format)
 		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{

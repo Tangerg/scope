@@ -108,13 +108,13 @@ deleted file mode 100644
 		func(ctx context.Context, req ApplyPatchRequest) (ApplyPatchResponse, error) {
 			response, err := executor.ApplyPatch(ctx, req)
 			if err != nil {
-				return ApplyPatchResponse{}, toolresult.Classify("fs.apply_patch", response, err, ErrMutationRejected)
+				return ApplyPatchResponse{}, toolresult.Classify("fs: apply patch", response, err, ErrMutationRejected)
 			}
 			return response, nil
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("fs.NewApplyPatchTool: %w", err)
+		return nil, fmt.Errorf("fs: build apply_patch tool: %w", err)
 	}
 	return &ApplyPatchTool{typed}, nil
 }
@@ -126,7 +126,7 @@ deleted file mode 100644
 func (a *ApplyPatchTool) MutationPaths(arguments []byte) ([]string, error) {
 	var request ApplyPatchRequest
 	if err := jsonv2.Unmarshal(arguments, &request, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("fs.apply_patch: decode mutation paths: %w", err)
+		return nil, fmt.Errorf("fs: decode mutation paths: %w", err)
 	}
 	parsed, err := parseUnifiedPatch(request.Patch)
 	if err != nil {

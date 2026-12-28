@@ -1,9 +1,6 @@
 package document
 
-import (
-	"errors"
-	"fmt"
-)
+import "errors"
 
 // ErrUnsupportedMedia reports media that a [Formatter] cannot render as text.
 var ErrUnsupportedMedia = errors.New("document: formatter does not support media")
@@ -28,7 +25,7 @@ var _ Formatter = TextFormatter{}
 
 func (TextFormatter) Format(doc *Document) (string, error) {
 	if err := doc.Validate(); err != nil {
-		return "", fmt.Errorf("document: format: %w", err)
+		return "", err
 	}
 	if doc.Media != nil {
 		return "", ErrUnsupportedMedia

@@ -114,7 +114,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*postgres.Store, error) 
 	}
 	if width, creates := config.CreateDimensions.Width(); creates {
 		if err := create(ctx, config, width); err != nil {
-			return nil, fmt.Errorf("pgvector.NewStore: create schema: %w", err)
+			return nil, fmt.Errorf("pgvector: create schema: %w", err)
 		}
 	}
 
@@ -128,7 +128,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*postgres.Store, error) 
 		CreateDimensions: config.CreateDimensions,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("pgvector.NewStore: %w", err)
+		return nil, fmt.Errorf("pgvector: %w", err)
 	}
 	return store, nil
 }

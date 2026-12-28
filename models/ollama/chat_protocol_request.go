@@ -27,7 +27,7 @@ func mapProtocolRequest(defaults chat.Options, req *chat.Request) (*nativeChatRe
 		return nil, fmt.Errorf("ollama: request: %w", err)
 	}
 	if req.Discovery != nil {
-		return nil, fmt.Errorf("ollama: %w: native tool discovery", errors.ErrUnsupported)
+		return nil, fmt.Errorf("%w: ollama: native tool discovery", errors.ErrUnsupported)
 	}
 	apiReq, err := mapProtocolOptions(req.Options)
 	if err != nil {

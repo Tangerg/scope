@@ -179,7 +179,7 @@ func (c *Chat) buildRequest(request *chat.Request, stream bool) (*chatCompletion
 		return nil, fmt.Errorf("mistral: request: %w", err)
 	}
 	if request.Discovery != nil {
-		return nil, fmt.Errorf("mistral: %w: native tool discovery", errors.ErrUnsupported)
+		return nil, fmt.Errorf("%w: mistral: native tool discovery", errors.ErrUnsupported)
 	}
 	wire, err := mapChatOptions(request.Options)
 	if err != nil {

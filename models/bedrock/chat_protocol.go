@@ -178,7 +178,7 @@ func (c *Chat) buildConverseStreamInput(req *chat.Request) (*bedrockruntime.Conv
 		return nil, fmt.Errorf("bedrock: request: %w", err)
 	}
 	if req.Discovery != nil {
-		return nil, fmt.Errorf("bedrock: %w: native tool discovery", errors.ErrUnsupported)
+		return nil, fmt.Errorf("%w: bedrock: native tool discovery", errors.ErrUnsupported)
 	}
 	native, err := admitOptions(req.Options)
 	if err != nil {

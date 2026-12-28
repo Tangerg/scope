@@ -61,25 +61,25 @@ func rejectCoreOwnedResponsesExtension(extensions metadata.Extensions, extension
 	}
 	for field := range fields {
 		if responsesRequestField(field).coreOwned() {
-			return fmt.Errorf("openai responses: extension %q field %q: %w", extensionKey, field, metadata.ErrCoreOwnedField)
+			return fmt.Errorf("openai: responses: extension %q field %q: %w", extensionKey, field, metadata.ErrCoreOwnedField)
 		}
 	}
 	if raw, exists := fields[string(responsesFieldReasoning)]; exists {
 		var reasoningFields map[string]json.RawMessage
 		if err := jsonv2.Unmarshal(raw, &reasoningFields); err != nil {
-			return fmt.Errorf("openai responses: extension %q field %q: %w", extensionKey, responsesFieldReasoning, err)
+			return fmt.Errorf("openai: responses: extension %q field %q: %w", extensionKey, responsesFieldReasoning, err)
 		}
 		if _, exists := reasoningFields[string(responsesFieldReasoningEffort)]; exists {
-			return fmt.Errorf("openai responses: extension %q field %q.effort belongs to options.reasoning_effort: %w", extensionKey, responsesFieldReasoning, metadata.ErrCoreOwnedField)
+			return fmt.Errorf("openai: responses: extension %q field %q.effort belongs to options.reasoning_effort: %w", extensionKey, responsesFieldReasoning, metadata.ErrCoreOwnedField)
 		}
 	}
 	if raw, exists := fields[string(responsesFieldText)]; exists {
 		var textFields map[string]json.RawMessage
 		if err := jsonv2.Unmarshal(raw, &textFields); err != nil {
-			return fmt.Errorf("openai responses: extension %q field %q: %w", extensionKey, responsesFieldText, err)
+			return fmt.Errorf("openai: responses: extension %q field %q: %w", extensionKey, responsesFieldText, err)
 		}
 		if _, exists := textFields[string(responsesFieldTextFormat)]; exists {
-			return fmt.Errorf("openai responses: extension %q field %q.format belongs to options.output_format: %w", extensionKey, responsesFieldText, metadata.ErrCoreOwnedField)
+			return fmt.Errorf("openai: responses: extension %q field %q.format belongs to options.output_format: %w", extensionKey, responsesFieldText, metadata.ErrCoreOwnedField)
 		}
 	}
 	return nil
@@ -110,7 +110,7 @@ func mapResponsesOutputFormat(format *chat.OutputFormat) (responses.ResponseForm
 		}
 		return responses.ResponseFormatTextConfigUnionParam{OfJSONSchema: &definition}, nil
 	default:
-		return responses.ResponseFormatTextConfigUnionParam{}, fmt.Errorf("openai responses: unsupported output format %q", format.Type)
+		return responses.ResponseFormatTextConfigUnionParam{}, fmt.Errorf("openai: responses: unsupported output format %q", format.Type)
 	}
 }
 
@@ -122,7 +122,7 @@ func mapResponsesTools(definitions []tool.Definition) ([]responses.ToolUnionPara
 	for index := range definitions {
 		schema, err := schemaFields(definitions[index].InputSchema.JSON())
 		if err != nil {
-			return nil, fmt.Errorf("openai responses: tools[%d].input_schema: %w", index, err)
+			return nil, fmt.Errorf("openai: responses: tools[%d].input_schema: %w", index, err)
 		}
 		tools = append(tools, responses.ToolUnionParam{OfFunction: &responses.FunctionToolParam{
 			Name: definitions[index].Name, Description: sdkopenai.String(definitions[index].Description), Parameters: schema, Strict: sdkopenai.Bool(false),
@@ -136,7 +136,7 @@ func mapResponsesInput(messages []chat.Message, reasoning responsesReasoningCode
 	for messageIndex := range messages {
 		mapped, err := mapResponsesMessage(messages[messageIndex], reasoning, discovery)
 		if err != nil {
-			return nil, fmt.Errorf("openai responses: messages[%d]: %w", messageIndex, err)
+			return nil, fmt.Errorf("openai: responses: messages[%d]: %w", messageIndex, err)
 		}
 		items = append(items, mapped...)
 	}

@@ -38,14 +38,14 @@ func (r responsesStreamTools) add(event responses.ResponseOutputItemAddedEvent, 
 	}
 	call := event.Item.AsFunctionCall()
 	if !event.JSON.OutputIndex.Valid() || event.OutputIndex < 0 || call.CallID == "" || call.Name == "" || !call.JSON.Arguments.Valid() {
-		return nil, fmt.Errorf("openai responses: %w: function call lacks a valid index, call ID, or name", chat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: openai: responses: function call lacks a valid index, call ID, or name", chat.ErrInvalidResponse)
 	}
 	if _, exists := r[event.OutputIndex]; exists {
-		return nil, fmt.Errorf("openai responses: %w: tool item %d added twice", chat.ErrInvalidResponse, event.OutputIndex)
+		return nil, fmt.Errorf("%w: openai: responses: tool item %d added twice", chat.ErrInvalidResponse, event.OutputIndex)
 	}
 	for _, other := range r {
 		if other.callID == call.CallID {
-			return nil, fmt.Errorf("openai responses: %w: tool identity reused at output index %d", chat.ErrInvalidResponse, event.OutputIndex)
+			return nil, fmt.Errorf("%w: openai: responses: tool identity reused at output index %d", chat.ErrInvalidResponse, event.OutputIndex)
 		}
 	}
 	tool, err := r.bindItemID(event.OutputIndex, responsesStreamTool{callID: call.CallID, name: call.Name, logicalName: logicalName, namespace: call.Namespace, arguments: []byte(call.Arguments), phase: responsesToolStreaming}, call.ID)
@@ -60,7 +60,7 @@ func (r responsesStreamTools) add(event responses.ResponseOutputItemAddedEvent, 
 func (r responsesStreamTools) appendArguments(event responses.ResponseFunctionCallArgumentsDeltaEvent) (*chat.PartDelta, error) {
 	tool, exists := r[event.OutputIndex]
 	if !event.JSON.OutputIndex.Valid() || !exists || tool.phase != responsesToolStreaming || event.ItemID == "" {
-		return nil, fmt.Errorf("openai responses: %w: arguments delta for closed, unknown, or unidentified tool item %q at index %d", chat.ErrInvalidResponse, event.ItemID, event.OutputIndex)
+		return nil, fmt.Errorf("%w: openai: responses: arguments delta for closed, unknown, or unidentified tool item %q at index %d", chat.ErrInvalidResponse, event.ItemID, event.OutputIndex)
 	}
 	tool, err := r.bindItemID(event.OutputIndex, tool, event.ItemID)
 	if err != nil {
@@ -78,7 +78,7 @@ func (r responsesStreamTools) appendArguments(event responses.ResponseFunctionCa
 func (r responsesStreamTools) finishArguments(event responses.ResponseFunctionCallArgumentsDoneEvent) error {
 	tool, exists := r[event.OutputIndex]
 	if !event.JSON.OutputIndex.Valid() || !event.JSON.Arguments.Valid() || !exists || tool.phase != responsesToolStreaming || event.ItemID == "" || string(tool.arguments) != event.Arguments {
-		return fmt.Errorf("%w: openai responses: arguments completion changed, duplicated, or omitted tool arguments", chat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai: responses: arguments completion changed, duplicated, or omitted tool arguments", chat.ErrInvalidResponse)
 	}
 	tool, err := r.bindItemID(event.OutputIndex, tool, event.ItemID)
 	if err != nil {
@@ -93,7 +93,7 @@ func (r responsesStreamTools) finishItem(event responses.ResponseOutputItemDoneE
 	call := event.Item.AsFunctionCall()
 	tool, exists := r[event.OutputIndex]
 	if !event.JSON.OutputIndex.Valid() || !exists || tool.phase == responsesToolClosed || !tool.matchesCall(call) {
-		return fmt.Errorf("openai responses: %w: completion of closed, unknown, or changed tool item at index %d", chat.ErrInvalidResponse, event.OutputIndex)
+		return fmt.Errorf("%w: openai: responses: completion of closed, unknown, or changed tool item at index %d", chat.ErrInvalidResponse, event.OutputIndex)
 	}
 	tool, err := r.bindItemID(event.OutputIndex, tool, call.ID)
 	if err != nil {
@@ -109,11 +109,11 @@ func (r responsesStreamTools) bindItemID(index int64, tool responsesStreamTool, 
 		return tool, nil
 	}
 	if tool.itemID != "" {
-		return responsesStreamTool{}, fmt.Errorf("openai responses: %w: tool item %d changed native identity from %q to %q", chat.ErrInvalidResponse, index, tool.itemID, itemID)
+		return responsesStreamTool{}, fmt.Errorf("%w: openai: responses: tool item %d changed native identity from %q to %q", chat.ErrInvalidResponse, index, tool.itemID, itemID)
 	}
 	for otherIndex, other := range r {
 		if otherIndex != index && other.itemID == itemID {
-			return responsesStreamTool{}, fmt.Errorf("openai responses: %w: native tool identity %q reused at output index %d", chat.ErrInvalidResponse, itemID, index)
+			return responsesStreamTool{}, fmt.Errorf("%w: openai: responses: native tool identity %q reused at output index %d", chat.ErrInvalidResponse, itemID, index)
 		}
 	}
 	tool.itemID = itemID
@@ -123,14 +123,14 @@ func (r responsesStreamTools) bindItemID(index int64, tool responsesStreamTool, 
 func (r responsesStreamTools) validateTerminal(response responses.Response) error {
 	for index, tool := range r {
 		if response.Status == responses.ResponseStatusCompleted && tool.phase != responsesToolClosed {
-			return fmt.Errorf("openai responses: %w: tool item %d is still open at response.completed", chat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai: responses: tool item %d is still open at response.completed", chat.ErrInvalidResponse, index)
 		}
 		if index >= int64(len(response.Output)) || response.Output[index].Type != responsesItemTypeFunctionCall {
-			return fmt.Errorf("openai responses: %w: terminal response omitted tool item at index %d", chat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai: responses: terminal response omitted tool item at index %d", chat.ErrInvalidResponse, index)
 		}
 		call := response.Output[index].AsFunctionCall()
 		if !tool.matchesCall(call) {
-			return fmt.Errorf("openai responses: %w: terminal response changed tool call identity at index %d", chat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai: responses: terminal response changed tool call identity at index %d", chat.ErrInvalidResponse, index)
 		}
 		identified, err := r.bindItemID(index, tool, call.ID)
 		if err != nil {
@@ -146,7 +146,7 @@ func (r responsesStreamTools) validateTerminal(response responses.Response) erro
 			continue
 		}
 		if _, exists := r[int64(index)]; !exists {
-			return fmt.Errorf("openai responses: %w: completed response introduced tool item at index %d", chat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai: responses: completed response introduced tool item at index %d", chat.ErrInvalidResponse, index)
 		}
 	}
 	return nil

@@ -160,7 +160,7 @@ func (r referenceEdits) expand(ctx context.Context, source []byte, maxBytes int)
 			return nil, err
 		}
 		if err := edit.writeTail(&allowance, source); err != nil {
-			return nil, fmt.Errorf("markdown: expand reference: %w", err)
+			return nil, err
 		}
 	}
 	var resolved bytes.Buffer

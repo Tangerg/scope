@@ -82,10 +82,10 @@ func (o Options) resolve(override Options) (Options, error) {
 	effective := o.Clone()
 	effective.Extensions.Merge(override.Extensions)
 	if err := effective.Validate(); err != nil {
-		return Options{}, fmt.Errorf("chat: resolve options: %w", err)
+		return Options{}, err
 	}
 	if err := modelid.RequireResolved(effective.Model); err != nil {
-		return Options{}, fmt.Errorf("chat: resolve options: %w: %w", ErrInvalidOptions, err)
+		return Options{}, fmt.Errorf("%w: %w", ErrInvalidOptions, err)
 	}
 	return effective, nil
 }

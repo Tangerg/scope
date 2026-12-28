@@ -121,7 +121,7 @@ func (t *TokenSplitter) SplitText(ctx context.Context, text string) ([]string, e
 		}
 		candidate, err := window.Prefix(ctx, t.tokenizer, text, t.maxTokensPerChunk, t.maxSearchWork, strings.TrimSpace)
 		if err != nil {
-			return nil, fmt.Errorf("etl: select token window: %w", err)
+			return nil, err
 		}
 		if candidate == "" {
 			return nil, fmt.Errorf("%w: maximum is %d", ErrChunkBudgetTooSmall, t.maxTokensPerChunk)

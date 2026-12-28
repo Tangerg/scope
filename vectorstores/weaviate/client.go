@@ -133,8 +133,10 @@ const maxSchemaBytes = 4 << 20
 // The SDK v6 drops multivector.enabled of an HNSW index.
 func (c *Client) schema(ctx context.Context, name string) (collectionWire, error) {
 	var raw collectionWire
-	err := c.readJSON(ctx, c.base.JoinPath(restAPIVersion, "schema", name), &raw)
-	return raw, err
+	if err := c.readJSON(ctx, c.base.JoinPath(restAPIVersion, "schema", name), &raw); err != nil {
+		return collectionWire{}, fmt.Errorf("weaviate: read collection %q: %w", name, err)
+	}
+	return raw, nil
 }
 
 func (c *Client) request(ctx context.Context, method string, u *url.URL) (*http.Response, error) {
@@ -158,11 +160,11 @@ func (c *Client) readJSON(ctx context.Context, u *url.URL, target any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("weaviate: GET %s: %w", u.Path, httpguard.NewResponseError(resp.StatusCode, resp.Header, nil))
+		return fmt.Errorf("GET %s: %w", u.Path, httpguard.NewResponseError(resp.StatusCode, resp.Header, nil))
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, maxSchemaBytes))
 	if err != nil {
-		return fmt.Errorf("weaviate: read %s: %w", u.Path, err)
+		return fmt.Errorf("read %s: %w", u.Path, err)
 	}
 	return jsonv2.Unmarshal(body, target)
 }

@@ -58,7 +58,7 @@ type Messages struct {
 
 func NewMessages(ctx context.Context, config MessagesConfig, dialect Dialect) (*Messages, error) {
 	if dialect.Provider != Provider && config.BaseURL == "" {
-		return nil, errors.New("anthropic protocol: a compatible binding requires an explicit endpoint")
+		return nil, errors.New("anthropic: a compatible binding requires an explicit endpoint")
 	}
 	if err := config.Validate(); err != nil {
 		return nil, err

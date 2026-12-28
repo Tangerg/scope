@@ -92,10 +92,10 @@ func (p predictionRunner) outputURLs(response *predictionResponse) ([]string, er
 func (p predictionRunner) download(ctx context.Context, outputURL string) ([]byte, string, error) {
 	body, header, err := restapi.Read(p.api.download.R().SetContext(ctx), http.MethodGet, outputURL, defaultMaxOutputBytes)
 	if err != nil {
-		return nil, "", fmt.Errorf("replicate: download output: %w", err)
+		return nil, "", fmt.Errorf("download output: %w", err)
 	}
 	if len(body) == 0 {
-		return nil, "", fmt.Errorf("%w: replicate: downloaded output is empty", p.invalidResponse)
+		return nil, "", fmt.Errorf("%w: downloaded output is empty", p.invalidResponse)
 	}
 	return body, header.Get(headerContentType), nil
 }

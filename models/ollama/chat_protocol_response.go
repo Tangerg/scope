@@ -55,11 +55,11 @@ func newProtocolResponseMapper() *protocolResponseMapper {
 
 func (p *protocolResponseMapper) mapDelta(requestModel string, response nativeChatResponse) (*chat.ResponseDelta, error) {
 	if p.finished {
-		return nil, fmt.Errorf("ollama: stream: %w: response after done", chat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: ollama: stream: response after done", chat.ErrInvalidResponse)
 	}
 	if response.Model != "" {
 		if p.model != "" && response.Model != p.model {
-			return nil, fmt.Errorf("ollama: stream: %w: model changed from %q to %q", chat.ErrInvalidResponse, p.model, response.Model)
+			return nil, fmt.Errorf("%w: ollama: stream: model changed from %q to %q", chat.ErrInvalidResponse, p.model, response.Model)
 		}
 		p.model = response.Model
 	}

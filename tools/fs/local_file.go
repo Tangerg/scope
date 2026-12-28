@@ -26,7 +26,7 @@ type readLimits struct {
 
 func (r readLimits) scanError(path string, err error) error {
 	if _, failed := errors.AsType[*textread.SourceError](err); failed {
-		return fmt.Errorf("fs.LocalExecutor.Read: scan %s: %w", path, err)
+		return fmt.Errorf("fs: scan %s: %w", path, err)
 	}
 	switch {
 	case errors.Is(err, textread.ErrInputTooLarge):
@@ -36,7 +36,7 @@ func (r readLimits) scanError(path string, err error) error {
 	case errors.Is(err, textread.ErrInvalidText):
 		return ErrBinaryFile
 	default:
-		return fmt.Errorf("fs.LocalExecutor.Read: scan %s: %w", path, err)
+		return fmt.Errorf("fs: scan %s: %w", path, err)
 	}
 }
 

@@ -86,7 +86,7 @@ func (l ListLiteral) numberValues() (any, error) {
 		for i, v := range l.values {
 			value, err := v.AsFloat64()
 			if err != nil {
-				return nil, fmt.Errorf("filter: decimal list element %d: %w", i, err)
+				return nil, err
 			}
 			out[i] = value
 		}

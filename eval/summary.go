@@ -186,7 +186,7 @@ func (s *summaryBuilder) add(result CaseResult) error {
 			continue
 		}
 		if err := s.observe(result.ID, assessment.ID, assessment.Report); err != nil {
-			return fmt.Errorf("eval: summarize case %q assessment %q: %w", result.ID, assessment.ID, err)
+			return fmt.Errorf("%w (case %q, assessment %q)", err, result.ID, assessment.ID)
 		}
 	}
 	return nil

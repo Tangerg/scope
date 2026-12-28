@@ -70,7 +70,7 @@ func mapProtocolContent(blocks []sdkanthropic.ContentBlockUnion, provider string
 				Arguments: string(block.Input),
 			}))
 		default:
-			return nil, fmt.Errorf("anthropic: content[%d]: %w: content block %q cannot be replayed", i, errors.ErrUnsupported, block.Type)
+			return nil, fmt.Errorf("%w: anthropic: content[%d]: block %q cannot be replayed", errors.ErrUnsupported, i, block.Type)
 		}
 	}
 	return parts, nil
@@ -89,7 +89,7 @@ func normalizeProtocolStopReason(reason sdkanthropic.StopReason) (chat.FinishRea
 	case sdkanthropic.StopReasonRefusal:
 		return chat.FinishReasonRefusal, nil
 	case sdkanthropic.StopReasonPauseTurn:
-		return "", fmt.Errorf("anthropic: %w: stop reason %q requires native server-tool continuation", errors.ErrUnsupported, reason)
+		return "", fmt.Errorf("%w: anthropic: stop reason %q requires native server-tool continuation", errors.ErrUnsupported, reason)
 	default:
 		return chat.FinishReasonOther, nil
 	}
@@ -138,7 +138,7 @@ type protocolDocumentSources []content.CitationSource
 func (p protocolDocumentSources) citation(rawIndex, title, quote string) (content.Citation, bool, error) {
 	index, err := strconv.ParseInt(rawIndex, 10, 64)
 	if err != nil || index < 0 || index >= int64(len(p)) {
-		return content.Citation{}, false, fmt.Errorf("%w: anthropic: document_index %q does not identify a request document", chat.ErrInvalidResponse, rawIndex)
+		return content.Citation{}, false, fmt.Errorf("%w: document_index %q does not identify a request document", chat.ErrInvalidResponse, rawIndex)
 	}
 	return content.Citation{
 		Source: p[index],
@@ -205,7 +205,7 @@ func (p *protocolStreamState) mapEvent(event sdkanthropic.MessageStreamEventUnio
 	switch value := value.(type) {
 	case sdkanthropic.MessageStartEvent:
 		if p.phase != protocolStreamAwaitingStart {
-			return nil, fmt.Errorf("anthropic: stream: %w: more than one message_start", chat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: anthropic: stream: more than one message_start", chat.ErrInvalidResponse)
 		}
 		parts, err := p.mapMessageStart(value, response)
 		if err != nil {
@@ -240,7 +240,7 @@ func (p *protocolStreamState) mapEvent(event sdkanthropic.MessageStreamEventUnio
 		response.Parts = parts
 	case sdkanthropic.MessageStopEvent:
 		if p.finish == "" {
-			return nil, fmt.Errorf("anthropic: stream: %w: message_stop without a finish reason", chat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: anthropic: stream: message_stop without a finish reason", chat.ErrInvalidResponse)
 		}
 		p.phase = protocolStreamStopped
 	}
@@ -268,7 +268,7 @@ func (p *protocolStreamState) admit(event sdkanthropic.MessageStreamEventUnion, 
 		return fmt.Errorf("%w: anthropic: stream event: %w", chat.ErrInvalidResponse, wireErr)
 	}
 	if p.phase == protocolStreamStopped {
-		return fmt.Errorf("anthropic: stream: %w: event after message_stop", chat.ErrInvalidResponse)
+		return fmt.Errorf("%w: anthropic: stream: event after message_stop", chat.ErrInvalidResponse)
 	}
 	switch value.(type) {
 	case sdkanthropic.ContentBlockStartEvent, sdkanthropic.ContentBlockDeltaEvent, sdkanthropic.ContentBlockStopEvent:
@@ -280,17 +280,17 @@ func (p *protocolStreamState) admit(event sdkanthropic.MessageStreamEventUnion, 
 	}
 	_, startsMessage := value.(sdkanthropic.MessageStartEvent)
 	if value != nil && !startsMessage && p.phase == protocolStreamAwaitingStart {
-		return fmt.Errorf("anthropic: stream: %w: %s before message_start", chat.ErrInvalidResponse, event.Type)
+		return fmt.Errorf("%w: anthropic: stream: %s before message_start", chat.ErrInvalidResponse, event.Type)
 	}
 	return nil
 }
 
 func (p *protocolStreamState) startBlock(event sdkanthropic.ContentBlockStartEvent) ([]chat.PartDelta, error) {
 	if p.finish != "" {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d started after the finish reason", chat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("%w: anthropic: stream: content block %d started after the finish reason", chat.ErrInvalidResponse, event.Index)
 	}
 	if _, exists := p.blocks[event.Index]; exists {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d started twice", chat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("%w: anthropic: stream: content block %d started twice", chat.ErrInvalidResponse, event.Index)
 	}
 	parts, err := p.mapBlockStart(event)
 	if err != nil {
@@ -310,11 +310,11 @@ func (p *protocolStreamState) startBlock(event sdkanthropic.ContentBlockStartEve
 
 func (p *protocolStreamState) extendBlock(event sdkanthropic.ContentBlockDeltaEvent) ([]chat.PartDelta, error) {
 	if p.finish != "" {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d changed after the finish reason", chat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("%w: anthropic: stream: content block %d changed after the finish reason", chat.ErrInvalidResponse, event.Index)
 	}
 	block, exists := p.blocks[event.Index]
 	if !exists || !block.open {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d changed without an open block", chat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("%w: anthropic: stream: content block %d changed without an open block", chat.ErrInvalidResponse, event.Index)
 	}
 	if block.kind == protocolServerToolUse {
 		input, ok := event.Delta.AsAny().(sdkanthropic.InputJSONDelta)
@@ -339,7 +339,7 @@ func (p *protocolStreamState) extendBlock(event sdkanthropic.ContentBlockDeltaEv
 func (p *protocolStreamState) stopBlock(event sdkanthropic.ContentBlockStopEvent) ([]chat.PartDelta, error) {
 	block := p.blocks[event.Index]
 	if !block.open {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d stopped without an open block", chat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("%w: anthropic: stream: content block %d stopped without an open block", chat.ErrInvalidResponse, event.Index)
 	}
 	block.open = false
 	p.blocks[event.Index] = block
@@ -365,7 +365,7 @@ func (p *protocolStreamState) stopBlock(event sdkanthropic.ContentBlockStopEvent
 func (p *protocolStreamState) requireClosedBlocks() error {
 	for _, index := range slices.Sorted(maps.Keys(p.blocks)) {
 		if p.blocks[index].open {
-			return fmt.Errorf("anthropic: stream: %w: content block %d has no content_block_stop", chat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: anthropic: stream: content block %d has no content_block_stop", chat.ErrInvalidResponse, index)
 		}
 	}
 	return nil
@@ -433,7 +433,7 @@ func (p *protocolStreamState) mapMessageDelta(event sdkanthropic.MessageDeltaEve
 			return err
 		}
 		if p.finish != "" {
-			return fmt.Errorf("anthropic: stream: %w: more than one finish reason", chat.ErrInvalidResponse)
+			return fmt.Errorf("%w: anthropic: stream: more than one finish reason", chat.ErrInvalidResponse)
 		}
 		p.finish = finish
 	}
@@ -455,7 +455,7 @@ func (p *protocolStreamState) finished() bool {
 
 func (p *protocolStreamState) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || !p.finished() || p.finish == "" {
-		return nil, fmt.Errorf("anthropic: stream: %w: missing terminal response", chat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: anthropic: stream: missing terminal response", chat.ErrInvalidResponse)
 	}
 	delta.FinishReason = p.finish
 	if err := delta.Validate(); err != nil {
@@ -528,17 +528,17 @@ func (p *protocolStreamState) mapBlockStart(event sdkanthropic.ContentBlockStart
 		}
 		for _, other := range p.blocks {
 			if other.toolID == block.ID && block.ID != "" {
-				return nil, fmt.Errorf("anthropic: stream: %w: tool id %q reused at content block %d", chat.ErrInvalidResponse, block.ID, event.Index)
+				return nil, fmt.Errorf("%w: anthropic: stream: tool id %q reused at content block %d", chat.ErrInvalidResponse, block.ID, event.Index)
 			}
 		}
 		if block.ID == "" || block.Name == "" {
-			return nil, fmt.Errorf("anthropic: stream: %w: tool_use start requires ID and name", chat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: anthropic: stream: tool_use start requires ID and name", chat.ErrInvalidResponse)
 		}
 		part := chat.NewToolCallDelta(chat.ToolCallDelta{ID: block.ID, Name: block.Name})
 		part.Index = int(event.Index)
 		return []chat.PartDelta{part}, nil
 	default:
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %q cannot be replayed", errors.ErrUnsupported, block.Type)
+		return nil, fmt.Errorf("%w: anthropic: stream: content block %q cannot be replayed", errors.ErrUnsupported, block.Type)
 	}
 }
 

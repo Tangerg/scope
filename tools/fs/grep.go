@@ -162,13 +162,13 @@ func NewGrepTool(executor Grepper) (tool.Tool, error) {
 		func(ctx context.Context, req GrepRequest) (GrepResponse, error) {
 			response, err := executor.Grep(ctx, req)
 			if err != nil {
-				return GrepResponse{}, lookupError("fs.grep", req.Path, err)
+				return GrepResponse{}, lookupError("fs: grep", req.Path, err)
 			}
 			return response, nil
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("fs.NewGrepTool: %w", err)
+		return nil, fmt.Errorf("fs: build grep tool: %w", err)
 	}
 	return typed, nil
 }

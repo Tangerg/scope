@@ -62,7 +62,7 @@ func Transform(next Retriever, transformers ...Transformer) (*PipelineRetriever,
 	owned := slices.Clone(transformers)
 	for index, transformer := range owned {
 		if lo.IsNil(transformer) {
-			return nil, fmt.Errorf("rag: transformer %d: %w", index, ErrNilTransformer)
+			return nil, fmt.Errorf("%w: transformer %d", ErrNilTransformer, index)
 		}
 	}
 
@@ -110,7 +110,7 @@ func Expand(config ExpansionConfig) (*PipelineRetriever, error) {
 	return &PipelineRetriever{run: func(ctx context.Context, query Query) (Candidates, error) {
 		queries, err := expandQuery(ctx, config.Expander, query)
 		if err != nil {
-			return nil, fmt.Errorf("rag: expand query: %w", err)
+			return nil, err
 		}
 		rankings, err := parallelResults(ctx, "rag: expand", queries, "query", concurrency,
 			func(ctx context.Context, q Query) (Candidates, error) {
@@ -132,7 +132,7 @@ func Refine(next Retriever, refiners ...Refiner) (*PipelineRetriever, error) {
 	owned := slices.Clone(refiners)
 	for index, refiner := range owned {
 		if lo.IsNil(refiner) {
-			return nil, fmt.Errorf("rag: refiner %d: %w", index, ErrNilRefiner)
+			return nil, fmt.Errorf("%w: refiner %d", ErrNilRefiner, index)
 		}
 	}
 
@@ -174,7 +174,7 @@ func expandQuery(ctx context.Context, expander Expander, query Query) ([]Query, 
 	}
 	queries, err := expander.Expand(ctx, query)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("rag: expand query: %w", err)
 	}
 	if len(queries) == 0 {
 		return nil, ErrEmptyExpansion

@@ -250,7 +250,7 @@ type preparedPatch struct {
 func (p preparedPatch) commit(ctx context.Context) (PatchFileResponse, error) {
 	if p.target != nil {
 		if err := p.target.write(ctx, p.data, p.mode); err != nil {
-			return PatchFileResponse{}, fmt.Errorf("fs.ApplyPatch: write %s: %w", p.target.path, err)
+			return PatchFileResponse{}, err
 		}
 	}
 	if p.source != nil {
@@ -259,7 +259,7 @@ func (p preparedPatch) commit(ctx context.Context) (PatchFileResponse, error) {
 			if p.target != nil {
 				result = PatchFileResponse{Path: p.target.path, Hunks: p.result.Hunks, Created: true}
 			}
-			return result, fmt.Errorf("fs.ApplyPatch: remove %s: %w", p.source.path, err)
+			return result, fmt.Errorf("fs: remove %s: %w", p.source.path, err)
 		}
 	}
 	return p.result, nil

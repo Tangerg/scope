@@ -124,12 +124,7 @@ func (s Signature[In, Out]) Encode(output Out) (Output, error) {
 	}
 	encoded, err := jsonv2.Marshal(output)
 	if err != nil {
-		return Output{}, err
+		return Output{}, fmt.Errorf("tool: encode function result: %w", err)
 	}
-	result, err := NewJSONOutput(encoded)
-	if err != nil {
-		return Output{}, err
-	}
-
-	return result, nil
+	return NewJSONOutput(encoded)
 }

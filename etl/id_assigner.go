@@ -39,7 +39,7 @@ func (i *IDAssigner) Assign(docs []*document.Document) ([]*document.Document, er
 	owned := make([]*document.Document, len(docs))
 	for index, doc := range docs {
 		if doc == nil {
-			return nil, fmt.Errorf("etl: assign ID to document %d: %w", index, ErrNilDocument)
+			return nil, fmt.Errorf("%w: document %d", ErrNilDocument, index)
 		}
 		if err := doc.Validate(); err != nil {
 			return nil, fmt.Errorf("etl: assign ID to document %d: %w", index, err)
@@ -66,12 +66,12 @@ func (i *IDAssigner) assignDocument(doc *document.Document) error {
 		return err
 	}
 	if generated == "" || generated != strings.TrimSpace(generated) {
-		return errors.New("etl: ID generator returned a blank or padded ID")
+		return errors.New("generator returned a blank or padded ID")
 	}
 	candidate := *doc
 	candidate.ID = generated
 	if err := candidate.Validate(); err != nil {
-		return fmt.Errorf("etl: ID generator produced an invalid document: %w", err)
+		return fmt.Errorf("generator produced an invalid document: %w", err)
 	}
 	doc.ID = candidate.ID
 	return nil

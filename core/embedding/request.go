@@ -35,10 +35,10 @@ func (o Options) resolve(override Options) (Options, error) {
 	effective := o.Clone()
 	effective.Extensions.Merge(override.Extensions)
 	if err := effective.Validate(); err != nil {
-		return Options{}, fmt.Errorf("embedding: resolve options: %w", err)
+		return Options{}, err
 	}
 	if err := modelid.RequireResolved(effective.Model); err != nil {
-		return Options{}, fmt.Errorf("embedding: resolve options: %w: %w", ErrInvalidOptions, err)
+		return Options{}, fmt.Errorf("%w: %w", ErrInvalidOptions, err)
 	}
 	return effective, nil
 }
@@ -76,7 +76,7 @@ type Request struct {
 func NewRequest(texts []string) (*Request, error) {
 	r := &Request{Texts: slices.Clone(texts)}
 	if err := r.Validate(); err != nil {
-		return nil, fmt.Errorf("embedding: create request: %w", err)
+		return nil, err
 	}
 	return r, nil
 }

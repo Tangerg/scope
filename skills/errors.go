@@ -35,6 +35,19 @@ var (
 	ErrResourcePath = errors.New("skills: resource path escapes the skill directory")
 )
 
+// operationError joins errs and names the operation that failed. It returns nil
+// if every error is nil.
+func operationError(operation string, errs ...error) error {
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("skills: %s: %w", operation, err)
+	}
+	return nil
+}
+
+func invalidSkill(name string, cause error) error {
+	return fmt.Errorf("%w %q: %w", ErrInvalidSkill, name, cause)
+}
+
 func missingSkill(err error) bool {
 	return errors.Is(err, ErrSkillNotFound) && onlyMissing(err)
 }

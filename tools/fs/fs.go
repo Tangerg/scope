@@ -56,7 +56,7 @@ var (
 func requestedPath[R interface{ Validate() error }](arguments []byte, path func(R) string) ([]string, error) {
 	var request R
 	if err := jsonv2.Unmarshal(arguments, &request, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("decode mutation paths: %w", err)
+		return nil, fmt.Errorf("fs: decode mutation paths: %w", err)
 	}
 	if err := request.Validate(); err != nil {
 		return nil, err

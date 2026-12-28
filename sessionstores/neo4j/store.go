@@ -238,7 +238,10 @@ func (s *Store) Clear(ctx context.Context, conversationID session.ConversationID
 	if err != nil {
 		return fmt.Errorf("neo4j: clear closed messages: %w", err)
 	}
-	return requireClosed(result)
+	if closureErr := requireClosed(result); closureErr != nil {
+		return fmt.Errorf("neo4j: clear closed messages: %w", closureErr)
+	}
+	return nil
 }
 
 func (s *Store) Conversations(ctx context.Context) ([]session.ConversationID, error) {

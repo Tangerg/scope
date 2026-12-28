@@ -64,13 +64,13 @@ func NewEditTool(executor Editor) (*EditTool, error) {
 		func(ctx context.Context, req EditRequest) (EditResponse, error) {
 			response, err := executor.Edit(ctx, req)
 			if err != nil {
-				return EditResponse{}, toolresult.Classify("fs.edit", response, err, ErrMutationRejected)
+				return EditResponse{}, toolresult.Classify("fs: edit", response, err, ErrMutationRejected)
 			}
 			return response, nil
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("fs.NewEditTool: %w", err)
+		return nil, fmt.Errorf("fs: build edit tool: %w", err)
 	}
 	return &EditTool{typed}, nil
 }

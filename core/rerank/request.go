@@ -20,7 +20,7 @@ type Request struct {
 func NewRequest(query string, documents []string) (*Request, error) {
 	request := &Request{Query: query, Documents: slices.Clone(documents)}
 	if err := request.Validate(); err != nil {
-		return nil, fmt.Errorf("rerank: create request: %w", err)
+		return nil, err
 	}
 	return request, nil
 }

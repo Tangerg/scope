@@ -70,10 +70,10 @@ func (c clientPolicy) checkRedirect(request *http.Request, via []*http.Request) 
 		return fmt.Errorf("%w: limit %d", ErrRedirectLimitReached, defaultRedirectLimit)
 	}
 	if request == nil || request.URL == nil || request.URL.User != nil {
-		return fmt.Errorf("httpreq: validate redirect target: %w", ErrInvalidURL)
+		return fmt.Errorf("%w: redirect target", ErrInvalidURL)
 	}
 	if _, supported := schemeDefaultPort(request.URL.Scheme); !supported {
-		return fmt.Errorf("httpreq: validate redirect target: %w", ErrInvalidURL)
+		return fmt.Errorf("%w: redirect target", ErrInvalidURL)
 	}
 	if !c.allowedHosts.Allows(request.URL) {
 		return fmt.Errorf("%w: redirect target %q", ErrHostNotAllowed, request.URL.Host)

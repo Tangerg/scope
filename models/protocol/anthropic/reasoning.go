@@ -45,7 +45,11 @@ func NewRedactedThinkingPart(data []byte) (chat.Part, error) {
 // ReasoningBlockKindOf returns the type of the Anthropic reasoning block in
 // part, and false if part has none.
 func ReasoningBlockKindOf(part chat.Part) (ReasoningBlockKind, bool, error) {
-	return reasoningBlockKindFor(part, Provider)
+	kind, found, err := reasoningBlockKindFor(part, Provider)
+	if err != nil {
+		return "", found, fmt.Errorf("anthropic: %w", err)
+	}
+	return kind, found, nil
 }
 
 func setProtocolReasoningState(target *metadata.Map, provider string, kind ReasoningBlockKind) error {
@@ -64,14 +68,14 @@ func reasoningBlockKindFor(part chat.Part, provider string) (ReasoningBlockKind,
 	}
 	issuer, found, err := part.Metadata.Decode[string](protocolReasoningProviderKey)
 	if err != nil {
-		return "", found, fmt.Errorf("anthropic: reasoning issuer: %w", err)
+		return "", found, fmt.Errorf("reasoning issuer: %w", err)
 	}
 	if !found || issuer != provider {
 		return "", false, nil
 	}
 	kind, found, err := part.Metadata.Decode[ReasoningBlockKind](protocolReasoningKindKey)
 	if err != nil {
-		return "", found, fmt.Errorf("anthropic: reasoning metadata: %w", err)
+		return "", found, fmt.Errorf("reasoning metadata: %w", err)
 	}
 	if !found {
 		return "", false, nil
@@ -79,10 +83,10 @@ func reasoningBlockKindFor(part chat.Part, provider string) (ReasoningBlockKind,
 	switch kind {
 	case ReasoningBlockThinking, ReasoningBlockRedacted:
 		if len(part.ReasoningState) == 0 {
-			return "", true, errors.New("anthropic: reasoning replay state is empty")
+			return "", true, errors.New("reasoning replay state is empty")
 		}
 		return kind, true, nil
 	default:
-		return "", true, fmt.Errorf("anthropic: unknown reasoning block kind %q", kind)
+		return "", true, fmt.Errorf("unknown reasoning block kind %q", kind)
 	}
 }

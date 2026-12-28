@@ -53,12 +53,12 @@ func Fuse(config FusionConfig) (*PipelineRetriever, error) {
 		return nil, err
 	}
 	if len(config.Retrievers) == 0 {
-		return nil, fmt.Errorf("rag: fusion requires at least one retriever: %w", ErrNilRetriever)
+		return nil, fmt.Errorf("%w: fusion requires at least one retriever", ErrNilRetriever)
 	}
 	retrievers := slices.Clone(config.Retrievers)
 	for index, retriever := range retrievers {
 		if lo.IsNil(retriever) {
-			return nil, fmt.Errorf("rag: fusion retriever %d: %w", index, ErrNilRetriever)
+			return nil, fmt.Errorf("%w: fusion retriever %d", ErrNilRetriever, index)
 		}
 	}
 	return &PipelineRetriever{run: func(ctx context.Context, query Query) (Candidates, error) {

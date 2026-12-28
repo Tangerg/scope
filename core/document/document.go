@@ -60,7 +60,7 @@ func NewDocument(text string, payload *media.Media) (*Document, error) {
 		Media: payload,
 	}
 	if err := doc.Validate(); err != nil {
-		return nil, fmt.Errorf("document: create: %w", err)
+		return nil, err
 	}
 	return doc, nil
 }

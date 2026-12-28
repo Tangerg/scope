@@ -107,17 +107,17 @@ func (t *TranscriptionModel) buildResponse(apiResp *genai.GenerateContentRespons
 		return nil, fmt.Errorf("google: transcription: %w", GenerationFailure(transcription.ErrInvalidResponse, err))
 	}
 	if apiResp.Candidates[0].Content == nil {
-		return nil, fmt.Errorf("google: transcription: %w: candidate has no content", transcription.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: google: transcription: candidate has no content", transcription.ErrInvalidResponse)
 	}
 	for index, part := range apiResp.Candidates[0].Content.Parts {
 		if err := validateGenerationPart(part); err != nil {
-			return nil, fmt.Errorf("google: transcription: %w: content.parts[%d]: %w", transcription.ErrInvalidResponse, index, err)
+			return nil, fmt.Errorf("%w: google: transcription: content.parts[%d]: %w", transcription.ErrInvalidResponse, index, err)
 		}
 	}
 
 	text, err := transcript(apiResp.SDKHTTPResponse.Body)
 	if err != nil {
-		return nil, fmt.Errorf("google: transcription: %w: %w", transcription.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("%w: google: transcription: %w", transcription.ErrInvalidResponse, err)
 	}
 	output, err := transcription.NewOutput(text, metadata.Map{})
 	if err != nil {

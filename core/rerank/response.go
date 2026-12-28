@@ -49,7 +49,7 @@ type Result struct {
 func NewResult(index int, score Score) (*Result, error) {
 	result := &Result{Index: index, Score: score}
 	if err := result.Validate(); err != nil {
-		return nil, fmt.Errorf("rerank: create result: %w", err)
+		return nil, err
 	}
 	return result, nil
 }
@@ -159,7 +159,7 @@ type Response struct {
 func NewResponse(results []*Result, responseMetadata *ResponseMetadata) (*Response, error) {
 	response := &Response{Results: slices.Clone(results), Metadata: responseMetadata}
 	if err := response.Validate(); err != nil {
-		return nil, fmt.Errorf("rerank: create response: %w", err)
+		return nil, err
 	}
 	return response, nil
 }

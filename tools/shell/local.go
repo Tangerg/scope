@@ -49,7 +49,7 @@ func NewLocalExecutor(config LocalExecutorConfig) (*LocalExecutor, error) {
 	}
 	directory, err := filepath.Abs(config.Directory)
 	if err != nil {
-		return nil, fmt.Errorf("shell.NewLocalExecutor: resolve directory %q: %w", config.Directory, err)
+		return nil, fmt.Errorf("shell: resolve directory %q: %w", config.Directory, err)
 	}
 	return &LocalExecutor{
 		directory:         directory,

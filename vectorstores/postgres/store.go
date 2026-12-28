@@ -134,7 +134,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	}
 	defer func() {
 		if err != nil {
-			err = fmt.Errorf("postgres.Store.Query: %w", err)
+			err = fmt.Errorf("postgres: query: %w", err)
 		}
 	}()
 	if err = request.ValidateFor(s.space); err != nil {
@@ -200,7 +200,7 @@ func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstor
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) (err error) {
 	defer func() {
 		if err != nil {
-			err = fmt.Errorf("postgres.Store.DeleteIDs: %w", err)
+			err = fmt.Errorf("postgres: delete IDs: %w", err)
 		}
 	}()
 	ids, err = vectorstore.DistinctIDs(ids)

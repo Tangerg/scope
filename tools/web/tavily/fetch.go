@@ -33,19 +33,19 @@ func (f *fetchResponse) content(requestedURL string) (string, error) {
 	if len(f.FailedResults) > 0 {
 		failure := f.FailedResults[0]
 		if failure == nil || failure.URL != requestedURL {
-			return "", fmt.Errorf("tavily: %w: failure has no requested URL identity", web.ErrInvalidFetchResponse)
+			return "", fmt.Errorf("%w: tavily: failure has no requested URL identity", web.ErrInvalidFetchResponse)
 		}
 		return "", fmt.Errorf("tavily: fetch response reported failure: %s", failure.Error)
 	}
 	if len(f.Results) != 1 || f.Results[0] == nil {
-		return "", fmt.Errorf("tavily: %w: one requested URL requires exactly one result", web.ErrInvalidFetchResponse)
+		return "", fmt.Errorf("%w: tavily: one requested URL requires exactly one result", web.ErrInvalidFetchResponse)
 	}
 	result := f.Results[0]
 	if result.RawContent == nil {
-		return "", fmt.Errorf("tavily: %w: fetched result is missing raw_content", web.ErrInvalidFetchResponse)
+		return "", fmt.Errorf("%w: tavily: fetched result is missing raw_content", web.ErrInvalidFetchResponse)
 	}
 	if err := (&web.FetchRequest{URL: result.URL}).Validate(); err != nil {
-		return "", fmt.Errorf("tavily: %w: fetched result has no valid URL: %w", web.ErrInvalidFetchResponse, err)
+		return "", fmt.Errorf("%w: tavily: fetched result has no valid URL: %w", web.ErrInvalidFetchResponse, err)
 	}
 	// After a redirect Tavily can return the final URL.
 	return *result.RawContent, nil

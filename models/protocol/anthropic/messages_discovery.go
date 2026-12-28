@@ -33,7 +33,7 @@ func newMessagesDiscovery(request *chat.Request, dialect Dialect) (*messagesDisc
 		return nil, nil
 	}
 	if !dialect.NativeToolDiscovery || len(request.Discovery.Groups) != 0 {
-		return nil, fmt.Errorf("anthropic: %w: requested tool discovery mode or namespaces", errors.ErrUnsupported)
+		return nil, fmt.Errorf("%w: anthropic: requested tool discovery mode or namespaces", errors.ErrUnsupported)
 	}
 	d := &messagesDiscovery{provider: dialect.Provider, mode: request.Discovery.Mode, deferred: make(map[string]bool), visible: make(map[string]bool), pending: make(map[string]bool)}
 	for _, definition := range request.Tools {
@@ -102,14 +102,14 @@ func (m *messagesDiscovery) item(raw json.RawMessage) (chat.ToolDiscoveryItem, e
 		return chat.ToolDiscoveryItem{}, fmt.Errorf("%w: decode Anthropic search block: %w", chat.ErrInvalidResponse, err)
 	}
 	if m == nil || m.mode != chat.ToolDiscoveryHosted {
-		return chat.ToolDiscoveryItem{}, fmt.Errorf("anthropic: %w: content block %q cannot be replayed", errors.ErrUnsupported, block.Type)
+		return chat.ToolDiscoveryItem{}, fmt.Errorf("%w: anthropic: content block %q cannot be replayed", errors.ErrUnsupported, block.Type)
 	}
 	item := chat.ToolDiscoveryItem{Provider: m.provider, Wire: slices.Clone(raw)}
 	switch block.Type {
 	case protocolServerToolUse:
 		item.Kind = chat.ToolDiscoveryCall
 		if block.Name != protocolSearchName {
-			return item, fmt.Errorf("anthropic: %w: server tool %q", errors.ErrUnsupported, block.Name)
+			return item, fmt.Errorf("%w: anthropic: server tool %q", errors.ErrUnsupported, block.Name)
 		}
 		if block.ID == "" || m.pending[block.ID] || block.Input.Kind() != jsontext.KindBeginObject {
 			return item, fmt.Errorf("%w: invalid Anthropic server search call", chat.ErrInvalidResponse)

@@ -172,7 +172,7 @@ func (s *SpeechModel) response(ctx context.Context, effectiveOptions speech.Opti
 
 	audio, contentType, err := s.predictions.download(ctx, urls[0])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("replicate: speech output: %w", err)
 	}
 
 	output, err := speech.NewOutput(contentType, audio, metadata.Map{})

@@ -24,7 +24,7 @@ type responsesRequestProjection struct {
 func newResponsesRequestProjection(request *chat.Request, defaults chat.Options, dialect ResponsesDialect) (*responsesRequestProjection, error) {
 	request, err := request.Resolve(defaults)
 	if err != nil {
-		return nil, fmt.Errorf("openai responses: request: %w", err)
+		return nil, fmt.Errorf("openai: responses: request: %w", err)
 	}
 	if err = dialect.validateOptions(request.Options); err != nil {
 		return nil, err
@@ -109,10 +109,10 @@ func (r *responsesRequestProjection) projectToolChoice() error {
 	case chat.ToolChoiceNamed:
 		if r.discovery != nil {
 			if r.discovery.mode == chat.ToolDiscoveryClient && choice.Name == chat.ToolSearchName {
-				return fmt.Errorf("openai responses: %w: forced choice of native tool search", errors.ErrUnsupported)
+				return fmt.Errorf("%w: openai: responses: forced choice of native tool search", errors.ErrUnsupported)
 			}
 			if r.discovery.offers[choice.Name].namespace != "" {
-				return fmt.Errorf("openai responses: %w: forced choice of a namespaced tool", errors.ErrUnsupported)
+				return fmt.Errorf("%w: openai: responses: forced choice of a namespaced tool", errors.ErrUnsupported)
 			}
 		}
 		r.native.ToolChoice.OfFunctionTool = &responses.ToolChoiceFunctionParam{Name: choice.Name}

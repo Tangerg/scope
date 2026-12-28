@@ -106,7 +106,7 @@ func (o *openAIStreamState) finished() bool {
 
 func (o *openAIStreamState) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || o.stopReason == "" {
-		return nil, fmt.Errorf("openai: stream: %w: missing terminal response", chat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: openai: stream: missing terminal response", chat.ErrInvalidResponse)
 	}
 	if o.stopReason == finishReasonToolCalls && len(o.tools) == 0 {
 		return nil, fmt.Errorf("%w: openai: tool_calls finish reason without a tool call", chat.ErrInvalidResponse)
@@ -116,7 +116,7 @@ func (o *openAIStreamState) complete(delta *chat.ResponseDelta) (*chat.ResponseD
 		if tool.id != "" && tool.name != "" {
 			continue
 		}
-		return nil, fmt.Errorf("openai: stream: %w: tool_calls[%d] ended with id=%q name=%q and %d buffered argument byte(s), so the call cannot be reported",
+		return nil, fmt.Errorf("%w: openai: stream: tool_calls[%d] ended with id=%q name=%q and %d buffered argument byte(s), so the call cannot be reported",
 			chat.ErrInvalidResponse, index, tool.id, tool.name, len(tool.pendingArguments))
 	}
 	if o.audioID != "" || len(o.audio) != 0 {
@@ -155,7 +155,7 @@ func (o *openAIStreamState) complete(delta *chat.ResponseDelta) (*chat.ResponseD
 
 func (o *openAIStreamState) mapChunkOutput(choice sdkopenai.ChatCompletionChunkChoice) ([]chat.PartDelta, error) {
 	if present(choice.Delta.JSON.FunctionCall) || choice.FinishReason == string(constant.ValueOf[constant.FunctionCall]()) {
-		return nil, fmt.Errorf("%w: openai: deprecated function_call cannot identify a Core tool proposal", errors.ErrUnsupported)
+		return nil, fmt.Errorf("%w: deprecated function_call cannot identify a Core tool proposal", errors.ErrUnsupported)
 	}
 	if index, present := responseIndex(choice.JSON.Index); !present || index != 0 {
 		return nil, fmt.Errorf("%w: choice index must be the reported integer zero", chat.ErrInvalidResponse)
@@ -254,11 +254,11 @@ func (o *openAIStreamState) accumulateAudio(audio sdkopenai.ChatCompletionChunkC
 // reason.
 func validateOpenAIStreamTail(choice sdkopenai.ChatCompletionChunkChoice) error {
 	if choice.FinishReason != "" {
-		return fmt.Errorf("openai: stream: %w: more than one finish reason", chat.ErrInvalidResponse)
+		return fmt.Errorf("%w: more than one finish reason", chat.ErrInvalidResponse)
 	}
 	var fields map[string]json.RawMessage
 	if err := jsonv2.Unmarshal([]byte(choice.Delta.RawJSON()), &fields); err != nil {
-		return fmt.Errorf("openai: stream: %w: invalid terminal delta: %w", chat.ErrInvalidResponse, err)
+		return fmt.Errorf("%w: invalid terminal delta: %w", chat.ErrInvalidResponse, err)
 	}
 	if len(fields) == 0 {
 		return nil
@@ -271,7 +271,7 @@ func validateOpenAIStreamTail(choice sdkopenai.ChatCompletionChunkChoice) error 
 			return nil
 		}
 	}
-	return fmt.Errorf("openai: stream: %w: generation continued after finish reason", chat.ErrInvalidResponse)
+	return fmt.Errorf("%w: generation continued after finish reason", chat.ErrInvalidResponse)
 }
 
 func (o *openAIStreamState) delta(part chatStreamPart, delta chat.PartDelta) chat.PartDelta {

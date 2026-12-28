@@ -147,10 +147,10 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 
 func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (_ *vectorstore.SearchResponse, err error) {
 	if err = request.ValidateFor(s.space); err != nil {
-		return nil, fmt.Errorf("couchbase.Store.QueryByScan: %w", err)
+		return nil, err
 	}
 	if err = request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
-		return nil, fmt.Errorf("couchbase.Store.QueryByScan: %w", err)
+		return nil, err
 	}
 	if err = s.vectors.admit(request.Values); err != nil {
 		return nil, err
@@ -165,7 +165,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	params := map[string]any{vectorParam: request.Values, readLimitParam: meter.ReadLimit()}
 	err = s.scan(meter, columns, params, request.Options.Filter, func(row scannedRow, doc *document.Document) error {
 		if row.Distance == nil {
-			return fmt.Errorf("couchbase: document %q has no distance to the query", row.ID)
+			return fmt.Errorf("document %q has no distance to the query", row.ID)
 		}
 		return ranking.Add(doc, s.vectors.similarity.score(*row.Distance))
 	})
@@ -182,7 +182,7 @@ const (
 
 func (s *Store) scan(meter *vectorstore.ScanMeter, columns string, params map[string]any, predicate filter.Predicate, visit func(scannedRow, *document.Document) error) error {
 	statement := fmt.Sprintf("SELECT META(c).id AS id, c.metadata, %s FROM %s AS c LIMIT $%s", columns, s.keyspace, readLimitParam)
-	return s.runStatement(meter.Context(), statement, params, func(raw json.RawMessage) error {
+	err := s.runStatement(meter.Context(), statement, params, func(raw json.RawMessage) error {
 		if err := meter.Charge(int64(len(raw))); err != nil {
 			return err
 		}
@@ -196,13 +196,17 @@ func (s *Store) scan(meter *vectorstore.ScanMeter, columns string, params map[st
 		}
 		match, err := filter.Match(predicate, doc.Metadata)
 		if err != nil {
-			return fmt.Errorf("couchbase: evaluate filter for %s: %w", row.ID, err)
+			return fmt.Errorf("evaluate filter for %s: %w", row.ID, err)
 		}
 		if !match {
 			return nil
 		}
 		return visit(row, doc)
 	})
+	if err != nil {
+		return fmt.Errorf("couchbase: scan: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) runStatement(ctx context.Context, stmt string, params map[string]any, row func(json.RawMessage) error) (err error) {
@@ -211,7 +215,7 @@ func (s *Store) runStatement(ctx context.Context, stmt string, params map[string
 	}
 	result, err := s.scope.Query(stmt, &gocb.QueryOptions{Context: ctx, NamedParameters: params, ScanConsistency: gocb.QueryScanConsistencyRequestPlus, UseReplica: gocb.QueryUseReplicaLevelOff, Readonly: true})
 	if err != nil {
-		return fmt.Errorf("couchbase: query: %w", errors.Join(err, ctx.Err()))
+		return fmt.Errorf("query: %w", errors.Join(err, ctx.Err()))
 	}
 	defer func() { err = errors.Join(err, result.Close()) }()
 	for result.Next() {
@@ -221,7 +225,7 @@ func (s *Store) runStatement(ctx context.Context, stmt string, params map[string
 		if row != nil {
 			var raw json.RawMessage
 			if err := result.Row(&raw); err != nil {
-				return fmt.Errorf("couchbase: read row: %w", err)
+				return fmt.Errorf("read row: %w", err)
 			}
 			if err := row(raw); err != nil {
 				return err
@@ -229,14 +233,14 @@ func (s *Store) runStatement(ctx context.Context, stmt string, params map[string
 		}
 	}
 	if err := result.Err(); err != nil {
-		return fmt.Errorf("couchbase: read result: %w", errors.Join(err, ctx.Err()))
+		return fmt.Errorf("read result: %w", errors.Join(err, ctx.Err()))
 	}
 	return ctx.Err()
 }
 
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
 	if err = predicate.Validate(); err != nil {
-		return fmt.Errorf("couchbase.Store.DeleteMatching: %w", err)
+		return err
 	}
 	meter, err := budget.Begin(ctx)
 	if err != nil {
@@ -248,7 +252,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	err = s.scan(meter, "META(c).cas AS cas", map[string]any{readLimitParam: meter.ReadLimit()}, predicate, func(row scannedRow, _ *document.Document) error {
 		// gocb removes any version of a document if the CAS is zero.
 		if row.CAS == 0 {
-			return fmt.Errorf("couchbase: document %q has no CAS", row.ID)
+			return fmt.Errorf("document %q has no CAS", row.ID)
 		}
 		matches = append(matches, row)
 		return nil
@@ -290,7 +294,7 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 
 func validateKey(id string) error {
 	if id == "" || len(id) > maximumCollectionKeyBytes || !utf8.ValidString(id) {
-		return fmt.Errorf("couchbase: %w: KV key must contain 1..%d bytes", vectorstore.ErrInvalidDocument, maximumCollectionKeyBytes)
+		return fmt.Errorf("%w: couchbase: KV key must contain 1..%d bytes", vectorstore.ErrInvalidDocument, maximumCollectionKeyBytes)
 	}
 	return nil
 }

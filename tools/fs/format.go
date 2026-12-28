@@ -93,7 +93,7 @@ func atomicWriteRootFile(root *os.Root, path string, data []byte, preservedMode 
 func temporaryWriteName() (string, error) {
 	var entropy [temporaryWriteEntropyBytes]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
-		return "", fmt.Errorf("fs: create temporary write name: %w", err)
+		return "", fmt.Errorf("create temporary write name: %w", err)
 	}
 	return temporaryWritePrefix + hex.EncodeToString(entropy[:]), nil
 }

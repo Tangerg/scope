@@ -43,7 +43,7 @@ type apiConfig struct {
 
 func requireBindingEndpoint(provider, endpoint string) error {
 	if provider != Provider && endpoint == "" {
-		return errors.New("openai protocol: a compatible binding requires an explicit endpoint")
+		return errors.New("openai: a compatible binding requires an explicit endpoint")
 	}
 	return nil
 }

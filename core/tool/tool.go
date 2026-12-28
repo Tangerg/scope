@@ -138,7 +138,7 @@ func (c Contract) ValidateResult(result Result) error {
 		return fmt.Errorf("%w: contract is zero", ErrInvalidTool)
 	}
 	if err := result.Validate(); err != nil {
-		return fmt.Errorf("tool: result: %w", err)
+		return err
 	}
 	if result.InputRequest == nil && c.state.definition.OutputSchema.Valid() {
 		if err := c.state.definition.OutputSchema.Validate(result.Output.Details); err != nil {

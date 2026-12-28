@@ -54,11 +54,11 @@ func requiredRecordValue[T sdkneo4j.RecordValue](record *sdkneo4j.Record, key st
 
 func requireClosed(result *sdkneo4j.EagerResult) error {
 	if len(result.Records) != 1 {
-		return errors.New("neo4j: missing closure acknowledgment")
+		return errors.New("missing closure acknowledgment")
 	}
 	closed, err := requiredRecordValue[bool](result.Records[0], fieldClosed)
 	if err != nil || !closed {
-		return errors.New("neo4j: conversation was not closed")
+		return errors.New("conversation was not closed")
 	}
 	return nil
 }

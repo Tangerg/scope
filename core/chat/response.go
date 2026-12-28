@@ -115,7 +115,7 @@ type Response struct {
 func NewResponse(message *Message, finishReason FinishReason, responseMetadata *ResponseMetadata) (*Response, error) {
 	response := &Response{Message: message, FinishReason: finishReason, Metadata: responseMetadata}
 	if err := response.Validate(); err != nil {
-		return nil, fmt.Errorf("chat: create response: %w", err)
+		return nil, err
 	}
 	return response, nil
 }

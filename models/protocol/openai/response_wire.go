@@ -182,7 +182,7 @@ type responsesErrorEventWire struct {
 
 func validateResponsesEvent[T any](event responses.ResponseStreamEventUnion) error {
 	if err := validateResponseWire[T](event.RawJSON()); err != nil {
-		return fmt.Errorf("%w: openai responses: event: %w", chat.ErrInvalidResponse, err)
+		return fmt.Errorf("%w: openai: responses: event: %w", chat.ErrInvalidResponse, err)
 	}
 	for _, position := range []struct {
 		name  string
@@ -193,7 +193,7 @@ func validateResponsesEvent[T any](event responses.ResponseStreamEventUnion) err
 	} {
 		if position.field.Raw() != "" {
 			if _, valid := responseIndex(position.field); !valid {
-				return fmt.Errorf("%w: openai responses: %s must be a nonnegative integer", chat.ErrInvalidResponse, position.name)
+				return fmt.Errorf("%w: openai: responses: %s must be a nonnegative integer", chat.ErrInvalidResponse, position.name)
 			}
 		}
 	}
