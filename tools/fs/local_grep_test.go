@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestGrepMatchesTheTextReadReports(t *testing.T) {
@@ -65,7 +65,7 @@ func TestGrepRejectsAPatternTheModelCanCorrect(t *testing.T) {
 	executor := mustLocalExecutor(t, t.TempDir())
 	for _, pattern := range []string{"(", `a\nb`, "a\nb", `x{2000}`} {
 		request := GrepRequest{Pattern: pattern}
-		if _, rejected := toolcontract.ClassifyInputRejection(request.Validate()); !rejected {
+		if _, rejected := tool.ClassifyInputRejection(request.Validate()); !rejected {
 			t.Errorf("Validate(%q) did not reject the input", pattern)
 		}
 		if _, err := executor.Grep(t.Context(), request); !errors.Is(err, ErrInvalidInput) {

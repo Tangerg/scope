@@ -6,7 +6,7 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -35,7 +35,7 @@ func (r remoteResult) unwrap() (tool.Output, error) {
 }
 
 func (r remoteResult) content() (tool.Output, error) {
-	output := tool.Output{Content: make([]corecontent.Block, 0, len(r.value.Content))}
+	output := tool.Output{Content: make([]content.Block, 0, len(r.value.Content))}
 	for index := range r.value.Content {
 		part, include, err := mapRemoteContent(r.value.Content[index])
 		if err != nil {

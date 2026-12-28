@@ -7,7 +7,7 @@ import (
 	"iter"
 	"slices"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -17,11 +17,11 @@ var ErrInvalidRequest = errors.New("chat: invalid request")
 // Validate does not require tool calls to be answered, because providers differ
 // in the histories they accept; [ValidateTranscript] does.
 type Request struct {
-	Messages   []Message                 `json:"messages" jsonschema:"minItems=1"`
-	Tools      []toolcontract.Definition `json:"tools,omitempty"`
-	Discovery  *ToolDiscovery            `json:"tool_discovery,omitzero"`
-	ToolChoice *ToolChoice               `json:"tool_choice,omitzero"`
-	Options    Options                   `json:"options,omitzero"`
+	Messages   []Message         `json:"messages" jsonschema:"minItems=1"`
+	Tools      []tool.Definition `json:"tools,omitempty"`
+	Discovery  *ToolDiscovery    `json:"tool_discovery,omitzero"`
+	ToolChoice *ToolChoice       `json:"tool_choice,omitzero"`
+	Options    Options           `json:"options,omitzero"`
 }
 
 func (r *Request) Clone() *Request {

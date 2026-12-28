@@ -5,18 +5,18 @@ import (
 	"errors"
 	"fmt"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/internal/toolresult"
 )
 
 const toolName = "http_request"
 
-func NewTool(client *Client) (toolcontract.Tool, error) {
+func NewTool(client *Client) (tool.Tool, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
-	typed, err := toolcontract.NewFunc(
-		toolcontract.FuncConfig{Name: toolName, Description: description},
+	typed, err := tool.NewFunc(
+		tool.FuncConfig{Name: toolName, Description: description},
 		func(ctx context.Context, request Request) (*Response, error) {
 			response, err := client.Do(ctx, &request)
 			if errors.Is(err, ErrNotSent) {
@@ -46,16 +46,16 @@ const description = `Execute a single HTTP request and return the response.
 // The text of a connection error can name internal addresses, which are not for
 // the model.
 func unsentFailure(cause error) error {
-	kind, reason := toolcontract.FailureKindFailed, cause
+	kind, reason := tool.FailureKindFailed, cause
 	switch {
 	case errors.Is(cause, ErrAddressNotAllowed):
-		kind, reason = toolcontract.FailureKindRejected, ErrAddressNotAllowed
+		kind, reason = tool.FailureKindRejected, ErrAddressNotAllowed
 	case errors.Is(cause, ErrNoConnection):
 		reason = ErrNoConnection
 	case errors.Is(cause, ErrHostNotAllowed), errors.Is(cause, ErrMethodNotAllowed):
-		kind = toolcontract.FailureKindRejected
+		kind = tool.FailureKindRejected
 	}
-	failure, err := toolcontract.NewFailure(toolcontract.FailureConfig{Kind: kind, Cause: cause, Output: toolcontract.NewTextOutput(reason.Error())})
+	failure, err := tool.NewFailure(tool.FailureConfig{Kind: kind, Cause: cause, Output: tool.NewTextOutput(reason.Error())})
 	if err != nil {
 		return errors.Join(cause, err)
 	}

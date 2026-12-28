@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	elasticsearchsdk "github.com/elastic/go-elasticsearch/v9"
+	sdkelasticsearch "github.com/elastic/go-elasticsearch/v9"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -20,7 +20,7 @@ import (
 )
 
 type concurrentWriter struct {
-	client *elasticsearchsdk.Client
+	client *sdkelasticsearch.Client
 	index  string
 	done   bool
 }

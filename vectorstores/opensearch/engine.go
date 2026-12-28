@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 )
@@ -57,23 +57,23 @@ func (engine) SettingNames() []string {
 }
 
 func (engine) Admit(embedding jsontext.Value, settings elastic.IndexSettings) (elastic.Schema, error) {
-	var vector mappedVector
-	if err := jsonv2.Unmarshal(embedding, &vector); err != nil {
+	var mapping mappedVector
+	if err := jsonv2.Unmarshal(embedding, &mapping); err != nil {
 		return nil, fmt.Errorf("%w: embedding: %w", elastic.ErrIncompatibleIndex, err)
 	}
-	if vector.Type != fieldTypeKNNVector || vector.Dimensions <= 0 || vector.Dimensions > nativeMaximumDimensions || vector.DataType != "" && vector.DataType != vectorElementFloat || vector.ModelID != "" || vector.Method == nil || vector.Method.Engine == "" {
+	if mapping.Type != fieldTypeKNNVector || mapping.Dimensions <= 0 || mapping.Dimensions > nativeMaximumDimensions || mapping.DataType != "" && mapping.DataType != vectorElementFloat || mapping.ModelID != "" || mapping.Method == nil || mapping.Method.Engine == "" {
 		return nil, fmt.Errorf("%w: requires FLOAT32 knn_vector with declared dimensions and native method engine", elastic.ErrIncompatibleIndex)
 	}
-	if vector.SpaceType != "" && vector.Method.SpaceType != "" && vector.SpaceType != vector.Method.SpaceType {
+	if mapping.SpaceType != "" && mapping.Method.SpaceType != "" && mapping.SpaceType != mapping.Method.SpaceType {
 		return nil, fmt.Errorf("%w: native field and method space disagree", elastic.ErrIncompatibleIndex)
 	}
 	schema := nativeSchema{
-		dimensions:       vector.Dimensions,
-		similarity:       cmp.Or(nativeSimilarity(vector.SpaceType), nativeSimilarity(vector.Method.SpaceType), simL2),
-		engine:           vector.Method.Engine,
-		requireFP16Range: vector.requiresFP16Range(),
+		dimensions:       mapping.Dimensions,
+		similarity:       cmp.Or(nativeSimilarity(mapping.SpaceType), nativeSimilarity(mapping.Method.SpaceType), simL2),
+		engine:           mapping.Method.Engine,
+		requireFP16Range: mapping.requiresFP16Range(),
 	}
-	if err := schema.admitMethod(vector.Method.Name); err != nil {
+	if err := schema.admitMethod(mapping.Method.Name); err != nil {
 		return nil, err
 	}
 	if settings.Value(knnSetting) != settingEnabled {
@@ -157,12 +157,12 @@ func (n nativeSchema) admitMethod(method string) error {
 
 func (n nativeSchema) Dimensions() int { return n.dimensions }
 
-func (n nativeSchema) ValidateIndexedVector(vector []float32) error {
-	if err := n.ValidateQueryVector(vector); err != nil {
+func (n nativeSchema) ValidateIndexedVector(coordinates []float32) error {
+	if err := n.ValidateQueryVector(coordinates); err != nil {
 		return err
 	}
 	if n.requireFP16Range {
-		for _, value := range vector {
+		for _, value := range coordinates {
 			if value < -nativeMaximumFP16Magnitude || value > nativeMaximumFP16Magnitude {
 				return fmt.Errorf("opensearch: native Faiss FP16 encoding requires coordinates in [%g,%g]", -nativeMaximumFP16Magnitude, nativeMaximumFP16Magnitude)
 			}
@@ -171,9 +171,9 @@ func (n nativeSchema) ValidateIndexedVector(vector []float32) error {
 	return nil
 }
 
-func (n nativeSchema) ValidateQueryVector(vector []float32) error {
+func (n nativeSchema) ValidateQueryVector(coordinates []float32) error {
 	if n.similarity == simCosine {
-		return corevector.Coordinates[float32](vector).ValidateDirection()
+		return vector.Coordinates[float32](coordinates).ValidateDirection()
 	}
 	return nil
 }

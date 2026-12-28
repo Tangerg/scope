@@ -4,14 +4,14 @@ import (
 	"errors"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestThinkTakesALevelFromCoreOrANativeValue(t *testing.T) {
 	for _, test := range []struct {
 		name   string
-		effort corechat.ReasoningEffort
+		effort chat.ReasoningEffort
 		native any
 		want   string
 		err    error
@@ -24,8 +24,8 @@ func TestThinkTakesALevelFromCoreOrANativeValue(t *testing.T) {
 		{name: "both", effort: "high", native: false, err: metadata.ErrCoreOwnedField},
 	} {
 		for _, inDefaults := range []bool{false, true} {
-			defaults := corechat.Options{Model: "qwen3"}
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))}}
+			defaults := chat.Options{Model: "qwen3"}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))}}
 			options := &request.Options
 			if inDefaults {
 				options = &defaults

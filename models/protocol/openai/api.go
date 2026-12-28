@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
@@ -19,7 +19,7 @@ import (
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/httpguard"
 
-	"github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/openai/openai-go/v4/packages/ssestream"
 	"github.com/openai/openai-go/v4/responses"
@@ -109,13 +109,13 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 }
 
 type api struct {
-	chat        openai.ChatCompletionService
+	chat        sdkopenai.ChatCompletionService
 	responses   responses.ResponseService
-	embeddings  openai.EmbeddingService
-	images      openai.ImageService
-	moderations openai.ModerationService
-	audio       openai.AudioService
-	models      openai.ModelService
+	embeddings  sdkopenai.EmbeddingService
+	images      sdkopenai.ImageService
+	moderations sdkopenai.ModerationService
+	audio       sdkopenai.AudioService
+	models      sdkopenai.ModelService
 }
 
 func newAPI(ctx context.Context, config apiConfig) (*api, error) {
@@ -125,10 +125,10 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 	// openai.NewClient would add options from the environment.
 	return &api{
-		chat: openai.NewChatCompletionService(options...), responses: responses.NewResponseService(options...),
-		embeddings: openai.NewEmbeddingService(options...), images: openai.NewImageService(options...),
-		moderations: openai.NewModerationService(options...), audio: openai.NewAudioService(options...),
-		models: openai.NewModelService(options...),
+		chat: sdkopenai.NewChatCompletionService(options...), responses: responses.NewResponseService(options...),
+		embeddings: sdkopenai.NewEmbeddingService(options...), images: sdkopenai.NewImageService(options...),
+		moderations: sdkopenai.NewModerationService(options...), audio: sdkopenai.NewAudioService(options...),
+		models: sdkopenai.NewModelService(options...),
 	}, nil
 }
 
@@ -167,7 +167,7 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 	return ids, nil
 }
 
-func (a *api) chatCompletionStream(ctx context.Context, req openai.ChatCompletionNewParams, attempts *httpguard.Attempts) *ssestream.Stream[openai.ChatCompletionChunk] {
+func (a *api) chatCompletionStream(ctx context.Context, req sdkopenai.ChatCompletionNewParams, attempts *httpguard.Attempts) *ssestream.Stream[sdkopenai.ChatCompletionChunk] {
 	return a.chat.NewStreaming(ctx, req, option.WithMiddleware(responseLimit.ApplyEventStream, attempts.Apply))
 }
 
@@ -193,7 +193,7 @@ type inputTokenCountResponse struct {
 }
 
 func (a *api) responseInputTokensCount(ctx context.Context, req responses.InputTokenCountParams) (int64, error) {
-	response, err := a.exchange[inputTokenCountResponse](corechat.ErrInvalidResponse, func(options ...option.RequestOption) error {
+	response, err := a.exchange[inputTokenCountResponse](chat.ErrInvalidResponse, func(options ...option.RequestOption) error {
 		_, err := a.responses.InputTokens.Count(ctx, req, options...)
 		return err
 	})
@@ -201,33 +201,33 @@ func (a *api) responseInputTokensCount(ctx context.Context, req responses.InputT
 		return 0, err
 	}
 	if response.InputTokens == nil || *response.InputTokens < 0 {
-		return 0, fmt.Errorf("%w: openai: token count requires nonnegative input_tokens", corechat.ErrInvalidResponse)
+		return 0, fmt.Errorf("%w: openai: token count requires nonnegative input_tokens", chat.ErrInvalidResponse)
 	}
 	return *response.InputTokens, nil
 }
 
-func (a *api) embedding(ctx context.Context, req openai.EmbeddingNewParams) (*embeddingResponse, error) {
+func (a *api) embedding(ctx context.Context, req sdkopenai.EmbeddingNewParams) (*embeddingResponse, error) {
 	return a.exchange[embeddingResponse](embedding.ErrInvalidResponse, func(options ...option.RequestOption) error {
 		_, err := a.embeddings.New(ctx, req, options...)
 		return err
 	})
 }
 
-func (a *api) image(ctx context.Context, req openai.ImageGenerateParams) (*imageResponse, error) {
+func (a *api) image(ctx context.Context, req sdkopenai.ImageGenerateParams) (*imageResponse, error) {
 	return a.exchange[imageResponse](image.ErrInvalidResponse, func(options ...option.RequestOption) error {
 		_, err := a.images.Generate(ctx, req, options...)
 		return err
 	})
 }
 
-func (a *api) moderation(ctx context.Context, req openai.ModerationNewParams) (*moderationResponse, error) {
+func (a *api) moderation(ctx context.Context, req sdkopenai.ModerationNewParams) (*moderationResponse, error) {
 	return a.exchange[moderationResponse](moderation.ErrInvalidResponse, func(options ...option.RequestOption) error {
 		_, err := a.moderations.New(ctx, req, options...)
 		return err
 	})
 }
 
-func (a *api) speech(ctx context.Context, req openai.AudioSpeechNewParams) (*http.Response, error) {
+func (a *api) speech(ctx context.Context, req sdkopenai.AudioSpeechNewParams) (*http.Response, error) {
 	var attempts httpguard.Attempts
 	response, err := a.audio.Speech.New(ctx, req, option.WithMiddleware(responseLimit.ApplyErrors, attempts.Apply))
 	return response, attempts.Wrap(err)
@@ -242,7 +242,7 @@ func (a *api) translation(ctx context.Context, form *audioForm) (*transcriptionR
 }
 
 func (a *api) audioText(ctx context.Context, path string, form *audioForm) (*transcriptionResponse, error) {
-	client := openai.Client{Options: a.audio.Options}
+	client := sdkopenai.Client{Options: a.audio.Options}
 	return a.exchange[transcriptionResponse](transcription.ErrInvalidResponse, func(options ...option.RequestOption) error {
 		return client.Post(ctx, path, form, nil, options...)
 	})

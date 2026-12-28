@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
@@ -66,7 +66,7 @@ const (
 	moderationFieldInput = "input"
 )
 
-func (m *ModerationModel) buildAPIModerationRequest(req *moderation.Request) (*openai.ModerationNewParams, error) {
+func (m *ModerationModel) buildAPIModerationRequest(req *moderation.Request) (*sdkopenai.ModerationNewParams, error) {
 	req, err := req.Resolve(m.defaultOptions)
 	if err != nil {
 		return nil, err
@@ -75,16 +75,16 @@ func (m *ModerationModel) buildAPIModerationRequest(req *moderation.Request) (*o
 	if err != nil {
 		return nil, err
 	}
-	params.Input = openai.ModerationNewParamsInputUnion{OfStringArray: req.Texts}
+	params.Input = sdkopenai.ModerationNewParamsInputUnion{OfStringArray: req.Texts}
 	return params, nil
 }
 
-func mapModerationOptions(provider string, options moderation.Options) (*openai.ModerationNewParams, error) {
+func mapModerationOptions(provider string, options moderation.Options) (*sdkopenai.ModerationNewParams, error) {
 	fields, err := decodeRequestFields(options.Extensions, provider+ModerationRequestExtensionSuffix, moderationFieldModel, moderationFieldInput)
 	if err != nil {
 		return nil, err
 	}
-	params := &openai.ModerationNewParams{Model: options.Model}
+	params := &sdkopenai.ModerationNewParams{Model: options.Model}
 	params.SetExtraFields(fields)
 	return params, nil
 }

@@ -2,7 +2,7 @@ package slog
 
 import (
 	"encoding/json/jsontext"
-	stdslog "log/slog"
+	"log/slog"
 	"math"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -23,17 +23,17 @@ const (
 	metricValueKey  = "value"
 )
 
-func attributeToSlog(value attribute.KeyValue) stdslog.Attr {
+func attributeToSlog(value attribute.KeyValue) slog.Attr {
 	key := string(value.Key)
 	switch kind := value.Value.Type(); kind {
 	case attribute.MAP, attribute.SLICE, attribute.BOOLSLICE, attribute.INT64SLICE, attribute.FLOAT64SLICE, attribute.STRINGSLICE:
-		return stdslog.Any(key, jsontext.Value(value.Value.String()))
+		return slog.Any(key, jsontext.Value(value.Value.String()))
 	case attribute.BYTESLICE:
-		return stdslog.String(key, value.Value.String())
+		return slog.String(key, value.Value.String())
 	case attribute.FLOAT64:
 		if number := value.Value.AsFloat64(); math.IsNaN(number) || math.IsInf(number, 0) {
-			return stdslog.String(key, value.Value.String())
+			return slog.String(key, value.Value.String())
 		}
 	}
-	return stdslog.Any(key, value.Value.AsInterface())
+	return slog.Any(key, value.Value.AsInterface())
 }

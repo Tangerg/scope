@@ -8,21 +8,21 @@ import (
 	"errors"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
-func newResponseFormat(format *corechat.OutputFormat) (*responseFormat, error) {
+func newResponseFormat(format *chat.OutputFormat) (*responseFormat, error) {
 	if format == nil {
 		return nil, nil
 	}
 	switch format.Type {
-	case corechat.OutputFormatText:
+	case chat.OutputFormatText:
 		return &responseFormat{Type: outputFormatTypeText}, nil
-	case corechat.OutputFormatJSON:
+	case chat.OutputFormatJSON:
 		return &responseFormat{Type: outputFormatTypeJSONObject}, nil
-	case corechat.OutputFormatJSONSchema:
+	case chat.OutputFormatJSONSchema:
 		schema, err := format.SchemaAs[json.RawMessage]()
 		if err != nil {
 			return nil, err
@@ -39,26 +39,26 @@ func newResponseFormat(format *corechat.OutputFormat) (*responseFormat, error) {
 	}
 }
 
-func mapChatRequestMessages(messages []corechat.Message) ([]chatMessage, error) {
+func mapChatRequestMessages(messages []chat.Message) ([]chatMessage, error) {
 	result := make([]chatMessage, 0, len(messages))
 	for messageIndex := range messages {
 		message := messages[messageIndex]
 		switch message.Role {
-		case corechat.RoleSystem:
+		case chat.RoleSystem:
 			result = append(result, chatMessage{Role: chatRoleSystem, Content: message.Text()})
-		case corechat.RoleUser:
+		case chat.RoleUser:
 			content, err := mapMistralUserContent(message.Parts)
 			if err != nil {
 				return nil, fmt.Errorf("mistral: messages[%d]: %w", messageIndex, err)
 			}
 			result = append(result, chatMessage{Role: chatRoleUser, Content: content})
-		case corechat.RoleAssistant:
+		case chat.RoleAssistant:
 			mapped, err := mapMistralAssistantMessage(message.Parts)
 			if err != nil {
 				return nil, fmt.Errorf("mistral: messages[%d]: %w", messageIndex, err)
 			}
 			result = append(result, mapped)
-		case corechat.RoleTool:
+		case chat.RoleTool:
 			for partIndex := range message.Parts {
 				toolResult := message.Parts[partIndex].ToolResult
 				content, ok := toolResult.MarkedOutput().Text()
@@ -79,17 +79,17 @@ func mapChatRequestMessages(messages []corechat.Message) ([]chatMessage, error) 
 	return result, nil
 }
 
-func mapMistralUserContent(parts []corechat.Part) (any, error) {
-	if len(parts) == 1 && parts[0].Kind == corechat.PartText {
+func mapMistralUserContent(parts []chat.Part) (any, error) {
+	if len(parts) == 1 && parts[0].Kind == chat.PartText {
 		return parts[0].Text, nil
 	}
 	content := make([]any, 0, len(parts))
 	for partIndex := range parts {
 		part := parts[partIndex]
 		switch part.Kind {
-		case corechat.PartText:
+		case chat.PartText:
 			content = append(content, textChunk{Type: contentTypeText, Text: part.Text})
-		case corechat.PartMedia:
+		case chat.PartMedia:
 			chunk, err := mapMistralMedia(part.Media)
 			if err != nil {
 				return nil, fmt.Errorf("parts[%d]: %w", partIndex, err)
@@ -139,26 +139,26 @@ func mistralAudio(value *media.Media) (string, error) {
 	return base64.StdEncoding.EncodeToString(data), nil
 }
 
-func mapMistralAssistantMessage(parts []corechat.Part) (chatMessage, error) {
+func mapMistralAssistantMessage(parts []chat.Part) (chatMessage, error) {
 	if len(parts) == 0 {
 		return chatMessage{}, errors.New("assistant metadata has no replayable Mistral content")
 	}
 	message := chatMessage{Role: chatRoleAssistant}
 	var content assistantContent
 	for partIndex, part := range parts {
-		if part.Kind != corechat.PartReasoning {
+		if part.Kind != chat.PartReasoning {
 			if err := content.flushThinking(); err != nil {
 				return chatMessage{}, err
 			}
 		}
 		switch part.Kind {
-		case corechat.PartText, corechat.PartRefusal:
+		case chat.PartText, chat.PartRefusal:
 			content.chunks = append(content.chunks, textChunk{Type: contentTypeText, Text: part.Text})
-		case corechat.PartReasoning:
+		case chat.PartReasoning:
 			if err := content.addReasoning(part); err != nil {
 				return chatMessage{}, fmt.Errorf("parts[%d].reasoning %w", partIndex, err)
 			}
-		case corechat.PartToolCall:
+		case chat.PartToolCall:
 			call, err := mapAssistantToolCall(part.ToolCall)
 			if err != nil {
 				return chatMessage{}, fmt.Errorf("parts[%d].tool_call.arguments: %w", partIndex, err)
@@ -193,7 +193,7 @@ func (a *assistantContent) flushThinking() error {
 	return nil
 }
 
-func (a *assistantContent) addReasoning(part corechat.Part) error {
+func (a *assistantContent) addReasoning(part chat.Part) error {
 	state, framed, err := decodeThinkingFrame(part.ReasoningState)
 	if err != nil {
 		return fmt.Errorf("signature: %w", err)
@@ -236,7 +236,7 @@ func (a *assistantContent) value() any {
 	return a.chunks
 }
 
-func mapAssistantToolCall(call *corechat.ToolCall) (chatToolCall, error) {
+func mapAssistantToolCall(call *chat.ToolCall) (chatToolCall, error) {
 	arguments := json.RawMessage(call.Request().Input())
 	if !jsontext.Value(arguments).IsValid() {
 		return chatToolCall{}, errors.New("contains invalid JSON")
@@ -244,7 +244,7 @@ func mapAssistantToolCall(call *corechat.ToolCall) (chatToolCall, error) {
 	return chatToolCall{ID: call.ID, Type: toolTypeFunction, Function: chatFunctionCall{Name: call.Name, Arguments: arguments}}, nil
 }
 
-func mapChatTools(definitions []toolcontract.Definition) ([]chatTool, error) {
+func mapChatTools(definitions []tool.Definition) ([]chatTool, error) {
 	tools := make([]chatTool, 0, len(definitions))
 	for index := range definitions {
 		var parameters map[string]json.RawMessage
@@ -263,19 +263,19 @@ func mapChatTools(definitions []toolcontract.Definition) ([]chatTool, error) {
 	return tools, nil
 }
 
-func mapMistralToolChoice(choice *corechat.ToolChoice) (*toolChoice, *bool, error) {
+func mapMistralToolChoice(choice *chat.ToolChoice) (*toolChoice, *bool, error) {
 	if choice == nil {
 		return nil, nil, nil
 	}
 	mapped := &toolChoice{}
 	switch choice.Mode {
-	case corechat.ToolChoiceAuto:
+	case chat.ToolChoiceAuto:
 		mapped.mode = toolChoiceAuto
-	case corechat.ToolChoiceNone:
+	case chat.ToolChoiceNone:
 		mapped.mode = toolChoiceNone
-	case corechat.ToolChoiceRequired:
+	case chat.ToolChoiceRequired:
 		mapped.mode = toolChoiceAny
-	case corechat.ToolChoiceNamed:
+	case chat.ToolChoiceNamed:
 		mapped.name = choice.Name
 	default:
 		return nil, nil, fmt.Errorf("mistral: unsupported tool choice mode %q", choice.Mode)
@@ -283,9 +283,9 @@ func mapMistralToolChoice(choice *corechat.ToolChoice) (*toolChoice, *bool, erro
 	var parallel *bool
 	switch choice.Parallelism {
 	case "":
-	case corechat.ToolParallelismAllow:
+	case chat.ToolParallelismAllow:
 		parallel = new(true)
-	case corechat.ToolParallelismSingle:
+	case chat.ToolParallelismSingle:
 		parallel = new(false)
 	default:
 		return nil, nil, fmt.Errorf("mistral: unsupported tool parallelism %q", choice.Parallelism)

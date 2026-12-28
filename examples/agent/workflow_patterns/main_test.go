@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 )
 
 func TestRun(t *testing.T) {
 	var output bytes.Buffer
-	if err := run(context.Background(), &output); err != nil {
+	if err := runExample(context.Background(), &output); err != nil {
 		t.Fatal(err)
 	}
 	const want = "chain: RELEASE AGENT -> summary: RELEASE AGENT\n" +
@@ -96,7 +96,7 @@ func TestIncompleteEvidenceCannotBeRoutedOrTurnedIntoAVote(t *testing.T) {
 
 func TestWorkflowChildrenRejectInvalidPolicyAndIncompleteUpstreamRecords(t *testing.T) {
 	ctx := t.Context()
-	rt, err := agentrun.New(ctx, agentrun.Config{Build: "example-test", Store: agentrun.NewMemoryStore()})
+	rt, err := run.New(ctx, run.Config{Build: "example-test", Store: run.NewMemoryStore()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,15 +127,15 @@ func TestWorkflowChildrenRejectInvalidPolicyAndIncompleteUpstreamRecords(t *test
 		t.Fatal(err)
 	}
 	for _, row := range []struct {
-		child agentrun.Program[agentrun.Payload, agentrun.Payload]
+		child run.Program[run.Payload, run.Payload]
 		input any
 		want  string
 	}{{route, chainState{Normalized: "X"}, "incomplete chain"}, {section, routedState{Summary: "Y"}, "incomplete routed"}, {ballotChild, findingBundle{Findings: []finding{{Section: factsSectionID, Content: ""}}}, "every parallel section"}} {
-		payload, e := agentrun.EncodePayload(row.input)
+		payload, e := run.EncodePayload(row.input)
 		if e != nil {
 			t.Fatal(e)
 		}
-		h, e := rt.Start(ctx, row.child, agentrun.StartRequest[agentrun.Payload]{ID: agentrun.StartID{Scope: "validation", Key: row.child.Descriptor().Name()}, Input: payload})
+		h, e := rt.Start(ctx, row.child, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "validation", Key: row.child.Descriptor().Name()}, Input: payload})
 		if e != nil {
 			t.Fatal(e)
 		}

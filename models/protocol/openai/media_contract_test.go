@@ -11,7 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestChatAudioRetainsPayloadAndReplayIdentity(t *testing.T) {
@@ -50,7 +50,7 @@ func TestChatAudioRetainsPayloadAndReplayIdentity(t *testing.T) {
 				fmt.Fprint(writer, "data: [DONE]\n\n")
 			}))
 			defer server.Close()
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 				APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "audio-model"},
 			}, testChatDialect(),
 			)
@@ -59,7 +59,7 @@ func TestChatAudioRetainsPayloadAndReplayIdentity(t *testing.T) {
 			}
 			user := chat.NewUserMessage(chat.NewTextPart("speak"))
 			request := &chat.Request{Messages: []chat.Message{user}}
-			if setErr := request.Options.Extensions.Set(openai.RequestExtensionKey, map[string]any{"audio": map[string]any{"format": "mp3", "voice": "alloy"}, "modalities": []string{"audio"}}); setErr != nil {
+			if setErr := request.Options.Extensions.Set(openaiprotocol.RequestExtensionKey, map[string]any{"audio": map[string]any{"format": "mp3", "voice": "alloy"}, "modalities": []string{"audio"}}); setErr != nil {
 				t.Fatal(setErr)
 			}
 			response, err := model.Call(t.Context(), request)
@@ -147,7 +147,7 @@ func TestChatMediaInputWireContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			value.Name = "file.pdf"
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "test-model"}}, testChatDialect())
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "test-model"}}, testChatDialect())
 			if err != nil {
 				t.Fatal(err)
 			}

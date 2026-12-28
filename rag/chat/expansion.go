@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/rag"
 )
@@ -26,7 +26,7 @@ const multiQueryOutputName = "rag_multi_query"
 const DefaultMultiQueryCount = 3
 
 type MultiQueryExpanderConfig struct {
-	Model corechat.Model
+	Model chat.Model
 
 	// IncludeOriginal puts the original query before the variants.
 	IncludeOriginal bool
@@ -143,7 +143,7 @@ func (m *MultiQueryExpander) Expand(ctx context.Context, query rag.Query) ([]rag
 	output, err := m.prompt.call(ctx, multiQueryPromptVariables{
 		Number: m.numberOfQueries,
 		Query:  query.Text(),
-	}, corechat.Options{})
+	}, chat.Options{})
 	if err != nil {
 		if errors.Is(err, chatclient.ErrInvalidOutput) {
 			return nil, fmt.Errorf("%w: model output: %w", rag.ErrInvalidExpansion, err)

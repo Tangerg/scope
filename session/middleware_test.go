@@ -11,7 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
 )
@@ -162,7 +162,7 @@ func TestCallDefersToolCallUntilCompleteToolExchange(t *testing.T) {
 	call := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{
 		ID: "call-1", Name: "weather", Arguments: `{}`,
 	}))
-	tool := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: toolcontract.NewTextOutput("sunny")})
+	toolMessage := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: tool.NewTextOutput("sunny")})
 
 	if _, err := middleware.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		return response(call), nil
@@ -175,7 +175,7 @@ func TestCallDefersToolCallUntilCompleteToolExchange(t *testing.T) {
 
 	if _, err := middleware.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		return response(chat.NewAssistantMessage(chat.NewTextPart("sunny"))), nil
-	})).Call(t.Context(), mustRequest(t, user, call, tool)); err != nil {
+	})).Call(t.Context(), mustRequest(t, user, call, toolMessage)); err != nil {
 		t.Fatal(err)
 	}
 	writes := store.writesSnapshot()
@@ -558,7 +558,7 @@ func TestMiddlewareBindsOneValidatedPartition(t *testing.T) {
 func TestMiddlewareRejectsInvalidOpenTurnsBeforeIO(t *testing.T) {
 	user := chat.NewUserMessage(chat.NewTextPart("again"))
 	answer := chat.NewAssistantMessage(chat.NewTextPart("done"))
-	result := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: toolcontract.NewTextOutput("sunny")})
+	result := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: tool.NewTextOutput("sunny")})
 	call := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "weather"}))
 	wrong := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "other"})
 	for _, messages := range [][]chat.Message{
@@ -618,13 +618,13 @@ func TestIdenticalUserTurnsRemainDistinctThroughToolContinuation(t *testing.T) {
 	})).Call(t.Context(), ask); err != nil {
 		t.Fatal(err)
 	}
-	tool := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: toolcontract.NewTextOutput("sunny")})
+	toolMessage := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: tool.NewTextOutput("sunny")})
 	want := []messageKey{{chat.RoleUser, "again"}, {chat.RoleAssistant, "done"}, {chat.RoleUser, "again"}, {chat.RoleAssistant, ""}, {chat.RoleTool, ""}}
 	stream := middleware.Stream(chat.StreamerFunc(func(_ context.Context, input *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 		assertMessages(t, input.Messages, want...)
 		return func(yield func(*chat.ResponseDelta, error) bool) { yield(chunk("sunny", chat.FinishReasonStop), nil) }
 	}))
-	for _, err := range stream.Stream(t.Context(), mustRequest(t, user, call, tool)) {
+	for _, err := range stream.Stream(t.Context(), mustRequest(t, user, call, toolMessage)) {
 		if err != nil {
 			t.Fatal(err)
 		}

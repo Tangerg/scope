@@ -11,7 +11,7 @@ import (
 	"time"
 
 	v2 "github.com/amikos-tech/chroma-go/pkg/api/v2"
-	ce "github.com/amikos-tech/chroma-go/pkg/embeddings"
+	"github.com/amikos-tech/chroma-go/pkg/embeddings"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
@@ -114,8 +114,8 @@ func oneRecord(raw string) *v2.GetResultImpl {
 	return &v2.GetResultImpl{Ids: v2.DocumentIDs{"id"}, Documents: v2.Documents{v2.NewTextDocument("text")}, Metadatas: v2.DocumentMetadatas{v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, raw))}}
 }
 
-func queryRecords(rows *v2.GetResultImpl, distances ...ce.Distance) *v2.QueryResultImpl {
-	return &v2.QueryResultImpl{IDLists: []v2.DocumentIDs{slices.Clone(rows.Ids)}, DocumentsLists: []v2.Documents{slices.Clone(rows.Documents)}, MetadatasLists: []v2.DocumentMetadatas{slices.Clone(rows.Metadatas)}, DistancesLists: []ce.Distances{distances}}
+func queryRecords(rows *v2.GetResultImpl, distances ...embeddings.Distance) *v2.QueryResultImpl {
+	return &v2.QueryResultImpl{IDLists: []v2.DocumentIDs{slices.Clone(rows.Ids)}, DocumentsLists: []v2.Documents{slices.Clone(rows.Documents)}, MetadatasLists: []v2.DocumentMetadatas{slices.Clone(rows.Metadatas)}, DistancesLists: []embeddings.Distances{distances}}
 }
 
 func parseBoundaryPredicate(t *testing.T, source string) filter.Predicate {
@@ -250,7 +250,7 @@ func TestMalformedNativeResponseReturnsNoPartialResults(t *testing.T) {
 		func(q *v2.QueryResultImpl) {
 			q.MetadatasLists[0][0] = v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, `[]`))
 		},
-		func(q *v2.QueryResultImpl) { q.DistancesLists[0][0] = ce.Distance(math.Inf(1)) },
+		func(q *v2.QueryResultImpl) { q.DistancesLists[0][0] = embeddings.Distance(math.Inf(1)) },
 	} {
 		b.query = queryRecords(oneRecord("null"), 2)
 		mutate(b.query)
@@ -276,7 +276,7 @@ func TestUpsertPreflightsWholeBatchAndClassifiesUnknownRPC(t *testing.T) {
 	if err = s.Upsert(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
-	if b.upserts != 1 || !slices.Equal(b.addOp.Ids, v2.DocumentIDs{"original/路径"}) || !slices.Equal(b.addOp.Embeddings[0].(ce.Embedding).ContentAsFloat32(), []float32{1, 0}) {
+	if b.upserts != 1 || !slices.Equal(b.addOp.Ids, v2.DocumentIDs{"original/路径"}) || !slices.Equal(b.addOp.Embeddings[0].(embeddings.Embedding).ContentAsFloat32(), []float32{1, 0}) {
 		t.Fatal(b.addOp)
 	}
 	raw, ok := b.addOp.Metadatas[0].GetString(metadataField)

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
@@ -33,17 +33,17 @@ func (n nativeMetric) valid() bool {
 	return n == metricCosine || n == metricL2 || n == metricIP
 }
 
-func (n *nativeSchema) readAttributes(attributes []goredis.FTAttribute) error {
+func (n *nativeSchema) readAttributes(attributes []sdkredis.FTAttribute) error {
 	vectorFound := false
 	for _, attribute := range attributes {
 		if attribute.Identifier != attribute.Attribute {
 			return fmt.Errorf("%w: native aliases are unsupported", ErrIncompatibleIndex)
 		}
 		switch {
-		case attribute.Attribute == termsField && attribute.Type == goredis.SearchFieldTypeTag.String():
+		case attribute.Attribute == termsField && attribute.Type == sdkredis.SearchFieldTypeTag.String():
 			n.indexedTerms = true
-		case attribute.Attribute == contentField && attribute.Type == goredis.SearchFieldTypeText.String():
-		case vectorFound || attribute.Attribute != embeddingField || attribute.Type != goredis.SearchFieldTypeVector.String() || attribute.DataType != vectorElementTypeFloat32 || attribute.Dim <= 0:
+		case attribute.Attribute == contentField && attribute.Type == sdkredis.SearchFieldTypeText.String():
+		case vectorFound || attribute.Attribute != embeddingField || attribute.Type != sdkredis.SearchFieldTypeVector.String() || attribute.DataType != vectorElementTypeFloat32 || attribute.Dim <= 0:
 			return fmt.Errorf("%w: requires one FLOAT32 embedding field", ErrIncompatibleIndex)
 		case !nativeMetric(attribute.DistanceMetric).valid():
 			return fmt.Errorf("%w: unsupported distance %q", ErrIncompatibleIndex, attribute.DistanceMetric)
@@ -68,7 +68,7 @@ func (n nativeSchema) vector(values []float64) ([]byte, error) {
 	return float32sToBytes(narrowed), nil
 }
 
-func (n nativeSchema) decodeHit(hit goredis.Document) (*document.Document, vectorstore.Score, error) {
+func (n nativeSchema) decodeHit(hit sdkredis.Document) (*document.Document, vectorstore.Score, error) {
 	id, ok := strings.CutPrefix(hit.ID, n.prefix)
 	if !ok {
 		return nil, 0, fmt.Errorf("redis: native key %q is outside the document namespace", hit.ID)

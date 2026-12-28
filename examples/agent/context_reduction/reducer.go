@@ -7,8 +7,8 @@ import (
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const (
@@ -86,7 +86,7 @@ func duplicateCandidate(result *chat.ToolResult, resultCounts map[string]int) (s
 		return "", false
 	}
 	block := result.Output.Content[0]
-	if block.Kind != corecontent.Text || len(block.Citations) != 0 || block.Metadata.Len() != 0 || len(block.Text) < minimumDuplicateBytes {
+	if block.Kind != content.Text || len(block.Citations) != 0 || block.Metadata.Len() != 0 || len(block.Text) < minimumDuplicateBytes {
 		return "", false
 	}
 	return block.Text, true
@@ -100,7 +100,7 @@ func referenceEarlierOutput(result *chat.ToolResult, earlier string) (bool, erro
 	if len(reference) >= minimumDuplicateBytes {
 		return false, nil
 	}
-	replacement := toolcontract.NewTextOutput(string(reference))
+	replacement := tool.NewTextOutput(string(reference))
 	originalBytes, err := jsonv2.Marshal(result.Output)
 	if err != nil {
 		return false, fmt.Errorf("measure original Tool output: %w", err)

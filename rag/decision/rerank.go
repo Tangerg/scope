@@ -8,17 +8,17 @@ import (
 
 	"github.com/samber/lo"
 
-	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/rerank"
 )
 
 type RerankModelConfig struct {
-	Model coredecision.Model
+	Model decision.Model
 }
 
 // RerankModel ranks documents by the probability that they are relevant to the
 // query.
-type RerankModel struct{ model coredecision.Model }
+type RerankModel struct{ model decision.Model }
 
 var _ rerank.Model = (*RerankModel)(nil)
 
@@ -36,7 +36,7 @@ func (r *RerankModel) Call(ctx context.Context, request *rerank.Request) (*reran
 	if !request.Options.Extensions.IsZero() {
 		return nil, fmt.Errorf("%w: decision reranking cannot project rerank provider options", rerank.ErrInvalidOptions)
 	}
-	probabilities, err := relevance(ctx, r.model, coredecision.Options{Model: request.Options.Model}, request.Query, request.Documents)
+	probabilities, err := relevance(ctx, r.model, decision.Options{Model: request.Options.Model}, request.Query, request.Documents)
 	if err != nil {
 		return nil, err
 	}

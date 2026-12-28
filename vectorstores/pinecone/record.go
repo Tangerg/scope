@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -26,10 +26,10 @@ const maxNativeIdentifierBytes = 512
 
 type nativeSchema struct {
 	dimensions int
-	metric     pineconesdk.IndexMetric
+	metric     sdkpinecone.IndexMetric
 }
 
-func servingServerless(index *pineconesdk.Index, name string) bool {
+func servingServerless(index *sdkpinecone.Index, name string) bool {
 	if index == nil || index.Name != name || index.Host == "" || index.Schema == nil || index.Status == nil || !index.Status.Ready {
 		return false
 	}
@@ -54,7 +54,7 @@ const (
 
 const maxIndexDimension = 20000
 
-func (n *nativeSchema) read(index *pineconesdk.Index, name string) error {
+func (n *nativeSchema) read(index *sdkpinecone.Index, name string) error {
 	if !servingServerless(index, name) {
 		return fmt.Errorf("%w: requires a ready dense serverless native index with declared dimensions and host", ErrIncompatibleIndex)
 	}
@@ -66,7 +66,7 @@ func (n *nativeSchema) read(index *pineconesdk.Index, name string) error {
 		return fmt.Errorf("%w: native index has an invalid host", ErrIncompatibleIndex)
 	}
 	switch vector.Metric {
-	case pineconesdk.IndexMetricCosine, pineconesdk.IndexMetricDotproduct, pineconesdk.IndexMetricEuclidean:
+	case sdkpinecone.IndexMetricCosine, sdkpinecone.IndexMetricDotproduct, sdkpinecone.IndexMetricEuclidean:
 	default:
 		return fmt.Errorf("%w: unsupported native metric %q", ErrIncompatibleIndex, vector.Metric)
 	}
@@ -77,16 +77,16 @@ func (n *nativeSchema) read(index *pineconesdk.Index, name string) error {
 
 func (n nativeSchema) score(raw float64) vectorstore.Score {
 	switch n.metric {
-	case pineconesdk.IndexMetricDotproduct:
+	case sdkpinecone.IndexMetricDotproduct:
 		return vectorstore.ScoreFromInnerProduct(raw)
-	case pineconesdk.IndexMetricEuclidean:
+	case sdkpinecone.IndexMetricEuclidean:
 		return vectorstore.ScoreFromDistance(raw)
 	default:
 		return vectorstore.ScoreFromCosineSimilarity(raw)
 	}
 }
 
-func decodePoint(point *pineconesdk.Vector) (*document.Document, error) {
+func decodePoint(point *sdkpinecone.Vector) (*document.Document, error) {
 	if point == nil || point.Metadata == nil {
 		return nil, errors.New("pinecone: native record lacks its metadata")
 	}
@@ -102,7 +102,7 @@ func decodePoint(point *pineconesdk.Vector) (*document.Document, error) {
 	return doc, nil
 }
 
-func encodeRecord(doc *document.Document) (*pineconesdk.Vector, error) {
+func encodeRecord(doc *document.Document) (*sdkpinecone.Vector, error) {
 	if err := validateNativeIdentifier(doc.ID, false); err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func encodeRecord(doc *document.Document) (*pineconesdk.Vector, error) {
 	for _, t := range terms {
 		list.Values = append(list.Values, structpb.NewStringValue(t))
 	}
-	point := &pineconesdk.Vector{Id: doc.ID, Metadata: &structpb.Struct{Fields: map[string]*structpb.Value{termsField: structpb.NewListValue(list), contentField: structpb.NewStringValue(doc.Text), metadataField: structpb.NewStringValue(string(facts))}}}
+	point := &sdkpinecone.Vector{Id: doc.ID, Metadata: &structpb.Struct{Fields: map[string]*structpb.Value{termsField: structpb.NewListValue(list), contentField: structpb.NewStringValue(doc.Text), metadataField: structpb.NewStringValue(string(facts))}}}
 	if size := proto.Size(point.Metadata); size > metadataByteBudget {
 		return nil, fmt.Errorf("%w: pinecone document %q metadata requires %d protobuf bytes; admission budget is %d", vectorstore.ErrInvalidDocument, doc.ID, size, metadataByteBudget)
 	}
@@ -141,7 +141,7 @@ func validateNativeIdentifier(value string, allowEmpty bool) error {
 }
 
 // The operator $in also matches a list that contains one of its values.
-func nativeFilter(predicate filter.Predicate) (*pineconesdk.MetadataFilter, error) {
+func nativeFilter(predicate filter.Predicate) (*sdkpinecone.MetadataFilter, error) {
 	if predicate.IsZero() {
 		return nil, nil
 	}

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -12,7 +12,7 @@ func TestChatMapsCoreReasoningEffort(t *testing.T) {
 	request := validReasoningRequest(t, "adaptive")
 	model := &ChatCompletions{
 		api:      &api{},
-		defaults: corechat.Options{Model: "gpt-5"},
+		defaults: chat.Options{Model: "gpt-5"},
 		dialect:  chatDialect{DialectConfig: DialectConfig{Provider: "openai", TokenLimitField: TokenLimitMaxCompletionTokens}},
 	}
 	params, err := model.buildRequest(request)
@@ -33,7 +33,7 @@ func TestChatMapsCoreReasoningEffort(t *testing.T) {
 
 func TestResponsesMapsCoreReasoningEffortAndTokenProjection(t *testing.T) {
 	request := validReasoningRequest(t, "adaptive")
-	model := &Responses{api: &api{}, defaults: corechat.Options{Model: "gpt-5"}, dialect: ResponsesDialect{Provider: "openai"}}
+	model := &Responses{api: &api{}, defaults: chat.Options{Model: "gpt-5"}, dialect: ResponsesDialect{Provider: "openai"}}
 	params, _, err := model.buildResponsesRequest(request)
 	if err != nil {
 		t.Fatal(err)
@@ -55,9 +55,9 @@ func TestResponsesMapsCoreReasoningEffortAndTokenProjection(t *testing.T) {
 	}
 }
 
-func validReasoningRequest(t *testing.T, effort corechat.ReasoningEffort) *corechat.Request {
+func validReasoningRequest(t *testing.T, effort chat.ReasoningEffort) *chat.Request {
 	t.Helper()
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatal(err)
 	}

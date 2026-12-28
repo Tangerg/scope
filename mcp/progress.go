@@ -5,7 +5,7 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type sessionProgress struct {
@@ -13,7 +13,7 @@ type sessionProgress struct {
 	token  any
 }
 
-func (s sessionProgress) ReportProgress(ctx context.Context, progress toolcontract.Progress) error {
+func (s sessionProgress) ReportProgress(ctx context.Context, progress tool.Progress) error {
 	return s.notify(ctx, &sdkmcp.ProgressNotificationParams{
 		ProgressToken: s.token,
 		Progress:      progress.Completed,
@@ -22,7 +22,7 @@ func (s sessionProgress) ReportProgress(ctx context.Context, progress toolcontra
 	})
 }
 
-func requestProgress(request *sdkmcp.CallToolRequest) toolcontract.ProgressReporter {
+func requestProgress(request *sdkmcp.CallToolRequest) tool.ProgressReporter {
 	if request == nil || request.Session == nil || request.Params == nil {
 		return nil
 	}

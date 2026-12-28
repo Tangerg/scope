@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/models/minimax"
 )
@@ -15,14 +15,14 @@ func TestIgnoredOptionsAreRejectedBeforeProviderIO(t *testing.T) {
 	value, topK := 0.5, int64(10)
 	tests := []struct {
 		name     string
-		options  corechat.Options
+		options  chat.Options
 		messages bool
 		declared bool
 	}{
-		{name: "chat frequency_penalty", options: corechat.Options{FrequencyPenalty: &value}, declared: true},
-		{name: "chat presence_penalty", options: corechat.Options{PresencePenalty: &value}, declared: true},
-		{name: "messages top_k", options: corechat.Options{TopK: &topK}, messages: true},
-		{name: "messages stop", options: corechat.Options{Stop: []string{"stop"}}, messages: true},
+		{name: "chat frequency_penalty", options: chat.Options{FrequencyPenalty: &value}, declared: true},
+		{name: "chat presence_penalty", options: chat.Options{PresencePenalty: &value}, declared: true},
+		{name: "messages top_k", options: chat.Options{TopK: &topK}, messages: true},
+		{name: "messages stop", options: chat.Options{Stop: []string{"stop"}}, messages: true},
 	}
 	for _, test := range tests {
 		for _, scope := range []struct {
@@ -36,14 +36,14 @@ func TestIgnoredOptionsAreRejectedBeforeProviderIO(t *testing.T) {
 					http.Error(w, "unexpected request", http.StatusBadRequest)
 				}))
 				defer server.Close()
-				configured := corechat.Options{Model: minimax.ModelM3}
+				configured := chat.Options{Model: minimax.ModelM3}
 				requestOptions := test.options
 				if scope.defaults {
 					configured = test.options
 					configured.Model = minimax.ModelM3
-					requestOptions = corechat.Options{}
+					requestOptions = chat.Options{}
 				}
-				var model corechat.Model
+				var model chat.Model
 				var err error
 				if test.messages {
 					model, err = minimax.NewMessages(t.Context(), minimax.MessagesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: configured})
@@ -59,12 +59,12 @@ func TestIgnoredOptionsAreRejectedBeforeProviderIO(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}, Options: requestOptions}
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}, Options: requestOptions}
 				response, err := model.Call(t.Context(), request)
 				if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
 					t.Fatalf("Call response=%v, error=%v", response, err)
 				}
-				streamer := model.(corechat.Streamer)
+				streamer := model.(chat.Streamer)
 				for delta, err := range streamer.Stream(t.Context(), request) {
 					if delta != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
 						t.Fatalf("Stream delta=%v, error=%v", delta, err)

@@ -12,7 +12,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	corespeech "github.com/Tangerg/scope/core/speech"
+	"github.com/Tangerg/scope/core/speech"
 	otelspeech "github.com/Tangerg/scope/otel/speech"
 )
 
@@ -31,16 +31,16 @@ func TestStreamRemainsLazyAndDoesNotObserveContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := false
-	streamer := middleware.Stream(corespeech.StreamerFunc(func(context.Context, *corespeech.Request) iter.Seq2[*corespeech.Response, error] {
+	streamer := middleware.Stream(speech.StreamerFunc(func(context.Context, *speech.Request) iter.Seq2[*speech.Response, error] {
 		started = true
-		return func(yield func(*corespeech.Response, error) bool) {
-			yield(&corespeech.Response{
-				Output:   &corespeech.Output{MIME: "audio/mpeg", Audio: []byte("sensitive audio")},
-				Metadata: &corespeech.ResponseMetadata{Model: "served"},
+		return func(yield func(*speech.Response, error) bool) {
+			yield(&speech.Response{
+				Output:   &speech.Output{MIME: "audio/mpeg", Audio: []byte("sensitive audio")},
+				Metadata: &speech.ResponseMetadata{Model: "served"},
 			}, nil)
 		}
 	}))
-	request, _ := corespeech.NewRequest("sensitive text")
+	request, _ := speech.NewRequest("sensitive text")
 	request.Options.Model = "requested"
 	sequence := streamer.Stream(t.Context(), request)
 	if started || len(spans.Ended()) != 0 {
@@ -75,11 +75,11 @@ func TestMiddlewareRejectsMissingCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var model corespeech.ModelFunc
+	var model speech.ModelFunc
 	if middleware.Call(model) != nil {
 		t.Fatal("a nil model was decorated")
 	}
-	var streamer corespeech.StreamerFunc
+	var streamer speech.StreamerFunc
 	if middleware.Stream(streamer) != nil {
 		t.Fatal("a nil streamer was decorated")
 	}
@@ -95,10 +95,10 @@ func TestStreamReportsNilSequenceAsInvalidStreamer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	streamer := middleware.Stream(corespeech.StreamerFunc(func(context.Context, *corespeech.Request) iter.Seq2[*corespeech.Response, error] {
+	streamer := middleware.Stream(speech.StreamerFunc(func(context.Context, *speech.Request) iter.Seq2[*speech.Response, error] {
 		return nil
 	}))
-	request, _ := corespeech.NewRequest("text")
+	request, _ := speech.NewRequest("text")
 	var yielded []error
 	for response, streamErr := range streamer.Stream(t.Context(), request) {
 		if response != nil {

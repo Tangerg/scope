@@ -10,22 +10,22 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/eval"
-	texteval "github.com/Tangerg/scope/eval/text"
+	"github.com/Tangerg/scope/eval/text"
 )
 
 func TestModelEvaluatorConstructionValidatesConfiguration(t *testing.T) {
-	if _, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{}); !errors.Is(err, eval.ErrInvalidEvaluatorConfig) {
+	if _, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{}); !errors.Is(err, eval.ErrInvalidEvaluatorConfig) {
 		t.Fatalf("nil model error = %v", err)
 	}
 	model := &fakeModel{reply: `{"score":0.5,"feedback":""}`}
 	negative := eval.Score(-0.1)
-	if _, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{
+	if _, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{
 		ModelID: "test-model-v1", Model: model, Threshold: &negative,
 	}); !errors.Is(err, eval.ErrInvalidEvaluatorConfig) {
 		t.Fatalf("negative threshold error = %v", err)
 	}
 	large := eval.Score(1.1)
-	if _, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{
+	if _, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{
 		ModelID: "test-model-v1", Model: model, Threshold: &large,
 	}); !errors.Is(err, eval.ErrInvalidEvaluatorConfig) {
 		t.Fatalf("large threshold error = %v", err)
@@ -34,7 +34,7 @@ func TestModelEvaluatorConstructionValidatesConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, constructErr := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{
+	if _, constructErr := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{
 		ModelID: "test-model-v1", Model: model, PromptTemplate: missing,
 	}); !errors.Is(constructErr, eval.ErrInvalidEvaluatorConfig) {
 		t.Fatalf("unknown field error = %v", constructErr)
@@ -43,13 +43,13 @@ func TestModelEvaluatorConstructionValidatesConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, constructErr := texteval.NewAnswerRelevanceEvaluator(texteval.ModelEvaluatorConfig{
+	if _, constructErr := text.NewAnswerRelevanceEvaluator(text.ModelEvaluatorConfig{
 		ModelID: "test-model-v1", Model: model, PromptTemplate: unsupportedContext,
 	}); !errors.Is(constructErr, eval.ErrInvalidEvaluatorConfig) {
 		t.Fatalf("unsupported relevance prompt field error = %v", constructErr)
 	}
 	var typedNilModel *fakeModel
-	if _, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{
+	if _, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{
 		Model: typedNilModel,
 	}); !errors.Is(err, eval.ErrInvalidEvaluatorConfig) {
 		t.Fatalf("typed nil model error = %v", err)
@@ -59,13 +59,13 @@ func TestModelEvaluatorConstructionValidatesConfiguration(t *testing.T) {
 func TestGroundednessBuildsStructuredRequestAndDecodesResult(t *testing.T) {
 	model := &fakeModel{reply: `{"score":0.95,"feedback":"Fully supported."}`}
 	threshold := eval.Score(0.5)
-	evaluator, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{
+	evaluator, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{
 		ModelID: "test-model-v1", Model: model, Threshold: &threshold,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := evaluator.Evaluate(t.Context(), texteval.GroundednessSample{
+	result, err := evaluator.Evaluate(t.Context(), text.GroundednessSample{
 		Output: "the claim", Evidence: []string{"source one", "", "source two"},
 	})
 	if err != nil {
@@ -96,13 +96,13 @@ func TestAnswerRelevanceSupportsCustomPromptAndThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 	threshold := eval.Score(0.8)
-	evaluator, err := texteval.NewAnswerRelevanceEvaluator(texteval.ModelEvaluatorConfig{
+	evaluator, err := text.NewAnswerRelevanceEvaluator(text.ModelEvaluatorConfig{
 		ModelID: "test-model-v1", Model: model, Threshold: &threshold, PromptTemplate: prompt,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := evaluator.Evaluate(t.Context(), texteval.AnswerRelevanceSample{
+	result, err := evaluator.Evaluate(t.Context(), text.AnswerRelevanceSample{
 		Input: "question", Output: "answer",
 	})
 	if err != nil {
@@ -118,24 +118,24 @@ func TestAnswerRelevanceSupportsCustomPromptAndThreshold(t *testing.T) {
 
 func TestModelEvaluatorsRejectMissingSemanticInputs(t *testing.T) {
 	model := &fakeModel{reply: `{"score":0.5,"feedback":""}`}
-	groundedness, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
+	groundedness, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sample := range []texteval.GroundednessSample{
+	for _, sample := range []text.GroundednessSample{
 		{Evidence: []string{"source"}},
 		{Output: "answer"},
 		{Output: "answer", Evidence: []string{"  "}},
 	} {
-		if _, evaluateErr := groundedness.Evaluate(t.Context(), sample); !errors.Is(evaluateErr, texteval.ErrInvalidSample) {
+		if _, evaluateErr := groundedness.Evaluate(t.Context(), sample); !errors.Is(evaluateErr, text.ErrInvalidSample) {
 			t.Fatalf("Groundedness Evaluate(%#v) error = %v", sample, evaluateErr)
 		}
 	}
-	relevance, err := texteval.NewAnswerRelevanceEvaluator(texteval.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
+	relevance, err := text.NewAnswerRelevanceEvaluator(text.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := relevance.Evaluate(t.Context(), texteval.AnswerRelevanceSample{Output: "answer"}); !errors.Is(err, texteval.ErrInvalidSample) {
+	if _, err := relevance.Evaluate(t.Context(), text.AnswerRelevanceSample{Output: "answer"}); !errors.Is(err, text.ErrInvalidSample) {
 		t.Fatalf("missing input error = %v", err)
 	}
 	if calls := model.callCount(); calls != 0 {
@@ -146,13 +146,13 @@ func TestModelEvaluatorsRejectMissingSemanticInputs(t *testing.T) {
 func TestCorrectnessUsesReferenceAndSupportsSelfConsistency(t *testing.T) {
 	model := &fakeModel{reply: "{\"score\":0.9,\"feedback\":\"Correct.\"}"}
 	threshold := eval.Score(0.5)
-	evaluator, err := texteval.NewCorrectnessEvaluator(texteval.ModelEvaluatorConfig{
+	evaluator, err := text.NewCorrectnessEvaluator(text.ModelEvaluatorConfig{
 		ModelID: "test-model-v1", Model: model, Threshold: &threshold, Samples: 3,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := evaluator.Evaluate(t.Context(), texteval.CorrectnessSample{
+	report, err := evaluator.Evaluate(t.Context(), text.CorrectnessSample{
 		Input: "2 + 2", Output: "4", Reference: "4",
 	})
 	if err != nil {
@@ -167,9 +167,9 @@ func TestCorrectnessUsesReferenceAndSupportsSelfConsistency(t *testing.T) {
 			t.Fatalf("prompt %q missing %q", prompt, want)
 		}
 	}
-	if _, err := evaluator.Evaluate(t.Context(), texteval.CorrectnessSample{
+	if _, err := evaluator.Evaluate(t.Context(), text.CorrectnessSample{
 		Input: "2 + 2", Output: "4",
-	}); !errors.Is(err, texteval.ErrInvalidSample) {
+	}); !errors.Is(err, text.ErrInvalidSample) {
 		t.Fatalf("missing reference error = %v", err)
 	}
 }
@@ -177,11 +177,11 @@ func TestCorrectnessUsesReferenceAndSupportsSelfConsistency(t *testing.T) {
 func TestModelEvaluatorPreservesCancellationAndModelErrors(t *testing.T) {
 	modelErr := errors.New("model failed")
 	model := &fakeModel{err: modelErr}
-	evaluator, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
+	evaluator, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sample := texteval.GroundednessSample{Output: "answer", Evidence: []string{"source"}}
+	sample := text.GroundednessSample{Output: "answer", Evidence: []string{"source"}}
 	if _, err := evaluator.Evaluate(t.Context(), sample); !errors.Is(err, modelErr) {
 		t.Fatalf("model error = %v", err)
 	}
@@ -200,29 +200,29 @@ func TestModelEvaluatorPreservesCancellationAndModelErrors(t *testing.T) {
 func TestModelEvaluatorRejectsInvalidStructuredResults(t *testing.T) {
 	for _, reply := range []string{"YES", "5 out of 10", "", `{"score":"0.5"}`} {
 		model := &fakeModel{reply: reply}
-		evaluator, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
+		evaluator, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := evaluator.Evaluate(t.Context(), texteval.GroundednessSample{
+		if _, err := evaluator.Evaluate(t.Context(), text.GroundednessSample{
 			Output: "answer", Evidence: []string{"source"},
 		}); err == nil {
 			t.Fatalf("reply %q was accepted", reply)
 		}
 	}
 	model := &fakeModel{reply: `{"score":2,"feedback":""}`}
-	evaluator, err := texteval.NewGroundednessEvaluator(texteval.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
+	evaluator, err := text.NewGroundednessEvaluator(text.ModelEvaluatorConfig{ModelID: "test-model-v1", Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = evaluator.Evaluate(t.Context(), texteval.GroundednessSample{Output: "answer", Evidence: []string{"source"}})
+	_, err = evaluator.Evaluate(t.Context(), text.GroundednessSample{Output: "answer", Evidence: []string{"source"}})
 	if !errors.Is(err, eval.ErrInvalidReport) {
 		t.Fatalf("out-of-range score error = %v", err)
 	}
 }
 
 func TestGroundednessSampleCloneOwnsEvidence(t *testing.T) {
-	sample := texteval.GroundednessSample{Output: "output", Evidence: []string{"first"}}
+	sample := text.GroundednessSample{Output: "output", Evidence: []string{"first"}}
 	clone := sample.Clone()
 	clone.Evidence[0] = "clone"
 	if got := sample.EvidenceText(); got != "first" {

@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
-	"github.com/neo4j/neo4j-go-driver/v6/neo4j/config"
+	sdkneo4j "github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	sdkconfig "github.com/neo4j/neo4j-go-driver/v6/neo4j/config"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/session"
-	neo4jstore "github.com/Tangerg/scope/sessionstores/neo4j"
+	"github.com/Tangerg/scope/sessionstores/neo4j"
 )
 
 const (
@@ -219,7 +219,7 @@ func readBoltString(raw []byte) (string, error) {
 	return string(raw[offset : offset+size]), nil
 }
 
-func boltDriver(t *testing.T, steps ...boltStep) neo4j.Driver {
+func boltDriver(t *testing.T, steps ...boltStep) sdkneo4j.Driver {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -234,7 +234,7 @@ func boltDriver(t *testing.T, steps ...boltStep) neo4j.Driver {
 		}
 		done <- (boltPeer{steps: steps}).serve(connection)
 	}()
-	driver, err := neo4j.NewDriver("bolt://"+listener.Addr().String(), neo4j.NoAuth(), func(c *config.Config) { c.MaxTransactionRetryTime = 0; c.MaxConnectionPoolSize = 1 })
+	driver, err := sdkneo4j.NewDriver("bolt://"+listener.Addr().String(), sdkneo4j.NoAuth(), func(c *sdkconfig.Config) { c.MaxTransactionRetryTime = 0; c.MaxConnectionPoolSize = 1 })
 	if err != nil {
 		listener.Close()
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestAppendRequiresCommitAndUsesCanonicalBatch(t *testing.T) {
 					t.Error("query did not preserve the canonical Batch")
 				}
 			}}
-			store, err := neo4jstore.NewStore(t.Context(), neo4jstore.StoreConfig{Driver: boltDriver(t, schemaStep(), step)})
+			store, err := neo4j.NewStore(t.Context(), neo4j.StoreConfig{Driver: boltDriver(t, schemaStep(), step)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -309,7 +309,7 @@ func TestAppendHonorsClosureAndStoredReceipt(t *testing.T) {
 		{name: "closed before digest", record: []any{true, nil}, want: session.ErrConversationClosed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			store, err := neo4jstore.NewStore(t.Context(), neo4jstore.StoreConfig{Driver: boltDriver(t, schemaStep(), boltStep{fields: []string{"closed", "digest"}, records: [][]any{test.record}})})
+			store, err := neo4j.NewStore(t.Context(), neo4j.StoreConfig{Driver: boltDriver(t, schemaStep(), boltStep{fields: []string{"closed", "digest"}, records: [][]any{test.record}})})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -332,7 +332,7 @@ func TestReadAndClearUseTheSameConversationGate(t *testing.T) {
 	batch := appendBatch(t)
 	read := boltStep{contains: []string{"SET c._scope_lock = true REMOVE c._scope_lock", "WHERE NOT c.closed", "ORDER BY seq"}, fields: []string{"seq", "messages"}, records: [][]any{{int64(1), batch.Transcript().JSON()}}}
 	clear := boltStep{contains: []string{"SET c._scope_lock = true REMOVE c._scope_lock", "SET c.closed = true"}, fields: []string{"closed"}, records: [][]any{{true}}}
-	store, err := neo4jstore.NewStore(t.Context(), neo4jstore.StoreConfig{Driver: boltDriver(t, schemaStep(), read, clear, boltStep{contains: []string{"WHERE c.closed", "REMOVE a.messages"}, fields: []string{"closed"}, records: [][]any{{true}}})})
+	store, err := neo4j.NewStore(t.Context(), neo4j.StoreConfig{Driver: boltDriver(t, schemaStep(), read, clear, boltStep{contains: []string{"WHERE c.closed", "REMOVE a.messages"}, fields: []string{"closed"}, records: [][]any{{true}}})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestReadAndClearUseTheSameConversationGate(t *testing.T) {
 func TestConstructionRejectsMissingUniqueness(t *testing.T) {
 	step := schemaStep()
 	step.records = step.records[:1]
-	store, err := neo4jstore.NewStore(t.Context(), neo4jstore.StoreConfig{Driver: boltDriver(t, step)})
+	store, err := neo4j.NewStore(t.Context(), neo4j.StoreConfig{Driver: boltDriver(t, step)})
 	if store != nil || err == nil || !strings.Contains(err.Error(), "uniqueness") {
 		t.Fatalf("store=%v error=%v", store, err)
 	}
@@ -361,7 +361,7 @@ func TestCleanupFailureKeepsTheCommittedGateClosed(t *testing.T) {
 	failedCleanup := cleanup
 	failedCleanup.commitFailure = true
 	appendAfterClose := boltStep{fields: []string{"closed", "digest"}, records: [][]any{{true, nil}}}
-	store, err := neo4jstore.NewStore(t.Context(), neo4jstore.StoreConfig{Driver: boltDriver(t, schemaStep(), closed, failedCleanup, appendAfterClose, closed, cleanup)})
+	store, err := neo4j.NewStore(t.Context(), neo4j.StoreConfig{Driver: boltDriver(t, schemaStep(), closed, failedCleanup, appendAfterClose, closed, cleanup)})
 	if err != nil {
 		t.Fatal(err)
 	}

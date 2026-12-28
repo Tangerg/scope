@@ -6,7 +6,7 @@ import (
 	"errors"
 
 	"github.com/Tangerg/scope/core/chat"
-	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
 )
@@ -64,7 +64,7 @@ func (r Recorder) RecordChat(source Source, binding string, response *chat.Respo
 	return r.call(response != nil, callErr, func() Receipt { return Chat(source, binding, response) })
 }
 
-func (r Recorder) RecordDecision(binding string, response *coredecision.Response, callErr error) error {
+func (r Recorder) RecordDecision(binding string, response *decision.Response, callErr error) error {
 	return r.call(response != nil, callErr, func() Receipt { return DecisionCall(binding, response) })
 }
 

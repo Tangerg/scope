@@ -10,7 +10,7 @@ import (
 	"github.com/yuin/goldmark/v2/parser"
 
 	"github.com/Tangerg/scope/core/document"
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/etl"
 	"github.com/Tangerg/scope/etl/internal/origin"
 )
@@ -29,7 +29,7 @@ type ReaderConfig struct {
 	// source.
 	HeadingSplitLevel int
 	SourceName        string
-	Metadata          coremetadata.Map
+	Metadata          metadata.Map
 	SourceBudget      etl.SourceBudget
 	// MaxExpandedBytes limits the source after its reference links are written
 	// out, which happens only with a HeadingSplitLevel. Zero selects
@@ -42,7 +42,7 @@ type Reader struct {
 	source            *origin.Stream
 	references        referenceResolver
 	headingSplitLevel int
-	extraMetadata     coremetadata.Map
+	extraMetadata     metadata.Map
 }
 
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
@@ -223,19 +223,19 @@ func (h headingPath) String() string {
 	return strings.Join(h.titles(), " > ")
 }
 
-func (s *section) document(metadata coremetadata.Map) (*document.Document, error) {
+func (s *section) document(facts metadata.Map) (*document.Document, error) {
 	body := strings.TrimSpace(s.builder.String())
 	if body == "" {
 		return nil, nil
 	}
 	if s.level > 0 {
-		if err := metadata.Set(MetadataHeading, s.heading); err != nil {
+		if err := facts.Set(MetadataHeading, s.heading); err != nil {
 			return nil, err
 		}
-		if err := metadata.Set(MetadataHeadingLevel, s.level); err != nil {
+		if err := facts.Set(MetadataHeadingLevel, s.level); err != nil {
 			return nil, err
 		}
-		if err := metadata.Set(MetadataHeadingPath, s.path); err != nil {
+		if err := facts.Set(MetadataHeadingPath, s.path); err != nil {
 			return nil, err
 		}
 	}
@@ -243,7 +243,7 @@ func (s *section) document(metadata coremetadata.Map) (*document.Document, error
 	if err != nil {
 		return nil, err
 	}
-	doc.Metadata = metadata
+	doc.Metadata = facts
 	return doc, nil
 }
 

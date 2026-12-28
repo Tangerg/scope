@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 )
 
 func TestMCPProcessBoundary(t *testing.T) {
@@ -25,7 +25,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 			t.Fatalf("external prompt=%q error=%v", prompt, err)
 		}
 		for _, permit := range []bool{false, true} {
-			runtime := managedRuntime(t, agentrun.NewMemoryStore())
+			runtime := managedRuntime(t, run.NewMemoryStore())
 			program := peerProgram(t, ctx, runtime.Build(), peer, permit, briefingQuery)
 			brief, err := runBriefing(ctx, runtime, program, prompt, briefingTopic)
 			if err != nil {
@@ -45,7 +45,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		peer := openExpert(t, ctx, binary)
-		store := agentrun.NewMemoryStore()
+		store := run.NewMemoryStore()
 		runtime := managedRuntime(t, store)
 		program := peerProgram(t, ctx, runtime.Build(), peer, true, expertWaitQuery)
 		root := startManagedBriefing(t, ctx, runtime, program)
@@ -55,7 +55,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		if status := peer.status(t, ctx); status.Calls != 1 || status.Canceled != 0 {
 			t.Fatalf("expected one in-flight search: %+v", status)
 		}
-		if err := root.Cancel(ctx, agentrun.Cancellation{Target: root.ID(), Reason: "stop the external search"}); err != nil {
+		if err := root.Cancel(ctx, run.Cancellation{Target: root.ID(), Reason: "stop the external search"}); err != nil {
 			t.Fatal(err)
 		}
 		peer.await(t, ctx, expertCanceled)
@@ -72,7 +72,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		peer := openExpert(t, ctx, binary)
-		store := agentrun.NewMemoryStore()
+		store := run.NewMemoryStore()
 		runtime := managedRuntime(t, store)
 		program := peerProgram(t, ctx, runtime.Build(), peer, true, expertDisconnectQuery)
 		root := startManagedBriefing(t, ctx, runtime, program)
@@ -102,7 +102,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		if status := reconnected.status(t, ctx); status.Calls != 0 {
 			t.Fatalf("recovery replayed an uncertain call: %+v", status)
 		}
-		if cancelErr := restored.Cancel(ctx, agentrun.Cancellation{Target: restored.ID(), Reason: "leave the remote outcome unresolved"}); cancelErr != nil {
+		if cancelErr := restored.Cancel(ctx, run.Cancellation{Target: restored.ID(), Reason: "leave the remote outcome unresolved"}); cancelErr != nil {
 			t.Fatal(cancelErr)
 		}
 		if _, awaitErr := restored.Await(ctx); awaitErr != nil {
@@ -127,7 +127,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 	})
 }
 
-func peerProgram(t *testing.T, ctx context.Context, build agentrun.Build, peer *stdioPeer, permit bool, query string) agentrun.Program[interaction.Input, interaction.Output] {
+func peerProgram(t *testing.T, ctx context.Context, build run.Build, peer *stdioPeer, permit bool, query string) run.Program[interaction.Input, interaction.Output] {
 	t.Helper()
 	program, err := newBriefingProgram(ctx, build, briefingConfig{Session: peer.session, AllowSearch: permit, Query: query})
 	if err != nil {
@@ -136,9 +136,9 @@ func peerProgram(t *testing.T, ctx context.Context, build agentrun.Build, peer *
 	return program
 }
 
-func managedRuntime(t *testing.T, store *agentrun.MemoryStore) *agentrun.Runtime {
+func managedRuntime(t *testing.T, store *run.MemoryStore) *run.Runtime {
 	t.Helper()
-	runtime, err := agentrun.New(t.Context(), agentrun.Config{Store: store, Build: briefingBuild})
+	runtime, err := run.New(t.Context(), run.Config{Store: store, Build: briefingBuild})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,33 +152,33 @@ func managedRuntime(t *testing.T, store *agentrun.MemoryStore) *agentrun.Runtime
 	return runtime
 }
 
-func startManagedBriefing(t *testing.T, ctx context.Context, runtime *agentrun.Runtime, program agentrun.Program[interaction.Input, interaction.Output]) *agentrun.Handle[interaction.Output] {
+func startManagedBriefing(t *testing.T, ctx context.Context, runtime *run.Runtime, program run.Program[interaction.Input, interaction.Output]) *run.Handle[interaction.Output] {
 	t.Helper()
 	input, err := briefingInput("Use the external expert.", briefingTopic)
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{ID: agentrun.StartID{Scope: "test", Key: rand.Text()}, Input: input})
+	root, err := runtime.Start(ctx, program, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return root
 }
 
-func awaitUnknown(t *testing.T, ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID) {
+func awaitUnknown(t *testing.T, ctx context.Context, runtime *run.Runtime, root run.ProcessID) {
 	t.Helper()
 	for entry, err := range runtime.Follow(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if settled, ok := entry.Record.(agentrun.EffectSettled); ok && settled.Outcome.Status() == agentrun.SettlementStatusUnknown {
+		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.Outcome.Status() == run.SettlementStatusUnknown {
 			return
 		}
 	}
 	t.Fatal("interaction exited without preserving its uncertain call")
 }
 
-func loadLog(t *testing.T, ctx context.Context, store agentrun.Store, root agentrun.ProcessID) agentrun.Log {
+func loadLog(t *testing.T, ctx context.Context, store run.Store, root run.ProcessID) run.Log {
 	t.Helper()
 	log, found, err := store.Load(ctx, root)
 	if err != nil || !found {
@@ -187,16 +187,16 @@ func loadLog(t *testing.T, ctx context.Context, store agentrun.Store, root agent
 	return log
 }
 
-func unknownRequest(t *testing.T, log agentrun.Log) agentrun.EffectRequest {
+func unknownRequest(t *testing.T, log run.Log) run.EffectRequest {
 	t.Helper()
 	inspection, err := log.Inspect()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var requests []agentrun.EffectRequest
+	var requests []run.EffectRequest
 	for _, process := range inspection.Processes {
 		for _, effect := range process.PendingEffects {
-			if effect.Outcome.Status() == agentrun.SettlementStatusUnknown {
+			if effect.Outcome.Status() == run.SettlementStatusUnknown {
 				requests = append(requests, effect.Request)
 			}
 		}
@@ -207,18 +207,18 @@ func unknownRequest(t *testing.T, log agentrun.Log) agentrun.EffectRequest {
 	return requests[0]
 }
 
-func assertCanceledWithUnknown(t *testing.T, log agentrun.Log) agentrun.EffectRequest {
+func assertCanceledWithUnknown(t *testing.T, log run.Log) run.EffectRequest {
 	t.Helper()
 	inspection, err := log.Inspect()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if root, found := inspection.Process(inspection.Root); !found || root.Status != agentrun.StatusCanceled {
+	if root, found := inspection.Process(inspection.Root); !found || root.Status != run.StatusCanceled {
 		t.Fatal("cancellation did not end the tree")
 	}
 	request := unknownRequest(t, log)
 	for _, entry := range log.Entries {
-		if settled, ok := entry.Record.(agentrun.EffectSettled); ok && settled.ID == request.ID() && settled.Outcome.Status() != agentrun.SettlementStatusUnknown {
+		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == request.ID() && settled.Outcome.Status() != run.SettlementStatusUnknown {
 			t.Fatal("cancellation invented the lost call's outcome")
 		}
 	}

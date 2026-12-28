@@ -5,22 +5,22 @@ import (
 	"fmt"
 	"strconv"
 
-	sdk "github.com/Tangerg/typesafe-sdk-go"
+	sdktypesafe "github.com/Tangerg/typesafe-sdk-go"
 
 	"github.com/Tangerg/scope/core/decision"
 )
 
 const requestIDMetadataKey = "typesafe/request_id"
 
-func systemOneRequest(request decision.Request) *sdk.SystemOneRequest {
-	questions := make(sdk.Questions, request.QuestionCount())
+func systemOneRequest(request decision.Request) *sdktypesafe.SystemOneRequest {
+	questions := make(sdktypesafe.Questions, request.QuestionCount())
 	for i := range request.QuestionCount() {
 		question := request.Question(i)
 		switch {
 		case question.Predicate != nil:
-			predicate := &sdk.NoulQuestion{Instructions: question.Instructions}
+			predicate := &sdktypesafe.NoulQuestion{Instructions: question.Instructions}
 			if question.Predicate.Yes != "" || question.Predicate.No != "" {
-				predicate.Criteria = &sdk.NoulCriteria{}
+				predicate.Criteria = &sdktypesafe.NoulCriteria{}
 				if question.Predicate.Yes != "" {
 					predicate.Criteria.True = question.Predicate.Yes
 				}
@@ -30,7 +30,7 @@ func systemOneRequest(request decision.Request) *sdk.SystemOneRequest {
 			}
 			questions[question.Name] = predicate
 		case question.Choice != nil:
-			criteria := make(sdk.ChoiceCriteria, len(question.Choice.Options))
+			criteria := make(sdktypesafe.ChoiceCriteria, len(question.Choice.Options))
 			for option, description := range question.Choice.Options {
 				if description == "" {
 					criteria[option] = nil
@@ -38,16 +38,16 @@ func systemOneRequest(request decision.Request) *sdk.SystemOneRequest {
 					criteria[option] = description
 				}
 			}
-			questions[question.Name] = &sdk.ChoiceQuestion{Instructions: question.Instructions, Criteria: criteria}
+			questions[question.Name] = &sdktypesafe.ChoiceQuestion{Instructions: question.Instructions, Criteria: criteria}
 		case question.Score != nil:
-			levels := make(sdk.ScoreCriteria, len(question.Score.Levels))
+			levels := make(sdktypesafe.ScoreCriteria, len(question.Score.Levels))
 			for i, description := range question.Score.Levels {
 				levels[i] = description
 			}
-			questions[question.Name] = &sdk.ScoreQuestion{Instructions: question.Instructions, Criteria: levels}
+			questions[question.Name] = &sdktypesafe.ScoreQuestion{Instructions: question.Instructions, Criteria: levels}
 		}
 	}
-	return &sdk.SystemOneRequest{State: request.Input(), Questions: questions, Model: request.Options.Model}
+	return &sdktypesafe.SystemOneRequest{State: request.Input(), Questions: questions, Model: request.Options.Model}
 }
 
 // The SDK reads a missing usage count, and a null probability, as zero.
@@ -62,7 +62,7 @@ type responseFacts struct {
 	} `json:"answers"`
 }
 
-func systemOneResponse(native *sdk.SystemOneResult, request decision.Request) (*decision.Response, error) {
+func systemOneResponse(native *sdktypesafe.SystemOneResult, request decision.Request) (*decision.Response, error) {
 	var facts responseFacts
 	if err := jsonv2.Unmarshal(native.Meta.Body, &facts); err != nil {
 		return nil, fmt.Errorf("%w: decode TypeSafe response facts: %w", decision.ErrInvalidResponse, err)
@@ -100,17 +100,17 @@ func systemOneResponse(native *sdk.SystemOneResult, request decision.Request) (*
 	return response, nil
 }
 
-func projectAnswer(question decision.Question, native sdk.Answer, probabilities map[string]decision.Probability) (decision.Answer, error) {
+func projectAnswer(question decision.Question, native sdktypesafe.Answer, probabilities map[string]decision.Probability) (decision.Answer, error) {
 	answer := decision.Answer{Name: question.Name}
 	switch value := native.(type) {
-	case *sdk.NoulAnswer:
+	case *sdktypesafe.NoulAnswer:
 		answer.Predicate = new(decision.Probability(value.Noul))
-	case *sdk.ChoiceAnswer:
+	case *sdktypesafe.ChoiceAnswer:
 		if question.Choice == nil || len(probabilities) != len(question.Choice.Options) {
 			return decision.Answer{}, fmt.Errorf("%w: choice probabilities do not match the options", decision.ErrInvalidResponse)
 		}
 		answer.Choice = &decision.ChoiceAnswer{Option: value.Choice, Confidence: new(decision.Probability(value.Confidence)), Probabilities: probabilities}
-	case *sdk.ScoreAnswer:
+	case *sdktypesafe.ScoreAnswer:
 		if question.Score == nil || len(value.Legend) != len(question.Score.Levels) || len(probabilities) != len(question.Score.Levels) {
 			return decision.Answer{}, fmt.Errorf("%w: score legend or probabilities do not match the rubric", decision.ErrInvalidResponse)
 		}

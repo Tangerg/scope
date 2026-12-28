@@ -9,12 +9,12 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/jsonschema"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 func TestOutputSchemaReachesTheProviderAsWritten(t *testing.T) {
 	boundary := new(numericTransport)
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey: "test", BaseURL: "https://provider.example.test", HTTPClient: &http.Client{Transport: boundary},
 		DefaultOptions: chat.Options{Model: "test"},
 	}, testMessagesDialect())

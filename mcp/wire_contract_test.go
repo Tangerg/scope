@@ -23,7 +23,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 const wireMCPVersion = "2026-07-28"
@@ -159,7 +159,7 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 					}
 					return result + `}`
 				}})
-				tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Name: "wire", Session: session}}, scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
+				tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Name: "wire", Session: session}}, mcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 					return sdkmcp.Meta{"n": json.RawMessage(`9007199254740993`)}
 				}}))
 				if err != nil {
@@ -188,7 +188,7 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 
 func TestWireFailurePreservesEmptyOutput(t *testing.T) {
 	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"resultType":"complete","isError":true,"content":[]}` }})
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("discover tools: %v, %v", tools, err)
 	}
@@ -203,12 +203,12 @@ func TestContradictoryToolResultIsNotAnOutcome(t *testing.T) {
 	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string {
 		return `{"resultType":"input_required","inputRequests":{},"content":[{"type":"text","text":"unfinished"}],"isError":true}`
 	}})
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("discover tools: %v, %v", tools, err)
 	}
 	output, err := invokeTestTool(t.Context(), tools[0], "{}")
-	if _, failure := tool.ClassifyFailure(err); err == nil || failure || errors.Is(err, scopemcp.ErrIncompleteResult) || len(output.Content) != 0 || len(output.Details) != 0 {
+	if _, failure := tool.ClassifyFailure(err); err == nil || failure || errors.Is(err, mcp.ErrIncompleteResult) || len(output.Content) != 0 || len(output.Details) != 0 {
 		t.Fatalf("contradictory result yielded %+v, %v", output, err)
 	}
 }
@@ -230,12 +230,12 @@ func TestWireInputRequiredIsNotACompletion(t *testing.T) {
 		}
 		return `{"resultType":"complete","content":[],"structuredContent":{"n":9007199254740993}}`
 	}})
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	output, err := invokeTestTool(t.Context(), tools[0], `{}`)
-	if !errors.Is(err, scopemcp.ErrIncompleteResult) || len(output.Content) != 0 || len(output.Details) != 0 {
+	if !errors.Is(err, mcp.ErrIncompleteResult) || len(output.Content) != 0 || len(output.Details) != 0 {
 		t.Fatalf("incomplete result = %+v, %v", output, err)
 	}
 	pending, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "probe", Arguments: json.RawMessage(`{}`)})
@@ -362,7 +362,7 @@ func TestWireNativeMetadataThroughDiscoveryAndRegistration(t *testing.T) {
 		}
 		return `{"resultType":"complete","content":` + contents + `}`
 	}})
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
+	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 		return sdkmcp.Meta{"native": json.RawMessage(exact)}
 	}}))
 	if err != nil {
@@ -390,7 +390,7 @@ func TestWireNativeMetadataThroughDiscoveryAndRegistration(t *testing.T) {
 		t.Fatalf("native content changed: %s", encoded)
 	}
 	for index, content := range result.Content {
-		messages, err := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: content}})
+		messages, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: content}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -430,7 +430,7 @@ func TestWireToolRefusedBeforeSend(t *testing.T) {
 			return `{"resultType":"complete","content":[]}`
 		},
 	})
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("discover tools: %v, %v", tools, err)
 	}
@@ -462,7 +462,7 @@ func TestWireContent(t *testing.T) {
 	for _, sample := range cases {
 		t.Run(sample.Name, func(t *testing.T) {
 			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return string(sample.Result) }})
-			tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+			tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 			if err != nil || len(tools) != 1 {
 				t.Fatalf("discover tools: %v, %v", tools, err)
 			}
@@ -471,7 +471,7 @@ func TestWireContent(t *testing.T) {
 				t.Fatalf("accepted=%t, want %t: %v", err == nil, sample.Valid, err)
 			}
 			if err == nil {
-				encoded, err := scopemcp.EncodeToolResult(out)
+				encoded, err := mcp.EncodeToolResult(out)
 				if err != nil || len(encoded.Content) != 1 {
 					t.Fatalf("round trip: %v, %v", encoded, err)
 				}

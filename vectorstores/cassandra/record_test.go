@@ -32,9 +32,9 @@ func TestStoredRecordPreservesCoreFacts(t *testing.T) {
 }
 
 func TestStoredRecordRejectsMalformedData(t *testing.T) {
-	for _, metadata := range []string{"", `{"a":1,"a":2}`, `[]`} {
-		if _, err := (scannedRow{id: "id", content: "content", metadata: metadata}).document(); err == nil {
-			t.Fatalf("accepted malformed metadata %q", metadata)
+	for _, encoded := range []string{"", `{"a":1,"a":2}`, `[]`} {
+		if _, err := (scannedRow{id: "id", content: "content", metadata: encoded}).document(); err == nil {
+			t.Fatalf("accepted malformed metadata %q", encoded)
 		}
 	}
 	if _, err := encodeStoredRecord(&document.Document{ID: "id", Text: "content", Metadata: modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})}, []float32{1, 0}); err == nil {

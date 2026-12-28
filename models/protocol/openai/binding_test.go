@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 type bindingTransport struct {
@@ -31,39 +31,39 @@ func (b *bindingTransport) RoundTrip(request *http.Request) (*http.Response, err
 func TestConstructorsValidateHTTPBindingWithoutIO(t *testing.T) {
 	constructors := map[string]func(string, *http.Client) (bool, error){
 		"NewChatCompletions": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, testChatDialect())
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, testChatDialect())
 			return model == nil, err
 		},
 		"NewResponses": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewResponses(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, testResponsesDialect())
+			model, err := openaiprotocol.NewResponses(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, testResponsesDialect())
 			return model == nil, err
 		},
 		"NewEmbeddingModel": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewEmbeddingModel(t.Context(), openai.EmbeddingModelConfig{DefaultOptions: embedding.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
+			model, err := openaiprotocol.NewEmbeddingModel(t.Context(), openaiprotocol.EmbeddingModelConfig{DefaultOptions: embedding.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
 			return model == nil, err
 		},
 		"NewImageModel": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewImageModel(t.Context(), openai.ImageModelConfig{DefaultOptions: image.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
+			model, err := openaiprotocol.NewImageModel(t.Context(), openaiprotocol.ImageModelConfig{DefaultOptions: image.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
 			return model == nil, err
 		},
 		"NewModerationModel": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewModerationModel(t.Context(), openai.ModerationModelConfig{DefaultOptions: moderation.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
+			model, err := openaiprotocol.NewModerationModel(t.Context(), openaiprotocol.ModerationModelConfig{DefaultOptions: moderation.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
 			return model == nil, err
 		},
 		"NewSpeechModel": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewSpeechModel(t.Context(), openai.SpeechModelConfig{DefaultOptions: speech.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
+			model, err := openaiprotocol.NewSpeechModel(t.Context(), openaiprotocol.SpeechModelConfig{DefaultOptions: speech.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
 			return model == nil, err
 		},
 		"NewTranscriptionModel": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewTranscriptionModel(t.Context(), openai.TranscriptionModelConfig{DefaultOptions: transcription.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
+			model, err := openaiprotocol.NewTranscriptionModel(t.Context(), openaiprotocol.TranscriptionModelConfig{DefaultOptions: transcription.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
 			return model == nil, err
 		},
 		"NewAudioTranslationModel": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewAudioTranslationModel(t.Context(), openai.AudioTranslationModelConfig{DefaultOptions: transcription.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
+			model, err := openaiprotocol.NewAudioTranslationModel(t.Context(), openaiprotocol.AudioTranslationModelConfig{DefaultOptions: transcription.Options{Model: "test-model"}, APIKey: "test-key", BaseURL: endpoint, HTTPClient: client, Provider: "openai"})
 			return model == nil, err
 		},
 		"compatible NewChatCompletions": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, openai.DialectConfig{Provider: "deepseek", TokenLimitField: openai.TokenLimitMaxTokens})
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, openaiprotocol.DialectConfig{Provider: "deepseek", TokenLimitField: openaiprotocol.TokenLimitMaxTokens})
 			return model == nil, err
 		},
 	}
@@ -100,7 +100,7 @@ func TestConstructorsValidateHTTPBindingWithoutIO(t *testing.T) {
 func TestEmptyBaseURLSelectsTheDefaultEndpointWhateverTheEnvironment(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "https://environment.example.test/v1/")
 	transport := &bindingTransport{}
-	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", HTTPClient: &http.Client{Transport: transport}}, testChatDialect())
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", HTTPClient: &http.Client{Transport: transport}}, testChatDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,11 +138,11 @@ data: {"type":"response.completed","response":{"id":"response-1","status":"compl
 		}
 	}))
 	defer server.Close()
-	completions, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "explicit-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}, testChatDialect())
+	completions, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "explicit-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}, testChatDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
-	responses, err := openai.NewResponses(t.Context(), openai.ChatModelConfig{APIKey: "explicit-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}, testResponsesDialect())
+	responses, err := openaiprotocol.NewResponses(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "explicit-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}, testResponsesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,15 +3,15 @@ package protocol
 import (
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestChatConfigRefusesDefaultsNoRequestCouldSend(t *testing.T) {
-	ownedField := corechat.Options{}
+	ownedField := chat.Options{}
 	if err := ownedField.Extensions.Set(RequestExtensionKey, map[string]any{"temperature": 0.5}); err != nil {
 		t.Fatal(err)
 	}
-	for name, defaults := range map[string]corechat.Options{
+	for name, defaults := range map[string]chat.Options{
 		"token limit":      {MaxOutputTokens: new(int64(1) << 40)},
 		"core-owned field": ownedField,
 	} {

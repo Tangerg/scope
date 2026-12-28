@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 )
 
@@ -29,7 +29,7 @@ func TestChatStreamRejectsCoercedWireFields(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			model := newLifecycleStreamModel(t, []string{test.choice})
 			response, err := model.Call(t.Context(), newToolStreamRequest(t))
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("coerced field reached Core: response=%#v error=%v", response, err)
 			}
 		})
@@ -93,7 +93,7 @@ func TestResponsesStreamRejectsCoercedWireFields(t *testing.T) {
 				}
 				return
 			}
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("coerced field reached Core: response=%#v error=%v", response, err)
 			}
 		})

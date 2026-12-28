@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/transcription"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestAudioTextRequiresReportedText(t *testing.T) {
@@ -21,9 +21,9 @@ func TestAudioTextRequiresReportedText(t *testing.T) {
 				var model transcription.Model
 				var err error
 				if translation {
-					model, err = openai.NewAudioTranslationModel(t.Context(), openai.AudioTranslationModelConfig{Provider: "openai", APIKey: "test", BaseURL: server.URL, DefaultOptions: transcription.Options{Model: "whisper-1"}})
+					model, err = openaiprotocol.NewAudioTranslationModel(t.Context(), openaiprotocol.AudioTranslationModelConfig{Provider: "openai", APIKey: "test", BaseURL: server.URL, DefaultOptions: transcription.Options{Model: "whisper-1"}})
 				} else {
-					model, err = openai.NewTranscriptionModel(t.Context(), openai.TranscriptionModelConfig{Provider: "openai", APIKey: "test", BaseURL: server.URL, DefaultOptions: transcription.Options{Model: "whisper-1"}})
+					model, err = openaiprotocol.NewTranscriptionModel(t.Context(), openaiprotocol.TranscriptionModelConfig{Provider: "openai", APIKey: "test", BaseURL: server.URL, DefaultOptions: transcription.Options{Model: "whisper-1"}})
 				}
 				if err != nil {
 					t.Fatal(err)

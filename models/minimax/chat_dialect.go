@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
@@ -40,7 +40,7 @@ type ChatRequestOptions struct {
 	ServiceTier ServiceTier  `json:"service_tier,omitempty"`
 }
 
-func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleRequest) error {
+func prepareOpenAIRequest(source *chat.Request, target *openaiprotocol.CompatibleRequest) error {
 	extension, _, err := source.Options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
 	if err != nil {
 		return err
@@ -58,8 +58,8 @@ func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleReq
 	return nil
 }
 
-func prepareAnthropicRequest(source *corechat.Request, _ map[string]any) error {
-	if choice := source.ToolChoice; choice != nil && choice.Mode != corechat.ToolChoiceAuto {
+func prepareAnthropicRequest(source *chat.Request, _ map[string]any) error {
+	if choice := source.ToolChoice; choice != nil && choice.Mode != chat.ToolChoiceAuto {
 		return fmt.Errorf("minimax: Messages tool choice %q: %w", choice.Mode, errors.ErrUnsupported)
 	}
 	if len(source.Options.Stop) != 0 {

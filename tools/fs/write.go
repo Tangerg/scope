@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/textread"
 )
 
@@ -38,7 +38,7 @@ type WriteResponse struct {
 	BytesWritten int `json:"bytes_written"`
 }
 
-type writeFunc = toolcontract.Func[WriteRequest, WriteResponse]
+type writeFunc = tool.Func[WriteRequest, WriteResponse]
 
 type WriteTool struct{ writeFunc }
 
@@ -50,8 +50,8 @@ func NewWriteTool(executor Writer) (*WriteTool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	typed, err := toolcontract.NewFunc(
-		toolcontract.FuncConfig{
+	typed, err := tool.NewFunc(
+		tool.FuncConfig{
 			Name: writeToolName,
 			Description: "Create a file or replace the complete contents of an existing file. " +
 				"Use edit for a targeted change to an existing file. Parent directories are created automatically.",

@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/packages/respjson"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -74,10 +74,10 @@ type textReasoningCodec struct {
 	config   TextReasoningConfig
 }
 
-func (t textReasoningCodec) PrepareRequest(source *corechat.Request, target *openaisdk.ChatCompletionNewParams) error {
+func (t textReasoningCodec) PrepareRequest(source *chat.Request, target *sdkopenai.ChatCompletionNewParams) error {
 	wireIndex := 0
 	for index, message := range source.Messages {
-		if message.Role == corechat.RoleAssistant {
+		if message.Role == chat.RoleAssistant {
 			if err := t.prepareMessage(message, wireIndex, target); err != nil {
 				return fmt.Errorf("messages[%d]: %w", index, err)
 			}
@@ -90,7 +90,7 @@ func (t textReasoningCodec) PrepareRequest(source *corechat.Request, target *ope
 	return nil
 }
 
-func (t textReasoningCodec) prepareMessage(message corechat.Message, wireIndex int, target *openaisdk.ChatCompletionNewParams) error {
+func (t textReasoningCodec) prepareMessage(message chat.Message, wireIndex int, target *sdkopenai.ChatCompletionNewParams) error {
 	if wireIndex >= len(target.Messages) || target.Messages[wireIndex].OfAssistant == nil {
 		return errors.New("assistant wire mapping is missing")
 	}
@@ -98,10 +98,10 @@ func (t textReasoningCodec) prepareMessage(message corechat.Message, wireIndex i
 	var text strings.Builder
 	var hasToolCalls bool
 	for index, part := range message.Parts {
-		if part.Kind == corechat.PartToolCall {
+		if part.Kind == chat.PartToolCall {
 			hasToolCalls = true
 		}
-		if part.Kind != corechat.PartReasoning || part.Text == "" {
+		if part.Kind != chat.PartReasoning || part.Text == "" {
 			continue
 		}
 		partField, owned, err := textReasoningFieldFor(part, t.provider)
@@ -128,7 +128,7 @@ func (t textReasoningCodec) prepareMessage(message corechat.Message, wireIndex i
 	return nil
 }
 
-func textReasoningFieldFor(part corechat.Part, provider string) (TextReasoningField, bool, error) {
+func textReasoningFieldFor(part chat.Part, provider string) (TextReasoningField, bool, error) {
 	issuer, _, err := part.Metadata.Decode[string](textReasoningProviderKey)
 	if err != nil {
 		return "", false, fmt.Errorf("metadata[%q]: %w", textReasoningProviderKey, err)
@@ -152,7 +152,7 @@ type textReasoningStream struct {
 	field    TextReasoningField
 }
 
-func (t *textReasoningStream) ReasoningDeltas(source openaisdk.ChatCompletionChunkChoiceDelta, _ uint64) ([]reasoningDelta, error) {
+func (t *textReasoningStream) ReasoningDeltas(source sdkopenai.ChatCompletionChunkChoiceDelta, _ uint64) ([]reasoningDelta, error) {
 	var deltas []reasoningDelta
 	for _, field := range t.config.Fields {
 		text, err := decodeTextReasoning(source.JSON.ExtraFields, string(field))
@@ -163,7 +163,7 @@ func (t *textReasoningStream) ReasoningDeltas(source openaisdk.ChatCompletionChu
 			continue
 		}
 		if t.field != "" && t.field != field {
-			return nil, fmt.Errorf("%w: reasoning field changed from %q to %q", corechat.ErrInvalidResponse, t.field, field)
+			return nil, fmt.Errorf("%w: reasoning field changed from %q to %q", chat.ErrInvalidResponse, t.field, field)
 		}
 		t.field = field
 		part, err := NewTextReasoningPart(t.provider, field, text)
@@ -200,22 +200,22 @@ func textReasoningDeltas(fields map[string]respjson.Field, provider string, fiel
 }
 
 // NewTextReasoningPart returns reasoning that provider sent in field.
-func NewTextReasoningPart(provider string, field TextReasoningField, text string) (corechat.Part, error) {
+func NewTextReasoningPart(provider string, field TextReasoningField, text string) (chat.Part, error) {
 	if err := metadata.ValidateExtensionNamespace(provider); err != nil {
-		return corechat.Part{}, fmt.Errorf("openai: text reasoning provider: %w", err)
+		return chat.Part{}, fmt.Errorf("openai: text reasoning provider: %w", err)
 	}
 	if !field.valid() {
-		return corechat.Part{}, fmt.Errorf("openai: unsupported text reasoning field %q", field)
+		return chat.Part{}, fmt.Errorf("openai: unsupported text reasoning field %q", field)
 	}
 	if text == "" {
-		return corechat.Part{}, errors.New("openai: text reasoning is required")
+		return chat.Part{}, errors.New("openai: text reasoning is required")
 	}
-	part := corechat.NewReasoningPart(text, nil)
+	part := chat.NewReasoningPart(text, nil)
 	if err := part.Metadata.Set(textReasoningProviderKey, provider); err != nil {
-		return corechat.Part{}, err
+		return chat.Part{}, err
 	}
 	if err := part.Metadata.Set(textReasoningFieldKey, field); err != nil {
-		return corechat.Part{}, err
+		return chat.Part{}, err
 	}
 	return part, nil
 }

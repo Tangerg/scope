@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
-	stdslog "log/slog"
+	"log/slog"
 	"math"
 	"reflect"
 	"testing"
@@ -15,7 +15,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/Tangerg/scope/otel/slog"
+	otelslog "github.com/Tangerg/scope/otel/slog"
 )
 
 func TestExportersPreserveStructuredAttributeValues(t *testing.T) {
@@ -45,14 +45,14 @@ func TestExportersPreserveStructuredAttributeValues(t *testing.T) {
 	for _, signal := range []string{"span", "log"} {
 		t.Run(signal, func(t *testing.T) {
 			var output bytes.Buffer
-			logger := stdslog.New(stdslog.NewJSONHandler(&output, nil))
+			logger := slog.New(slog.NewJSONHandler(&output, nil))
 			var err error
 			if signal == "span" {
-				err = slog.NewSpanExporter(logger).ExportSpans(t.Context(), []sdktrace.ReadOnlySpan{
+				err = otelslog.NewSpanExporter(logger).ExportSpans(t.Context(), []sdktrace.ReadOnlySpan{
 					tracetest.SpanStub{Attributes: attributes}.Snapshot(),
 				})
 			} else {
-				provider := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(slog.NewLogExporter(logger))))
+				provider := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(otelslog.NewLogExporter(logger))))
 				t.Cleanup(func() {
 					if shutdownErr := provider.Shutdown(context.Background()); shutdownErr != nil {
 						t.Error(shutdownErr)

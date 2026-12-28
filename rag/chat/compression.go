@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/rag"
 )
@@ -23,7 +23,7 @@ Follow-up query:
 Standalone query:`
 
 type CompressionTransformerConfig struct {
-	Model corechat.Model
+	Model chat.Model
 
 	// PromptTemplate replaces the default prompt. It must print {{.History}}
 	// and {{.Query}} at its top level.
@@ -71,7 +71,7 @@ func (c *CompressionTransformer) Transform(ctx context.Context, input Conversati
 	compressed, err := c.prompt.call(ctx, compressionPromptVariables{
 		History: history,
 		Query:   query.Text(),
-	}, corechat.Options{})
+	}, chat.Options{})
 	if err != nil {
 		return rag.Query{}, err
 	}
@@ -79,7 +79,7 @@ func (c *CompressionTransformer) Transform(ctx context.Context, input Conversati
 	return queryFromModel(compressed)
 }
 
-func (c *CompressionTransformer) formatHistory(ctx context.Context, messages []corechat.Message) (string, error) {
+func (c *CompressionTransformer) formatHistory(ctx context.Context, messages []chat.Message) (string, error) {
 	var output strings.Builder
 	for messageIndex := range messages {
 		if err := ctx.Err(); err != nil {
@@ -100,17 +100,17 @@ func (c *CompressionTransformer) formatHistory(ctx context.Context, messages []c
 	return output.String(), nil
 }
 
-func writeHistoryPart(output *strings.Builder, part *corechat.Part) {
+func writeHistoryPart(output *strings.Builder, part *chat.Part) {
 	switch part.Kind {
-	case corechat.PartText, corechat.PartRefusal:
+	case chat.PartText, chat.PartRefusal:
 		output.WriteString(part.Text)
-	case corechat.PartMedia:
+	case chat.PartMedia:
 		fmt.Fprintf(output, "[media %s]", part.Media.MIME)
-	case corechat.PartReasoning:
+	case chat.PartReasoning:
 		output.WriteString("[reasoning omitted]")
-	case corechat.PartToolCall:
+	case chat.PartToolCall:
 		fmt.Fprintf(output, "[tool call %s %s]", part.ToolCall.Name, part.ToolCall.Arguments)
-	case corechat.PartToolResult:
+	case chat.PartToolResult:
 		if text, ok := part.ToolResult.Output.Text(); ok {
 			fmt.Fprintf(output, "[tool result %s %s]", part.ToolResult.Name, text)
 		} else {

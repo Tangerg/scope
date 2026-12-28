@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	"github.com/Tangerg/scope/core/chat"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 func TestChat_OmitsUnsignedReasoningFromPortableHistory(t *testing.T) {
@@ -29,22 +29,22 @@ func TestChat_OmitsUnsignedReasoningFromPortableHistory(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey:         "test-key",
-		DefaultOptions: corechat.Options{Model: "claude-test"},
+		DefaultOptions: chat.Options{Model: "claude-test"},
 		BaseURL:        server.URL,
 	}, testMessagesDialect(),
 	)
 	if err != nil {
 		t.Fatalf("NewMessages: %v", err)
 	}
-	_, err = model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("first")),
-		corechat.NewAssistantMessage(
-			corechat.NewReasoningPart("provider-private reasoning", nil),
-			corechat.NewTextPart("first answer"),
+	_, err = model.Call(t.Context(), &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("first")),
+		chat.NewAssistantMessage(
+			chat.NewReasoningPart("provider-private reasoning", nil),
+			chat.NewTextPart("first answer"),
 		),
-		corechat.NewUserMessage(corechat.NewTextPart("second")),
+		chat.NewUserMessage(chat.NewTextPart("second")),
 	}})
 	if err != nil {
 		t.Fatalf("Call: %v", err)

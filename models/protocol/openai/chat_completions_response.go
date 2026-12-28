@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 const (
@@ -14,20 +14,20 @@ const (
 	finishReasonToolCalls     = "tool_calls"
 )
 
-func normalizeFinishReason(reason string) corechat.FinishReason {
+func normalizeFinishReason(reason string) chat.FinishReason {
 	switch reason {
 	case "":
 		return ""
 	case finishReasonStop:
-		return corechat.FinishReasonStop
+		return chat.FinishReasonStop
 	case finishReasonLength:
-		return corechat.FinishReasonLength
+		return chat.FinishReasonLength
 	case finishReasonToolCalls:
-		return corechat.FinishReasonToolCalls
+		return chat.FinishReasonToolCalls
 	case finishReasonContentFilter:
-		return corechat.FinishReasonContentFilter
+		return chat.FinishReasonContentFilter
 	default:
-		return corechat.FinishReasonOther
+		return chat.FinishReasonOther
 	}
 }
 

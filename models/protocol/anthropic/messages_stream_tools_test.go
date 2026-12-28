@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	"github.com/Tangerg/scope/core/chat"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 func TestStreamRefusesArgumentsForAnUnstartedToolBlock(t *testing.T) {
@@ -33,7 +33,7 @@ func TestStreamRefusesArgumentsForAnUnstartedToolBlock(t *testing.T) {
 	if lastErr == nil {
 		t.Fatal("Stream yielded no error, want the unreported tool call refused")
 	}
-	if !errors.Is(lastErr, corechat.ErrInvalidResponse) {
+	if !errors.Is(lastErr, chat.ErrInvalidResponse) {
 		t.Fatalf("Stream error = %v, want ErrInvalidResponse", lastErr)
 	}
 	if !strings.Contains(lastErr.Error(), "content block 0") {
@@ -50,14 +50,14 @@ func TestStreamAcceptsArgumentsForAStartedToolBlock(t *testing.T) {
 		`{"type":"content_block_stop","index":0}`,
 	})
 
-	var terminal *corechat.ResponseDelta
+	var terminal *chat.ResponseDelta
 	for delta, err := range model.Stream(t.Context(), newToolStreamRequest(t)) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
 		terminal = delta
 	}
-	if terminal == nil || terminal.FinishReason != corechat.FinishReasonToolCalls {
+	if terminal == nil || terminal.FinishReason != chat.FinishReasonToolCalls {
 		t.Fatalf("terminal delta = %+v, want a tool_use stop reason", terminal)
 	}
 }
@@ -79,25 +79,25 @@ func TestStreamRejectsToolIdentitySharedByContentBlocks(t *testing.T) {
 			t.Fatal("completed a stream whose independent blocks share a tool identity")
 		}
 	}
-	if !errors.Is(lastErr, corechat.ErrInvalidResponse) {
+	if !errors.Is(lastErr, chat.ErrInvalidResponse) {
 		t.Fatalf("Stream error = %v, want ErrInvalidResponse", lastErr)
 	}
 }
 
-func newToolStreamRequest(t *testing.T) *corechat.Request {
+func newToolStreamRequest(t *testing.T) *chat.Request {
 	t.Helper()
-	return &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("look it up"))},
+	return &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("look it up"))},
 		Options:  toolStreamOptions(),
 	}
 }
 
-func toolStreamOptions() corechat.Options {
+func toolStreamOptions() chat.Options {
 	maxOutputTokens := int64(64)
-	return corechat.Options{Model: "claude-opus-4-6", MaxOutputTokens: &maxOutputTokens}
+	return chat.Options{Model: "claude-opus-4-6", MaxOutputTokens: &maxOutputTokens}
 }
 
-func newToolStreamModel(t *testing.T, events []string) corechat.Streamer {
+func newToolStreamModel(t *testing.T, events []string) chat.Streamer {
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -125,7 +125,7 @@ func newToolStreamModel(t *testing.T, events []string) corechat.Streamer {
 	}))
 	t.Cleanup(server.Close)
 
-	adapter, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	adapter, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
 		DefaultOptions: toolStreamOptions(),

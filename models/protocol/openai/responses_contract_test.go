@@ -15,8 +15,8 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/tool"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestResponsesToolsPreserveNonStrictSchema(t *testing.T) {
@@ -42,16 +42,16 @@ func TestResponsesToolsPreserveNonStrictSchema(t *testing.T) {
 					t.Errorf("tools = %#v", body.Tools)
 					return
 				}
-				tool := body.Tools[0]
-				if tool.Strict == nil || *tool.Strict {
-					t.Errorf("strict = %v, want explicit false", tool.Strict)
+				sent := body.Tools[0]
+				if sent.Strict == nil || *sent.Strict {
+					t.Errorf("strict = %v, want explicit false", sent.Strict)
 				}
 				var expected map[string]any
 				if err := jsonv2.Unmarshal([]byte(schema), &expected); err != nil {
 					t.Error(err)
 				}
-				if !reflect.DeepEqual(tool.Parameters, expected) {
-					t.Errorf("schema = %#v, want %#v", tool.Parameters, expected)
+				if !reflect.DeepEqual(sent.Parameters, expected) {
+					t.Errorf("schema = %#v, want %#v", sent.Parameters, expected)
 				}
 				if strings.HasSuffix(request.URL.Path, "/input_tokens") {
 					writer.Header().Set("Content-Type", "application/json")
@@ -62,7 +62,7 @@ func TestResponsesToolsPreserveNonStrictSchema(t *testing.T) {
 			}))
 			defer server.Close()
 			model := newResponsesModel(t, server.URL, "test-model")
-			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("weather"))}, Tools: []toolcontract.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("weather"))}, Tools: []tool.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}}
 			if _, err := model.Call(t.Context(), request); err != nil {
 				t.Fatal(err)
 			}
@@ -96,13 +96,13 @@ func TestResponsesCountUsesTheGenerationInput(t *testing.T) {
 	}))
 	defer server.Close()
 	dialect := testResponsesDialect()
-	dialect.PrepareRequest = func(_ *chat.Request, target *openai.CompatibleResponsesRequest) error {
+	dialect.PrepareRequest = func(_ *chat.Request, target *openaiprotocol.CompatibleResponsesRequest) error {
 		if err := target.SetExtraField("truncation", "auto"); err != nil {
 			return err
 		}
 		return target.SetExtraField("max_steps", 3)
 	}
-	model, err := openai.NewResponses(t.Context(), openai.ChatModelConfig{
+	model, err := openaiprotocol.NewResponses(t.Context(), openaiprotocol.ChatModelConfig{
 		APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "gpt-5"},
 	}, dialect)
 	if err != nil {
@@ -110,12 +110,12 @@ func TestResponsesCountUsesTheGenerationInput(t *testing.T) {
 	}
 	request := &chat.Request{
 		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("forecast"))},
-		Tools: []toolcontract.Definition{{
+		Tools: []tool.Definition{{
 			Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		}},
 		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "weather", Parallelism: chat.ToolParallelismSingle},
 	}
-	if err := request.Options.Extensions.Set(openai.ResponsesRequestExtensionKey, map[string]any{
+	if err := request.Options.Extensions.Set(openaiprotocol.ResponsesRequestExtensionKey, map[string]any{
 		"conversation": map[string]any{"id": "conv_42"},
 		"text":         map[string]any{"verbosity": "low"}, "service_tier": "flex",
 	}); err != nil {
@@ -184,17 +184,17 @@ func TestResponsesRejectsCoreOwnedExtensions(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			for _, defaults := range []bool{false, true} {
 				options := chat.Options{}
-				if err := options.Extensions.Set(openai.ResponsesRequestExtensionKey, test.fields); err != nil {
+				if err := options.Extensions.Set(openaiprotocol.ResponsesRequestExtensionKey, test.fields); err != nil {
 					t.Fatal(err)
 				}
-				config := openai.ChatModelConfig{APIKey: "test", BaseURL: "http://127.0.0.1:1", DefaultOptions: chat.Options{Model: "test-model"}}
+				config := openaiprotocol.ChatModelConfig{APIKey: "test", BaseURL: "http://127.0.0.1:1", DefaultOptions: chat.Options{Model: "test-model"}}
 				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 				if defaults {
 					config.DefaultOptions.Extensions = options.Extensions
 				} else {
 					request.Options = options
 				}
-				model, err := openai.NewResponses(t.Context(), config, testResponsesDialect())
+				model, err := openaiprotocol.NewResponses(t.Context(), config, testResponsesDialect())
 				if defaults {
 					if err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
 						t.Fatalf("NewResponses = %v", err)

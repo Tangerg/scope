@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"strconv"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/packages/respjson"
 	"github.com/openai/openai-go/v4/responses"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func optionalCount(field respjson.Field) (*int64, error) {
@@ -23,17 +23,17 @@ func optionalCount(field respjson.Field) (*int64, error) {
 	return &value, nil
 }
 
-func mapUsage(u openaisdk.CompletionUsage) (*corechat.Usage, error) {
+func mapUsage(u sdkopenai.CompletionUsage) (*chat.Usage, error) {
 	return projectUsage(u.JSON.PromptTokens, u.JSON.CompletionTokens, u.CompletionTokensDetails.JSON.ReasoningTokens, u.PromptTokensDetails.JSON.CachedTokens, u.PromptTokensDetails.JSON.CacheWriteTokens)
 }
 
-func responsesUsage(u responses.ResponseUsage) (*corechat.Usage, error) {
+func responsesUsage(u responses.ResponseUsage) (*chat.Usage, error) {
 	return projectUsage(u.JSON.InputTokens, u.JSON.OutputTokens, u.OutputTokensDetails.JSON.ReasoningTokens, u.InputTokensDetails.JSON.CachedTokens, u.InputTokensDetails.JSON.CacheWriteTokens)
 }
 
-func projectUsage(input, output, reasoning, read, write respjson.Field) (*corechat.Usage, error) {
+func projectUsage(input, output, reasoning, read, write respjson.Field) (*chat.Usage, error) {
 	var in, out *int64
-	usage := &corechat.Usage{}
+	usage := &chat.Usage{}
 	for _, field := range []struct {
 		name   string
 		native respjson.Field
@@ -44,7 +44,7 @@ func projectUsage(input, output, reasoning, read, write respjson.Field) (*corech
 	} {
 		value, err := optionalCount(field.native)
 		if err != nil {
-			return nil, fmt.Errorf("%w: openai: %w: %s tokens: %w", corechat.ErrInvalidResponse, corechat.ErrInvalidUsage, field.name, err)
+			return nil, fmt.Errorf("%w: openai: %w: %s tokens: %w", chat.ErrInvalidResponse, chat.ErrInvalidUsage, field.name, err)
 		}
 		*field.dest = value
 	}

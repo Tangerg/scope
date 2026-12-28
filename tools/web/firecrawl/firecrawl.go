@@ -13,7 +13,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard/restapi"
 	"github.com/Tangerg/scope/tools/web"
 	"github.com/Tangerg/scope/tools/web/internal/providerio"
@@ -113,11 +113,11 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("firecrawl: prepare search request: %w", err)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	body, err := newSearchRequest(prepared)
 	if err != nil {
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, err)
+		return nil, tool.FailureFromCause(tool.FailureKindFailed, err)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(body)
 	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath, web.ErrInvalidSearchResponse)
@@ -134,13 +134,13 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("firecrawl: prepare fetch request: %w", err)
-		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	format := prepared.Format
 	scrapeFormat, supported := contentScrapeFormat(format)
 	if !supported {
 		cause := fmt.Errorf("firecrawl: %w: %s", web.ErrUnsupportedFormat, format)
-		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{
 		URL:             prepared.URL,

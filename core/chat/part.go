@@ -6,7 +6,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
@@ -16,8 +16,8 @@ import (
 type PartKind string
 
 const (
-	PartText       PartKind = PartKind(corecontent.Text)
-	PartMedia      PartKind = PartKind(corecontent.Media)
+	PartText       PartKind = PartKind(content.Text)
+	PartMedia      PartKind = PartKind(content.Media)
 	PartReasoning  PartKind = "reasoning"
 	PartToolCall   PartKind = "tool_call"
 	PartToolResult PartKind = "tool_result"
@@ -39,19 +39,19 @@ func (p PartKind) isToolPart() bool {
 // text parts have Citations. Metadata holds the provider's own state for this
 // part.
 type Part struct {
-	Kind           PartKind               `json:"kind"`
-	Text           string                 `json:"text,omitempty" jsonschema:"minLength=1"`
-	Media          *media.Media           `json:"media,omitzero"`
-	ReasoningState []byte                 `json:"reasoning_state,omitempty" jsonschema:"minLength=1"`
-	ToolCall       *ToolCall              `json:"tool_call,omitzero"`
-	ToolResult     *ToolResult            `json:"tool_result,omitzero"`
-	Discovery      *ToolDiscoveryItem     `json:"tool_discovery,omitzero"`
-	Citations      []corecontent.Citation `json:"citations,omitempty"`
-	Metadata       metadata.Map           `json:"metadata,omitzero"`
+	Kind           PartKind           `json:"kind"`
+	Text           string             `json:"text,omitempty" jsonschema:"minLength=1"`
+	Media          *media.Media       `json:"media,omitzero"`
+	ReasoningState []byte             `json:"reasoning_state,omitempty" jsonschema:"minLength=1"`
+	ToolCall       *ToolCall          `json:"tool_call,omitzero"`
+	ToolResult     *ToolResult        `json:"tool_result,omitzero"`
+	Discovery      *ToolDiscoveryItem `json:"tool_discovery,omitzero"`
+	Citations      []content.Citation `json:"citations,omitempty"`
+	Metadata       metadata.Map       `json:"metadata,omitzero"`
 }
 
 func (Part) JSONSchemaConstraints() jsonschema.Constraints {
-	union := corecontent.Block{}.JSONSchemaConstraints().Union
+	union := content.Block{}.JSONSchemaConstraints().Union
 	union.Variants = append(union.Variants,
 		jsonschema.Variant{Value: string(PartReasoning), Required: []string{"text"}, Optional: []string{"reasoning_state"}},
 		jsonschema.Variant{Value: string(PartReasoning), Required: []string{"reasoning_state"}, Optional: []string{"text"}},
@@ -113,17 +113,17 @@ func NewRefusalPart(text string) Part {
 	return Part{Kind: PartRefusal, Text: text}
 }
 
-func NewContentPart(block corecontent.Block) Part {
+func NewContentPart(block content.Block) Part {
 	return Part{Kind: PartKind(block.Kind), Text: block.Text, Media: block.Media, Citations: block.Citations, Metadata: block.Metadata}
 }
 
 // Content returns a text or media part as a content block, and false for any
 // other part.
-func (p Part) Content() (corecontent.Block, bool) {
+func (p Part) Content() (content.Block, bool) {
 	if p.Kind != PartText && p.Kind != PartMedia {
-		return corecontent.Block{}, false
+		return content.Block{}, false
 	}
-	return corecontent.Block{Kind: corecontent.Kind(p.Kind), Text: p.Text, Media: p.Media, Citations: p.Citations, Metadata: p.Metadata}, true
+	return content.Block{Kind: content.Kind(p.Kind), Text: p.Text, Media: p.Media, Citations: p.Citations, Metadata: p.Metadata}, true
 }
 
 func (p *Part) sameToolPart(other *Part) bool {

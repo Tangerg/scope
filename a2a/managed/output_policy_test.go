@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 
 	"github.com/Tangerg/scope/a2a/managed"
@@ -52,7 +52,7 @@ func TestOutputEncodingIsIndependentOfEquivalentSchemas(t *testing.T) {
 					t.Fatal(err)
 				}
 				server := httptest.NewUnstartedServer(nil)
-				card := sdk.AgentCard{Name: "output-policy", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("http://"+server.Listener.Addr().String()+"/rpc", sdk.TransportProtocolJSONRPC)}}
+				card := sdka2a.AgentCard{Name: "output-policy", SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("http://"+server.Listener.Addr().String()+"/rpc", sdka2a.TransportProtocolJSONRPC)}}
 				wantMode, wantText := "application/json", `"hello"`
 				if mode != "" {
 					card.DefaultOutputModes = []string{mode}
@@ -76,7 +76,7 @@ func TestOutputEncodingIsIndependentOfEquivalentSchemas(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer response.Body.Close()
-				var served sdk.AgentCard
+				var served sdka2a.AgentCard
 				if err := jsonv2.UnmarshalRead(response.Body, &served); err != nil {
 					t.Fatal(err)
 				}
@@ -88,7 +88,7 @@ func TestOutputEncodingIsIndependentOfEquivalentSchemas(t *testing.T) {
 					"configuration": map[string]any{"acceptedOutputModes": []string{wantMode}},
 				})
 				var result struct {
-					Task *sdk.Task `json:"task"`
+					Task *sdka2a.Task `json:"task"`
 				}
 				if len(reply.Error) != 0 {
 					t.Fatal(string(reply.Error))
@@ -97,7 +97,7 @@ func TestOutputEncodingIsIndependentOfEquivalentSchemas(t *testing.T) {
 					t.Fatalf("result=%s error=%v", reply.Result, err)
 				}
 				task := result.Task
-				if task.Status.State != sdk.TaskStateCompleted || len(task.Artifacts) != 1 || len(task.Artifacts[0].Parts) != 1 {
+				if task.Status.State != sdka2a.TaskStateCompleted || len(task.Artifacts) != 1 || len(task.Artifacts[0].Parts) != 1 {
 					t.Fatalf("task=%+v", task)
 				}
 				part := task.Artifacts[0].Parts[0]

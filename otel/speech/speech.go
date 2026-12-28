@@ -11,13 +11,13 @@ import (
 
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
 	"go.opentelemetry.io/otel/trace"
 
-	corespeech "github.com/Tangerg/scope/core/speech"
+	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/instrument"
 )
@@ -40,7 +40,7 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	LoggerProvider log.LoggerProvider
+	LoggerProvider otellog.LoggerProvider
 }
 
 type Middleware struct {
@@ -64,14 +64,14 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client, timing: timing}, nil
 }
 
-func (m Middleware) Call(next corespeech.Model) corespeech.Model {
+func (m Middleware) Call(next speech.Model) speech.Model {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if err := m.validate(); err != nil {
-		return corespeech.ModelFunc(func(context.Context, *corespeech.Request) (*corespeech.Response, error) { return nil, err })
+		return speech.ModelFunc(func(context.Context, *speech.Request) (*speech.Response, error) { return nil, err })
 	}
-	return corespeech.ModelFunc(func(ctx context.Context, request *corespeech.Request) (response *corespeech.Response, err error) {
+	return speech.ModelFunc(func(ctx context.Context, request *speech.Request) (response *speech.Response, err error) {
 		ctx, operation := m.start(ctx, request, false)
 		defer errortelemetry.Finish(&err, func(observedError error) { operation.End(ctx, observedError) })
 		response, err = next.Call(ctx, request)
@@ -80,17 +80,17 @@ func (m Middleware) Call(next corespeech.Model) corespeech.Model {
 	})
 }
 
-func (m Middleware) Stream(next corespeech.Streamer) corespeech.Streamer {
+func (m Middleware) Stream(next speech.Streamer) speech.Streamer {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if err := m.validate(); err != nil {
-		return corespeech.StreamerFunc(func(context.Context, *corespeech.Request) iter.Seq2[*corespeech.Response, error] {
-			return func(yield func(*corespeech.Response, error) bool) { yield(nil, err) }
+		return speech.StreamerFunc(func(context.Context, *speech.Request) iter.Seq2[*speech.Response, error] {
+			return func(yield func(*speech.Response, error) bool) { yield(nil, err) }
 		})
 	}
-	return corespeech.StreamerFunc(func(ctx context.Context, request *corespeech.Request) iter.Seq2[*corespeech.Response, error] {
-		return func(yield func(*corespeech.Response, error) bool) {
+	return speech.StreamerFunc(func(ctx context.Context, request *speech.Request) iter.Seq2[*speech.Response, error] {
+		return func(yield func(*speech.Response, error) bool) {
 			spanCtx, operation := m.start(ctx, request, true)
 			var streamErr error
 			defer errortelemetry.Finish(&streamErr, func(observedError error) { operation.End(spanCtx, observedError) })
@@ -123,7 +123,7 @@ func (m Middleware) validate() error {
 	return nil
 }
 
-func (m Middleware) start(ctx context.Context, request *corespeech.Request, streaming bool) (context.Context, *instrument.Operation) {
+func (m Middleware) start(ctx context.Context, request *speech.Request, streaming bool) (context.Context, *instrument.Operation) {
 	model := ""
 	if request != nil {
 		model = request.Options.Model
@@ -131,7 +131,7 @@ func (m Middleware) start(ctx context.Context, request *corespeech.Request, stre
 	return m.client.StartOperation(ctx, operationName, model, semconv.GenAIOutputTypeSpeech, semconv.GenAIRequestStreamKey.Bool(streaming))
 }
 
-func observeResponseModel(operation *instrument.Operation, response *corespeech.Response) {
+func observeResponseModel(operation *instrument.Operation, response *speech.Response) {
 	if response != nil && response.Metadata != nil {
 		operation.ObserveResponseModel(response.Metadata.Model)
 	}
@@ -139,9 +139,9 @@ func observeResponseModel(operation *instrument.Operation, response *corespeech.
 
 func errorTypeAttribute(err error) attribute.KeyValue {
 	return errortelemetry.Classify(err,
-		errortelemetry.Class{Err: corespeech.ErrInvalidRequest, Type: errorTypeInvalidRequest},
-		errortelemetry.Class{Err: corespeech.ErrInvalidOptions, Type: errorTypeInvalidOptions},
-		errortelemetry.Class{Err: corespeech.ErrInvalidResponse, Type: errorTypeInvalidResponse},
+		errortelemetry.Class{Err: speech.ErrInvalidRequest, Type: errorTypeInvalidRequest},
+		errortelemetry.Class{Err: speech.ErrInvalidOptions, Type: errorTypeInvalidOptions},
+		errortelemetry.Class{Err: speech.ErrInvalidResponse, Type: errorTypeInvalidResponse},
 		errortelemetry.Class{Err: ErrInvalidStreamer, Type: errorTypeInvalidStreamer},
 	)
 }

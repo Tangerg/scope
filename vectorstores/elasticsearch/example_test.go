@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/elastic/elastic-transport-go/v8/elastictransport"
-	elasticsearchsdk "github.com/elastic/go-elasticsearch/v9"
+	sdkelasticsearch "github.com/elastic/go-elasticsearch/v9"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -23,7 +23,7 @@ func ExampleNewStore() {
 	defer cancel()
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
-	client, err := elasticsearchsdk.New(elasticsearchsdk.WithAddresses(os.Getenv("SCOPE_ELASTICSEARCH_ENDPOINT")), elasticsearchsdk.WithBasicAuth(os.Getenv("SCOPE_ELASTICSEARCH_USERNAME"), os.Getenv("SCOPE_ELASTICSEARCH_PASSWORD")), elasticsearchsdk.WithTransportOptions(elastictransport.WithTransport(transport)))
+	client, err := sdkelasticsearch.New(sdkelasticsearch.WithAddresses(os.Getenv("SCOPE_ELASTICSEARCH_ENDPOINT")), sdkelasticsearch.WithBasicAuth(os.Getenv("SCOPE_ELASTICSEARCH_USERNAME"), os.Getenv("SCOPE_ELASTICSEARCH_PASSWORD")), sdkelasticsearch.WithTransportOptions(elastictransport.WithTransport(transport)))
 	if err != nil {
 		panic(err)
 	}

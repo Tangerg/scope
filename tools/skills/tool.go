@@ -11,8 +11,8 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	skillsrc "github.com/Tangerg/scope/skills"
+	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/skills"
 )
 
 type ListSkillsRequest struct {
@@ -48,42 +48,42 @@ const (
 
 // Config limits what the tools return. MaxOutputBytes limits the JSON of one
 // page. MaxResourceBytes limits a file, and a larger file is an error. Zero
-// selects [DefaultMaxOutputBytes] and [skillsrc.DefaultMaxResourceBytes].
+// selects [DefaultMaxOutputBytes] and [skills.DefaultMaxResourceBytes].
 type Config struct {
 	MaxOutputBytes   int64
 	MaxResourceBytes int64
 }
 
 // Source holds the skills. List and Load keep the contracts of
-// [skillsrc.Source].
+// [skills.Source].
 type Source interface {
-	skillsrc.ResourceOpener
-	List(ctx context.Context) ([]skillsrc.Summary, error)
-	Load(ctx context.Context, name string) (*skillsrc.Skill, error)
+	skills.ResourceOpener
+	List(ctx context.Context) ([]skills.Summary, error)
+	Load(ctx context.Context, name string) (*skills.Skill, error)
 }
 
-func NewTools(source Source, config Config) ([]toolcontract.Tool, error) {
+func NewTools(source Source, config Config) ([]tool.Tool, error) {
 	if lo.IsNil(source) {
-		return nil, skillsrc.ErrNilSource
+		return nil, skills.ErrNilSource
 	}
 	maxOutputBytes := cmp.Or(config.MaxOutputBytes, DefaultMaxOutputBytes)
 	if maxOutputBytes < minimumMaxOutputBytes || maxOutputBytes > maximumMaxOutputBytes {
 		return nil, fmt.Errorf(
 			"%w: maximum output bytes must be between %d and %d",
-			skillsrc.ErrInvalidLimit,
+			skills.ErrInvalidLimit,
 			minimumMaxOutputBytes,
 			maximumMaxOutputBytes,
 		)
 	}
-	maxResourceBytes := cmp.Or(config.MaxResourceBytes, skillsrc.DefaultMaxResourceBytes)
+	maxResourceBytes := cmp.Or(config.MaxResourceBytes, skills.DefaultMaxResourceBytes)
 	if maxResourceBytes < 1 || maxResourceBytes > maximumMaxOutputBytes {
-		return nil, fmt.Errorf("%w: maximum resource bytes must be positive and safely bounded", skillsrc.ErrInvalidLimit)
+		return nil, fmt.Errorf("%w: maximum resource bytes must be positive and safely bounded", skills.ErrInvalidLimit)
 	}
 	set := &toolSet{source: source, maxOutputBytes: maxOutputBytes, maxResourceBytes: maxResourceBytes}
-	list, err := toolcontract.NewFunc(
-		toolcontract.FuncConfig{
+	list, err := tool.NewFunc(
+		tool.FuncConfig{
 			Name:   listSkillsToolName,
-			Effect: toolcontract.EffectSafe,
+			Effect: tool.EffectSafe,
 			Description: "List a page of visible skill names and descriptions. Echo next_cursor until absent to finish discovery. " +
 				"Use this when a relevant skill may exist but its exact name is unknown. Load a matching skill with " + loadSkillToolName + " before following it.",
 		},
@@ -92,10 +92,10 @@ func NewTools(source Source, config Config) ([]toolcontract.Tool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("skills: build %s: %w", listSkillsToolName, err)
 	}
-	load, err := toolcontract.NewFunc(
-		toolcontract.FuncConfig{
+	load, err := tool.NewFunc(
+		tool.FuncConfig{
 			Name:   loadSkillToolName,
-			Effect: toolcontract.EffectSafe,
+			Effect: tool.EffectSafe,
 			Description: "Read instructions for one exact skill name. Echo next_cursor until absent and concatenate content before following the instructions. Call this when the task matches that skill's description, " +
 				"then follow the returned instructions. Use " + readSkillResourceToolName + " only for a bundled file referenced by those instructions.",
 		},
@@ -104,10 +104,10 @@ func NewTools(source Source, config Config) ([]toolcontract.Tool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("skills: build %s: %w", loadSkillToolName, err)
 	}
-	readResource, err := toolcontract.NewFunc(
-		toolcontract.FuncConfig{
+	readResource, err := tool.NewFunc(
+		tool.FuncConfig{
 			Name:   readSkillResourceToolName,
-			Effect: toolcontract.EffectSafe,
+			Effect: tool.EffectSafe,
 			Description: "Read a page of one bundled resource referenced by a loaded skill. Echo next_cursor until absent and concatenate content to read the complete file. The path is relative to that skill's directory. " +
 				"This returns the resource as UTF-8 text only and never executes scripts; a resource that is not valid UTF-8 is rejected rather than returned as binary.",
 		},
@@ -116,7 +116,7 @@ func NewTools(source Source, config Config) ([]toolcontract.Tool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("skills: build %s: %w", readSkillResourceToolName, err)
 	}
-	return []toolcontract.Tool{list, load, readResource}, nil
+	return []tool.Tool{list, load, readResource}, nil
 }
 
 func (t *toolSet) list(ctx context.Context, request ListSkillsRequest) (ListPage, error) {
@@ -129,7 +129,7 @@ func (t *toolSet) list(ctx context.Context, request ListSkillsRequest) (ListPage
 	}
 	for _, summary := range summaries {
 		if err = summary.Validate(); err != nil {
-			return ListPage{}, fmt.Errorf("%w: %w", skillsrc.ErrInvalidSkill, err)
+			return ListPage{}, fmt.Errorf("%w: %w", skills.ErrInvalidSkill, err)
 		}
 	}
 	encoded, err := jsonv2.Marshal(summaries)
@@ -156,7 +156,7 @@ func (t *toolSet) list(ctx context.Context, request ListSkillsRequest) (ListPage
 }
 
 func (t *toolSet) load(ctx context.Context, request LoadSkillRequest) (TextPage, error) {
-	if err := skillsrc.ValidateName(request.Name); err != nil {
+	if err := skills.ValidateName(request.Name); err != nil {
 		return TextPage{}, inputFailure(err)
 	}
 	if err := request.Cursor.validate(); err != nil {
@@ -177,21 +177,21 @@ func (t *toolSet) load(ctx context.Context, request LoadSkillRequest) (TextPage,
 }
 
 func (t *toolSet) readResource(ctx context.Context, request ReadSkillResourceRequest) (TextPage, error) {
-	if err := skillsrc.ValidateResourceRequest(request.Name, request.Path); err != nil {
+	if err := skills.ValidateResourceRequest(request.Name, request.Path); err != nil {
 		return TextPage{}, inputFailure(err)
 	}
 	if err := request.Cursor.validate(); err != nil {
 		return TextPage{}, inputFailure(err)
 	}
-	data, truncated, err := skillsrc.ReadResource(ctx, t.source, request.Name, request.Path, t.maxResourceBytes)
+	data, truncated, err := skills.ReadResource(ctx, t.source, request.Name, request.Path, t.maxResourceBytes)
 	if err != nil {
 		return TextPage{}, sourceFailure(request.Name, request.Path, err)
 	}
 	if truncated {
-		return TextPage{}, inputFailure(fmt.Errorf("%w: resource exceeds %d bytes", skillsrc.ErrContentTooLarge, t.maxResourceBytes))
+		return TextPage{}, inputFailure(fmt.Errorf("%w: resource exceeds %d bytes", skills.ErrContentTooLarge, t.maxResourceBytes))
 	}
 	if !utf8.Valid(data) {
-		return TextPage{}, inputFailure(fmt.Errorf("%w: content must be valid UTF-8", skillsrc.ErrInvalidSkill))
+		return TextPage{}, inputFailure(fmt.Errorf("%w: content must be valid UTF-8", skills.ErrInvalidSkill))
 	}
 	page, err := textPage(request.Name, request.Path, string(data), request.Cursor, t.maxOutputBytes)
 	if err != nil {
@@ -203,15 +203,15 @@ func (t *toolSet) readResource(ctx context.Context, request ReadSkillResourceReq
 func sourceFailure(name, path string, err error) error {
 	var reason string
 	switch {
-	case errors.Is(err, skillsrc.ErrSkillNotFound):
+	case errors.Is(err, skills.ErrSkillNotFound):
 		reason = fmt.Sprintf("skill %q does not exist; call %s for the available skills", name, listSkillsToolName)
 	case path != "" && errors.Is(err, fs.ErrNotExist):
 		reason = fmt.Sprintf("resource %q does not exist in skill %q", path, name)
 	default:
 		return err
 	}
-	failure, buildErr := toolcontract.NewFailure(toolcontract.FailureConfig{
-		Kind: toolcontract.FailureKindFailed, Cause: err, Output: toolcontract.NewTextOutput(reason),
+	failure, buildErr := tool.NewFailure(tool.FailureConfig{
+		Kind: tool.FailureKindFailed, Cause: err, Output: tool.NewTextOutput(reason),
 	})
 	if buildErr != nil {
 		return errors.Join(err, buildErr)
@@ -220,5 +220,5 @@ func sourceFailure(name, path string, err error) error {
 }
 
 func inputFailure(cause error) error {
-	return toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+	return tool.FailureFromCause(tool.FailureKindFailed, cause)
 }

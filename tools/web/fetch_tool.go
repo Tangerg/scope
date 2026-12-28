@@ -6,18 +6,18 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/internal/toolfunc"
 )
 
 const webFetchToolName = "web_fetch"
 
-func NewFetchTool(fetcher Fetcher) (toolcontract.Tool, error) {
+func NewFetchTool(fetcher Fetcher) (tool.Tool, error) {
 	if lo.IsNil(fetcher) {
 		return nil, ErrMissingFetcher
 	}
 	typed, err := toolfunc.NewConcurrent(
-		toolcontract.FuncConfig{Effect: toolcontract.EffectSafe, Name: webFetchToolName, Description: webFetchDescription},
+		tool.FuncConfig{Effect: tool.EffectSafe, Name: webFetchToolName, Description: webFetchDescription},
 		func(ctx context.Context, request FetchRequest) (*FetchResponse, error) {
 			return invokePort(ctx, &request, "fetch", fetcher.Fetch, NewFetchResponse)
 		},

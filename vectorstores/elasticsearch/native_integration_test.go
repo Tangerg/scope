@@ -20,7 +20,7 @@ import (
 	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 
 	"github.com/elastic/elastic-transport-go/v8/elastictransport"
-	elasticsearchsdk "github.com/elastic/go-elasticsearch/v9"
+	sdkelasticsearch "github.com/elastic/go-elasticsearch/v9"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -31,7 +31,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
 )
 
-func liveStore(t *testing.T, metric string) (*elastic.Store, *elasticsearchsdk.Client, string) {
+func liveStore(t *testing.T, metric string) (*elastic.Store, *sdkelasticsearch.Client, string) {
 	t.Helper()
 	endpoint := os.Getenv("SCOPE_ELASTICSEARCH_ENDPOINT")
 	if endpoint == "" {
@@ -39,7 +39,7 @@ func liveStore(t *testing.T, metric string) (*elastic.Store, *elasticsearchsdk.C
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	t.Cleanup(transport.CloseIdleConnections)
-	client, err := elasticsearchsdk.New(elasticsearchsdk.WithAddresses(endpoint), elasticsearchsdk.WithBasicAuth(os.Getenv("SCOPE_ELASTICSEARCH_USERNAME"), os.Getenv("SCOPE_ELASTICSEARCH_PASSWORD")), elasticsearchsdk.WithTransportOptions(elastictransport.WithTransport(transport)))
+	client, err := sdkelasticsearch.New(sdkelasticsearch.WithAddresses(endpoint), sdkelasticsearch.WithBasicAuth(os.Getenv("SCOPE_ELASTICSEARCH_USERNAME"), os.Getenv("SCOPE_ELASTICSEARCH_PASSWORD")), sdkelasticsearch.WithTransportOptions(elastictransport.WithTransport(transport)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func liveStore(t *testing.T, metric string) (*elastic.Store, *elasticsearchsdk.C
 	return store, client, name
 }
 
-func refreshNative(ctx context.Context, client *elasticsearchsdk.Client, name string) (err error) {
+func refreshNative(ctx context.Context, client *sdkelasticsearch.Client, name string) (err error) {
 	response, err := client.Indices.Refresh(client.Indices.Refresh.WithContext(ctx), client.Indices.Refresh.WithIndex(name))
 	if err != nil {
 		return err

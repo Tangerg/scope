@@ -16,7 +16,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 
-	modelcatalog "github.com/Tangerg/scope/models/catalog"
+	"github.com/Tangerg/scope/models/catalog"
 )
 
 func TestGeneratePreservesReasoningSupportWithoutInventingALadder(t *testing.T) {
@@ -83,13 +83,13 @@ func (g *generatorFixture) write(t *testing.T) Config {
 	return config
 }
 
-func (g *generatorFixture) catalog(t *testing.T) map[string][]modelcatalog.Model {
+func (g *generatorFixture) catalog(t *testing.T) map[string][]catalog.Model {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(g.directory, "catalog.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var snapshot map[string][]modelcatalog.Model
+	var snapshot map[string][]catalog.Model
 	if err := jsonv2.Unmarshal(raw, &snapshot); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestGenerateOwnsEachProvidersFactsAndPreservesPricingPresence(t *testing.T)
 	if cost, err := free.Pricing.Cost(chat.Usage{InputTokens: 10}); err != nil || cost != 0 || free.Pricing[0].CacheReadPer1M == nil || *free.Pricing[0].CacheReadPer1M != 0 || free.Pricing[0].CacheWritePer1M != nil {
 		t.Fatalf("free pricing presence changed: %+v, cost=%g error=%v", free.Pricing, cost, err)
 	}
-	if _, err := openai[2].Pricing.Cost(chat.Usage{}); !errors.Is(err, modelcatalog.ErrUnknownPricing) {
+	if _, err := openai[2].Pricing.Cost(chat.Usage{}); !errors.Is(err, catalog.ErrUnknownPricing) {
 		t.Fatalf("unknown pricing fabricated: %v", err)
 	}
 	if reasoning := openai[1].Reasoning; !reasoning.Supported || !slices.Equal(reasoning.Levels, []string{"medium", "high"}) || reasoning.DefaultLevel != "high" {
@@ -279,7 +279,7 @@ func TestNativeModelProjectionKeepsOnlyAdmittedFacts(t *testing.T) {
 	model.Modalities.Input, model.Modalities.Output = []string{"text", "image"}, []string{"text"}
 	model.Limit.Context, model.Limit.Input, model.Limit.Output = 100, 80, 20
 	projected, err := model.modelInfo("")
-	if err != nil || projected.KnowledgeCutoff != time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC) || !projected.Deprecated || !projected.ToolCall || !projected.StructuredOutput || !projected.Reasoning.IsZero() || projected.Limits.MaxInputTokens != 80 || !projected.Modalities.AcceptsInput(modelcatalog.ModalityImage) {
+	if err != nil || projected.KnowledgeCutoff != time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC) || !projected.Deprecated || !projected.ToolCall || !projected.StructuredOutput || !projected.Reasoning.IsZero() || projected.Limits.MaxInputTokens != 80 || !projected.Modalities.AcceptsInput(catalog.ModalityImage) {
 		t.Fatalf("projection=%+v error=%v", projected, err)
 	}
 	for _, change := range []func(*apiModel){

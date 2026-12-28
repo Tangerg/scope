@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 )
 
@@ -53,7 +53,7 @@ func TestMessagesRejectContentThatCannotSurviveHistoryReplay(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			model := newLifecycleMessages(t, test.events)
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, err := model.Call(t.Context(), request)
 			if response != nil || !errors.Is(err, errors.ErrUnsupported) || !strings.Contains(err.Error(), test.problem) {
 				t.Fatalf("Call = %#v, %v; want unsupported %s", response, err, test.problem)
@@ -69,10 +69,10 @@ func TestMessagesRejectContentThatCannotSurviveHistoryReplay(t *testing.T) {
 					t.Fatalf("unsupported content produced terminal reason %q", delta.FinishReason)
 				}
 				for _, part := range delta.Parts {
-					if part.Kind == corechat.PartDeltaToolCall {
+					if part.Kind == chat.PartDeltaToolCall {
 						t.Fatalf("remote content became a local tool call: %#v", part)
 					}
-					if part.Kind == corechat.PartDeltaText {
+					if part.Kind == chat.PartDeltaText {
 						visible.WriteString(part.Text)
 					}
 				}

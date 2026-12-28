@@ -11,31 +11,31 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/mcp/internal/registration"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
 // Register adds all tools to server, or none if one is invalid.
-func Register(server *sdkmcp.Server, tools ...toolcontract.Binding) error {
+func Register(server *sdkmcp.Server, tools ...tool.Binding) error {
 	if server == nil {
 		return ErrNilServer
 	}
-	registry, err := toolcontract.NewRegistry(tools...)
+	registry, err := tool.NewRegistry(tools...)
 	if err != nil {
 		return fmt.Errorf("mcp: register tools: %w", err)
 	}
 	var registrations []registration.Tool
 	for _, definition := range registry.Definitions() {
 		executable, _ := registry.Resolve(definition.Name)
-		tool := serverTool{executable: executable}
-		registrations = append(registrations, registration.NewTool(definition, tool.handle))
+		served := serverTool{executable: executable}
+		registrations = append(registrations, registration.NewTool(definition, served.handle))
 	}
 	return registration.Register(server, registrations...)
 }
 
 type serverTool struct {
-	executable toolcontract.Binding
+	executable tool.Binding
 }
 
 func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
@@ -51,7 +51,7 @@ func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (*s
 		}
 		span.End()
 	})
-	ctx = toolcontract.WithProgressReporter(ctx, requestProgress(req))
+	ctx = tool.WithProgressReporter(ctx, requestProgress(req))
 
 	var rawArgs string
 	if req != nil && req.Params != nil {
@@ -62,7 +62,7 @@ func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (*s
 		rawArgs = string(req.Params.Arguments)
 	}
 
-	invocation, callErr := s.executable.Contract().Prepare(toolcontract.Request{Name: toolName, Arguments: rawArgs}, toolcontract.Admission{})
+	invocation, callErr := s.executable.Contract().Prepare(tool.Request{Name: toolName, Arguments: rawArgs}, tool.Admission{})
 	if callErr != nil {
 		return s.prepareError(callErr)
 	}
@@ -82,7 +82,7 @@ func (s serverTool) handle(ctx context.Context, req *sdkmcp.CallToolRequest) (*s
 }
 
 func (s serverTool) prepareError(err error) (*sdkmcp.CallToolResult, error) {
-	rejection, public := toolcontract.ClassifyInputRejection(err)
+	rejection, public := tool.ClassifyInputRejection(err)
 	if !public {
 		return nil, &registration.CallFailure{
 			Public: &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "tool input validation failed"},
@@ -96,7 +96,7 @@ func (s serverTool) prepareError(err error) (*sdkmcp.CallToolResult, error) {
 }
 
 func (s serverTool) callError(err error) (*sdkmcp.CallToolResult, error) {
-	failure, found := toolcontract.ClassifyFailure(err)
+	failure, found := tool.ClassifyFailure(err)
 	if !found {
 		return nil, registration.NoResult(err)
 	}
@@ -110,7 +110,7 @@ func (s serverTool) callError(err error) (*sdkmcp.CallToolResult, error) {
 
 // EncodeToolResult encodes output as [Register] does, for a handler written
 // against the SDK.
-func EncodeToolResult(output toolcontract.Output) (*sdkmcp.CallToolResult, error) {
+func EncodeToolResult(output tool.Output) (*sdkmcp.CallToolResult, error) {
 	if err := output.Validate(); err != nil {
 		return nil, fmt.Errorf("mcp: invalid Tool output: %w", err)
 	}

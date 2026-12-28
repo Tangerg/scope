@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
 )
 
@@ -19,7 +19,7 @@ const testBuild = "example-test"
 
 func TestRun(t *testing.T) {
 	var output bytes.Buffer
-	if err := run(context.Background(), &output); err != nil {
+	if err := runExample(context.Background(), &output); err != nil {
 		t.Fatal(err)
 	}
 	const want = "objective: improve the release draft\n" +
@@ -141,7 +141,7 @@ func TestOptimizationHistoryOwnsEvaluatedCandidates(t *testing.T) {
 	}
 	for _, member := range []string{`"best":{}`, `"has_best":true`, `"accepted":true`} {
 		legacy := strings.TrimSuffix(want, "}") + "," + member + "}"
-		payload, err := agentrun.ParsePayload([]byte(legacy))
+		payload, err := run.ParsePayload([]byte(legacy))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -186,7 +186,7 @@ func TestEvaluatorRejectsAnUnscheduledRevisionWithoutReportingAcceptance(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := agentrun.New(t.Context(), agentrun.Config{Build: testBuild, Store: agentrun.NewMemoryStore()})
+	rt, err := run.New(t.Context(), run.Config{Build: testBuild, Store: run.NewMemoryStore()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,11 +195,11 @@ func TestEvaluatorRejectsAnUnscheduledRevisionWithoutReportingAcceptance(t *test
 			t.Error(e)
 		}
 	}()
-	input, err := agentrun.EncodePayload(optimizationState{Objective: "review", Current: &candidate{Content: "extra revision"}, History: []attempt{{Candidate: candidate{Content: "documented revision"}, Assessment: assessment{Score: .9, Feedback: "reviewed"}}}})
+	input, err := run.EncodePayload(optimizationState{Objective: "review", Current: &candidate{Content: "extra revision"}, History: []attempt{{Candidate: candidate{Content: "documented revision"}, Assessment: assessment{Score: .9, Feedback: "reviewed"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := rt.Start(t.Context(), child, agentrun.StartRequest[agentrun.Payload]{ID: agentrun.StartID{Scope: "audit", Key: "revision-overrun"}, Input: input})
+	h, err := rt.Start(t.Context(), child, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "audit", Key: "revision-overrun"}, Input: input})
 	if err != nil {
 		t.Fatal(err)
 	}

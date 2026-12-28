@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -15,7 +15,7 @@ func TestProtocolRequestMapsCoreReasoningEffort(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, _, config, err := mapProtocolRequest("google", corechat.Options{Model: "gemini-3-pro"}, request)
+	_, _, config, err := mapProtocolRequest("google", chat.Options{Model: "gemini-3-pro"}, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,14 +31,14 @@ func TestProtocolRequestRejectsDuplicateReasoningEffort(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := mapProtocolRequest("google", corechat.Options{Model: "gemini-3-pro"}, request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
+	if _, _, _, err := mapProtocolRequest("google", chat.Options{Model: "gemini-3-pro"}, request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
 		t.Fatalf("duplicate owner error = %v", err)
 	}
 }
 
-func validReasoningRequest(t *testing.T, effort corechat.ReasoningEffort) *corechat.Request {
+func validReasoningRequest(t *testing.T, effort chat.ReasoningEffort) *chat.Request {
 	t.Helper()
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatal(err)
 	}

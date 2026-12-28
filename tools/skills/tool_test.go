@@ -10,17 +10,17 @@ import (
 	"testing"
 	"testing/fstest"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	skillsrc "github.com/Tangerg/scope/skills"
+	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/skills"
 )
 
 type panicSource struct{}
 
-func (*panicSource) List(context.Context) ([]skillsrc.Summary, error) {
+func (*panicSource) List(context.Context) ([]skills.Summary, error) {
 	panic("typed-nil source was used")
 }
 
-func (*panicSource) Load(context.Context, string) (*skillsrc.Skill, error) {
+func (*panicSource) Load(context.Context, string) (*skills.Skill, error) {
 	panic("typed-nil source was used")
 }
 
@@ -28,7 +28,7 @@ func (*panicSource) OpenResource(context.Context, string, string) (fs.File, erro
 	panic("typed-nil source was used")
 }
 
-func newToolFS(t *testing.T) skillsrc.ResourceSource {
+func newToolFS(t *testing.T) skills.ResourceSource {
 	t.Helper()
 	return directoryRepository(t, fstest.MapFS{
 		"pdf-processing/SKILL.md":                {Data: []byte("---\nname: pdf-processing\ndescription: Handle PDFs.\n---\n# PDF\nDo the thing. See references/REFERENCE.md. This deliberately long instruction body verifies model-facing output limits.")},
@@ -38,7 +38,7 @@ func newToolFS(t *testing.T) skillsrc.ResourceSource {
 	})
 }
 
-func directoryRepository(t testing.TB, files fs.FS) *skillsrc.Repository {
+func directoryRepository(t testing.TB, files fs.FS) *skills.Repository {
 	t.Helper()
 	directory := t.TempDir()
 	if err := os.CopyFS(directory, files); err != nil {
@@ -53,29 +53,29 @@ func directoryRepository(t testing.TB, files fs.FS) *skillsrc.Repository {
 			t.Error(closeErr)
 		}
 	})
-	repository, err := skillsrc.NewDirectoryRepository(root, skillsrc.RepositoryConfig{})
+	repository, err := skills.NewDirectoryRepository(root, skills.RepositoryConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return repository
 }
 
-func newTools(t *testing.T) map[string]toolcontract.Tool {
+func newTools(t *testing.T) map[string]tool.Tool {
 	return newToolsWithConfig(t, Config{})
 }
 
-func newToolsWithConfig(t *testing.T, config Config) map[string]toolcontract.Tool {
+func newToolsWithConfig(t *testing.T, config Config) map[string]tool.Tool {
 	t.Helper()
 	return toolsForSource(t, newToolFS(t), config)
 }
 
-func toolsForSource(t *testing.T, source Source, config Config) map[string]toolcontract.Tool {
+func toolsForSource(t *testing.T, source Source, config Config) map[string]tool.Tool {
 	t.Helper()
 	built, err := NewTools(source, config)
 	if err != nil {
 		t.Fatalf("NewTools: %v", err)
 	}
-	tools := make(map[string]toolcontract.Tool, len(built))
+	tools := make(map[string]tool.Tool, len(built))
 	for _, candidate := range built {
 		tools[candidate.Definition().Name] = candidate
 	}
@@ -85,7 +85,7 @@ func toolsForSource(t *testing.T, source Source, config Config) map[string]toolc
 func TestNewToolsRejectsNilSource(t *testing.T) {
 	var typedNil *panicSource
 	for _, source := range []Source{nil, typedNil} {
-		if _, err := NewTools(source, Config{}); !errors.Is(err, skillsrc.ErrNilSource) {
+		if _, err := NewTools(source, Config{}); !errors.Is(err, skills.ErrNilSource) {
 			t.Errorf("err = %v, want ErrNilSource", err)
 		}
 	}
@@ -165,7 +165,7 @@ func TestReadSkillResource(t *testing.T) {
 
 func TestNewToolsRejectsOutputLimitTooSmallForItsEnvelope(t *testing.T) {
 	for _, maxOutputBytes := range []int64{minimumMaxOutputBytes - 1, maximumMaxOutputBytes + 1} {
-		if _, err := NewTools(newToolFS(t), Config{MaxOutputBytes: maxOutputBytes}); !errors.Is(err, skillsrc.ErrInvalidLimit) {
+		if _, err := NewTools(newToolFS(t), Config{MaxOutputBytes: maxOutputBytes}); !errors.Is(err, skills.ErrInvalidLimit) {
 			t.Fatalf("NewTools(%d) error = %v, want ErrInvalidLimit", maxOutputBytes, err)
 		}
 	}
@@ -176,7 +176,7 @@ func TestReadSkillResourceRejectsInadmissibleRequestAsDefiniteFailure(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	var readResource toolcontract.Tool
+	var readResource tool.Tool
 	for _, candidate := range built {
 		if candidate.Definition().Name == "read_skill_resource" {
 			readResource = candidate
@@ -187,8 +187,8 @@ func TestReadSkillResourceRejectsInadmissibleRequestAsDefiniteFailure(t *testing
 		`{"name":"Bad Name","path":"ok.md"}`,
 	} {
 		_, callErr := invokeTestTool(t.Context(), readResource, arguments)
-		failure, ok := toolcontract.ClassifyFailure(callErr)
-		if !ok || failure.Kind() != toolcontract.FailureKindFailed {
+		failure, ok := tool.ClassifyFailure(callErr)
+		if !ok || failure.Kind() != tool.FailureKindFailed {
 			t.Fatalf("args %s: err = %v, want FailureKindFailed", arguments, callErr)
 		}
 	}
@@ -203,8 +203,8 @@ func TestMalformedPageCursorIsRejectedBeforeSourceAccess(t *testing.T) {
 		{"read_skill_resource", `{"name":"guide","path":"guide.txt",` + cursor + "}"},
 	} {
 		_, err := invokeTestTool(t.Context(), tools[test.name], test.arguments)
-		failure, ok := toolcontract.ClassifyFailure(err)
-		if !ok || failure.Kind() != toolcontract.FailureKindFailed || !errors.Is(failure.Cause(), ErrInvalidCursor) {
+		failure, ok := tool.ClassifyFailure(err)
+		if !ok || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), ErrInvalidCursor) {
 			t.Fatalf("%s: %v, want definite invalid cursor failure", test.name, err)
 		}
 	}
@@ -215,15 +215,15 @@ func TestLoadSkillRejectsInadmissibleNameAsDefiniteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var load toolcontract.Tool
+	var load tool.Tool
 	for _, candidate := range built {
 		if candidate.Definition().Name == "load_skill" {
 			load = candidate
 		}
 	}
 	_, callErr := invokeTestTool(t.Context(), load, `{"name":"Bad Name"}`)
-	failure, ok := toolcontract.ClassifyFailure(callErr)
-	if !ok || failure.Kind() != toolcontract.FailureKindFailed || !errors.Is(failure.Cause(), skillsrc.ErrNameInvalid) {
+	failure, ok := tool.ClassifyFailure(callErr)
+	if !ok || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), skills.ErrNameInvalid) {
 		t.Fatalf("err = %v, want FailureKindFailed wrapping ErrNameInvalid", callErr)
 	}
 }
@@ -247,26 +247,26 @@ func TestSkillToolsRejectMissingArguments(t *testing.T) {
 
 type returnedSkillSource struct {
 	Source
-	skill *skillsrc.Skill
+	skill *skills.Skill
 }
 
-func (r returnedSkillSource) Load(context.Context, string) (*skillsrc.Skill, error) {
+func (r returnedSkillSource) Load(context.Context, string) (*skills.Skill, error) {
 	return r.skill, nil
 }
 
 func TestLoadSkillRejectsInvalidSourceResults(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		skill *skillsrc.Skill
+		skill *skills.Skill
 		want  error
 	}{
-		{"nil", nil, skillsrc.ErrNilSkill},
-		{"wrong bundle", &skillsrc.Skill{Frontmatter: skillsrc.Frontmatter{Name: "other", Description: "Other."}, Instructions: "private instruction"}, skillsrc.ErrNameMismatch},
+		{"nil", nil, skills.ErrNilSkill},
+		{"wrong bundle", &skills.Skill{Frontmatter: skills.Frontmatter{Name: "other", Description: "Other."}, Instructions: "private instruction"}, skills.ErrNameMismatch},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tools := toolsForSource(t, returnedSkillSource{Source: newToolFS(t), skill: tc.skill}, Config{})
 			out, err := invokeTestTool(t.Context(), tools["load_skill"], `{"name":"guide"}`)
-			failure, definite := toolcontract.ClassifyFailure(err)
+			failure, definite := tool.ClassifyFailure(err)
 			if !definite || !errors.Is(failure.Cause(), tc.want) || testOutputText(out) != "" {
 				t.Fatalf("output=%q error=%v, want no instructions and %v", testOutputText(out), err, tc.want)
 			}
@@ -276,15 +276,15 @@ func TestLoadSkillRejectsInvalidSourceResults(t *testing.T) {
 
 type invalidListing struct{ Source }
 
-func (i invalidListing) List(context.Context) ([]skillsrc.Summary, error) {
-	return []skillsrc.Summary{{Name: "valid", Description: "Visible."}, {Name: "Invalid Name", Description: "Invalid."}}, nil
+func (i invalidListing) List(context.Context) ([]skills.Summary, error) {
+	return []skills.Summary{{Name: "valid", Description: "Visible."}, {Name: "Invalid Name", Description: "Invalid."}}, nil
 }
 
 func TestListSkillsRejectsInvalidSourceBeforePagination(t *testing.T) {
 	tools := toolsForSource(t, invalidListing{newToolFS(t)}, Config{})
 	out, err := invokeTestTool(t.Context(), tools["list_skills"], `{}`)
-	failure, definite := toolcontract.ClassifyFailure(err)
-	if !definite || !errors.Is(failure.Cause(), skillsrc.ErrNameInvalid) || testOutputText(out) != "" {
+	failure, definite := tool.ClassifyFailure(err)
+	if !definite || !errors.Is(failure.Cause(), skills.ErrNameInvalid) || testOutputText(out) != "" {
 		t.Fatalf("output=%q error=%v", testOutputText(out), err)
 	}
 }
@@ -299,7 +299,7 @@ func TestMissingSkillOrResourceTellsTheModelWhatIsAbsent(t *testing.T) {
 		{"read_skill_resource", `{"name":"pdf-processing","path":"references/MISSING.md"}`, `resource "references/MISSING.md" does not exist in skill "pdf-processing"`},
 	} {
 		_, err := invokeTestTool(t.Context(), tools[test.tool], test.arguments)
-		failure, definite := toolcontract.ClassifyFailure(err)
+		failure, definite := tool.ClassifyFailure(err)
 		if !definite {
 			t.Fatalf("%s %s left an unresolved effect: %v", test.tool, test.arguments, err)
 		}

@@ -11,14 +11,14 @@ import (
 
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
 	"go.opentelemetry.io/otel/trace"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/genaimetric"
 	"github.com/Tangerg/scope/otel/internal/instrument"
@@ -48,7 +48,7 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	LoggerProvider log.LoggerProvider
+	LoggerProvider otellog.LoggerProvider
 }
 
 type Middleware struct {
@@ -77,17 +77,17 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client, tokens: tokens, timing: timing}, nil
 }
 
-// Call is a [corechat.CallMiddleware].
-func (m Middleware) Call(next corechat.Model) corechat.Model {
+// Call is a [chat.CallMiddleware].
+func (m Middleware) Call(next chat.Model) chat.Model {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if err := m.validate(); err != nil {
-		return corechat.ModelFunc(func(context.Context, *corechat.Request) (*corechat.Response, error) {
+		return chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 			return nil, err
 		})
 	}
-	observe := corechat.ModelFunc(func(ctx context.Context, request *corechat.Request) (response *corechat.Response, err error) {
+	observe := chat.ModelFunc(func(ctx context.Context, request *chat.Request) (response *chat.Response, err error) {
 		ctx, operation := m.start(ctx, request, false)
 		observation := responseObservation{operation: operation}
 		defer errortelemetry.Finish(&err, func(observedError error) {
@@ -108,20 +108,20 @@ func (m Middleware) Call(next corechat.Model) corechat.Model {
 	return observedModel{Model: observe, discoveryCapability: discoveryCapability{next: next}}
 }
 
-// Stream is a [corechat.StreamMiddleware].
-func (m Middleware) Stream(next corechat.Streamer) corechat.Streamer {
+// Stream is a [chat.StreamMiddleware].
+func (m Middleware) Stream(next chat.Streamer) chat.Streamer {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if err := m.validate(); err != nil {
-		return corechat.StreamerFunc(func(context.Context, *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-			return func(yield func(*corechat.ResponseDelta, error) bool) {
+		return chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+			return func(yield func(*chat.ResponseDelta, error) bool) {
 				yield(nil, err)
 			}
 		})
 	}
-	observe := corechat.StreamerFunc(func(ctx context.Context, request *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-		return func(yield func(*corechat.ResponseDelta, error) bool) {
+	observe := chat.StreamerFunc(func(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+		return func(yield func(*chat.ResponseDelta, error) bool) {
 			spanCtx, operation := m.start(ctx, request, true)
 			observation := responseObservation{operation: operation}
 			var (
@@ -134,11 +134,11 @@ func (m Middleware) Stream(next corechat.Streamer) corechat.Streamer {
 
 			sequence := next.Stream(spanCtx, request)
 			if sequence == nil {
-				streamErr = corechat.ErrNilStream
+				streamErr = chat.ErrNilStream
 				yield(nil, streamErr)
 				return
 			}
-			sequence(func(chunk *corechat.ResponseDelta, err error) bool {
+			sequence(func(chunk *chat.ResponseDelta, err error) bool {
 				if stopped {
 					return false
 				}
@@ -169,18 +169,18 @@ func (m Middleware) Stream(next corechat.Streamer) corechat.Streamer {
 
 type discoveryCapability struct{ next any }
 
-func (d discoveryCapability) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool {
-	next, supported := d.next.(corechat.ToolDiscoverySupport)
+func (d discoveryCapability) SupportsToolDiscovery(mode chat.ToolDiscoveryMode) bool {
+	next, supported := d.next.(chat.ToolDiscoverySupport)
 	return supported && next.SupportsToolDiscovery(mode)
 }
 
 type observedModel struct {
-	corechat.Model
+	chat.Model
 	discoveryCapability
 }
 
 type observedStreamer struct {
-	corechat.Streamer
+	chat.Streamer
 	discoveryCapability
 }
 
@@ -191,7 +191,7 @@ func (m Middleware) validate() error {
 	return nil
 }
 
-func (m Middleware) start(ctx context.Context, request *corechat.Request, streaming bool) (context.Context, *instrument.Operation) {
+func (m Middleware) start(ctx context.Context, request *chat.Request, streaming bool) (context.Context, *instrument.Operation) {
 	attrs := requestAttributes(request)
 	if streaming {
 		attrs = append(attrs, semconv.GenAIRequestStream(true))
@@ -222,7 +222,7 @@ func (m Middleware) finish(ctx context.Context, observation responseObservation,
 	operation.End(ctx, err)
 }
 
-func requestAttributes(request *corechat.Request) []attribute.KeyValue {
+func requestAttributes(request *chat.Request) []attribute.KeyValue {
 	if request == nil {
 		return nil
 	}
@@ -267,14 +267,14 @@ func requestAttributes(request *corechat.Request) []attribute.KeyValue {
 	return attrs
 }
 
-func outputTypeAttribute(format *corechat.OutputFormat) (attribute.KeyValue, bool) {
+func outputTypeAttribute(format *chat.OutputFormat) (attribute.KeyValue, bool) {
 	if format == nil {
 		return attribute.KeyValue{}, false
 	}
 	switch format.Type {
-	case corechat.OutputFormatText:
+	case chat.OutputFormatText:
 		return semconv.GenAIOutputTypeText, true
-	case corechat.OutputFormatJSON, corechat.OutputFormatJSONSchema:
+	case chat.OutputFormatJSON, chat.OutputFormatJSONSchema:
 		return semconv.GenAIOutputTypeJSON, true
 	default:
 		return attribute.KeyValue{}, false
@@ -283,19 +283,19 @@ func outputTypeAttribute(format *corechat.OutputFormat) (attribute.KeyValue, boo
 
 type responseObservation struct {
 	operation                                                              *instrument.Operation
-	usage                                                                  *corechat.Usage
-	finishReason                                                           corechat.FinishReason
+	usage                                                                  *chat.Usage
+	finishReason                                                           chat.FinishReason
 	searchCalls, searchResults, loadedTools, emptySearches, failedSearches int
 }
 
-func (r *responseObservation) observeDiscovery(item *corechat.ToolDiscoveryItem) {
+func (r *responseObservation) observeDiscovery(item *chat.ToolDiscoveryItem) {
 	if item == nil {
 		return
 	}
 	switch item.Kind {
-	case corechat.ToolDiscoveryCall:
+	case chat.ToolDiscoveryCall:
 		r.searchCalls++
-	case corechat.ToolDiscoveryOutput:
+	case chat.ToolDiscoveryOutput:
 		r.searchResults++
 		r.loadedTools += len(item.Loaded)
 		if item.IsError {
@@ -306,7 +306,7 @@ func (r *responseObservation) observeDiscovery(item *corechat.ToolDiscoveryItem)
 	}
 }
 
-func (r *responseObservation) observeMetadata(metadata *corechat.ResponseMetadata) {
+func (r *responseObservation) observeMetadata(metadata *chat.ResponseMetadata) {
 	if metadata == nil {
 		return
 	}
@@ -322,21 +322,21 @@ func (r *responseObservation) observeMetadata(metadata *corechat.ResponseMetadat
 
 func errorTypeAttribute(err error) attribute.KeyValue {
 	return errortelemetry.Classify(err,
-		errortelemetry.Class{Err: corechat.ErrInvalidRequest, Type: errorTypeInvalidRequest},
-		errortelemetry.Class{Err: corechat.ErrInvalidResponse, Type: errorTypeInvalidResponse},
-		errortelemetry.Class{Err: corechat.ErrInvalidMessage, Type: errorTypeInvalidMessage},
-		errortelemetry.Class{Err: corechat.ErrInvalidPart, Type: errorTypeInvalidPart},
-		errortelemetry.Class{Err: corechat.ErrInvalidToolCall, Type: errorTypeInvalidToolCall},
-		errortelemetry.Class{Err: corechat.ErrInvalidToolResult, Type: errorTypeInvalidToolResult},
-		errortelemetry.Class{Err: toolcontract.ErrInvalidDefinition, Type: errorTypeInvalidToolDefinition},
-		errortelemetry.Class{Err: corechat.ErrInvalidOutputFormat, Type: errorTypeInvalidOutputFormat},
-		errortelemetry.Class{Err: corechat.ErrInvalidOptions, Type: errorTypeInvalidOptions},
-		errortelemetry.Class{Err: corechat.ErrInvalidUsage, Type: errorTypeInvalidUsage},
-		errortelemetry.Class{Err: corechat.ErrNilStream, Type: errorTypeNilStream},
+		errortelemetry.Class{Err: chat.ErrInvalidRequest, Type: errorTypeInvalidRequest},
+		errortelemetry.Class{Err: chat.ErrInvalidResponse, Type: errorTypeInvalidResponse},
+		errortelemetry.Class{Err: chat.ErrInvalidMessage, Type: errorTypeInvalidMessage},
+		errortelemetry.Class{Err: chat.ErrInvalidPart, Type: errorTypeInvalidPart},
+		errortelemetry.Class{Err: chat.ErrInvalidToolCall, Type: errorTypeInvalidToolCall},
+		errortelemetry.Class{Err: chat.ErrInvalidToolResult, Type: errorTypeInvalidToolResult},
+		errortelemetry.Class{Err: tool.ErrInvalidDefinition, Type: errorTypeInvalidToolDefinition},
+		errortelemetry.Class{Err: chat.ErrInvalidOutputFormat, Type: errorTypeInvalidOutputFormat},
+		errortelemetry.Class{Err: chat.ErrInvalidOptions, Type: errorTypeInvalidOptions},
+		errortelemetry.Class{Err: chat.ErrInvalidUsage, Type: errorTypeInvalidUsage},
+		errortelemetry.Class{Err: chat.ErrNilStream, Type: errorTypeNilStream},
 	)
 }
 
-func usageDetailAttributes(usage *corechat.Usage) []attribute.KeyValue {
+func usageDetailAttributes(usage *chat.Usage) []attribute.KeyValue {
 	var attributes []attribute.KeyValue
 	if usage.CacheReadInputTokens != nil {
 		attributes = append(attributes, semconv.GenAIUsageCacheReadInputTokensKey.Int64(*usage.CacheReadInputTokens))

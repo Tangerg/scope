@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/lo"
 
-	corejsonschema "github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 var (
@@ -212,7 +212,7 @@ func (c Contract) Prepare(call Request, admission Admission) (Invocation, error)
 func (c Contract) validateInput(arguments []byte) (err error) {
 	if schemaErr := c.state.definition.InputSchema.Validate(arguments); schemaErr != nil {
 		message := schemaErr.Error()
-		if violation, ok := errors.AsType[*corejsonschema.ValidationError](schemaErr); ok {
+		if violation, ok := errors.AsType[*jsonschema.ValidationError](schemaErr); ok {
 			message = strings.Join(violation.Reasons(), "; ")
 		}
 		return rejectInput(message, schemaErr)

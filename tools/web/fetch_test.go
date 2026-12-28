@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type fakeFetcher struct {
@@ -33,13 +33,13 @@ func TestFetchNewTool_NilFetcher(t *testing.T) {
 
 func TestFetchTool_Call_EmptyURL(t *testing.T) {
 	fetcher := &fakeFetcher{}
-	tool := mustFetchTool(t, fetcher)
-	if _, err := invokeTestTool(t.Context(), tool, `{"url":""}`); err == nil {
+	fetchTool := mustFetchTool(t, fetcher)
+	if _, err := invokeTestTool(t.Context(), fetchTool, `{"url":""}`); err == nil {
 		t.Fatal("Call empty url: want schema admission error")
 	}
-	_, err := invokeTestTool(t.Context(), tool, `{"url":"   "}`)
-	rejection, public := toolcontract.ClassifyInputRejection(err)
-	if !public || !errors.Is(err, toolcontract.ErrInvalidInvocation) || !errors.Is(rejection.Cause(), ErrEmptyURL) {
+	_, err := invokeTestTool(t.Context(), fetchTool, `{"url":"   "}`)
+	rejection, public := tool.ClassifyInputRejection(err)
+	if !public || !errors.Is(err, tool.ErrInvalidInvocation) || !errors.Is(rejection.Cause(), ErrEmptyURL) {
 		t.Fatalf("Call blank url: err = %v, want admission rejection wrapping ErrEmptyURL", err)
 	}
 	if fetcher.last != nil {
@@ -49,7 +49,7 @@ func TestFetchTool_Call_EmptyURL(t *testing.T) {
 
 func TestFetchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 	fetcher := &fakeFetcher{}
-	tool := mustFetchTool(t, fetcher)
+	fetchTool := mustFetchTool(t, fetcher)
 	for _, arguments := range []string{
 		`{"url":"https://example.com","response_format":"text"}`,
 		`{"url":"https://example.com","format":"json"}`,
@@ -58,7 +58,7 @@ func TestFetchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 		`{bad json`,
 	} {
 		fetcher.last = nil
-		if _, err := invokeTestTool(t.Context(), tool, arguments); err == nil {
+		if _, err := invokeTestTool(t.Context(), fetchTool, arguments); err == nil {
 			t.Errorf("Call(%s): want contract error", arguments)
 		}
 		if fetcher.last != nil {
@@ -68,11 +68,11 @@ func TestFetchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 }
 
 func TestFetchToolRejectsInvalidProviderContent(t *testing.T) {
-	tool, err := NewFetchTool(&fakeFetcher{content: "\xff"})
+	fetchTool, err := NewFetchTool(&fakeFetcher{content: "\xff"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com"}`); !errors.Is(settledCause(err), ErrInvalidFetchResponse) {
+	if _, err := invokeTestTool(t.Context(), fetchTool, `{"url":"https://example.com"}`); !errors.Is(settledCause(err), ErrInvalidFetchResponse) {
 		t.Fatalf("invalid UTF-8 content was accepted: %v", err)
 	}
 }
@@ -126,13 +126,13 @@ func TestFetchRequestPrepareReturnsNormalizedCopy(t *testing.T) {
 	}
 }
 
-func mustFetchTool(t *testing.T, port Fetcher) toolcontract.Tool {
+func mustFetchTool(t *testing.T, port Fetcher) tool.Tool {
 	t.Helper()
-	tool, err := NewFetchTool(port)
+	fetchTool, err := NewFetchTool(port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tool
+	return fetchTool
 }
 
 func TestFetchRequestValidateAndPrepareAgree(t *testing.T) {
@@ -142,7 +142,7 @@ func TestFetchRequestValidateAndPrepareAgree(t *testing.T) {
 		{URL: "https://example.com", Format: "pdf"},
 	} {
 		_, prepareErr := request.Prepare()
-		rejection, public := toolcontract.ClassifyInputRejection(request.Validate())
+		rejection, public := tool.ClassifyInputRejection(request.Validate())
 		if prepareErr == nil || !public || !errors.Is(rejection.Cause(), prepareErr) {
 			t.Fatalf("%+v: Prepare = %v, Validate = %v", request, prepareErr, rejection)
 		}

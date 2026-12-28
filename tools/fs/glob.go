@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/tools/internal/toolfunc"
 )
@@ -50,13 +50,13 @@ type GlobResponse struct {
 	Truncated bool     `json:"truncated,omitzero"`
 }
 
-func NewGlobTool(executor Globber) (toolcontract.Tool, error) {
+func NewGlobTool(executor Globber) (tool.Tool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
 	typed, err := toolfunc.NewConcurrent(
-		toolcontract.FuncConfig{
-			Effect: toolcontract.EffectSafe,
+		tool.FuncConfig{
+			Effect: tool.EffectSafe,
 			Name:   globToolName,
 			Description: fmt.Sprintf("List file paths matching a doublestar pattern. Use patterns such as **/*.go or src/**/*.ts. "+
 				"Use grep to search file contents. Omit max_results to use the default limit of %d paths.", defaultGlobMaxResults),

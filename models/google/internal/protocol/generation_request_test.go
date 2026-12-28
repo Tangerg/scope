@@ -14,7 +14,7 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type generationPolicyTransport func(*http.Request) (*http.Response, error)
@@ -90,7 +90,7 @@ func TestGenerationPreparationPreservesHTTPPolicyAndOwnership(t *testing.T) {
 				if backend == genai.BackendVertexAI {
 					config.Project, config.Location, config.APIKey = "test", "global", ""
 				}
-				client, err := NewGenerationClient(t.Context(), config, corechat.ErrInvalidResponse)
+				client, err := NewGenerationClient(t.Context(), config, chat.ErrInvalidResponse)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -9,7 +9,7 @@ import (
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestImageModel_Call_Integration(t *testing.T) {
@@ -23,7 +23,7 @@ func TestImageModel_Call_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := openai.NewImageModel(t.Context(), openai.ImageModelConfig{
+	m, err := openaiprotocol.NewImageModel(t.Context(), openaiprotocol.ImageModelConfig{
 		Provider:       "openai",
 		APIKey:         key,
 		DefaultOptions: opts,

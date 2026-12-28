@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -35,7 +35,7 @@ func TestStreamUsageBelongsToItsNativeReportAndEachYieldOwnsItsSnapshot(t *testi
 	state := newProtocolStreamState("anthropic", nil)
 	read := func(raw string) *chat.ResponseDelta {
 		t.Helper()
-		var event anthropicsdk.MessageStreamEventUnion
+		var event sdkanthropic.MessageStreamEventUnion
 		if err := jsonv2.Unmarshal([]byte(raw), &event); err != nil {
 			t.Fatal(err)
 		}

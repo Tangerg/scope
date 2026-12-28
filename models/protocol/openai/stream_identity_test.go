@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
@@ -28,7 +28,7 @@ func TestCompletionBindsItsUsageAndToolsToTheGeneratingResponse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			server := openaitest.ChatCompletionsServer([]string{start, finish, tc.tail})
 			defer server.Close()
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "gpt"}}, testChatDialect())
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "gpt"}}, testChatDialect())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,12 +93,12 @@ func TestCompletionRequiresReportedChoiceIndex(t *testing.T) {
 func TestDeprecatedFunctionCallCannotEscapeTypedToolAdmission(t *testing.T) {
 	for _, name := range []string{"functions", "function_call"} {
 		transport := new(numericTransport)
-		model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test", BaseURL: "https://api.example", HTTPClient: &http.Client{Transport: transport}, DefaultOptions: chat.Options{Model: "m"}}, testChatDialect())
+		model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test", BaseURL: "https://api.example", HTTPClient: &http.Client{Transport: transport}, DefaultOptions: chat.Options{Model: "m"}}, testChatDialect())
 		if err != nil {
 			t.Fatal(err)
 		}
 		req := newToolStreamRequest(t)
-		if err = req.Options.Extensions.Set(openai.RequestExtensionKey, map[string]any{name: "auto"}); err != nil {
+		if err = req.Options.Extensions.Set(openaiprotocol.RequestExtensionKey, map[string]any{name: "auto"}); err != nil {
 			t.Fatal(err)
 		}
 		if res, callErr := model.Call(t.Context(), req); res != nil || callErr == nil || transport.calls != 0 || invocation.ClassifyFailure(callErr) != invocation.FailureNotExecuted {

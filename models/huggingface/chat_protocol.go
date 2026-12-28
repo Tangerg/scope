@@ -6,18 +6,18 @@ import (
 	"fmt"
 	"net/http"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
-	OpenAIRequestExtensionKey     = Provider + openai.CompatibleRequestExtensionSuffix
-	OpenAIStreamChunkExtensionKey = Provider + openai.CompatibleStreamExtensionSuffix
+	OpenAIRequestExtensionKey     = Provider + openaiprotocol.CompatibleRequestExtensionSuffix
+	OpenAIStreamChunkExtensionKey = Provider + openaiprotocol.CompatibleStreamExtensionSuffix
 )
 
 type ChatCompletionsConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	MaxRetries     *int
@@ -30,17 +30,17 @@ func (c ChatCompletionsConfig) Validate() error {
 	return nil
 }
 
-func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
-	return openai.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, DefaultBaseURL), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries}
+func (c ChatCompletionsConfig) protocol() openaiprotocol.ChatModelConfig {
+	return openaiprotocol.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, DefaultBaseURL), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries}
 }
 
-func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {
+func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*chat.StreamModel, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), openai.DialectConfig{Provider: Provider, TokenLimitField: openai.TokenLimitMaxTokens, RequestStreamUsage: true})
+	protocol, err := openaiprotocol.NewChatCompletions(ctx, config.protocol(), openaiprotocol.DialectConfig{Provider: Provider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens, RequestStreamUsage: true})
 	if err != nil {
 		return nil, fmt.Errorf("huggingface: construct OpenAI-compatible chat: %w", err)
 	}
-	return corechat.NewStreamModel(protocol)
+	return chat.NewStreamModel(protocol)
 }

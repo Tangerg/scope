@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -14,20 +14,20 @@ import (
 
 type nativeSchema struct {
 	dimensions int
-	metric     qdrantclient.Distance
+	metric     sdkqdrant.Distance
 }
 
-func (n *nativeSchema) read(info *qdrantclient.CollectionInfo) error {
+func (n *nativeSchema) read(info *sdkqdrant.CollectionInfo) error {
 	params := info.GetConfig().GetParams()
 	vector := params.GetVectorsConfig().GetParams()
-	if vector == nil || vector.Size == 0 || vector.Size > math.MaxInt || vector.MultivectorConfig != nil || len(params.GetSparseVectorsConfig().GetMap()) != 0 || params.GetShardingMethod() == qdrantclient.ShardingMethod_Custom {
+	if vector == nil || vector.Size == 0 || vector.Size > math.MaxInt || vector.MultivectorConfig != nil || len(params.GetSparseVectorsConfig().GetMap()) != 0 || params.GetShardingMethod() == sdkqdrant.ShardingMethod_Custom {
 		return fmt.Errorf("%w: requires one unnamed dense vector with automatic sharding", ErrIncompatibleCollection)
 	}
-	if kind := vector.GetDatatype(); kind != qdrantclient.Datatype_Default && kind != qdrantclient.Datatype_Float32 {
+	if kind := vector.GetDatatype(); kind != sdkqdrant.Datatype_Default && kind != sdkqdrant.Datatype_Float32 {
 		return fmt.Errorf("%w: requires native FLOAT32 storage", ErrIncompatibleCollection)
 	}
 	switch vector.Distance {
-	case qdrantclient.Distance_Cosine, qdrantclient.Distance_Dot, qdrantclient.Distance_Euclid, qdrantclient.Distance_Manhattan:
+	case sdkqdrant.Distance_Cosine, sdkqdrant.Distance_Dot, sdkqdrant.Distance_Euclid, sdkqdrant.Distance_Manhattan:
 	default:
 		return fmt.Errorf("%w: unsupported native metric", ErrIncompatibleCollection)
 	}
@@ -37,22 +37,22 @@ func (n *nativeSchema) read(info *qdrantclient.CollectionInfo) error {
 
 func (n nativeSchema) score(raw float64) vectorstore.Score {
 	switch n.metric {
-	case qdrantclient.Distance_Dot:
+	case sdkqdrant.Distance_Dot:
 		return vectorstore.ScoreFromInnerProduct(raw)
-	case qdrantclient.Distance_Euclid, qdrantclient.Distance_Manhattan:
+	case sdkqdrant.Distance_Euclid, sdkqdrant.Distance_Manhattan:
 		return vectorstore.ScoreFromDistance(raw)
 	default:
 		return vectorstore.ScoreFromCosineSimilarity(raw)
 	}
 }
 
-func decodePoint(id *qdrantclient.PointId, payload map[string]*qdrantclient.Value) (*document.Document, error) {
+func decodePoint(id *sdkqdrant.PointId, payload map[string]*sdkqdrant.Value) (*document.Document, error) {
 	identity, err := formatPointID(id)
 	if err != nil {
 		return nil, err
 	}
-	content, contentOK := payload[contentField].GetKind().(*qdrantclient.Value_StringValue)
-	facts, factsOK := payload[metadataField].GetKind().(*qdrantclient.Value_StringValue)
+	content, contentOK := payload[contentField].GetKind().(*sdkqdrant.Value_StringValue)
+	facts, factsOK := payload[metadataField].GetKind().(*sdkqdrant.Value_StringValue)
 	if !contentOK || !factsOK {
 		return nil, errors.New("qdrant: content and metadata_json must be strings")
 	}
@@ -63,7 +63,7 @@ func decodePoint(id *qdrantclient.PointId, payload map[string]*qdrantclient.Valu
 	return doc, nil
 }
 
-func encodeRecord(doc *document.Document) (*qdrantclient.PointStruct, error) {
+func encodeRecord(doc *document.Document) (*sdkqdrant.PointStruct, error) {
 	id, err := parsePointID(doc.ID)
 	if err != nil {
 		return nil, err
@@ -76,13 +76,13 @@ func encodeRecord(doc *document.Document) (*qdrantclient.PointStruct, error) {
 	if err != nil {
 		return nil, err
 	}
-	list := &qdrantclient.ListValue{}
+	list := &sdkqdrant.ListValue{}
 	for _, t := range terms {
-		list.Values = append(list.Values, qdrantclient.NewValueString(t))
+		list.Values = append(list.Values, sdkqdrant.NewValueString(t))
 	}
-	return &qdrantclient.PointStruct{Id: id, Payload: map[string]*qdrantclient.Value{
-		termsField:    {Kind: &qdrantclient.Value_ListValue{ListValue: list}},
-		contentField:  {Kind: &qdrantclient.Value_StringValue{StringValue: doc.Text}},
-		metadataField: {Kind: &qdrantclient.Value_StringValue{StringValue: string(facts)}},
+	return &sdkqdrant.PointStruct{Id: id, Payload: map[string]*sdkqdrant.Value{
+		termsField:    {Kind: &sdkqdrant.Value_ListValue{ListValue: list}},
+		contentField:  {Kind: &sdkqdrant.Value_StringValue{StringValue: doc.Text}},
+		metadataField: {Kind: &sdkqdrant.Value_StringValue{StringValue: string(facts)}},
 	}}, nil
 }

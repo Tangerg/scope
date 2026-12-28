@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/elastic/elastic-transport-go/v8/elastictransport"
-	elasticsearchsdk "github.com/elastic/go-elasticsearch/v9"
+	sdkelasticsearch "github.com/elastic/go-elasticsearch/v9"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -56,7 +56,7 @@ type fixtureField struct {
 type nativeIndex struct {
 	*elastictest.Index
 	t      *testing.T
-	client *elasticsearchsdk.Client
+	client *sdkelasticsearch.Client
 }
 
 func newNativeIndex(t *testing.T) *nativeIndex {
@@ -69,7 +69,7 @@ func newNativeIndex(t *testing.T) *nativeIndex {
 	})
 	server := httptest.NewServer(index)
 	t.Cleanup(server.Close)
-	client, err := elasticsearchsdk.New(elasticsearchsdk.WithAddresses(server.URL), elasticsearchsdk.WithTransportOptions(elastictransport.WithTransport(server.Client().Transport), elastictransport.WithDisableRetry()))
+	client, err := sdkelasticsearch.New(sdkelasticsearch.WithAddresses(server.URL), sdkelasticsearch.WithTransportOptions(elastictransport.WithTransport(server.Client().Transport), elastictransport.WithDisableRetry()))
 	if err != nil {
 		t.Fatal(err)
 	}

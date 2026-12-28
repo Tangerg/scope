@@ -9,7 +9,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	coreimage "github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/core/image"
 	otelimage "github.com/Tangerg/scope/otel/image"
 )
 
@@ -27,11 +27,11 @@ func TestMiddlewarePreservesCallAndDoesNotObservePrompts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &coreimage.Response{}
-	model := middleware.Call(coreimage.ModelFunc(func(context.Context, *coreimage.Request) (*coreimage.Response, error) {
+	want := &image.Response{}
+	model := middleware.Call(image.ModelFunc(func(context.Context, *image.Request) (*image.Response, error) {
 		return want, nil
 	}))
-	request, _ := coreimage.NewRequest("sensitive prompt")
+	request, _ := image.NewRequest("sensitive prompt")
 	request.Options.Model = "requested"
 	got, err := model.Call(t.Context(), request)
 	if err != nil || got != want {
@@ -56,7 +56,7 @@ func TestMiddlewareRejectsInvalidConstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var model coreimage.ModelFunc
+	var model image.ModelFunc
 	if middleware.Call(model) != nil {
 		t.Fatal("a nil model was decorated")
 	}

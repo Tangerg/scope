@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/Tangerg/scope/core/document"
@@ -16,18 +16,18 @@ import (
 )
 
 func TestReturnedRecordsMustRestoreADocument(t *testing.T) {
-	mutations := map[string]func(*pineconesdk.Vector){
-		"missing content":     func(point *pineconesdk.Vector) { delete(point.Metadata.Fields, contentField) },
-		"missing metadata":    func(point *pineconesdk.Vector) { delete(point.Metadata.Fields, metadataField) },
-		"wrong content type":  func(point *pineconesdk.Vector) { point.Metadata.Fields[contentField] = structpb.NewNumberValue(1) },
-		"wrong metadata type": func(point *pineconesdk.Vector) { point.Metadata.Fields[metadataField] = structpb.NewNullValue() },
-		"invalid metadata": func(point *pineconesdk.Vector) {
+	mutations := map[string]func(*sdkpinecone.Vector){
+		"missing content":     func(point *sdkpinecone.Vector) { delete(point.Metadata.Fields, contentField) },
+		"missing metadata":    func(point *sdkpinecone.Vector) { delete(point.Metadata.Fields, metadataField) },
+		"wrong content type":  func(point *sdkpinecone.Vector) { point.Metadata.Fields[contentField] = structpb.NewNumberValue(1) },
+		"wrong metadata type": func(point *sdkpinecone.Vector) { point.Metadata.Fields[metadataField] = structpb.NewNullValue() },
+		"invalid metadata": func(point *sdkpinecone.Vector) {
 			point.Metadata.Fields[metadataField] = structpb.NewStringValue(`{"x":1,"x":2}`)
 		},
-		"nonobject metadata":      func(point *pineconesdk.Vector) { point.Metadata.Fields[metadataField] = structpb.NewStringValue(`[]`) },
-		"missing metadata object": func(point *pineconesdk.Vector) { point.Metadata = nil },
-		"empty text":              func(point *pineconesdk.Vector) { point.Metadata.Fields[contentField] = structpb.NewStringValue("") },
-		"missing ID":              func(point *pineconesdk.Vector) { point.Id = "" },
+		"nonobject metadata":      func(point *sdkpinecone.Vector) { point.Metadata.Fields[metadataField] = structpb.NewStringValue(`[]`) },
+		"missing metadata object": func(point *sdkpinecone.Vector) { point.Metadata = nil },
+		"empty text":              func(point *sdkpinecone.Vector) { point.Metadata.Fields[contentField] = structpb.NewStringValue("") },
+		"missing ID":              func(point *sdkpinecone.Vector) { point.Id = "" },
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {
@@ -65,11 +65,11 @@ func TestSearchDoesNotHideMalformedLowScoreHits(t *testing.T) {
 			store, native := fixtureStore(t)
 			installDocuments(t, store, &document.Document{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "a"})})
 			if failure == "negative distance" {
-				store.schema.metric, native.metric = pineconesdk.IndexMetricEuclidean, pineconesdk.IndexMetricEuclidean
+				store.schema.metric, native.metric = sdkpinecone.IndexMetricEuclidean, sdkpinecone.IndexMetricEuclidean
 			}
-			native.query = func(*pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error) {
+			native.query = func(*sdkpinecone.QueryByVectorValuesRequest) (*sdkpinecone.QueryVectorsResponse, error) {
 				point := clonePoint(native.points["one"])
-				page := &pineconesdk.QueryVectorsResponse{Namespace: native.Namespace(), Matches: []*pineconesdk.ScoredVector{{Vector: point, Score: 0}}}
+				page := &sdkpinecone.QueryVectorsResponse{Namespace: native.Namespace(), Matches: []*sdkpinecone.ScoredVector{{Vector: point, Score: 0}}}
 				switch failure {
 				case "query error":
 					return nil, errNativeFailure
@@ -98,8 +98,8 @@ func TestVectorQueryAndEmptyResultContracts(t *testing.T) {
 	if response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: MaxTopK + 1}}); response != nil || !errors.Is(err, vectorstore.ErrInvalidOptions) {
 		t.Fatalf("TopK: %v, %v", response, err)
 	}
-	native.query = func(*pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error) {
-		return &pineconesdk.QueryVectorsResponse{Namespace: native.Namespace()}, nil
+	native.query = func(*sdkpinecone.QueryByVectorValuesRequest) (*sdkpinecone.QueryVectorsResponse, error) {
+		return &sdkpinecone.QueryVectorsResponse{Namespace: native.Namespace()}, nil
 	}
 	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q")})
 	if err != nil || response == nil || len(response.Results) != 0 || len(native.queries) != 1 {

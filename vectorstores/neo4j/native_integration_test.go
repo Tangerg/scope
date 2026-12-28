@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	native "github.com/neo4j/neo4j-go-driver/v6/neo4j"
-	nativeconfig "github.com/neo4j/neo4j-go-driver/v6/neo4j/config"
+	sdkneo4j "github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	sdkconfig "github.com/neo4j/neo4j-go-driver/v6/neo4j/config"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
@@ -27,7 +27,7 @@ import (
 )
 
 type nativeFixture struct {
-	driver native.Driver
+	driver sdkneo4j.Driver
 	label  string
 }
 
@@ -37,7 +37,7 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	if dsn == "" || username == "" || password == "" {
 		t.Fatal("SCOPE_NEO4J_DSN, SCOPE_NEO4J_USERNAME and SCOPE_NEO4J_PASSWORD are required with -tags=integration; use an isolated Neo4j 5.18+ server")
 	}
-	driver, err := native.NewDriver(dsn, native.BasicAuth(username, password, ""), func(cfg *nativeconfig.Config) { cfg.MaxTransactionRetryTime = 2 * time.Second })
+	driver, err := sdkneo4j.NewDriver(dsn, sdkneo4j.BasicAuth(username, password, ""), func(cfg *sdkconfig.Config) { cfg.MaxTransactionRetryTime = 2 * time.Second })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +101,8 @@ func (n *nativeFixture) store(t *testing.T, metric SimilarityFunction) *Store {
 	return store
 }
 
-func (n *nativeFixture) query(ctx context.Context, query string, params map[string]any) (records []*native.Record, err error) {
-	session := n.driver.NewSession(ctx, native.SessionConfig{})
+func (n *nativeFixture) query(ctx context.Context, query string, params map[string]any) (records []*sdkneo4j.Record, err error) {
+	session := n.driver.NewSession(ctx, sdkneo4j.SessionConfig{})
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
@@ -369,7 +369,7 @@ func TestNativeDeletePreflightRetainsNodeLock(t *testing.T) {
 	finished := make(chan error, 1)
 	abort := errors.New("abort transaction after preflight")
 	go func() {
-		_, err := store.transact(t.Context(), native.AccessModeWrite, func(tx native.ManagedTransaction) (any, error) {
+		_, err := store.transact(t.Context(), sdkneo4j.AccessModeWrite, func(tx sdkneo4j.ManagedTransaction) (any, error) {
 			meter, err := fixtureBudget.Begin(t.Context())
 			if err != nil {
 				return nil, err

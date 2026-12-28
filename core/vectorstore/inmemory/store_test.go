@@ -10,7 +10,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
@@ -62,9 +62,9 @@ func search(
 	return response.Results, nil
 }
 
-func mustDoc(t *testing.T, id, text string, metadata map[string]any) *document.Document {
+func mustDoc(t *testing.T, id, text string, values map[string]any) *document.Document {
 	t.Helper()
-	encoded, err := coremetadata.FromValues(metadata)
+	encoded, err := metadata.FromValues(values)
 	if err != nil {
 		t.Fatal(err)
 	}

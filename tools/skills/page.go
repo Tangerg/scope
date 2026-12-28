@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/jsonschema"
-	skillsrc "github.com/Tangerg/scope/skills"
+	"github.com/Tangerg/scope/skills"
 )
 
 const (
@@ -61,14 +61,14 @@ func (c *Cursor) start(snapshot string, length int) (int, error) {
 
 // ListPage is a page of the list of skills. The last page has no NextCursor.
 type ListPage struct {
-	Skills     []skillsrc.Summary `json:"skills"`
-	NextCursor *Cursor            `json:"next_cursor,omitzero"`
+	Skills     []skills.Summary `json:"skills"`
+	NextCursor *Cursor          `json:"next_cursor,omitzero"`
 }
 
 // TextPage is a page of instructions or of a file. The whole text is the
 // Content of all its pages, and the last page has no NextCursor.
 type TextPage struct {
-	// Snapshot is the digest of the whole text, for a [skillsrc.Reference].
+	// Snapshot is the digest of the whole text, for a [skills.Reference].
 	// Only the last page has it.
 	Snapshot   string  `json:"snapshot,omitzero"`
 	Content    string  `json:"content"`
@@ -115,7 +115,7 @@ func boundedPage[T any](remaining int, maxBytes int64, makePage func(int) T) (T,
 }
 
 func textPage(name, path, content string, cursor *Cursor, maxBytes int64) (TextPage, error) {
-	ref, err := skillsrc.NewReference(name, path, []byte(content))
+	ref, err := skills.NewReference(name, path, []byte(content))
 	if err != nil {
 		return TextPage{}, err
 	}

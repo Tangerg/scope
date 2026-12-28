@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/safeguard"
 )
 
@@ -221,7 +221,7 @@ func TestCallInputIgnoresPriorAssistantAndToolMessages(t *testing.T) {
 	middleware := mustMiddleware(t, mustSubstring(t, "secret"), safeguard.MiddlewareConfig{Scope: safeguard.ScopeInput})
 	request := mustRequest(t,
 		chat.NewAssistantMessage(chat.NewTextPart("secret")),
-		chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "lookup", Output: toolcontract.NewTextOutput("secret")}),
+		chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "lookup", Output: tool.NewTextOutput("secret")}),
 		chat.NewUserMessage(chat.NewTextPart("clean")),
 	)
 	if got, err := middleware.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {

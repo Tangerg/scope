@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type callOnly struct {
@@ -113,14 +113,14 @@ func newProtectedCallFixture(t *testing.T) (*chat.Request, *int64) {
 		chat.NewReasoningPart("thinking", []byte{4, 5}),
 		chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "weather", Arguments: `{}`}),
 	)
-	toolMessage := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: toolcontract.NewTextOutput("sunny")})
+	toolMessage := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: tool.NewTextOutput("sunny")})
 
 	requestMaxTokens := int64(7)
 	temperature := 0.25
 	topP := 0.8
 	request := &chat.Request{
 		Messages: []chat.Message{message, assistant, toolMessage},
-		Tools: []toolcontract.Definition{{
+		Tools: []tool.Definition{{
 			Name:        "weather",
 			InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`)),
 		}},

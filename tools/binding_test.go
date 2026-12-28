@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/tools/fs"
+	toolfs "github.com/Tangerg/scope/tools/fs"
 	"github.com/Tangerg/scope/tools/httpreq"
 	"github.com/Tangerg/scope/tools/shell"
 	"github.com/Tangerg/scope/tools/web"
@@ -28,13 +28,13 @@ func TestBuiltinsDoNotExposeReplaceableExecution(t *testing.T) {
 			}
 		})
 	}
-	files := new(fs.LocalExecutor)
-	check(fs.NewReadTool(files))
-	check(fs.NewWriteTool(files))
-	check(fs.NewEditTool(files))
-	check(fs.NewGlobTool(files))
-	check(fs.NewGrepTool(files))
-	check(fs.NewApplyPatchTool(files))
+	files := new(toolfs.LocalExecutor)
+	check(toolfs.NewReadTool(files))
+	check(toolfs.NewWriteTool(files))
+	check(toolfs.NewEditTool(files))
+	check(toolfs.NewGlobTool(files))
+	check(toolfs.NewGrepTool(files))
+	check(toolfs.NewApplyPatchTool(files))
 	check(shell.NewTool(shell.Config{Executor: new(shell.LocalExecutor)}))
 	check(httpreq.NewTool(new(httpreq.Client)))
 	ports := struct {

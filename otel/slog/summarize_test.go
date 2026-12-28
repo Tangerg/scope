@@ -2,7 +2,7 @@ package slog
 
 import (
 	"fmt"
-	stdslog "log/slog"
+	"log/slog"
 	"testing"
 
 	otellog "go.opentelemetry.io/otel/log"
@@ -11,7 +11,7 @@ import (
 )
 
 func TestSummarizeRendersEveryAggregation(t *testing.T) {
-	exporter := NewMetricExporter(stdslog.Default())
+	exporter := NewMetricExporter(slog.Default())
 	cases := map[string]struct {
 		data metricdata.Aggregation
 		want string
@@ -84,7 +84,7 @@ func TestSummarizeRendersEveryAggregation(t *testing.T) {
 }
 
 func TestSelectorsDeferToTheSDK(t *testing.T) {
-	exporter := NewMetricExporter(stdslog.Default())
+	exporter := NewMetricExporter(slog.Default())
 	kinds := []sdkmetric.InstrumentKind{
 		sdkmetric.InstrumentKindCounter,
 		sdkmetric.InstrumentKindUpDownCounter,
@@ -107,19 +107,19 @@ func TestSelectorsDeferToTheSDK(t *testing.T) {
 }
 
 func TestSeverityMapsOntoTheNearestSlogLevel(t *testing.T) {
-	cases := map[otellog.Severity]stdslog.Level{
-		otellog.SeverityUndefined: stdslog.LevelDebug,
-		otellog.SeverityTrace:     stdslog.LevelDebug,
-		otellog.SeverityDebug:     stdslog.LevelDebug,
-		otellog.SeverityDebug4:    stdslog.LevelDebug,
-		otellog.SeverityInfo:      stdslog.LevelInfo,
-		otellog.SeverityInfo4:     stdslog.LevelInfo,
-		otellog.SeverityWarn:      stdslog.LevelWarn,
-		otellog.SeverityWarn4:     stdslog.LevelWarn,
-		otellog.SeverityError:     stdslog.LevelError,
-		otellog.SeverityError4:    stdslog.LevelError,
-		otellog.SeverityFatal:     stdslog.LevelError,
-		otellog.SeverityFatal4:    stdslog.LevelError,
+	cases := map[otellog.Severity]slog.Level{
+		otellog.SeverityUndefined: slog.LevelDebug,
+		otellog.SeverityTrace:     slog.LevelDebug,
+		otellog.SeverityDebug:     slog.LevelDebug,
+		otellog.SeverityDebug4:    slog.LevelDebug,
+		otellog.SeverityInfo:      slog.LevelInfo,
+		otellog.SeverityInfo4:     slog.LevelInfo,
+		otellog.SeverityWarn:      slog.LevelWarn,
+		otellog.SeverityWarn4:     slog.LevelWarn,
+		otellog.SeverityError:     slog.LevelError,
+		otellog.SeverityError4:    slog.LevelError,
+		otellog.SeverityFatal:     slog.LevelError,
+		otellog.SeverityFatal4:    slog.LevelError,
 	}
 	for severity, want := range cases {
 		if got := severityToLevel(severity); got != want {

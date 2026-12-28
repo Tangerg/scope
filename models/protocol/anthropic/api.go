@@ -15,7 +15,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/httpguard"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/pagination"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/respjson"
@@ -98,7 +98,7 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 }
 
 type api struct {
-	client *anthropicsdk.Client
+	client *sdkanthropic.Client
 }
 
 func newAPI(ctx context.Context, config apiConfig) (*api, error) {
@@ -106,7 +106,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := anthropicsdk.NewClient(options...)
+	client := sdkanthropic.NewClient(options...)
 	return &api{client: &client}, nil
 }
 
@@ -121,7 +121,7 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 	}
 	var attempts httpguard.Attempts
 	page, err := a.client.Models.List(ctx,
-		anthropicsdk.ModelListParams{Limit: anthropicsdk.Int(int64(min(maxModels, maximumPageSize)))},
+		sdkanthropic.ModelListParams{Limit: sdkanthropic.Int(int64(min(maxModels, maximumPageSize)))},
 		option.WithMaxRetries(0), option.WithMiddleware(budget.Apply, attempts.Apply),
 	)
 	var ids []string
@@ -154,7 +154,7 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 	}
 }
 
-func modelPageIDs(page *pagination.Page[anthropicsdk.ModelInfo]) ([]string, error) {
+func modelPageIDs(page *pagination.Page[sdkanthropic.ModelInfo]) ([]string, error) {
 	if page == nil || !page.JSON.Data.Valid() {
 		return nil, errors.New("anthropic: model list response must contain a data array")
 	}
@@ -199,19 +199,19 @@ func reportErrorBody(request *http.Request, next option.MiddlewareNext) (*http.R
 	return response, nil
 }
 
-func (a *api) chatCompletionStream(ctx context.Context, req anthropicsdk.MessageNewParams, attempts *httpguard.Attempts) *ssestream.Stream[anthropicsdk.MessageStreamEventUnion] {
+func (a *api) chatCompletionStream(ctx context.Context, req sdkanthropic.MessageNewParams, attempts *httpguard.Attempts) *ssestream.Stream[sdkanthropic.MessageStreamEventUnion] {
 	return a.client.Messages.NewStreaming(ctx, req, option.WithMiddleware(reportErrorBody, responseLimit.ApplyEventStream, attempts.Apply))
 }
 
 // An error event after the end of the answer contradicts it.
 func streamFailure(attempts httpguard.Attempts, err error, answered bool) error {
-	if _, stated := errors.AsType[*anthropicsdk.Error](err); stated && !answered {
+	if _, stated := errors.AsType[*sdkanthropic.Error](err); stated && !answered {
 		return invocation.FailureOf(attempts.ResponseError(err))
 	}
 	return invocation.FailureOf(attempts.Wrap(err))
 }
 
-func (a *api) countTokens(ctx context.Context, req anthropicsdk.MessageCountTokensParams) (int64, error) {
+func (a *api) countTokens(ctx context.Context, req sdkanthropic.MessageCountTokensParams) (int64, error) {
 	var attempts httpguard.Attempts
 	response, err := a.client.Messages.CountTokens(ctx, req, option.WithMiddleware(reportErrorBody, responseLimit.Apply, attempts.Apply))
 	if err != nil {

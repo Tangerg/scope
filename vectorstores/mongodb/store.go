@@ -149,14 +149,14 @@ func (s *Store) nativeTerm(p filter.Predicate) (string, error) {
 	return keyword.EqualString(p)
 }
 
-func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
-	if err := admitOptions(options); err != nil {
+func (s *Store) CheckOptions(requested vectorstore.SearchOptions) error {
+	if err := admitOptions(requested); err != nil {
 		return err
 	}
-	if options.Filter.IsZero() {
+	if requested.Filter.IsZero() {
 		return nil
 	}
-	_, err := s.nativeTerm(options.Filter)
+	_, err := s.nativeTerm(requested.Filter)
 	return err
 }
 

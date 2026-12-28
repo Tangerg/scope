@@ -6,13 +6,13 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolResultContentPreservesJSONTextAndMedia(t *testing.T) {
-	structured, err := mapToolResultContent(toolcontract.Output{Details: json.RawMessage(`{"count":2}`)})
+	structured, err := mapToolResultContent(tool.Output{Details: json.RawMessage(`{"count":2}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,23 +32,23 @@ func TestToolResultContentPreservesJSONTextAndMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	document.Name = "evidence.pdf"
-	content, err := mapToolResultContent(toolcontract.Output{Content: []corecontent.Block{
-		{Kind: corecontent.Text, Text: "summary"}, {Kind: corecontent.Media, Media: image}, {Kind: corecontent.Media, Media: document},
+	blocks, err := mapToolResultContent(tool.Output{Content: []content.Block{
+		{Kind: content.Text, Text: "summary"}, {Kind: content.Media, Media: image}, {Kind: content.Media, Media: document},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(content) != 3 {
-		t.Fatalf("content = %#v", content)
+	if len(blocks) != 3 {
+		t.Fatalf("content = %#v", blocks)
 	}
-	if _, ok := content[0].(*types.ToolResultContentBlockMemberText); !ok {
-		t.Fatalf("text block = %#v", content[0])
+	if _, ok := blocks[0].(*types.ToolResultContentBlockMemberText); !ok {
+		t.Fatalf("text block = %#v", blocks[0])
 	}
-	if _, ok := content[1].(*types.ToolResultContentBlockMemberImage); !ok {
-		t.Fatalf("image block = %#v", content[1])
+	if _, ok := blocks[1].(*types.ToolResultContentBlockMemberImage); !ok {
+		t.Fatalf("image block = %#v", blocks[1])
 	}
-	if _, ok := content[2].(*types.ToolResultContentBlockMemberDocument); !ok {
-		t.Fatalf("document block = %#v", content[2])
+	if _, ok := blocks[2].(*types.ToolResultContentBlockMemberDocument); !ok {
+		t.Fatalf("document block = %#v", blocks[2])
 	}
 }
 
@@ -57,7 +57,7 @@ func TestToolResultContentRejectsUnsupportedAudio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = mapToolResultContent(toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: audio}}})
+	_, err = mapToolResultContent(tool.Output{Content: []content.Block{{Kind: content.Media, Media: audio}}})
 	if err == nil {
 		t.Fatal("mapToolResultContent accepted audio")
 	}

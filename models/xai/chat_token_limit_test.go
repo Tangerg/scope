@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/xai"
 )
 
@@ -32,14 +32,14 @@ func TestChatSendsTheDocumentedTokenLimitField(t *testing.T) {
 	model, err := xai.NewChatCompletions(t.Context(), xai.ChatCompletionsConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: "grok-4.6"},
+		DefaultOptions: chat.Options{Model: "grok-4.6"},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	if _, err := model.Call(t.Context(), &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
-		Options:  corechat.Options{MaxOutputTokens: &limit},
+	if _, err := model.Call(t.Context(), &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))},
+		Options:  chat.Options{MaxOutputTokens: &limit},
 	}); err != nil {
 		t.Fatalf("Call: %v", err)
 	}

@@ -14,11 +14,11 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 func TestWireSchemaPreservesNumericConstraints(t *testing.T) {
@@ -48,7 +48,7 @@ func TestWireSchemaPreservesNumericConstraints(t *testing.T) {
 					}
 					return `{"resultType":"complete","content":[],"structuredContent":` + value + `}`
 				}})
-				tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+				tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -97,7 +97,7 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"read","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"resultType":"complete","content":[` + test.content + `]}` }})
-			tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+			tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 				}
 				switch test.name {
 				case "text":
-					if output.Content[0].Text != "body" || string(output.Content[0].Metadata.Raw(scopemcp.ContentMetadataKey)) != `{"type":"resource","_meta":{"content":42},"resource":{"uri":"file:///evidence","_meta":{"resource":7}}}` {
+					if output.Content[0].Text != "body" || string(output.Content[0].Metadata.Raw(mcp.ContentMetadataKey)) != `{"type":"resource","_meta":{"content":42},"resource":{"uri":"file:///evidence","_meta":{"resource":7}}}` {
 						t.Fatalf("text or provenance changed: %+v", output.Content[0])
 					}
 				case "blob":
@@ -129,7 +129,7 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 				if _, definite := errors.AsType[*tool.Failure](callErr); definite {
 					t.Fatalf("translation error became definite failure: %v", callErr)
 				}
-				if test.empty && !errors.Is(callErr, scopemcp.ErrEmptyEmbeddedResource) {
+				if test.empty && !errors.Is(callErr, mcp.ErrEmptyEmbeddedResource) {
 					t.Fatalf("empty resource = %v", callErr)
 				}
 			}
@@ -141,7 +141,7 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 				}
 				return
 			}
-			messages, promptErr := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{&prompt})
+			messages, promptErr := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{&prompt})
 			if test.valid {
 				if promptErr != nil || len(messages) != 1 || len(messages[0].Parts) != 1 {
 					t.Fatalf("prompt = %+v, %v", messages, promptErr)
@@ -149,7 +149,7 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 			} else if promptErr == nil || len(messages) != 0 {
 				t.Fatalf("unsupported prompt = %+v, %v", messages, promptErr)
 			}
-			if test.empty && !errors.Is(promptErr, scopemcp.ErrEmptyEmbeddedResource) {
+			if test.empty && !errors.Is(promptErr, mcp.ErrEmptyEmbeddedResource) {
 				t.Fatalf("empty prompt = %v", promptErr)
 			}
 		})
@@ -163,8 +163,8 @@ func TestServingEmbeddedResourceCannotReclassifyURI(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			part := tool.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: linked}}}
-			if err := part.Content[0].Metadata.Set(scopemcp.ContentMetadataKey, map[string]any{"type": "resource", "resource": map[string]any{"uri": uri}}); err != nil {
+			part := tool.Output{Content: []content.Block{{Kind: content.Media, Media: linked}}}
+			if err := part.Content[0].Metadata.Set(mcp.ContentMetadataKey, map[string]any{"type": "resource", "resource": map[string]any{"uri": uri}}); err != nil {
 				t.Fatal(err)
 			}
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "invalid-source"}, nil)

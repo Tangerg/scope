@@ -7,8 +7,8 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 )
 
@@ -31,16 +31,16 @@ func newProtocolResponseMapper(provider string) *protocolResponseMapper {
 	return &protocolResponseMapper{provider: provider}
 }
 
-func (p *protocolResponseMapper) mapDelta(requestModel string, response *genai.GenerateContentResponse) (*corechat.ResponseDelta, error) {
+func (p *protocolResponseMapper) mapDelta(requestModel string, response *genai.GenerateContentResponse) (*chat.ResponseDelta, error) {
 	next, err := p.generation.advance(response)
 	if err != nil {
-		return nil, fmt.Errorf("google: stream: %w", GenerationFailure(corechat.ErrInvalidResponse, err))
+		return nil, fmt.Errorf("google: stream: %w", GenerationFailure(chat.ErrInvalidResponse, err))
 	}
 	metadata, err := p.mapMetadata(requestModel, response, next)
 	if err != nil {
 		return nil, err
 	}
-	mapped := &corechat.ResponseDelta{Metadata: metadata}
+	mapped := &chat.ResponseDelta{Metadata: metadata}
 	if len(response.Candidates) == 1 {
 		candidate := response.Candidates[0]
 		if err := p.mapCandidateDelta(candidate, mapped); err != nil {
@@ -58,9 +58,9 @@ func (p *protocolResponseMapper) finished() bool {
 	return p.generation.finished()
 }
 
-func (p *protocolResponseMapper) complete(delta *corechat.ResponseDelta) (*corechat.ResponseDelta, error) {
+func (p *protocolResponseMapper) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || !p.finished() {
-		return nil, fmt.Errorf("google: stream: %w: missing terminal response", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("google: stream: %w: missing terminal response", chat.ErrInvalidResponse)
 	}
 	delta.FinishReason = normalizeProtocolFinishReason(p.generation.finishReason, p.hasToolCalls)
 	if len(p.pendingServerParts) != 0 {
@@ -74,12 +74,12 @@ func (p *protocolResponseMapper) complete(delta *corechat.ResponseDelta) (*corec
 	return delta, nil
 }
 
-func (p *protocolResponseMapper) mapMetadata(requestModel string, response *genai.GenerateContentResponse, generation generationStream) (*corechat.ResponseMetadata, error) {
+func (p *protocolResponseMapper) mapMetadata(requestModel string, response *genai.GenerateContentResponse, generation generationStream) (*chat.ResponseMetadata, error) {
 	modelName := generation.modelVersion
 	if modelName == "" {
 		modelName = requestModel
 	}
-	metadata := &corechat.ResponseMetadata{ID: generation.responseID, Model: modelName}
+	metadata := &chat.ResponseMetadata{ID: generation.responseID, Model: modelName}
 	if err := PreserveNativeResponse(&metadata.Extra, protocolKey(p.provider, ResponseExtensionSuffix), response); err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (p *protocolResponseMapper) mapMetadata(requestModel string, response *gena
 	return metadata, nil
 }
 
-func (p *protocolResponseMapper) mapCandidateDelta(candidate *genai.Candidate, response *corechat.ResponseDelta) error {
+func (p *protocolResponseMapper) mapCandidateDelta(candidate *genai.Candidate, response *chat.ResponseDelta) error {
 	if isProtocolStopReason(candidate.FinishReason) {
 		response.Metadata.NativeFinishReason = string(candidate.FinishReason)
 	}
@@ -103,7 +103,7 @@ func (p *protocolResponseMapper) mapCandidateDelta(candidate *genai.Candidate, r
 	for partIndex, part := range parts {
 		if part != nil && (part.ToolCall != nil || part.ToolResponse != nil) {
 			if err := validateGenerationPart(part); err != nil {
-				return fmt.Errorf("%w: content.parts[%d]: %w", corechat.ErrInvalidResponse, partIndex, err)
+				return fmt.Errorf("%w: content.parts[%d]: %w", chat.ErrInvalidResponse, partIndex, err)
 			}
 			p.pendingServerParts = append(p.pendingServerParts, part)
 			continue
@@ -116,16 +116,16 @@ func (p *protocolResponseMapper) mapCandidateDelta(candidate *genai.Candidate, r
 			p.pendingServerParts = nil
 			delta.Index = p.parts.next(kind, delta.Metadata.Len() != 0)
 			response.Parts = append(response.Parts, delta)
-			p.hasToolCalls = p.hasToolCalls || kind == corechat.PartToolCall
+			p.hasToolCalls = p.hasToolCalls || kind == chat.PartToolCall
 		}
 	}
 	p.partOffset = offset + len(parts)
 	for _, citation := range protocolCitations(candidate.CitationMetadata) {
 		text, found := p.parts.lastText()
 		if !found {
-			return fmt.Errorf("%w: citation metadata precedes any text", corechat.ErrInvalidResponse)
+			return fmt.Errorf("%w: citation metadata precedes any text", chat.ErrInvalidResponse)
 		}
-		delta := corechat.NewCitationDelta(citation)
+		delta := chat.NewCitationDelta(citation)
 		delta.Index = text
 		response.Parts = append(response.Parts, delta)
 	}
@@ -141,19 +141,19 @@ type protocolStreamParts struct {
 
 type protocolStreamPart struct {
 	index int
-	kind  corechat.PartKind
+	kind  chat.PartKind
 }
 
-func (p *protocolStreamParts) next(kind corechat.PartKind, whole bool) int {
+func (p *protocolStreamParts) next(kind chat.PartKind, whole bool) int {
 	if p.open == nil || p.open.kind != kind || whole {
 		p.open = &protocolStreamPart{index: p.count, kind: kind}
 		p.count++
 	}
 	index := p.open.index
-	if kind == corechat.PartText {
+	if kind == chat.PartText {
 		p.text = new(index)
 	}
-	if whole || kind != corechat.PartText && kind != corechat.PartReasoning {
+	if whole || kind != chat.PartText && kind != chat.PartReasoning {
 		p.open = nil
 	}
 	return index
@@ -166,70 +166,70 @@ func (p *protocolStreamParts) lastText() (int, bool) {
 	return *p.text, true
 }
 
-func mapProtocolCandidatePartDelta(provider string, partIndex int, part *genai.Part, before serverToolParts) (corechat.PartDelta, corechat.PartKind, bool, error) {
+func mapProtocolCandidatePartDelta(provider string, partIndex int, part *genai.Part, before serverToolParts) (chat.PartDelta, chat.PartKind, bool, error) {
 	if err := validateGenerationPart(part); err != nil {
-		return corechat.PartDelta{}, "", false, fmt.Errorf("%w: %w", corechat.ErrInvalidResponse, err)
+		return chat.PartDelta{}, "", false, fmt.Errorf("%w: %w", chat.ErrInvalidResponse, err)
 	}
-	var mapped corechat.PartDelta
-	var kind corechat.PartKind
+	var mapped chat.PartDelta
+	var kind chat.PartKind
 	switch {
 	case part.FunctionResponse != nil:
-		return corechat.PartDelta{}, "", false, fmt.Errorf("%w: function response is not assistant output", corechat.ErrInvalidResponse)
+		return chat.PartDelta{}, "", false, fmt.Errorf("%w: function response is not assistant output", chat.ErrInvalidResponse)
 	case part.FunctionCall != nil:
 		if part.FunctionCall.Name == "" {
-			return corechat.PartDelta{}, "", false, errors.New("function call has no name")
+			return chat.PartDelta{}, "", false, errors.New("function call has no name")
 		}
 		if len(part.FunctionCall.PartialArgs) != 0 {
-			return corechat.PartDelta{}, "", false, errors.New("structured partial function arguments have no portable JSON-fragment representation")
+			return chat.PartDelta{}, "", false, errors.New("structured partial function arguments have no portable JSON-fragment representation")
 		}
 		arguments, err := protocolToolArguments(part.FunctionCall.Args)
 		if err != nil {
-			return corechat.PartDelta{}, "", false, fmt.Errorf("function call arguments: %w", err)
+			return chat.PartDelta{}, "", false, fmt.Errorf("function call arguments: %w", err)
 		}
 		id := part.FunctionCall.ID
 		if id == "" {
 			id = fmt.Sprintf("%s%s%d", provider, generatedToolIDNamespaceSuffix, partIndex)
 		}
-		mapped = corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: id, Name: part.FunctionCall.Name, Arguments: arguments})
-		kind = corechat.PartToolCall
+		mapped = chat.NewToolCallDelta(chat.ToolCallDelta{ID: id, Name: part.FunctionCall.Name, Arguments: arguments})
+		kind = chat.PartToolCall
 	case part.InlineData != nil:
 		value, err := media.NewBytes(part.InlineData.MIMEType, part.InlineData.Data)
 		if err != nil {
-			return corechat.PartDelta{}, "", false, err
+			return chat.PartDelta{}, "", false, err
 		}
 		if err := validateProtocolMedia(provider, value); err != nil {
-			return corechat.PartDelta{}, "", false, fmt.Errorf("%w: %w", corechat.ErrInvalidResponse, err)
+			return chat.PartDelta{}, "", false, fmt.Errorf("%w: %w", chat.ErrInvalidResponse, err)
 		}
 		value.Name = part.InlineData.DisplayName
-		mapped = corechat.NewMediaDelta(value)
-		kind = corechat.PartMedia
+		mapped = chat.NewMediaDelta(value)
+		kind = chat.PartMedia
 	case part.FileData != nil:
 		value, err := media.NewURI(part.FileData.MIMEType, part.FileData.FileURI)
 		if err != nil {
-			return corechat.PartDelta{}, "", false, err
+			return chat.PartDelta{}, "", false, err
 		}
 		if err := validateProtocolMedia(provider, value); err != nil {
-			return corechat.PartDelta{}, "", false, fmt.Errorf("%w: %w", corechat.ErrInvalidResponse, err)
+			return chat.PartDelta{}, "", false, fmt.Errorf("%w: %w", chat.ErrInvalidResponse, err)
 		}
 		value.Name = part.FileData.DisplayName
-		mapped = corechat.NewMediaDelta(value)
-		kind = corechat.PartMedia
+		mapped = chat.NewMediaDelta(value)
+		kind = chat.PartMedia
 	case part.Thought:
-		mapped = corechat.NewReasoningDelta(part.Text, part.ThoughtSignature)
-		kind = corechat.PartReasoning
+		mapped = chat.NewReasoningDelta(part.Text, part.ThoughtSignature)
+		kind = chat.PartReasoning
 	case part.Text != "":
-		mapped = corechat.NewTextDelta(part.Text)
-		kind = corechat.PartText
+		mapped = chat.NewTextDelta(part.Text)
+		kind = chat.PartText
 	case len(part.ThoughtSignature) != 0:
-		mapped = corechat.NewReasoningDelta("", part.ThoughtSignature)
-		kind = corechat.PartReasoning
+		mapped = chat.NewReasoningDelta("", part.ThoughtSignature)
+		kind = chat.PartReasoning
 	default:
-		return corechat.PartDelta{}, "", false, nil
+		return chat.PartDelta{}, "", false, nil
 	}
 	state := newPartReplayState(part, kind, before)
 	if state.hasFields() {
 		if err := mapped.Metadata.Set(protocolKey(provider, partReplayStateMetadataSuffix), state); err != nil {
-			return corechat.PartDelta{}, "", false, fmt.Errorf("preserve native part: %w", err)
+			return chat.PartDelta{}, "", false, fmt.Errorf("preserve native part: %w", err)
 		}
 	}
 	return mapped, kind, true, nil
@@ -242,17 +242,17 @@ func protocolToolArguments(arguments map[string]any) (string, error) {
 	return protocolJSON(arguments)
 }
 
-func protocolCitations(metadata *genai.CitationMetadata) []corecontent.Citation {
+func protocolCitations(metadata *genai.CitationMetadata) []content.Citation {
 	if metadata == nil {
 		return nil
 	}
-	result := make([]corecontent.Citation, 0, len(metadata.Citations))
+	result := make([]content.Citation, 0, len(metadata.Citations))
 	for _, citation := range metadata.Citations {
 		if citation == nil || citation.URI == "" {
 			continue
 		}
-		mapped := corecontent.Citation{
-			Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: citation.URI},
+		mapped := content.Citation{
+			Source: content.CitationSource{Kind: content.CitationSourceURI, Value: citation.URI},
 			Title:  citation.Title,
 		}
 		result = append(result, mapped)
@@ -268,18 +268,18 @@ func protocolJSON(value any) (string, error) {
 	return string(encoded), nil
 }
 
-func normalizeProtocolFinishReason(reason genai.FinishReason, hasToolCalls bool) corechat.FinishReason {
+func normalizeProtocolFinishReason(reason genai.FinishReason, hasToolCalls bool) chat.FinishReason {
 	if !isProtocolStopReason(reason) {
 		return ""
 	}
 	switch reason {
 	case genai.FinishReasonStop:
 		if hasToolCalls {
-			return corechat.FinishReasonToolCalls
+			return chat.FinishReasonToolCalls
 		}
-		return corechat.FinishReasonStop
+		return chat.FinishReasonStop
 	case genai.FinishReasonMaxTokens, genai.FinishReasonContinuation:
-		return corechat.FinishReasonLength
+		return chat.FinishReasonLength
 	case genai.FinishReasonSafety, genai.FinishReasonBlocklist,
 		genai.FinishReasonProhibitedContent, genai.FinishReasonSPII,
 		genai.FinishReasonRecitation,
@@ -287,9 +287,9 @@ func normalizeProtocolFinishReason(reason genai.FinishReason, hasToolCalls bool)
 		genai.FinishReasonImageRecitation,
 		genai.FinishReasonEscalation, genai.FinishReasonPupLimitedDisabled,
 		genai.FinishReasonModelArmor:
-		return corechat.FinishReasonContentFilter
+		return chat.FinishReasonContentFilter
 	default:
-		return corechat.FinishReasonOther
+		return chat.FinishReasonOther
 	}
 }
 
@@ -297,7 +297,7 @@ func isProtocolStopReason(reason genai.FinishReason) bool {
 	return reason != "" && reason != genai.FinishReasonUnspecified
 }
 
-func mapProtocolUsage(response *genai.GenerateContentResponse) (*corechat.Usage, error) {
+func mapProtocolUsage(response *genai.GenerateContentResponse) (*chat.Usage, error) {
 	usage := response.UsageMetadata
 	if usage == nil {
 		return nil, nil
@@ -310,11 +310,11 @@ func mapProtocolUsage(response *genai.GenerateContentResponse) (*corechat.Usage,
 		} `json:"usageMetadata"`
 	}
 	if err := jsonv2.Unmarshal([]byte(response.SDKHTTPResponse.Body), &native); err != nil {
-		return nil, fmt.Errorf("%w: google: native usage: %w", corechat.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("%w: google: native usage: %w", chat.ErrInvalidResponse, err)
 	}
 	// Gemini does not count the results of its tools in the prompt, or the
 	// thoughts in the candidates.
-	mapped := corechat.Usage{
+	mapped := chat.Usage{
 		InputTokens:          int64(usage.PromptTokenCount) + int64(usage.ToolUsePromptTokenCount),
 		OutputTokens:         int64(usage.CandidatesTokenCount) + int64(usage.ThoughtsTokenCount),
 		ReasoningTokens:      native.UsageMetadata.ThoughtsTokenCount,

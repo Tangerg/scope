@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/rag"
 )
@@ -21,7 +21,7 @@ type targetedPromptVariables struct {
 }
 
 func newTargetedTextTransformer(
-	model corechat.Model,
+	model chat.Model,
 	template *chatclient.Template,
 	fallback string,
 	target string,
@@ -54,7 +54,7 @@ func (t targetedTextTransformer) transform(ctx context.Context, query rag.Query)
 	text, err := t.prompt.call(ctx, targetedPromptVariables{
 		Target: t.target,
 		Query:  query.Text(),
-	}, corechat.Options{})
+	}, chat.Options{})
 	if err != nil {
 		return rag.Query{}, err
 	}

@@ -14,8 +14,8 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/mistral"
 )
@@ -29,7 +29,7 @@ func TestChatMapsNativeThinkingAndReplaysIt(t *testing.T) {
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
 		APIKey:  "test-key",
 		BaseURL: server.URL,
-		DefaultOptions: corechat.Options{
+		DefaultOptions: chat.Options{
 			Model:           "mistral-medium-3-5",
 			MaxOutputTokens: &maxTokens,
 		},
@@ -37,14 +37,14 @@ func TestChatMapsNativeThinkingAndReplaysIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
-	firstRequest := &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("find it"))},
-		Tools: []toolcontract.Definition{{
+	firstRequest := &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("find it"))},
+		Tools: []tool.Definition{{
 			Name: "lookup", Description: "Look up an ID", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`)),
 		}},
 	}
-	firstRequest.ToolChoice = &corechat.ToolChoice{
-		Mode: corechat.ToolChoiceAuto, Parallelism: corechat.ToolParallelismSingle,
+	firstRequest.ToolChoice = &chat.ToolChoice{
+		Mode: chat.ToolChoiceAuto, Parallelism: chat.ToolParallelismSingle,
 	}
 	firstRequest.Options.ReasoningEffort = "high"
 	firstResponse, err := model.Call(t.Context(), firstRequest)
@@ -61,11 +61,11 @@ func TestChatMapsNativeThinkingAndReplaysIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	secondRequest := &corechat.Request{Messages: []corechat.Message{
+	secondRequest := &chat.Request{Messages: []chat.Message{
 		firstRequest.Messages[0],
 		message.Clone(),
-		corechat.NewToolMessage(corechat.ToolResult{
-			ID: "call-1", Name: "lookup", Output: toolcontract.NewTextOutput(`{"name":"scope"}`),
+		chat.NewToolMessage(chat.ToolResult{
+			ID: "call-1", Name: "lookup", Output: tool.NewTextOutput(`{"name":"scope"}`),
 		}),
 	}}
 	if _, err := model.Call(t.Context(), secondRequest); err != nil {
@@ -127,16 +127,16 @@ func newThinkingReplayServer(t *testing.T, requests *[]map[string]any) *httptest
 	}))
 }
 
-func assertThinkingResponse(t *testing.T, requests []map[string]any, maxTokens int64, response *corechat.Response) *corechat.Message {
+func assertThinkingResponse(t *testing.T, requests []map[string]any, maxTokens int64, response *chat.Response) *chat.Message {
 	t.Helper()
 	if len(requests) != 1 || requests[0]["max_tokens"] != float64(maxTokens) || requests[0]["reasoning_effort"] != "high" ||
 		requests[0]["tool_choice"] != "auto" || requests[0]["parallel_tool_calls"] != false {
 		t.Fatalf("first wire request = %#v", requests)
 	}
-	if response.FinishReason != corechat.FinishReasonToolCalls || response.Message == nil || len(response.Message.Parts) != 3 {
+	if response.FinishReason != chat.FinishReasonToolCalls || response.Message == nil || len(response.Message.Parts) != 3 {
 		t.Fatalf("response = %#v", response)
 	}
-	if response.Message.Parts[0].Kind != corechat.PartReasoning || response.Message.Parts[0].Text != "inspect inputs" || len(response.Message.Parts[0].ReasoningState) == 0 {
+	if response.Message.Parts[0].Kind != chat.PartReasoning || response.Message.Parts[0].Text != "inspect inputs" || len(response.Message.Parts[0].ReasoningState) == 0 {
 		t.Errorf("reasoning = %#v", response.Message.Parts[0])
 	}
 	if response.Message.Parts[1].Text != "I need a lookup." {
@@ -160,13 +160,13 @@ func TestChatMapsReferenceChunksToCitations(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "mistral-small-latest"},
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "mistral-small-latest"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("answer with sources")),
+	response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("answer with sources")),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -185,17 +185,17 @@ func TestChatRejectsDuplicateToolChoiceSurfacesBeforeProviderIO(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "mistral-small-latest"},
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "mistral-small-latest"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition := toolcontract.Definition{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
-	request := &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("look up"))},
-		Tools:    []toolcontract.Definition{definition},
-		ToolChoice: &corechat.ToolChoice{
-			Mode: corechat.ToolChoiceNamed, Name: "lookup",
+	definition := tool.Definition{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
+	request := &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("look up"))},
+		Tools:    []tool.Definition{definition},
+		ToolChoice: &chat.ToolChoice{
+			Mode: chat.ToolChoiceNamed, Name: "lookup",
 		},
 	}
 	if err := request.Options.Extensions.Set(mistral.RequestExtensionKey, map[string]any{"tool_choice": "auto"}); err != nil {
@@ -233,14 +233,14 @@ func TestChatCoalescesStreamedThinkingForReplay(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "mistral-small-latest"},
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "mistral-small-latest"},
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
-	user := corechat.NewUserMessage(corechat.NewTextPart("solve"))
-	var accumulator corechat.ResponseAccumulator
-	for response, streamErr := range model.Stream(t.Context(), &corechat.Request{Messages: []corechat.Message{user}}) {
+	user := chat.NewUserMessage(chat.NewTextPart("solve"))
+	var accumulator chat.ResponseAccumulator
+	for response, streamErr := range model.Stream(t.Context(), &chat.Request{Messages: []chat.Message{user}}) {
 		if streamErr != nil {
 			t.Fatalf("Stream: %v", streamErr)
 		}
@@ -259,8 +259,8 @@ func TestChatCoalescesStreamedThinkingForReplay(t *testing.T) {
 	if len(message.Parts) != 3 || message.Parts[0].Text != "plan " || message.Parts[1].Text != "next" || message.Parts[2].Text != "answer done" {
 		t.Fatalf("aggregated parts = %#v", message.Parts)
 	}
-	if _, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
-		user, message.Clone(), corechat.NewUserMessage(corechat.NewTextPart("continue")),
+	if _, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{
+		user, message.Clone(), chat.NewUserMessage(chat.NewTextPart("continue")),
 	}}); err != nil {
 		t.Fatalf("replay Call: %v", err)
 	}
@@ -285,13 +285,13 @@ func TestChatReturnsStructuredAPIError(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "mistral-small-latest"},
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "mistral-small-latest"},
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
-	_, err = model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("hello")),
+	_, err = model.Call(t.Context(), &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("hello")),
 	}})
 	var apiError *httpguard.ResponseError
 	if !errors.As(err, &apiError) {
@@ -310,12 +310,12 @@ func TestChatStreamSurfacesMalformedEvent(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "mistral-small-latest"},
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "mistral-small-latest"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,14 +344,14 @@ func TestChatPreservesExplicitEmptyStopOverride(t *testing.T) {
 	t.Cleanup(server.Close)
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
 		APIKey: "test-key", BaseURL: server.URL,
-		DefaultOptions: corechat.Options{Model: "mistral-small-latest", Stop: []string{"halt"}},
+		DefaultOptions: chat.Options{Model: "mistral-small-latest", Stop: []string{"halt"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = model.Call(t.Context(), &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
-		Options:  corechat.Options{Stop: []string{}},
+	_, err = model.Call(t.Context(), &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
+		Options:  chat.Options{Stop: []string{}},
 	})
 	if err != nil {
 		t.Fatal(err)

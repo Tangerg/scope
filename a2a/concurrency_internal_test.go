@@ -6,7 +6,7 @@ import (
 	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolConcurrencyPolicyComesOnlyFromTheHost(t *testing.T) {
@@ -22,11 +22,11 @@ func TestToolConcurrencyPolicyComesOnlyFromTheHost(t *testing.T) {
 		t.Fatal("a tool without a host policy must not declare parallel execution")
 	}
 
-	var received toolcontract.Invocation
+	var received tool.Invocation
 	remote, err := newRemoteTool(remoteToolConfig{
 		client: new(a2aclient.Client),
 		card:   &sdka2a.AgentCard{Name: "Remote Agent"},
-		concurrencyPolicy: func(invocation toolcontract.Invocation) (string, bool) {
+		concurrencyPolicy: func(invocation tool.Invocation) (string, bool) {
 			received = invocation
 			return "shared-account", true
 		},
@@ -34,11 +34,11 @@ func TestToolConcurrencyPolicyComesOnlyFromTheHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, err := toolcontract.Bind(remote)
+	binding, err := tool.Bind(remote)
 	if err != nil {
 		t.Fatal(err)
 	}
-	invocation, err := binding.Contract().Prepare(toolcontract.Request{Name: binding.Contract().Definition().Name, Arguments: `{"message":"write"}`}, toolcontract.Admission{})
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: binding.Contract().Definition().Name, Arguments: `{"message":"write"}`}, tool.Admission{})
 	if err != nil {
 		t.Fatal(err)
 	}

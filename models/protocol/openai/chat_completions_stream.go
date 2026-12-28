@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/shared/constant"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 )
 
@@ -26,14 +26,14 @@ type openAIStreamTool struct {
 }
 
 type chatStreamPart struct {
-	kind  corechat.PartKind
+	kind  chat.PartKind
 	block string
 }
 
 var (
-	chatStreamText    = chatStreamPart{kind: corechat.PartText}
-	chatStreamRefusal = chatStreamPart{kind: corechat.PartRefusal}
-	chatStreamAudio   = chatStreamPart{kind: corechat.PartMedia}
+	chatStreamText    = chatStreamPart{kind: chat.PartText}
+	chatStreamRefusal = chatStreamPart{kind: chat.PartRefusal}
+	chatStreamAudio   = chatStreamPart{kind: chat.PartMedia}
 )
 
 type openAIStreamState struct {
@@ -45,7 +45,7 @@ type openAIStreamState struct {
 	chunkKey   string
 	refused    bool
 	stopReason string
-	params     *openaisdk.ChatCompletionNewParams
+	params     *sdkopenai.ChatCompletionNewParams
 	audioID    string
 	audio      []byte
 	transcript strings.Builder
@@ -64,15 +64,15 @@ func newOpenAIStreamState(dialect chatDialect) *openAIStreamState {
 	}
 }
 
-func (o *openAIStreamState) mapChunk(chunk openaisdk.ChatCompletionChunk) (*corechat.ResponseDelta, error) {
+func (o *openAIStreamState) mapChunk(chunk sdkopenai.ChatCompletionChunk) (*chat.ResponseDelta, error) {
 	if err := validateResponseWire[chatChunkWire](chunk.RawJSON()); err != nil {
-		return nil, fmt.Errorf("%w: openai: stream response: %w", corechat.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("%w: openai: stream response: %w", chat.ErrInvalidResponse, err)
 	}
 	o.sequence++
 	if err := o.identity.bind(chunk.ID, chunk.Model, chunk.Created); err != nil {
 		return nil, err
 	}
-	mapped := &corechat.ResponseDelta{Metadata: o.identity.metadata()}
+	mapped := &chat.ResponseDelta{Metadata: o.identity.metadata()}
 	usage, err := mapUsage(chunk.Usage)
 	if err != nil {
 		return nil, err
@@ -104,12 +104,12 @@ func (o *openAIStreamState) finished() bool {
 	return o.stopReason != ""
 }
 
-func (o *openAIStreamState) complete(delta *corechat.ResponseDelta) (*corechat.ResponseDelta, error) {
+func (o *openAIStreamState) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || o.stopReason == "" {
-		return nil, fmt.Errorf("openai: stream: %w: missing terminal response", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("openai: stream: %w: missing terminal response", chat.ErrInvalidResponse)
 	}
 	if o.stopReason == finishReasonToolCalls && len(o.tools) == 0 {
-		return nil, fmt.Errorf("%w: openai: tool_calls finish reason without a tool call", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: openai: tool_calls finish reason without a tool call", chat.ErrInvalidResponse)
 	}
 	for _, index := range slices.Sorted(maps.Keys(o.tools)) {
 		tool := o.tools[index]
@@ -117,7 +117,7 @@ func (o *openAIStreamState) complete(delta *corechat.ResponseDelta) (*corechat.R
 			continue
 		}
 		return nil, fmt.Errorf("openai: stream: %w: tool_calls[%d] ended with id=%q name=%q and %d buffered argument byte(s), so the call cannot be reported",
-			corechat.ErrInvalidResponse, index, tool.id, tool.name, len(tool.pendingArguments))
+			chat.ErrInvalidResponse, index, tool.id, tool.name, len(tool.pendingArguments))
 	}
 	if o.audioID != "" || len(o.audio) != 0 {
 		format := string(o.params.Audio.Format)
@@ -138,14 +138,14 @@ func (o *openAIStreamState) complete(delta *corechat.ResponseDelta) (*corechat.R
 		}
 		value.ID = o.audioID
 		if !o.hasText && o.transcript.Len() != 0 {
-			delta.Parts = append(delta.Parts, o.delta(chatStreamText, corechat.NewTextDelta(o.transcript.String())))
+			delta.Parts = append(delta.Parts, o.delta(chatStreamText, chat.NewTextDelta(o.transcript.String())))
 		}
-		delta.Parts = append(delta.Parts, o.delta(chatStreamAudio, corechat.NewMediaDelta(value)))
+		delta.Parts = append(delta.Parts, o.delta(chatStreamAudio, chat.NewMediaDelta(value)))
 	}
 	delta.FinishReason = normalizeFinishReason(o.stopReason)
 	delta.Metadata.NativeFinishReason = o.stopReason
 	if o.refused {
-		delta.FinishReason = corechat.FinishReasonRefusal
+		delta.FinishReason = chat.FinishReasonRefusal
 	}
 	if err := delta.Validate(); err != nil {
 		return nil, fmt.Errorf("openai: terminal stream response: %w", err)
@@ -153,12 +153,12 @@ func (o *openAIStreamState) complete(delta *corechat.ResponseDelta) (*corechat.R
 	return delta, nil
 }
 
-func (o *openAIStreamState) mapChunkOutput(choice openaisdk.ChatCompletionChunkChoice) ([]corechat.PartDelta, error) {
+func (o *openAIStreamState) mapChunkOutput(choice sdkopenai.ChatCompletionChunkChoice) ([]chat.PartDelta, error) {
 	if present(choice.Delta.JSON.FunctionCall) || choice.FinishReason == string(constant.ValueOf[constant.FunctionCall]()) {
 		return nil, fmt.Errorf("%w: openai: deprecated function_call cannot identify a Core tool proposal", errors.ErrUnsupported)
 	}
 	if index, present := responseIndex(choice.JSON.Index); !present || index != 0 {
-		return nil, fmt.Errorf("%w: choice index must be the reported integer zero", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: choice index must be the reported integer zero", chat.ErrInvalidResponse)
 	}
 	if o.finished() {
 		return nil, validateOpenAIStreamTail(choice)
@@ -169,7 +169,7 @@ func (o *openAIStreamState) mapChunkOutput(choice openaisdk.ChatCompletionChunkC
 	}
 	if choice.Delta.Content != "" {
 		o.hasText = true
-		parts = append(parts, o.delta(chatStreamText, corechat.NewTextDelta(choice.Delta.Content)))
+		parts = append(parts, o.delta(chatStreamText, chat.NewTextDelta(choice.Delta.Content)))
 	}
 	citations, err := o.citationParts(choice.Delta)
 	if err != nil {
@@ -187,7 +187,7 @@ func (o *openAIStreamState) mapChunkOutput(choice openaisdk.ChatCompletionChunkC
 	}
 	if choice.Delta.Refusal != "" {
 		o.refused = true
-		parts = append(parts, o.delta(chatStreamRefusal, corechat.NewRefusalDelta(choice.Delta.Refusal)))
+		parts = append(parts, o.delta(chatStreamRefusal, chat.NewRefusalDelta(choice.Delta.Refusal)))
 	}
 	if present(choice.Delta.JSON.Audio) {
 		if err := o.accumulateAudio(choice.Delta.Audio); err != nil {
@@ -197,7 +197,7 @@ func (o *openAIStreamState) mapChunkOutput(choice openaisdk.ChatCompletionChunkC
 	return parts, nil
 }
 
-func (o *openAIStreamState) reasoningParts(delta openaisdk.ChatCompletionChunkChoiceDelta) ([]corechat.PartDelta, error) {
+func (o *openAIStreamState) reasoningParts(delta sdkopenai.ChatCompletionChunkChoiceDelta) ([]chat.PartDelta, error) {
 	if o.dialect == nil {
 		return nil, nil
 	}
@@ -205,28 +205,28 @@ func (o *openAIStreamState) reasoningParts(delta openaisdk.ChatCompletionChunkCh
 	if err != nil {
 		return nil, fmt.Errorf("response dialect: %w", err)
 	}
-	parts := make([]corechat.PartDelta, 0, len(reasoning))
+	parts := make([]chat.PartDelta, 0, len(reasoning))
 	for _, block := range reasoning {
-		part := corechat.NewReasoningDelta(block.part.Text, block.part.ReasoningState)
+		part := chat.NewReasoningDelta(block.part.Text, block.part.ReasoningState)
 		part.Metadata = block.part.Metadata
-		parts = append(parts, o.delta(chatStreamPart{kind: corechat.PartReasoning, block: block.block}, part))
+		parts = append(parts, o.delta(chatStreamPart{kind: chat.PartReasoning, block: block.block}, part))
 	}
 	return parts, nil
 }
 
-func (o *openAIStreamState) citationParts(delta openaisdk.ChatCompletionChunkChoiceDelta) ([]corechat.PartDelta, error) {
+func (o *openAIStreamState) citationParts(delta sdkopenai.ChatCompletionChunkChoiceDelta) ([]chat.PartDelta, error) {
 	field, found := delta.JSON.ExtraFields[chunkAnnotationsField]
 	if !found || !present(field) {
 		return nil, nil
 	}
-	var annotations []openaisdk.ChatCompletionMessageAnnotation
+	var annotations []sdkopenai.ChatCompletionMessageAnnotation
 	if err := jsonv2.Unmarshal([]byte(field.Raw()), &annotations); err != nil {
 		return nil, fmt.Errorf("annotations: %w", err)
 	}
-	parts := make([]corechat.PartDelta, 0, len(annotations))
+	parts := make([]chat.PartDelta, 0, len(annotations))
 	for _, annotation := range annotations {
-		citation := corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: annotation.URLCitation.URL}, Title: annotation.URLCitation.Title}
-		parts = append(parts, o.delta(chatStreamText, corechat.NewCitationDelta(citation)))
+		citation := content.Citation{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: annotation.URLCitation.URL}, Title: annotation.URLCitation.Title}
+		parts = append(parts, o.delta(chatStreamText, chat.NewCitationDelta(citation)))
 	}
 	return parts, nil
 }
@@ -234,7 +234,7 @@ func (o *openAIStreamState) citationParts(delta openaisdk.ChatCompletionChunkCho
 // The SDK has no field for this member of a delta.
 const chunkAnnotationsField = "annotations"
 
-func (o *openAIStreamState) accumulateAudio(audio openaisdk.ChatCompletionChunkChoiceDeltaAudio) error {
+func (o *openAIStreamState) accumulateAudio(audio sdkopenai.ChatCompletionChunkChoiceDeltaAudio) error {
 	if audio.ID != "" {
 		if o.audioID != "" && o.audioID != audio.ID {
 			return fmt.Errorf("audio identity changed from %q to %q", o.audioID, audio.ID)
@@ -252,13 +252,13 @@ func (o *openAIStreamState) accumulateAudio(audio openaisdk.ChatCompletionChunkC
 
 // OpenAI sends the expiry of audio in a choice of its own after the finish
 // reason.
-func validateOpenAIStreamTail(choice openaisdk.ChatCompletionChunkChoice) error {
+func validateOpenAIStreamTail(choice sdkopenai.ChatCompletionChunkChoice) error {
 	if choice.FinishReason != "" {
-		return fmt.Errorf("openai: stream: %w: more than one finish reason", corechat.ErrInvalidResponse)
+		return fmt.Errorf("openai: stream: %w: more than one finish reason", chat.ErrInvalidResponse)
 	}
 	var fields map[string]json.RawMessage
 	if err := jsonv2.Unmarshal([]byte(choice.Delta.RawJSON()), &fields); err != nil {
-		return fmt.Errorf("openai: stream: %w: invalid terminal delta: %w", corechat.ErrInvalidResponse, err)
+		return fmt.Errorf("openai: stream: %w: invalid terminal delta: %w", chat.ErrInvalidResponse, err)
 	}
 	if len(fields) == 0 {
 		return nil
@@ -271,48 +271,48 @@ func validateOpenAIStreamTail(choice openaisdk.ChatCompletionChunkChoice) error 
 			return nil
 		}
 	}
-	return fmt.Errorf("openai: stream: %w: generation continued after finish reason", corechat.ErrInvalidResponse)
+	return fmt.Errorf("openai: stream: %w: generation continued after finish reason", chat.ErrInvalidResponse)
 }
 
-func (o *openAIStreamState) delta(part chatStreamPart, delta corechat.PartDelta) corechat.PartDelta {
+func (o *openAIStreamState) delta(part chatStreamPart, delta chat.PartDelta) chat.PartDelta {
 	delta.Index = o.parts.of(part)
 	return delta
 }
 
-func (o *openAIStreamState) mapChunkTool(delta openaisdk.ChatCompletionChunkChoiceDeltaToolCall) (corechat.PartDelta, bool, error) {
+func (o *openAIStreamState) mapChunkTool(delta sdkopenai.ChatCompletionChunkChoiceDeltaToolCall) (chat.PartDelta, bool, error) {
 	index, indexed := responseIndex(delta.JSON.Index)
 	if !indexed {
-		return corechat.PartDelta{}, false, fmt.Errorf("%w: tool fragment requires a nonnegative index", corechat.ErrInvalidResponse)
+		return chat.PartDelta{}, false, fmt.Errorf("%w: tool fragment requires a nonnegative index", chat.ErrInvalidResponse)
 	}
 	if delta.Type != "" && delta.Type != string(constant.ValueOf[constant.Function]()) {
-		return corechat.PartDelta{}, false, fmt.Errorf("unsupported type %q", delta.Type)
+		return chat.PartDelta{}, false, fmt.Errorf("unsupported type %q", delta.Type)
 	}
 	state := o.tools[index]
 	if delta.ID != "" {
 		if state.id != "" && state.id != delta.ID {
-			return corechat.PartDelta{}, false, fmt.Errorf("%w: tool index %d changed id from %q to %q", corechat.ErrInvalidResponse, index, state.id, delta.ID)
+			return chat.PartDelta{}, false, fmt.Errorf("%w: tool index %d changed id from %q to %q", chat.ErrInvalidResponse, index, state.id, delta.ID)
 		}
 		for otherIndex, tool := range o.tools {
 			if otherIndex != index && tool.id == delta.ID {
-				return corechat.PartDelta{}, false, fmt.Errorf("%w: tool id %q reused at index %d", corechat.ErrInvalidResponse, delta.ID, index)
+				return chat.PartDelta{}, false, fmt.Errorf("%w: tool id %q reused at index %d", chat.ErrInvalidResponse, delta.ID, index)
 			}
 		}
 		state.id = delta.ID
 	}
 	if delta.Function.Name != "" {
 		if state.name != "" && state.name != delta.Function.Name {
-			return corechat.PartDelta{}, false, fmt.Errorf("%w: tool index %d changed name from %q to %q", corechat.ErrInvalidResponse, index, state.name, delta.Function.Name)
+			return chat.PartDelta{}, false, fmt.Errorf("%w: tool index %d changed name from %q to %q", chat.ErrInvalidResponse, index, state.name, delta.Function.Name)
 		}
 		state.name = delta.Function.Name
 	}
 	state.pendingArguments += delta.Function.Arguments
 	o.tools[index] = state
 	if state.id == "" || state.name == "" {
-		return corechat.PartDelta{}, false, nil
+		return chat.PartDelta{}, false, nil
 	}
 	arguments := state.pendingArguments
 	state.pendingArguments = ""
 	o.tools[index] = state
-	part := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: state.id, Name: state.name, Arguments: arguments})
-	return o.delta(chatStreamPart{kind: corechat.PartToolCall, block: strconv.FormatInt(index, 10)}, part), true, nil
+	part := chat.NewToolCallDelta(chat.ToolCallDelta{ID: state.id, Name: state.name, Arguments: arguments})
+	return o.delta(chatStreamPart{kind: chat.PartToolCall, block: strconv.FormatInt(index, 10)}, part), true, nil
 }

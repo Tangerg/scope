@@ -6,7 +6,7 @@ import (
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
-	scohere "github.com/Tangerg/scope/models/cohere"
+	"github.com/Tangerg/scope/models/cohere"
 )
 
 const cohereEmbeddingResponseJSON = `{
@@ -26,10 +26,10 @@ func TestEmbeddingModel(t *testing.T) {
 		Build: func(t *testing.T, baseURL string) embedding.Model {
 			t.Helper()
 			var extensions metadata.Extensions
-			if err := extensions.Set(scohere.EmbeddingRequestExtensionKey, scohere.EmbeddingRequestOptions{InputType: "search_document"}); err != nil {
+			if err := extensions.Set(cohere.EmbeddingRequestExtensionKey, cohere.EmbeddingRequestOptions{InputType: "search_document"}); err != nil {
 				t.Fatal(err)
 			}
-			model, err := scohere.NewEmbeddingModel(t.Context(), scohere.EmbeddingModelConfig{
+			model, err := cohere.NewEmbeddingModel(t.Context(), cohere.EmbeddingModelConfig{
 				APIKey: "test-key",
 				DefaultOptions: embedding.Options{
 					Model: "embed-english-v3.0", Extensions: extensions,

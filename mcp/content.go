@@ -9,7 +9,7 @@ import (
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/samber/lo"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/httpguard"
@@ -32,14 +32,14 @@ const (
 	contentResource contentKind = "resource"
 )
 
-func (c contentKind) admits(part corecontent.Kind) bool {
+func (c contentKind) admits(part content.Kind) bool {
 	switch c {
 	case contentText:
-		return part == corecontent.Text
+		return part == content.Text
 	case contentImage, contentAudio, contentLink:
-		return part == corecontent.Media
+		return part == content.Media
 	case contentResource:
-		return part == corecontent.Text || part == corecontent.Media
+		return part == content.Text || part == content.Media
 	default:
 		return false
 	}
@@ -62,12 +62,12 @@ type resourceEnvelope struct {
 	Meta     metadata.Map `json:"_meta,omitzero"`
 }
 
-func (r resourceEnvelope) contents(part corecontent.Block) (*sdkmcp.ResourceContents, error) {
+func (r resourceEnvelope) contents(part content.Block) (*sdkmcp.ResourceContents, error) {
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
 	resource := &sdkmcp.ResourceContents{URI: r.URI, Meta: metadataToMCP(r.Meta)}
-	if part.Kind == corecontent.Text {
+	if part.Kind == content.Text {
 		resource.Text, resource.MIMEType = part.Text, r.MIMEType
 		return resource, nil
 	}
@@ -99,11 +99,11 @@ func (r resourceEnvelope) validate() error {
 }
 
 type coreContentEnvelope struct {
-	Metadata      metadata.Map           `json:"metadata,omitzero"`
-	Citations     []corecontent.Citation `json:"citations,omitempty"`
-	Name          string                 `json:"name,omitempty"`
-	MediaID       string                 `json:"media_id,omitempty"`
-	MediaMetadata metadata.Map           `json:"media_metadata,omitempty"`
+	Metadata      metadata.Map       `json:"metadata,omitzero"`
+	Citations     []content.Citation `json:"citations,omitempty"`
+	Name          string             `json:"name,omitempty"`
+	MediaID       string             `json:"media_id,omitempty"`
+	MediaMetadata metadata.Map       `json:"media_metadata,omitempty"`
 }
 
 func (c coreContentEnvelope) isZero() bool {
@@ -114,17 +114,17 @@ func (c coreContentEnvelope) describesMedia() bool {
 	return c.Name != "" || c.MediaID != "" || c.MediaMetadata.Len() != 0
 }
 
-func (c coreContentEnvelope) restore(part *corecontent.Block, kind contentKind) error {
+func (c coreContentEnvelope) restore(part *content.Block, kind contentKind) error {
 	if c.Metadata.Has(ContentMetadataKey) {
 		return errors.New("mcp: Core content metadata contains a nested MCP envelope")
 	}
-	if c.describesMedia() && part.Kind != corecontent.Media {
+	if c.describesMedia() && part.Kind != content.Media {
 		return errors.New("mcp: Core content metadata describes media on non-media content")
 	}
 	if c.Name != "" && kind == contentLink {
 		return errors.New("mcp: Core content metadata duplicates the resource link name")
 	}
-	if part.Kind == corecontent.Media {
+	if part.Kind == content.Media {
 		if c.Name != "" {
 			part.Media.Name = c.Name
 		}
@@ -137,33 +137,33 @@ func (c coreContentEnvelope) restore(part *corecontent.Block, kind contentKind) 
 	return nil
 }
 
-func mapRemoteContent(content sdkmcp.Content) (corecontent.Block, bool, error) {
-	if lo.IsNil(content) {
-		return corecontent.Block{}, false, errors.New("mcp: content is nil")
+func mapRemoteContent(remote sdkmcp.Content) (content.Block, bool, error) {
+	if lo.IsNil(remote) {
+		return content.Block{}, false, errors.New("mcp: content is nil")
 	}
-	if text, ok := content.(*sdkmcp.TextContent); ok && text.Text == "" {
+	if text, ok := remote.(*sdkmcp.TextContent); ok && text.Text == "" {
 		if len(text.Meta) != 0 || text.Annotations != nil {
-			return corecontent.Block{}, false, errors.New("mcp: empty text cannot carry content metadata")
+			return content.Block{}, false, errors.New("mcp: empty text cannot carry content metadata")
 		}
-		return corecontent.Block{}, false, nil
+		return content.Block{}, false, nil
 	}
-	part, envelope, nativeMeta, err := splitRemoteContent(content)
+	part, envelope, nativeMeta, err := splitRemoteContent(remote)
 	if err != nil {
-		return corecontent.Block{}, false, err
+		return content.Block{}, false, err
 	}
 	if err := envelope.attach(&part, nativeMeta); err != nil {
-		return corecontent.Block{}, false, err
+		return content.Block{}, false, err
 	}
 	if err := part.Validate(); err != nil {
-		return corecontent.Block{}, false, fmt.Errorf("mcp: mapped content: %w", err)
+		return content.Block{}, false, fmt.Errorf("mcp: mapped content: %w", err)
 	}
 	return part, true, nil
 }
 
-func splitRemoteContent(content sdkmcp.Content) (corecontent.Block, contentEnvelope, sdkmcp.Meta, error) {
-	switch value := content.(type) {
+func splitRemoteContent(remote sdkmcp.Content) (content.Block, contentEnvelope, sdkmcp.Meta, error) {
+	switch value := remote.(type) {
 	case *sdkmcp.TextContent:
-		part := corecontent.Block{Kind: corecontent.Text, Text: value.Text}
+		part := content.Block{Kind: content.Text, Text: value.Text}
 		return part, contentEnvelope{Kind: contentText, Annotations: value.Annotations}, value.Meta, nil
 	case *sdkmcp.ImageContent:
 		part, err := remoteBytesMedia(value.MIMEType, value.Data)
@@ -183,42 +183,42 @@ func splitRemoteContent(content sdkmcp.Content) (corecontent.Block, contentEnvel
 		part, envelope, err := splitRemoteResource(value)
 		return part, envelope, value.Meta, err
 	default:
-		return corecontent.Block{}, contentEnvelope{}, nil, fmt.Errorf("mcp: unsupported content %T", content)
+		return content.Block{}, contentEnvelope{}, nil, fmt.Errorf("mcp: unsupported content %T", remote)
 	}
 }
 
-func splitRemoteResource(value *sdkmcp.EmbeddedResource) (corecontent.Block, contentEnvelope, error) {
+func splitRemoteResource(value *sdkmcp.EmbeddedResource) (content.Block, contentEnvelope, error) {
 	resource := value.Resource
 	if resource == nil {
-		return corecontent.Block{}, contentEnvelope{}, errors.New("mcp: embedded resource is nil")
+		return content.Block{}, contentEnvelope{}, errors.New("mcp: embedded resource is nil")
 	}
 	resourceMeta, err := metadata.FromValues(resource.Meta)
 	if err != nil {
-		return corecontent.Block{}, contentEnvelope{}, err
+		return content.Block{}, contentEnvelope{}, err
 	}
 	envelope := contentEnvelope{Kind: contentResource, Annotations: value.Annotations,
 		Resource: &resourceEnvelope{URI: resource.URI, Meta: resourceMeta}}
-	var part corecontent.Block
+	var part content.Block
 	switch {
 	case resource.Text != "" && resource.Blob != nil:
-		return corecontent.Block{}, contentEnvelope{}, errors.New("mcp: embedded resource carries both text and blob")
+		return content.Block{}, contentEnvelope{}, errors.New("mcp: embedded resource carries both text and blob")
 	case resource.Text != "":
-		part = corecontent.Block{Kind: corecontent.Text, Text: resource.Text}
+		part = content.Block{Kind: content.Text, Text: resource.Text}
 		envelope.Resource.MIMEType = resource.MIMEType
 	case len(resource.Blob) != 0:
 		var resourceMedia *media.Media
 		resourceMedia, err = media.NewBytes(resource.MIMEType, resource.Blob)
-		part = corecontent.Block{Kind: corecontent.Media, Media: resourceMedia}
+		part = content.Block{Kind: content.Media, Media: resourceMedia}
 	default:
-		return corecontent.Block{}, contentEnvelope{}, ErrEmptyEmbeddedResource
+		return content.Block{}, contentEnvelope{}, ErrEmptyEmbeddedResource
 	}
 	if err != nil {
-		return corecontent.Block{}, contentEnvelope{}, err
+		return content.Block{}, contentEnvelope{}, err
 	}
 	return part, envelope, envelope.Resource.validate()
 }
 
-func (c contentEnvelope) attach(part *corecontent.Block, nativeMeta sdkmcp.Meta) error {
+func (c contentEnvelope) attach(part *content.Block, nativeMeta sdkmcp.Meta) error {
 	var err error
 	c.Meta, err = metadata.FromValues(nativeMeta)
 	if err != nil {
@@ -258,27 +258,27 @@ func metadataToMCP(values metadata.Map) sdkmcp.Meta {
 	return native
 }
 
-func remoteBytesMedia(mimeType string, data []byte) (corecontent.Block, error) {
+func remoteBytesMedia(mimeType string, data []byte) (content.Block, error) {
 	value, err := media.NewBytes(mimeType, data)
 	if err != nil {
-		return corecontent.Block{}, err
+		return content.Block{}, err
 	}
 	if err := value.RequireMIME(); err != nil {
-		return corecontent.Block{}, err
+		return content.Block{}, err
 	}
-	return corecontent.Block{Kind: corecontent.Media, Media: value}, nil
+	return content.Block{Kind: content.Media, Media: value}, nil
 }
 
-func remoteURIMedia(mimeType, uri string) (corecontent.Block, error) {
+func remoteURIMedia(mimeType, uri string) (content.Block, error) {
 	value, err := media.NewURI(mimeType, uri)
 	if err != nil {
-		return corecontent.Block{}, err
+		return content.Block{}, err
 	}
-	return corecontent.Block{Kind: corecontent.Media, Media: value}, nil
+	return content.Block{Kind: content.Media, Media: value}, nil
 }
 
-func mapServerContent(part corecontent.Block) (sdkmcp.Content, error) {
-	if part.Kind == corecontent.Media && part.Media.Source.Kind == media.SourceReference {
+func mapServerContent(part content.Block) (sdkmcp.Content, error) {
+	if part.Kind == content.Media && part.Media.Source.Kind == media.SourceReference {
 		return nil, ErrMediaReference
 	}
 	portable := coreContentEnvelope{Metadata: part.Metadata.Clone(), Citations: slices.Clone(part.Citations)}
@@ -300,7 +300,7 @@ func mapServerContent(part corecontent.Block) (sdkmcp.Content, error) {
 			return nil, err
 		}
 	}
-	if part.Kind == corecontent.Media {
+	if part.Kind == content.Media {
 		if envelope.Kind != contentLink {
 			portable.Name = part.Media.Name
 		}
@@ -314,7 +314,7 @@ func mapServerContent(part corecontent.Block) (sdkmcp.Content, error) {
 	return envelope.content(part)
 }
 
-func (c contentEnvelope) content(part corecontent.Block) (sdkmcp.Content, error) {
+func (c contentEnvelope) content(part content.Block) (sdkmcp.Content, error) {
 	if err := c.validateFields(); err != nil {
 		return nil, err
 	}
@@ -374,8 +374,8 @@ func (c contentEnvelope) bytesContent(value *media.Media, meta sdkmcp.Meta) (sdk
 // MCP requires a URI even when the payload is inline bytes.
 const inlineResourceURIPrefix = "scope://tool-output/"
 
-func (c *contentEnvelope) infer(part corecontent.Block) error {
-	if part.Kind == corecontent.Text {
+func (c *contentEnvelope) infer(part content.Block) error {
+	if part.Kind == content.Text {
 		c.Kind = contentText
 		return nil
 	}

@@ -33,34 +33,34 @@ func TestNativeAtomicHistory(t *testing.T) {
 	cluster.Timeout = 5 * time.Second
 	cluster.PageSize = 2
 	cluster.Consistency = gocql.One
-	session, err := cluster.CreateSession()
+	connection, err := cluster.CreateSession()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(session.Close)
+	t.Cleanup(connection.Close)
 	keyspace := "scope_history_" + strings.ToLower(rand.Text())
-	if err := session.Query("CREATE KEYSPACE " + keyspace + " WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}").ExecContext(t.Context()); err != nil {
+	if err := connection.Query("CREATE KEYSPACE " + keyspace + " WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}").ExecContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := session.Query("DROP KEYSPACE " + keyspace).ExecContext(ctx); err != nil {
+		if err := connection.Query("DROP KEYSPACE " + keyspace).ExecContext(ctx); err != nil {
 			t.Error(err)
 		}
 	})
-	store, err := NewStore(t.Context(), StoreConfig{Session: session, Keyspace: keyspace, InitializeSchema: true})
+	store, err := NewStore(t.Context(), StoreConfig{Session: connection, Keyspace: keyspace, InitializeSchema: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	const tableTTLSeconds = 3600
 	qualified := keyspace + "." + DefaultTableName
-	if err := session.Query(fmt.Sprintf("ALTER TABLE %s WITH default_time_to_live = %d", qualified, tableTTLSeconds)).ExecContext(t.Context()); err != nil {
+	if err := connection.Query(fmt.Sprintf("ALTER TABLE %s WITH default_time_to_live = %d", qualified, tableTTLSeconds)).ExecContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	storetest.RunAtomic(t, store)
 	t.Run("permanent identity overrides table TTL", func(t *testing.T) {
-		verifyPermanentIdentity(t, session, store, qualified)
+		verifyPermanentIdentity(t, connection, store, qualified)
 	})
 }
 

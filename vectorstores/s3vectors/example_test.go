@@ -7,7 +7,7 @@ import (
 	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	awss3 "github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -25,7 +25,7 @@ func ExampleNewStore() {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
 	configuration.HTTPClient = &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	client := awss3.NewFromConfig(configuration)
+	client := sdks3vectors.NewFromConfig(configuration)
 	const space vectorstore.SpaceID = "encoder-v1"
 	store, err := s3vectors.NewStore(ctx, s3vectors.StoreConfig{Client: client, VectorBucketName: "example-bucket", IndexName: "documents", Space: space})
 	if err != nil {

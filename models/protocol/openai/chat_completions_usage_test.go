@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestChatUsageRequestPolicy(t *testing.T) {
@@ -63,22 +63,22 @@ func TestChatUsageRequestPolicy(t *testing.T) {
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
 			defer server.Close()
-			config := scopeopenai.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "gpt-5.2"}}
-			key := scopeopenai.RequestExtensionKey
-			var model *scopeopenai.ChatCompletions
+			config := openaiprotocol.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "gpt-5.2"}}
+			key := openaiprotocol.RequestExtensionKey
+			var model *openaiprotocol.ChatCompletions
 			var err error
 			if test.compatible {
 				key = "custom/openai_request"
-				model, err = scopeopenai.NewChatCompletions(t.Context(), config, scopeopenai.DialectConfig{Provider: "custom", TokenLimitField: scopeopenai.TokenLimitMaxTokens})
+				model, err = openaiprotocol.NewChatCompletions(t.Context(), config, openaiprotocol.DialectConfig{Provider: "custom", TokenLimitField: openaiprotocol.TokenLimitMaxTokens})
 			} else {
-				model, err = scopeopenai.NewChatCompletions(t.Context(), config, testChatDialect())
+				model, err = openaiprotocol.NewChatCompletions(t.Context(), config, testChatDialect())
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			req := newCoreChatRequest(t)
 			if test.supplied {
-				if setErr := req.Options.Extensions.Set(key, scopeopenai.RequestFields{"stream_options": test.streamOptions}); setErr != nil {
+				if setErr := req.Options.Extensions.Set(key, openaiprotocol.RequestFields{"stream_options": test.streamOptions}); setErr != nil {
 					t.Fatal(setErr)
 				}
 			}

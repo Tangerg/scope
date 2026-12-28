@@ -9,20 +9,20 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/jsonschema"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestOutputSchemaReachesTheProviderAsWritten(t *testing.T) {
 	boundary := new(numericTransport)
-	config := openai.ChatModelConfig{
+	config := openaiprotocol.ChatModelConfig{
 		APIKey: "test", BaseURL: "https://provider.example.test", HTTPClient: &http.Client{Transport: boundary},
 		DefaultOptions: chat.Options{Model: "test"},
 	}
-	chatModel, err := openai.NewChatCompletions(t.Context(), config, testChatDialect())
+	chatModel, err := openaiprotocol.NewChatCompletions(t.Context(), config, testChatDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
-	responsesModel, err := openai.NewResponses(t.Context(), config, testResponsesDialect())
+	responsesModel, err := openaiprotocol.NewResponses(t.Context(), config, testResponsesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}

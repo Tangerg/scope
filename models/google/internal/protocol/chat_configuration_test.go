@@ -12,7 +12,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestProtocolConfigRejectsCoreOwnedFields(t *testing.T) {
@@ -93,7 +93,7 @@ func TestProtocolConfigPreservesNativeCapabilitiesAlongsideCore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request.Tools = []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
+			request.Tools = []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
 			request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "lookup"}
 			request.Options = chat.Options{Temperature: new(0.0), MaxOutputTokens: new(int64(64)), ReasoningEffort: "high", Stop: []string{"end"}}
 			if extensionErr := request.Options.Extensions.Set(protocolKey(provider, RequestExtensionSuffix), json.RawMessage(`{

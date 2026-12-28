@@ -10,36 +10,36 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/invocation"
-	telemetry "github.com/Tangerg/scope/otel/decision"
+	oteldecision "github.com/Tangerg/scope/otel/decision"
 )
 
 func TestDecisionObservationRetainsPartialUsageAndDoesNotExportContent(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	t.Cleanup(func() { _ = tracer.Shutdown(context.Background()) })
-	middleware, err := telemetry.NewMiddleware(telemetry.MiddlewareConfig{Provider: "fixture", TracerProvider: tracer})
+	middleware, err := oteldecision.NewMiddleware(oteldecision.MiddlewareConfig{Provider: "fixture", TracerProvider: tracer})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := coredecision.NewRequest([]byte(`"private input"`), []coredecision.Question{{Name: "q", Instructions: "private question", Predicate: &coredecision.PredicateQuestion{}}})
+	request, err := decision.NewRequest([]byte(`"private input"`), []decision.Question{{Name: "q", Instructions: "private question", Predicate: &decision.PredicateQuestion{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	response := &coredecision.Response{
-		Answers:  []coredecision.Answer{{Name: "q", Refusal: &coredecision.Refusal{Reason: "private refusal"}}},
-		Metadata: &coredecision.ResponseMetadata{Model: "fixture", Usage: &coredecision.Usage{OutputTokens: new(int64(0))}},
+	response := &decision.Response{
+		Answers:  []decision.Answer{{Name: "q", Refusal: &decision.Refusal{Reason: "private refusal"}}},
+		Metadata: &decision.ResponseMetadata{Model: "fixture", Usage: &decision.Usage{OutputTokens: new(int64(0))}},
 	}
-	wrapped := middleware.Call(coredecision.ModelFunc(func(context.Context, coredecision.Request) (*coredecision.Response, error) { return response, nil }))
+	wrapped := middleware.Call(decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) { return response, nil }))
 	actual, err := wrapped.Call(t.Context(), request)
 	if err != nil || actual != response {
 		t.Fatalf("response modified: %+v, %v", actual, err)
 	}
-	wrapped = middleware.Call(coredecision.ModelFunc(func(context.Context, coredecision.Request) (*coredecision.Response, error) {
+	wrapped = middleware.Call(decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.New("private failure")}
 	}))
-	if _, err := wrapped.Call(t.Context(), coredecision.Request{}); invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+	if _, err := wrapped.Call(t.Context(), decision.Request{}); invocation.ClassifyFailure(err) != invocation.FailureUnknown {
 		t.Fatal(err)
 	}
 	spans := recorder.Ended()
@@ -65,7 +65,7 @@ func TestDecisionObservationRetainsPartialUsageAndDoesNotExportContent(t *testin
 	if middleware.Call(nil) != nil {
 		t.Fatal("nil model was wrapped")
 	}
-	if _, err := (telemetry.Middleware{}).Call(wrapped).Call(t.Context(), request); !errors.Is(err, telemetry.ErrInvalidConfig) {
+	if _, err := (oteldecision.Middleware{}).Call(wrapped).Call(t.Context(), request); !errors.Is(err, oteldecision.ErrInvalidConfig) {
 		t.Fatal(err)
 	}
 }

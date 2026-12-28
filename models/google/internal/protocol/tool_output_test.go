@@ -5,13 +5,13 @@ import (
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestProtocolToolResultPreservesStructuredAndMediaContent(t *testing.T) {
-	response, parts, err := protocolToolResult(toolcontract.Output{Details: json.RawMessage(`{"value":4}`)}, false)
+	response, parts, err := protocolToolResult(tool.Output{Details: json.RawMessage(`{"value":4}`)}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,8 +31,8 @@ func TestProtocolToolResultPreservesStructuredAndMediaContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, parts, err = protocolToolResult(toolcontract.Output{Content: []corecontent.Block{
-		{Kind: corecontent.Text, Text: "caption"}, {Kind: corecontent.Media, Media: image}, {Kind: corecontent.Media, Media: linked},
+	response, parts, err = protocolToolResult(tool.Output{Content: []content.Block{
+		{Kind: content.Text, Text: "caption"}, {Kind: content.Media, Media: image}, {Kind: content.Media, Media: linked},
 	}}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestProtocolToolResultRejectsUnsupportedReferenceMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = protocolToolResult(toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: reference}}}, false)
+	_, _, err = protocolToolResult(tool.Output{Content: []content.Block{{Kind: content.Media, Media: reference}}}, false)
 	if err == nil {
 		t.Fatal("protocolToolResult accepted provider reference media")
 	}

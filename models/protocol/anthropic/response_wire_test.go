@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestMessagesRejectsCoercedWireFields(t *testing.T) {
@@ -37,9 +37,9 @@ func TestMessagesRejectsCoercedWireFields(t *testing.T) {
 				`{"type":"message_delta","delta":{"stop_reason":"` + test.stop + `"},"usage":{"output_tokens":1}}`,
 				`{"type":"message_stop"}`,
 			}
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, err := newLifecycleMessages(t, events).Call(t.Context(), request)
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("coerced field reached Core: response=%#v error=%v", response, err)
 			}
 		})
@@ -57,7 +57,7 @@ func TestMessagesAdmitsNullableFieldsAndProviderExtensions(t *testing.T) {
 		`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}`,
 		`{"type":"message_stop"}`,
 	}
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 	response, err := newLifecycleMessages(t, events).Call(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)

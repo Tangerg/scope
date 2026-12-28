@@ -9,7 +9,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/etl"
-	markdownsplitter "github.com/Tangerg/scope/etl/markdown"
+	"github.com/Tangerg/scope/etl/markdown"
 )
 
 type runeTokenizer struct{}
@@ -58,7 +58,7 @@ func TestSplitterTokenizesTheSourceAFewTimes(t *testing.T) {
 	} {
 		for _, limit := range []int{500, 5000, 20000} {
 			var encoded int
-			splitter, err := markdownsplitter.NewTextSplitter(markdownsplitter.TextSplitterConfig{
+			splitter, err := markdown.NewTextSplitter(markdown.TextSplitterConfig{
 				Tokenizer: countingTokenizer{encoded: &encoded}, MaxTokensPerChunk: limit,
 			})
 			if err != nil {
@@ -245,7 +245,7 @@ func TestSplitterEnforcesChunkLimit(t *testing.T) {
 }
 
 func TestTransformPreservesLineage(t *testing.T) {
-	splitterPolicy, err := markdownsplitter.NewTextSplitter(markdownsplitter.TextSplitterConfig{
+	splitterPolicy, err := markdown.NewTextSplitter(markdown.TextSplitterConfig{
 		Tokenizer:         runeTokenizer{},
 		MaxTokensPerChunk: 4,
 	})
@@ -281,13 +281,13 @@ func TestTransformPreservesLineage(t *testing.T) {
 
 func TestSplitterValidatesConfigurationAndCancellation(t *testing.T) {
 	var typedNil *nilTokenizer
-	for _, config := range []markdownsplitter.TextSplitterConfig{
+	for _, config := range []markdown.TextSplitterConfig{
 		{},
 		{Tokenizer: typedNil},
 		{Tokenizer: runeTokenizer{}, MaxTokensPerChunk: -1},
 		{Tokenizer: runeTokenizer{}, MaxChunks: -1},
 	} {
-		if _, err := markdownsplitter.NewTextSplitter(config); err == nil {
+		if _, err := markdown.NewTextSplitter(config); err == nil {
 			t.Fatalf("NewSplitter(%+v) error = nil", config)
 		}
 	}
@@ -305,9 +305,9 @@ type nilTokenizer struct{}
 func (*nilTokenizer) Encode(context.Context, string) ([]int, error) { return nil, nil }
 func (*nilTokenizer) Decode(context.Context, []int) (string, error) { return "", nil }
 
-func newSplitter(t *testing.T, maxTokens, maxChunks int) *markdownsplitter.TextSplitter {
+func newSplitter(t *testing.T, maxTokens, maxChunks int) *markdown.TextSplitter {
 	t.Helper()
-	splitter, err := markdownsplitter.NewTextSplitter(markdownsplitter.TextSplitterConfig{
+	splitter, err := markdown.NewTextSplitter(markdown.TextSplitterConfig{
 		Tokenizer:         runeTokenizer{},
 		MaxTokensPerChunk: maxTokens,
 		MaxChunks:         maxChunks,

@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/ollama"
@@ -26,11 +26,11 @@ func TestNativeChatRejectsUnknownOrNullExtensionBeforeIO(t *testing.T) {
 				writer.WriteHeader(http.StatusBadRequest)
 			}))
 			t.Cleanup(server.Close)
-			model, err := ollama.NewChat(t.Context(), ollama.ChatConfig{BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "qwen3:8b"}})
+			model, err := ollama.NewChat(t.Context(), ollama.ChatConfig{BaseURL: server.URL, DefaultOptions: chat.Options{Model: "qwen3:8b"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+			request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,11 +71,11 @@ func TestNativeChatPreservesSupportedControlsAndOpenOptions(t *testing.T) {
 		fmt.Fprintln(writer, `{"model":"qwen3:8b","message":{"role":"assistant","content":"ok"},"done":true,"done_reason":"stop"}`)
 	}))
 	t.Cleanup(server.Close)
-	model, err := ollama.NewChat(t.Context(), ollama.ChatConfig{BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "qwen3:8b"}})
+	model, err := ollama.NewChat(t.Context(), ollama.ChatConfig{BaseURL: server.URL, DefaultOptions: chat.Options{Model: "qwen3:8b"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,13 +107,13 @@ func TestNativeChatUsesOnlyTheDocumentedLocalHTTPContract(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	model, err := ollama.NewChat(t.Context(), ollama.ChatConfig{
-		DefaultOptions: corechat.Options{Model: "qwen3:8b"},
+		DefaultOptions: chat.Options{Model: "qwen3:8b"},
 		BaseURL:        server.URL,
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
@@ -130,13 +130,13 @@ func TestNativeChatReportsProviderStatusAndMessage(t *testing.T) {
 	server := modeltest.JSONServer(http.StatusServiceUnavailable, `{"error":"daemon warming"}`)
 	t.Cleanup(server.Close)
 	model, err := ollama.NewChat(t.Context(), ollama.ChatConfig{
-		DefaultOptions: corechat.Options{Model: "qwen3:8b"},
+		DefaultOptions: chat.Options{Model: "qwen3:8b"},
 		BaseURL:        server.URL,
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
@@ -151,13 +151,13 @@ func TestNativeChatReportsSuccessfulStatusErrorFrame(t *testing.T) {
 	server := modeltest.JSONServer(http.StatusOK, `{"error":"model is missing"}`)
 	t.Cleanup(server.Close)
 	model, err := ollama.NewChat(t.Context(), ollama.ChatConfig{
-		DefaultOptions: corechat.Options{Model: "missing"},
+		DefaultOptions: chat.Options{Model: "missing"},
 		BaseURL:        server.URL,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatal(err)
 	}

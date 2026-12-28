@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	coreembedding "github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/embedding"
 	otelembedding "github.com/Tangerg/scope/otel/embedding"
 )
 
@@ -13,10 +13,10 @@ func ExampleMiddleware_Call() {
 	if err != nil {
 		panic(err)
 	}
-	model := middleware.Call(coreembedding.ModelFunc(func(context.Context, *coreembedding.Request) (*coreembedding.Response, error) {
-		return &coreembedding.Response{Metadata: &coreembedding.ResponseMetadata{Model: "served-model"}}, nil
+	model := middleware.Call(embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
+		return &embedding.Response{Metadata: &embedding.ResponseMetadata{Model: "served-model"}}, nil
 	}))
-	request, err := coreembedding.NewRequest([]string{"text"})
+	request, err := embedding.NewRequest([]string{"text"})
 	if err != nil {
 		panic(err)
 	}

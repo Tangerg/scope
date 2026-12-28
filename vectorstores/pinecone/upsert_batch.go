@@ -3,7 +3,7 @@ package pinecone
 import (
 	"fmt"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
@@ -22,9 +22,9 @@ const (
 	vectorMetadataFieldNumber  protowire.Number = 3
 )
 
-type upsertBatchPlan [][]*pineconesdk.Vector
+type upsertBatchPlan [][]*sdkpinecone.Vector
 
-func newUpsertBatchPlan(namespace string, points []*pineconesdk.Vector) (upsertBatchPlan, error) {
+func newUpsertBatchPlan(namespace string, points []*sdkpinecone.Vector) (upsertBatchPlan, error) {
 	var envelopeBytes int
 	if namespace != "" {
 		envelopeBytes = protowire.SizeTag(upsertNamespaceFieldNumber) + protowire.SizeBytes(len(namespace))
@@ -63,7 +63,7 @@ func (u upsertBatchPlan) ids() []string {
 }
 
 // The SDK does not export the protobuf types of its requests.
-func denseVectorWireSize(point *pineconesdk.Vector) (int, error) {
+func denseVectorWireSize(point *sdkpinecone.Vector) (int, error) {
 	if point == nil || point.SparseValues != nil {
 		return 0, fmt.Errorf("%w: pinecone upsert requires a dense vector", vectorstore.ErrInvalidRequest)
 	}

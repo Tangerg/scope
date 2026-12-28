@@ -11,7 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/rerank"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -63,7 +63,7 @@ type embeddingRequest struct {
 
 type embeddingResponse struct {
 	Embeddings *struct {
-		Float []corevector.Coordinates[float64] `json:"float"`
+		Float []vector.Coordinates[float64] `json:"float"`
 	} `json:"embeddings"`
 	Meta responseMeta `json:"meta"`
 }

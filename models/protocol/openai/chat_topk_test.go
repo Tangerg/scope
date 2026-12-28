@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestChatTopKHasOneCoreOwner(t *testing.T) {
@@ -64,22 +64,22 @@ func TestChatTopKHasOneCoreOwner(t *testing.T) {
 				fmt.Fprint(writer, "data: {\"id\":\"chat\",\"model\":\"model\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\n")
 			}))
 			t.Cleanup(server.Close)
-			dialect := openai.DialectConfig{
-				Provider: "provider", TokenLimitField: openai.TokenLimitMaxTokens, SupportsTopK: test.supported,
-				PrepareRequest: func(_ *chat.Request, target *openai.CompatibleRequest) error {
+			dialect := openaiprotocol.DialectConfig{
+				Provider: "provider", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, SupportsTopK: test.supported,
+				PrepareRequest: func(_ *chat.Request, target *openaiprotocol.CompatibleRequest) error {
 					if test.dialectOverride {
 						return target.SetExtraField("top_k", 99)
 					}
 					return target.SetExtraField("seed", 5)
 				},
 			}
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model", TopK: test.defaultTopK}}, dialect)
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model", TopK: test.defaultTopK}}, dialect)
 			if err != nil {
 				t.Fatal(err)
 			}
 			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}, Options: chat.Options{TopK: test.requestTopK}}
 			if test.extension != "" {
-				if extensionErr := request.Options.Extensions.Set("provider"+openai.CompatibleRequestExtensionSuffix, json.RawMessage(test.extension)); extensionErr != nil {
+				if extensionErr := request.Options.Extensions.Set("provider"+openaiprotocol.CompatibleRequestExtensionSuffix, json.RawMessage(test.extension)); extensionErr != nil {
 					t.Fatal(extensionErr)
 				}
 			}

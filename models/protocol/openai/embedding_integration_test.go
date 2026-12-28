@@ -9,10 +9,10 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-func integrationEmbeddingModel(t *testing.T) *openai.EmbeddingModel {
+func integrationEmbeddingModel(t *testing.T) *openaiprotocol.EmbeddingModel {
 	t.Helper()
 	key := modeltest.RequireKey(t, "openai")
 	modelID, _ := modeltest.LookupEnv("SCOPE_TEST_OPENAI_EMBEDDING_MODEL")
@@ -24,7 +24,7 @@ func integrationEmbeddingModel(t *testing.T) *openai.EmbeddingModel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := openai.NewEmbeddingModel(t.Context(), openai.EmbeddingModelConfig{
+	m, err := openaiprotocol.NewEmbeddingModel(t.Context(), openaiprotocol.EmbeddingModelConfig{
 		Provider:       "openai",
 		APIKey:         key,
 		DefaultOptions: opts,

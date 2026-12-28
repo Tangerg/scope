@@ -10,7 +10,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 	"github.com/Tangerg/scope/tools/web"
@@ -133,7 +133,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("exa: prepare search request: %w", err)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(newSearchRequest(prepared, time.Now()))
 	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath, web.ErrInvalidSearchResponse)
@@ -147,12 +147,12 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("exa: prepare fetch request: %w", err)
-		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	format := prepared.Format
 	if format == web.FormatText {
 		cause := fmt.Errorf("exa: %w: plain text is not available; use markdown or html", web.ErrUnsupportedFormat)
-		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{
 		URLs: []string{prepared.URL},

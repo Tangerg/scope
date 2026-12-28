@@ -6,8 +6,8 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	corecontent "github.com/Tangerg/scope/core/content"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -27,8 +27,8 @@ func (t ToolCallDelta) Validate() error {
 	return ToolCall(t).Validate()
 }
 
-func (t ToolCall) Request() toolcontract.Request {
-	return toolcontract.Request{Name: t.Name, Arguments: t.Arguments}
+func (t ToolCall) Request() tool.Request {
+	return tool.Request{Name: t.Name, Arguments: t.Arguments}
 }
 
 func (t ToolCall) Validate() error {
@@ -50,7 +50,7 @@ func (t ToolCall) Validate() error {
 type ToolResult struct {
 	ID        string               `json:"id" jsonschema:"minLength=1"`
 	Name      string               `json:"name" jsonschema:"minLength=1"`
-	Output    toolcontract.Output  `json:"output"`
+	Output    tool.Output          `json:"output"`
 	IsError   bool                 `json:"is_error,omitzero"`
 	Discovery *ToolDiscoveryResult `json:"discovery,omitzero"`
 }
@@ -68,15 +68,15 @@ const toolErrorMarker = "error: "
 
 // MarkedOutput is the Output to send over a protocol that cannot flag an error.
 // An error result starts with a text marker and renders its Details as text.
-func (t ToolResult) MarkedOutput() toolcontract.Output {
+func (t ToolResult) MarkedOutput() tool.Output {
 	output := t.Output.Clone()
 	if !t.IsError {
 		return output
 	}
 	if len(output.Content) == 0 && len(output.Details) != 0 {
-		output.Content = []corecontent.Block{{Kind: corecontent.Text, Text: string(output.Details)}}
+		output.Content = []content.Block{{Kind: content.Text, Text: string(output.Details)}}
 	}
-	output.Content = slices.Insert(output.Content, 0, corecontent.Block{Kind: corecontent.Text, Text: toolErrorMarker})
+	output.Content = slices.Insert(output.Content, 0, content.Block{Kind: content.Text, Text: toolErrorMarker})
 	return output
 }
 
@@ -100,7 +100,7 @@ func (t *ToolResult) MarshalJSONTo(encoder *jsontext.Encoder) error {
 func (t *ToolResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	value, err := jsoncodec.Decode[struct {
 		wireToolResult
-		Output *toolcontract.Output `json:"output"`
+		Output *tool.Output `json:"output"`
 	}](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidToolResult, err)

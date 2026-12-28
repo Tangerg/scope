@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const (
@@ -25,13 +25,13 @@ const (
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), exampleTimeout)
 	defer cancel()
-	if err := run(ctx, os.Stdout); err != nil {
+	if err := runExample(ctx, os.Stdout); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, output io.Writer) error {
+func runExample(ctx context.Context, output io.Writer) error {
 	for _, scenario := range []struct {
 		name         string
 		reject       bool
@@ -69,15 +69,15 @@ func run(ctx context.Context, output io.Writer) error {
 }
 
 type scenarioResult struct {
-	Before     agentrun.Log
-	Head       agentrun.Log
-	Request    agentrun.EffectRequest
+	Before     run.Log
+	Head       run.Log
+	Request    run.EffectRequest
 	Remote     ledgerReport
 	ModelCalls int32
 	Reason     string
 }
 
-func receiptMessage(root agentrun.ProcessInspection) (string, error) {
+func receiptMessage(root run.ProcessInspection) (string, error) {
 	payload, completed := root.Termination.Output()
 	if !completed {
 		return "", nil
@@ -94,9 +94,9 @@ func receiptMessage(root agentrun.ProcessInspection) (string, error) {
 
 func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResult, runErr error) {
 	model := &receiptModel{}
-	store := agentrun.NewMemoryStore()
-	config := agentrun.Config{Store: store, Build: exampleBuild, CheckpointInterval: 1}
-	runtime, err := agentrun.New(ctx, config)
+	store := run.NewMemoryStore()
+	config := run.Config{Store: store, Build: exampleBuild, CheckpointInterval: 1}
+	runtime, err := run.New(ctx, config)
 	if err != nil {
 		return result, err
 	}
@@ -105,8 +105,8 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 	if err != nil {
 		return result, err
 	}
-	root, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{
-		ID:    agentrun.StartID{Scope: "example", Key: rand.Text()},
+	root, err := runtime.Start(ctx, program, run.StartRequest[interaction.Input]{
+		ID:    run.StartID{Scope: "example", Key: rand.Text()},
 		Input: interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("Record one release note and report its receipt."))}},
 	})
 	if err != nil {
@@ -123,7 +123,7 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 	if err != nil {
 		return result, err
 	}
-	replacement, err := agentrun.New(ctx, config)
+	replacement, err := run.New(ctx, config)
 	if err != nil {
 		return result, err
 	}
@@ -141,7 +141,7 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 		return result, err
 	}
 	if !resolved {
-		if cancelErr := restored.Cancel(ctx, agentrun.Cancellation{Target: restored.ID(), Reason: reason}); cancelErr != nil {
+		if cancelErr := restored.Cancel(ctx, run.Cancellation{Target: restored.ID(), Reason: reason}); cancelErr != nil {
 			return result, cancelErr
 		}
 	}
@@ -155,10 +155,10 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 	return scenarioResult{Before: before, Head: head, Request: request, Remote: remote.report(), ModelCalls: model.calls.Load(), Reason: reason}, nil
 }
 
-func awaitUnknown(ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID) (agentrun.EffectRequest, error) {
+func awaitUnknown(ctx context.Context, runtime *run.Runtime, root run.ProcessID) (run.EffectRequest, error) {
 	for inspection, err := range runtime.Watch(ctx, root) {
 		if err != nil {
-			return agentrun.EffectRequest{}, err
+			return run.EffectRequest{}, err
 		}
 		requests := unknownRequests(inspection)
 		switch len(requests) {
@@ -167,17 +167,17 @@ func awaitUnknown(ctx context.Context, runtime *agentrun.Runtime, root agentrun.
 		case 1:
 			return requests[0], nil
 		default:
-			return agentrun.EffectRequest{}, errors.New("example: expected exactly one Unknown")
+			return run.EffectRequest{}, errors.New("example: expected exactly one Unknown")
 		}
 	}
-	return agentrun.EffectRequest{}, errors.New("example: interaction exited without its uncertain receipt")
+	return run.EffectRequest{}, errors.New("example: interaction exited without its uncertain receipt")
 }
 
-func unknownRequests(inspection agentrun.TreeInspection) []agentrun.EffectRequest {
-	var requests []agentrun.EffectRequest
+func unknownRequests(inspection run.TreeInspection) []run.EffectRequest {
+	var requests []run.EffectRequest
 	for _, process := range inspection.Processes {
 		for _, effect := range process.PendingEffects {
-			if effect.Outcome.Status() == agentrun.SettlementStatusUnknown {
+			if effect.Outcome.Status() == run.SettlementStatusUnknown {
 				requests = append(requests, effect.Request)
 			}
 		}
@@ -185,7 +185,7 @@ func unknownRequests(inspection agentrun.TreeInspection) []agentrun.EffectReques
 	return requests
 }
 
-func reconcile(ctx context.Context, lookup func(context.Context, toolcontract.IdempotencyKey) (receipt, bool, error), program agentrun.Program[interaction.Input, interaction.Output], request agentrun.EffectRequest, owner *agentrun.Handle[interaction.Output]) (bool, string, error) {
+func reconcile(ctx context.Context, lookup func(context.Context, tool.IdempotencyKey) (receipt, bool, error), program run.Program[interaction.Input, interaction.Output], request run.EffectRequest, owner *run.Handle[interaction.Output]) (bool, string, error) {
 	invocation, err := interaction.ToolInvocationFromRequest(request)
 	if err != nil {
 		return false, "", err
@@ -208,7 +208,7 @@ func reconcile(ctx context.Context, lookup func(context.Context, toolcontract.Id
 	if outcome.Accepted {
 		disposition, text = interaction.ResultSucceeded, "stored:"+outcome.Note.Text
 	}
-	settlement, err := interaction.SettleToolResult(program, request, toolcontract.Result{Output: toolcontract.NewTextOutput(text)}, disposition)
+	settlement, err := interaction.SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput(text)}, disposition)
 	if err != nil {
 		return false, "", err
 	}
@@ -218,7 +218,7 @@ func reconcile(ctx context.Context, lookup func(context.Context, toolcontract.Id
 	return true, "", nil
 }
 
-func closeRuntime(ctx context.Context, runtime *agentrun.Runtime) error {
+func closeRuntime(ctx context.Context, runtime *run.Runtime) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeCleanupTimeout)
 	defer cancel()
 	return runtime.Close(cleanup)

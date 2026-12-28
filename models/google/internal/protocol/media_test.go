@@ -6,10 +6,10 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestUnknownMIMEAdheresToNativeMediaContract(t *testing.T) {
@@ -25,15 +25,15 @@ func TestUnknownMIMEAdheresToNativeMediaContract(t *testing.T) {
 		for _, value := range []*media.Media{inline, remote} {
 			t.Run(provider+"/"+string(value.Source.Kind), func(t *testing.T) {
 				wantError := value.Source.Kind == media.SourceBytes || provider != GoogleProvider
-				for _, message := range []corechat.Message{
-					corechat.NewUserMessage(corechat.NewMediaPart(value)),
-					corechat.NewAssistantMessage(corechat.NewMediaPart(value)),
-					corechat.NewToolMessage(corechat.ToolResult{ID: "call", Name: "read", Output: toolcontract.Output{
-						Content: []corecontent.Block{{Kind: corecontent.Media, Media: value}},
+				for _, message := range []chat.Message{
+					chat.NewUserMessage(chat.NewMediaPart(value)),
+					chat.NewAssistantMessage(chat.NewMediaPart(value)),
+					chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "read", Output: tool.Output{
+						Content: []content.Block{{Kind: content.Media, Media: value}},
 					}}),
 				} {
-					wantMessageError := wantError || message.Role == corechat.RoleTool
-					_, _, err := mapProtocolMessages(provider, []corechat.Message{message})
+					wantMessageError := wantError || message.Role == chat.RoleTool
+					_, _, err := mapProtocolMessages(provider, []chat.Message{message})
 					if (err != nil) != wantMessageError {
 						t.Errorf("role %s: error=%v, want error=%t", message.Role, err, wantMessageError)
 					}

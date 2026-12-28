@@ -4,27 +4,27 @@ import (
 	"context"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
-	OpenAIRequestExtensionKey     = Provider + openai.CompatibleRequestExtensionSuffix
-	OpenAIStreamChunkExtensionKey = Provider + openai.CompatibleStreamExtensionSuffix
+	OpenAIRequestExtensionKey     = Provider + openaiprotocol.CompatibleRequestExtensionSuffix
+	OpenAIStreamChunkExtensionKey = Provider + openaiprotocol.CompatibleStreamExtensionSuffix
 )
 
 type ChatCompletionsConfig struct {
 	Config
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	MaxRetries     *int
 }
 
-func (c ChatCompletionsConfig) protocol() (openai.ChatModelConfig, error) {
+func (c ChatCompletionsConfig) protocol() (openaiprotocol.ChatModelConfig, error) {
 	endpoint, err := c.resolve()
 	if err != nil {
-		return openai.ChatModelConfig{}, err
+		return openaiprotocol.ChatModelConfig{}, err
 	}
-	return openai.ChatModelConfig{
+	return openaiprotocol.ChatModelConfig{
 		APIKey: endpoint.apiKey, BaseURL: endpoint.baseURL, HTTPClient: endpoint.httpClient,
 		DefaultOptions: c.DefaultOptions, MaxRetries: c.MaxRetries,
 	}, nil
@@ -38,15 +38,15 @@ func (c ChatCompletionsConfig) Validate() error {
 	return config.Validate()
 }
 
-func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*openai.ChatCompletions, error) {
+func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*openaiprotocol.ChatCompletions, error) {
 	binding, err := config.protocol()
 	if err != nil {
 		return nil, err
 	}
-	protocol, err := openai.NewChatCompletions(ctx, binding, openai.DialectConfig{
+	protocol, err := openaiprotocol.NewChatCompletions(ctx, binding, openaiprotocol.DialectConfig{
 		Provider: Provider,
 		// Azure's reasoning models refuse max_tokens.
-		TokenLimitField:    openai.TokenLimitMaxCompletionTokens,
+		TokenLimitField:    openaiprotocol.TokenLimitMaxCompletionTokens,
 		RequestStreamUsage: true,
 	})
 	if err != nil {

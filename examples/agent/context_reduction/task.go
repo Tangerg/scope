@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/eval/trajectory"
@@ -176,18 +176,18 @@ type contextProgramConfig struct {
 	Reader tool.Tool
 }
 
-func compileContext(build agentrun.Build, config contextProgramConfig) (agentrun.Program[interaction.Input, interaction.Output], error) {
+func compileContext(build run.Build, config contextProgramConfig) (run.Program[interaction.Input, interaction.Output], error) {
 	task, policy := config.Task, config.Policy
 	if policy.ID == "" {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, errors.New("context policy ID is required")
+		return run.Program[interaction.Input, interaction.Output]{}, errors.New("context policy ID is required")
 	}
 	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: config.Reader}}})
 	if err != nil {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, err
+		return run.Program[interaction.Input, interaction.Output]{}, err
 	}
 	return interaction.Compile(build, interaction.Config{
 		Name: "example.context_reduction", Description: "Read reports and preserve every latest fact and constraint.",
-		Model: interaction.CallModel(config.Model), MaxModelCalls: agentrun.NewQuota(uint64(len(task.Documents) + 1)), Tools: tools,
+		Model: interaction.CallModel(config.Model), MaxModelCalls: run.NewQuota(uint64(len(task.Documents) + 1)), Tools: tools,
 		ContextPreparer: policy.Reducer,
 	})
 }
@@ -197,7 +197,7 @@ func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recor
 	if err != nil {
 		return recorded, err
 	}
-	runtime, err := agentrun.New(ctx, agentrun.Config{Store: agentrun.NewMemoryStore(), Build: contextBuild})
+	runtime, err := run.New(ctx, run.Config{Store: run.NewMemoryStore(), Build: contextBuild})
 	if err != nil {
 		return recorded, err
 	}
@@ -206,7 +206,7 @@ func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recor
 	if err != nil {
 		return recorded, err
 	}
-	root, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{ID: agentrun.StartID{Scope: "example", Key: rand.Text()}, Input: contextInput()})
+	root, err := runtime.Start(ctx, program, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "example", Key: rand.Text()}, Input: contextInput()})
 	if err != nil {
 		return recorded, err
 	}
@@ -216,12 +216,12 @@ func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recor
 	return captureContext(ctx, runtime, root.ID(), program.Ref())
 }
 
-func captureContext(ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID, program agentrun.ProgramRef) (trajectory.Trajectory, error) {
+func captureContext(ctx context.Context, runtime *run.Runtime, root run.ProcessID, program run.ProgramRef) (trajectory.Trajectory, error) {
 	history, err := runtime.History(ctx, root)
 	if err != nil {
 		return trajectory.Trajectory{}, err
 	}
-	return trajectory.New(trajectory.Config{Log: history, Coverage: &trajectory.Coverage{Interactions: []agentrun.ProgramRef{program}}})
+	return trajectory.New(trajectory.Config{Log: history, Coverage: &trajectory.Coverage{Interactions: []run.ProgramRef{program}}})
 }
 
 func contextInput() interaction.Input {
@@ -255,7 +255,7 @@ func inputBytes(recorded trajectory.Trajectory) (int, error) {
 	return total, nil
 }
 
-func closeRuntime(ctx context.Context, runtime *agentrun.Runtime) error {
+func closeRuntime(ctx context.Context, runtime *run.Runtime) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), treeCleanupTimeout)
 	defer cancel()
 	return runtime.Close(cleanup)

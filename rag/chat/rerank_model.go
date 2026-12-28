@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"slices"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/invocation"
-	corererank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 )
 
 const rerankDefaultTemplate = `Rank every document by relevance to the query.
@@ -27,7 +27,7 @@ Documents (JSON):
 const rerankOutputName = "rag_reranking"
 
 type RerankModelConfig struct {
-	Model corechat.Model
+	Model chat.Model
 	// PromptTemplate replaces the default prompt. It must print {{.Query}} and
 	// {{.Documents}} at its top level. Documents is a JSON array that gives the
 	// index of each document.
@@ -40,7 +40,7 @@ type RerankModel struct {
 	prompt modelPrompt[rerankOutput]
 }
 
-var _ corererank.Model = (*RerankModel)(nil)
+var _ rerank.Model = (*RerankModel)(nil)
 
 func NewRerankModel(_ context.Context, config RerankModelConfig) (*RerankModel, error) {
 	format, err := chatclient.JSONSchema[rerankOutput](chatclient.JSONSchemaConfig{Name: rerankOutputName})
@@ -54,7 +54,7 @@ func NewRerankModel(_ context.Context, config RerankModelConfig) (*RerankModel, 
 	return &RerankModel{prompt: prompt}, nil
 }
 
-func (r *RerankModel) Call(ctx context.Context, request *corererank.Request) (*corererank.Response, error) {
+func (r *RerankModel) Call(ctx context.Context, request *rerank.Request) (*rerank.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
@@ -62,7 +62,7 @@ func (r *RerankModel) Call(ctx context.Context, request *corererank.Request) (*c
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	if !request.Options.Extensions.IsZero() {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("%w: chat reranking does not accept rerank provider extensions", corererank.ErrInvalidOptions)}
+		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("%w: chat reranking does not accept rerank provider extensions", rerank.ErrInvalidOptions)}
 	}
 	input := make([]rerankDocument, len(request.Documents))
 	for index, content := range request.Documents {
@@ -72,10 +72,10 @@ func (r *RerankModel) Call(ctx context.Context, request *corererank.Request) (*c
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	output, err := r.prompt.call(ctx, rerankPromptVariables{Query: request.Query, Documents: string(encoded)}, corechat.Options{Model: request.Options.Model})
+	output, err := r.prompt.call(ctx, rerankPromptVariables{Query: request.Query, Documents: string(encoded)}, chat.Options{Model: request.Options.Model})
 	if err != nil {
 		if errors.Is(err, chatclient.ErrInvalidOutput) {
-			return nil, fmt.Errorf("%w: chat output: %w", corererank.ErrInvalidResponse, err)
+			return nil, fmt.Errorf("%w: chat output: %w", rerank.ErrInvalidResponse, err)
 		}
 		return nil, err
 	}
@@ -101,18 +101,18 @@ type rerankOutput struct {
 	Scores []rerankScore `json:"scores"`
 }
 
-func (r rerankOutput) response(request *corererank.Request) (*corererank.Response, error) {
-	results := make([]*corererank.Result, len(r.Scores))
+func (r rerankOutput) response(request *rerank.Request) (*rerank.Response, error) {
+	results := make([]*rerank.Result, len(r.Scores))
 	for index, scored := range r.Scores {
-		results[index] = &corererank.Result{Index: scored.Index, Score: corererank.Score(scored.Score)}
+		results[index] = &rerank.Result{Index: scored.Index, Score: rerank.Score(scored.Score)}
 	}
-	slices.SortFunc(results, func(left, right *corererank.Result) int {
+	slices.SortFunc(results, func(left, right *rerank.Result) int {
 		if order := cmp.Compare(right.Score, left.Score); order != 0 {
 			return order
 		}
 		return cmp.Compare(left.Index, right.Index)
 	})
-	response := &corererank.Response{Results: results}
+	response := &rerank.Response{Results: results}
 	complete := request.Clone()
 	complete.Options.TopK = nil
 	if err := response.ValidateFor(complete); err != nil {

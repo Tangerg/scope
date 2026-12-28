@@ -3,7 +3,7 @@ package mistral
 import (
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestFinishReasonCoversEveryDocumentedValue(t *testing.T) {
@@ -11,14 +11,14 @@ func TestFinishReasonCoversEveryDocumentedValue(t *testing.T) {
 
 	tests := []struct {
 		raw  finishReason
-		want corechat.FinishReason
+		want chat.FinishReason
 	}{
 		{raw: "", want: ""},
-		{raw: finishReasonStop, want: corechat.FinishReasonStop},
-		{raw: finishReasonLength, want: corechat.FinishReasonLength},
-		{raw: finishReasonModelLength, want: corechat.FinishReasonLength},
-		{raw: finishReasonToolCalls, want: corechat.FinishReasonToolCalls},
-		{raw: finishReasonError, want: corechat.FinishReasonOther},
+		{raw: finishReasonStop, want: chat.FinishReasonStop},
+		{raw: finishReasonLength, want: chat.FinishReasonLength},
+		{raw: finishReasonModelLength, want: chat.FinishReasonLength},
+		{raw: finishReasonToolCalls, want: chat.FinishReasonToolCalls},
+		{raw: finishReasonError, want: chat.FinishReasonOther},
 	}
 
 	for _, test := range tests {

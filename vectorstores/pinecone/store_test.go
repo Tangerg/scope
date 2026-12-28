@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -100,13 +100,13 @@ func TestIndexNativeBatchLimitsAndAcknowledgments(t *testing.T) {
 	}
 	for _, count := range []uint32{0, 1, 3} {
 		store, native = fixtureStore(t)
-		native.upsert = func([]*pineconesdk.Vector) (uint32, error) { return count, nil }
+		native.upsert = func([]*sdkpinecone.Vector) (uint32, error) { return count, nil }
 		if err := store.Upsert(t.Context(), fixtureBatch(docs[:2])); err == nil {
 			t.Fatalf("accepted acknowledgment %d", count)
 		}
 	}
 	store, native = fixtureStore(t)
-	native.upsert = func([]*pineconesdk.Vector) (uint32, error) { return 0, errNativeFailure }
+	native.upsert = func([]*sdkpinecone.Vector) (uint32, error) { return 0, errNativeFailure }
 	if err := store.Upsert(t.Context(), fixtureBatch(docs[:1])); !errors.Is(err, errNativeFailure) {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestIndexReportsGroupAcknowledgmentsWithoutInventingSuccesses(t *testing.T)
 				docs = append(docs, &document.Document{ID: id, Text: id})
 			}
 			var calls int
-			native.upsert = func(points []*pineconesdk.Vector) (uint32, error) {
+			native.upsert = func(points []*sdkpinecone.Vector) (uint32, error) {
 				calls++
 				if calls == 1 {
 					return uint32(len(points)), nil
@@ -159,7 +159,7 @@ func TestIndexReportsGroupAcknowledgmentsWithoutInventingSuccesses(t *testing.T)
 }
 
 func TestSearchRanksEveryNativeMetric(t *testing.T) {
-	for _, metric := range []pineconesdk.IndexMetric{pineconesdk.IndexMetricCosine, pineconesdk.IndexMetricDotproduct, pineconesdk.IndexMetricEuclidean} {
+	for _, metric := range []sdkpinecone.IndexMetric{sdkpinecone.IndexMetricCosine, sdkpinecone.IndexMetricDotproduct, sdkpinecone.IndexMetricEuclidean} {
 		t.Run(string(metric), func(t *testing.T) {
 			store, native := fixtureStore(t)
 			store.schema.metric, native.metric = metric, metric
@@ -171,18 +171,18 @@ func TestSearchRanksEveryNativeMetric(t *testing.T) {
 				}
 				docs = append(docs, &document.Document{ID: fmt.Sprintf("id-%03d", i), Text: "text", Metadata: facts})
 				native.scores[docs[i].ID] = 40
-				if metric == pineconesdk.IndexMetricCosine {
+				if metric == sdkpinecone.IndexMetricCosine {
 					native.scores[docs[i].ID] = .4
 				}
-				if metric == pineconesdk.IndexMetricEuclidean {
+				if metric == sdkpinecone.IndexMetricEuclidean {
 					native.scores[docs[i].ID] = 100
 				}
 			}
 			native.scores[docs[len(docs)-1].ID] = 50
-			if metric == pineconesdk.IndexMetricCosine {
+			if metric == sdkpinecone.IndexMetricCosine {
 				native.scores[docs[len(docs)-1].ID] = .5
 			}
-			if metric == pineconesdk.IndexMetricEuclidean {
+			if metric == sdkpinecone.IndexMetricEuclidean {
 				native.scores[docs[len(docs)-1].ID] = 0
 			}
 			installDocuments(t, store, docs...)

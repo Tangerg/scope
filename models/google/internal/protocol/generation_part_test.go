@@ -9,15 +9,15 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestGenerationPartErrorIdentifiesTheResponseField(t *testing.T) {
-	client := &GenerationClient{config: genai.ClientConfig{Backend: genai.BackendGeminiAPI}, invalid: corechat.ErrInvalidResponse}
+	client := &GenerationClient{config: genai.ClientConfig{Backend: genai.BackendGeminiAPI}, invalid: chat.ErrInvalidResponse}
 	frame := []byte(`{"candidates":[{"content":{"parts":[{"text":"ok"},{"text":123}]}}]}`)
 	response, err := client.decode(frame)
 	field, ok := errors.AsType[*jsonv2.SemanticError](err)
-	if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) || !ok || field.JSONPointer != "/candidates/0/content/parts/1/text" {
+	if response != nil || !errors.Is(err, chat.ErrInvalidResponse) || !ok || field.JSONPointer != "/candidates/0/content/parts/1/text" {
 		t.Fatalf("invalid text field: response=%v, error=%v", response, err)
 	}
 }
@@ -35,7 +35,7 @@ func TestGenerationDecoderRejectsEveryConflictingPartPayload(t *testing.T) {
 		`"codeExecutionResult":{"output":"result"}`,
 	}
 	for _, backend := range []genai.Backend{genai.BackendGeminiAPI, genai.BackendVertexAI} {
-		client := &GenerationClient{config: genai.ClientConfig{Backend: backend}, invalid: corechat.ErrInvalidResponse}
+		client := &GenerationClient{config: genai.ClientConfig{Backend: backend}, invalid: chat.ErrInvalidResponse}
 		for left, first := range payloads {
 			for right := left + 1; right < len(payloads); right++ {
 				t.Run(fmt.Sprintf("backend=%d/%d+%d", backend, left, right), func(t *testing.T) {
@@ -51,7 +51,7 @@ func TestGenerationDecoderRejectsEveryConflictingPartPayload(t *testing.T) {
 }
 
 func TestGenerationPartMetadataIsOrthogonalToData(t *testing.T) {
-	client := &GenerationClient{config: genai.ClientConfig{Backend: genai.BackendGeminiAPI}, invalid: corechat.ErrInvalidResponse}
+	client := &GenerationClient{config: genai.ClientConfig{Backend: genai.BackendGeminiAPI}, invalid: chat.ErrInvalidResponse}
 	for _, part := range []string{
 		`{"text":"visible","thought":true,"thoughtSignature":"c2lnbmVk","speechMetadata":{"speaker":"A"},"partMetadata":{"id":9007199254740993}}`,
 		`{"thoughtSignature":"c2lnbmVk"}`,

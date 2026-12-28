@@ -20,8 +20,8 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
-	toolotel "github.com/Tangerg/scope/otel/tool"
-	vectorotel "github.com/Tangerg/scope/otel/vectorstore"
+	oteltool "github.com/Tangerg/scope/otel/tool"
+	otelvectorstore "github.com/Tangerg/scope/otel/vectorstore"
 )
 
 func TestCapabilityPanicsEndObservationAndPropagateUnchanged(t *testing.T) {
@@ -113,14 +113,14 @@ func (p panickingCapability) invoke(t *testing.T, operation string, traces trace
 	t.Helper()
 	switch operation {
 	case "tool":
-		middleware, err := toolotel.NewMiddleware(toolotel.MiddlewareConfig{TracerProvider: traces, MeterProvider: meters})
+		middleware, err := oteltool.NewMiddleware(oteltool.MiddlewareConfig{TracerProvider: traces, MeterProvider: meters})
 		if err != nil {
 			t.Fatal(err)
 		}
 		wrapped := middleware.Call(p)
 		_, _ = wrapped.Call(t.Context(), tool.Invocation{})
 	case "index", "search", "delete_ids", "delete_where":
-		middleware, err := vectorotel.NewMiddleware(vectorotel.MiddlewareConfig{System: "memory", TracerProvider: traces, MeterProvider: meters})
+		middleware, err := otelvectorstore.NewMiddleware(otelvectorstore.MiddlewareConfig{System: "memory", TracerProvider: traces, MeterProvider: meters})
 		if err != nil {
 			t.Fatal(err)
 		}

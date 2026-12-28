@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/azureopenai"
 )
 
@@ -28,15 +28,15 @@ func TestChatUsesAzureOpenAIV1Protocol(t *testing.T) {
 
 	model, err := azureopenai.NewChatCompletions(t.Context(), azureopenai.ChatCompletionsConfig{
 		Config: azureopenai.Config{APIKey: "test-key", BaseURL: server.URL + "/openai/v1/"},
-		DefaultOptions: corechat.Options{
+		DefaultOptions: chat.Options{
 			Model: "gpt-deployment",
 		},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	request := &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("hello")),
+	request := &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("hello")),
 	}}
 	if _, err := model.Call(t.Context(), request); err != nil {
 		t.Fatalf("Call: %v", err)
@@ -46,13 +46,13 @@ func TestChatUsesAzureOpenAIV1Protocol(t *testing.T) {
 func TestRetryBudgetIsAdmittedByBothAzureBindings(t *testing.T) {
 	endpoint := azureopenai.Config{APIKey: "test-key", BaseURL: "https://resource.openai.azure.com/openai/v1/"}
 	for _, retries := range []int{-1, 0} {
-		chat := azureopenai.ChatCompletionsConfig{Config: endpoint, MaxRetries: &retries}
-		embedding := azureopenai.EmbeddingModelConfig{Config: endpoint, MaxRetries: &retries}
-		_, chatErr := azureopenai.NewChatCompletions(t.Context(), chat)
-		_, embeddingErr := azureopenai.NewEmbeddingModel(t.Context(), embedding)
+		completions := azureopenai.ChatCompletionsConfig{Config: endpoint, MaxRetries: &retries}
+		embeddings := azureopenai.EmbeddingModelConfig{Config: endpoint, MaxRetries: &retries}
+		_, chatErr := azureopenai.NewChatCompletions(t.Context(), completions)
+		_, embeddingErr := azureopenai.NewEmbeddingModel(t.Context(), embeddings)
 		for name, err := range map[string]error{
-			"chat validation": chat.Validate(), "chat construction": chatErr,
-			"embedding validation": embedding.Validate(), "embedding construction": embeddingErr,
+			"chat validation": completions.Validate(), "chat construction": chatErr,
+			"embedding validation": embeddings.Validate(), "embedding construction": embeddingErr,
 		} {
 			if (err != nil) != (retries < 0) {
 				t.Errorf("%s with retry budget %d: %v", name, retries, err)

@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
-	nativesense "github.com/typesense/typesense-go/v3/typesense"
+	sdktypesense "github.com/typesense/typesense-go/v3/typesense"
 	"github.com/typesense/typesense-go/v3/typesense/api"
 
 	"github.com/Tangerg/scope/core/document"
@@ -142,7 +142,7 @@ func (s *Store) readResponse(response *http.Response, callErr error, meter *vect
 		return nil, err
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, errors.Join(err, &nativesense.HTTPError{Status: response.StatusCode, Body: raw})
+		return nil, errors.Join(err, &sdktypesense.HTTPError{Status: response.StatusCode, Body: raw})
 	}
 	return raw, err
 }

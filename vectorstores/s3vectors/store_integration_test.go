@@ -15,7 +15,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	awss3 "github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
 
 	"github.com/Tangerg/scope/core/document"
@@ -40,7 +40,7 @@ func TestNativeS3Vectors(t *testing.T) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
 	configuration.HTTPClient = &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	client := awss3.NewFromConfig(configuration)
+	client := sdks3vectors.NewFromConfig(configuration)
 	for _, metric := range []types.DistanceMetric{types.DistanceMetricCosine, types.DistanceMetricEuclidean} {
 		t.Run(string(metric), func(t *testing.T) {
 			var suffix [12]byte
@@ -48,13 +48,13 @@ func TestNativeS3Vectors(t *testing.T) {
 				t.Fatal(randomErr)
 			}
 			name := "scope-test-" + hex.EncodeToString(suffix[:])
-			if _, createErr := client.CreateIndex(ctx, &awss3.CreateIndexInput{VectorBucketName: aws.String(bucket), IndexName: aws.String(name), DataType: types.DataTypeFloat32, Dimension: aws.Int32(2), DistanceMetric: metric, MetadataConfiguration: &types.MetadataConfiguration{NonFilterableMetadataKeys: NonFilterableKeys(fixtureSpace)}}); createErr != nil {
+			if _, createErr := client.CreateIndex(ctx, &sdks3vectors.CreateIndexInput{VectorBucketName: aws.String(bucket), IndexName: aws.String(name), DataType: types.DataTypeFloat32, Dimension: aws.Int32(2), DistanceMetric: metric, MetadataConfiguration: &types.MetadataConfiguration{NonFilterableMetadataKeys: NonFilterableKeys(fixtureSpace)}}); createErr != nil {
 				t.Fatal(createErr)
 			}
 			t.Cleanup(func() {
 				cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 				defer stop()
-				if _, deleteErr := client.DeleteIndex(cleanup, &awss3.DeleteIndexInput{VectorBucketName: aws.String(bucket), IndexName: aws.String(name)}); deleteErr != nil {
+				if _, deleteErr := client.DeleteIndex(cleanup, &sdks3vectors.DeleteIndexInput{VectorBucketName: aws.String(bucket), IndexName: aws.String(name)}); deleteErr != nil {
 					t.Error(deleteErr)
 				}
 			})

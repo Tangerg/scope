@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type streamIdentity struct {
@@ -15,13 +15,13 @@ type streamIdentity struct {
 
 func (s *streamIdentity) bind(id, model string, created int64) error {
 	if id != "" && s.id != "" && id != s.id {
-		return fmt.Errorf("%w: openai: streamed response ID changed", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai: streamed response ID changed", chat.ErrInvalidResponse)
 	}
 	if model != "" && s.model != "" && model != s.model {
-		return fmt.Errorf("%w: openai: streamed model changed", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai: streamed model changed", chat.ErrInvalidResponse)
 	}
 	if created > 0 && s.created > 0 && created != s.created {
-		return fmt.Errorf("%w: openai: streamed creation time changed", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai: streamed creation time changed", chat.ErrInvalidResponse)
 	}
 	if id != "" {
 		s.id = id
@@ -35,8 +35,8 @@ func (s *streamIdentity) bind(id, model string, created int64) error {
 	return nil
 }
 
-func (s streamIdentity) metadata() *corechat.ResponseMetadata {
-	m := &corechat.ResponseMetadata{ID: s.id, Model: s.model}
+func (s streamIdentity) metadata() *chat.ResponseMetadata {
+	m := &chat.ResponseMetadata{ID: s.id, Model: s.model}
 	if s.created > 0 {
 		m.CreatedAt = time.Unix(s.created, 0).UTC()
 	}

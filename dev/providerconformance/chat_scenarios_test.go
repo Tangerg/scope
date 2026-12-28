@@ -13,7 +13,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/dev/providerconformance/internal/chatcheck"
 	"github.com/Tangerg/scope/models/anthropic"
 	"github.com/Tangerg/scope/models/google"
@@ -99,7 +99,7 @@ func chatScenarioRequest(t *testing.T, scenario chatcheck.LiveScenario) *chat.Re
 		prompt = "Reply with exactly SCOPE_OK and no other text."
 	case chatcheck.LiveToolRoundTrip:
 		prompt = "Use scope_probe with nonce scope_nonce_719. Then reply with only the token returned by the tool."
-		request.Tools = []toolcontract.Definition{{Name: "scope_probe", Description: "Return a local test token", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"nonce":{"type":"string"}},"required":["nonce"],"additionalProperties":false}`))}}
+		request.Tools = []tool.Definition{{Name: "scope_probe", Description: "Return a local test token", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"nonce":{"type":"string"}},"required":["nonce"],"additionalProperties":false}`))}}
 		request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "scope_probe"}
 	case chatcheck.LiveJSONSchema:
 		prompt = "Return JSON with answer equal to scope."
@@ -166,7 +166,7 @@ func runChatToolRoundTrip(t *testing.T, ctx context.Context, construct func(*tes
 			if err := jsonv2.Unmarshal([]byte(calls[0].Arguments), &arguments, jsonv2.RejectUnknownMembers(true)); err != nil || arguments.Nonce != "scope_nonce_719" {
 				t.Fatal("tool arguments changed")
 			}
-			request.Messages = append(request.Messages, response.Message.Clone(), chat.NewToolMessage(chat.ToolResult{ID: calls[0].ID, Name: calls[0].Name, Output: toolcontract.NewTextOutput("SCOPE_REPLAY_831")}))
+			request.Messages = append(request.Messages, response.Message.Clone(), chat.NewToolMessage(chat.ToolResult{ID: calls[0].ID, Name: calls[0].Name, Output: tool.NewTextOutput("SCOPE_REPLAY_831")}))
 			request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNone}
 			final := invoke(request)
 			if final == nil || final.Validate() != nil || final.FinishReason != chat.FinishReasonStop || strings.TrimSpace(final.Text()) != "SCOPE_REPLAY_831" {

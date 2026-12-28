@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type typedNilBackend struct{}
@@ -75,7 +75,7 @@ func TestToolConstructorsRejectTypedNilExecutor(t *testing.T) {
 func TestToolContractsRejectArgumentsOutsideTheirSchema(t *testing.T) {
 	for _, candidate := range []struct {
 		name    string
-		tool    toolcontract.Tool
+		tool    tool.Tool
 		invalid string
 	}{
 		{"read", mustReadTool(t, mustLocalExecutor(t, ".")), `{"path":"a.txt","unknown":true}`},
@@ -116,9 +116,9 @@ func TestReadTool_OneBasedStartLineTranslation(t *testing.T) {
 	dir := t.TempDir()
 	path := writeTemp(t, dir, "a.txt", "line1\nline2\nline3\nline4\n")
 
-	tool := mustReadTool(t, mustLocalExecutor(t, dir))
+	readTool := mustReadTool(t, mustLocalExecutor(t, dir))
 
-	output, err := invokeTestTool(t.Context(), tool, `{"path":"`+path+`","start_line":2,"max_lines":2}`)
+	output, err := invokeTestTool(t.Context(), readTool, `{"path":"`+path+`","start_line":2,"max_lines":2}`)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestReadTool_OneBasedStartLineTranslation(t *testing.T) {
 	if resp.EndLine != 3 {
 		t.Errorf("EndLine = %d, want 3 (1-based inclusive)", resp.EndLine)
 	}
-	output, err = invokeTestTool(t.Context(), tool, `{"path":"`+path+`","max_lines":1}`)
+	output, err = invokeTestTool(t.Context(), readTool, `{"path":"`+path+`","max_lines":1}`)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -286,14 +286,14 @@ func (r refusingReader) Read(context.Context, ReadInput) (ReadOutput, error) {
 }
 
 func TestReadToolKeepsTheFailureItsBackendEstablished(t *testing.T) {
-	refusal, err := toolcontract.NewFailure(toolcontract.FailureConfig{
-		Kind: toolcontract.FailureKindRejected, Cause: os.ErrNotExist, Output: toolcontract.NewTextOutput("retired by its owner"),
+	refusal, err := tool.NewFailure(tool.FailureConfig{
+		Kind: tool.FailureKindRejected, Cause: os.ErrNotExist, Output: tool.NewTextOutput("retired by its owner"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = invokeTestTool(t.Context(), mustReadTool(t, refusingReader{refusal: refusal}), `{"path":"file.txt"}`)
-	if failure, definite := toolcontract.ClassifyFailure(err); !definite || failure != refusal {
+	if failure, definite := tool.ClassifyFailure(err); !definite || failure != refusal {
 		t.Fatalf("backend failure was replaced: %v", err)
 	}
 }

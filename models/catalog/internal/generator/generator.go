@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	modelcatalog "github.com/Tangerg/scope/models/catalog"
+	"github.com/Tangerg/scope/models/catalog"
 )
 
 const (
@@ -104,7 +104,7 @@ func (a apiModel) supportsChat(provider string) bool {
 	if !a.conversationalType(provider) {
 		return false
 	}
-	if len(a.Modalities.Output) > 0 && !slices.Contains(a.Modalities.Output, string(modelcatalog.ModalityText)) {
+	if len(a.Modalities.Output) > 0 && !slices.Contains(a.Modalities.Output, string(catalog.ModalityText)) {
 		return false
 	}
 	if provider == providerGoogle && strings.HasPrefix(a.ID, googleInteractionsAgentPrefix) {
@@ -173,24 +173,24 @@ func (a apiModel) reasoningLevels() []string {
 	return nil
 }
 
-func (a apiModel) modelInfo(defaultLevel string) (modelcatalog.Model, error) {
+func (a apiModel) modelInfo(defaultLevel string) (catalog.Model, error) {
 	knowledge, err := parseDate(a.Knowledge)
 	if err != nil {
-		return modelcatalog.Model{}, fmt.Errorf("knowledge cutoff: %w", err)
+		return catalog.Model{}, fmt.Errorf("knowledge cutoff: %w", err)
 	}
 	released, err := parseDate(a.ReleaseDate)
 	if err != nil {
-		return modelcatalog.Model{}, fmt.Errorf("release date: %w", err)
+		return catalog.Model{}, fmt.Errorf("release date: %w", err)
 	}
 	updated, err := parseDate(a.LastUpdated)
 	if err != nil {
-		return modelcatalog.Model{}, fmt.Errorf("last update: %w", err)
+		return catalog.Model{}, fmt.Errorf("last update: %w", err)
 	}
 	pricing, err := a.Cost.pricing()
 	if err != nil {
-		return modelcatalog.Model{}, err
+		return catalog.Model{}, err
 	}
-	info := modelcatalog.Model{
+	info := catalog.Model{
 		ID:               a.ID,
 		DisplayName:      a.Name,
 		KnowledgeCutoff:  knowledge,
@@ -200,23 +200,23 @@ func (a apiModel) modelInfo(defaultLevel string) (modelcatalog.Model, error) {
 		ToolCall:         a.ToolCall,
 		StructuredOutput: a.StructuredOutput,
 		Pricing:          pricing,
-		Reasoning: modelcatalog.Reasoning{
+		Reasoning: catalog.Reasoning{
 			Supported:    a.Reasoning,
 			Levels:       a.reasoningLevels(),
 			DefaultLevel: defaultLevel,
 		},
-		Modalities: modelcatalog.Modalities{
+		Modalities: catalog.Modalities{
 			Input:  toModalities(a.Modalities.Input),
 			Output: toModalities(a.Modalities.Output),
 		},
-		Limits: modelcatalog.Limits{
+		Limits: catalog.Limits{
 			ContextWindow:   a.Limit.Context,
 			MaxInputTokens:  a.Limit.Input,
 			MaxOutputTokens: a.Limit.Output,
 		},
 	}
 	if err := info.Validate(); err != nil {
-		return modelcatalog.Model{}, err
+		return catalog.Model{}, err
 	}
 	return info, nil
 }
@@ -228,11 +228,11 @@ type apiRates struct {
 	CacheWrite *float64 `json:"cache_write"`
 }
 
-func (a apiRates) band(threshold int64) (modelcatalog.Pricing, error) {
+func (a apiRates) band(threshold int64) (catalog.Pricing, error) {
 	if a.Input == nil || a.Output == nil {
-		return modelcatalog.Pricing{}, errors.New("model cost requires input and output rates")
+		return catalog.Pricing{}, errors.New("model cost requires input and output rates")
 	}
-	return modelcatalog.Pricing{
+	return catalog.Pricing{
 		Threshold:       threshold,
 		InputPer1M:      *a.Input,
 		OutputPer1M:     *a.Output,
@@ -246,7 +246,7 @@ type apiCost struct {
 	Tiers []apiTier `json:"tiers"`
 }
 
-func (a *apiCost) pricing() (modelcatalog.PricingSchedule, error) {
+func (a *apiCost) pricing() (catalog.PricingSchedule, error) {
 	if a == nil {
 		return nil, nil
 	}
@@ -254,7 +254,7 @@ func (a *apiCost) pricing() (modelcatalog.PricingSchedule, error) {
 	if err != nil {
 		return nil, err
 	}
-	bands := modelcatalog.PricingSchedule{base}
+	bands := catalog.PricingSchedule{base}
 	for _, t := range a.Tiers {
 		if t.Tier.Type != tierContext {
 			continue
@@ -268,7 +268,7 @@ func (a *apiCost) pricing() (modelcatalog.PricingSchedule, error) {
 		}
 		bands = append(bands, band)
 	}
-	slices.SortFunc(bands, func(a, b modelcatalog.Pricing) int {
+	slices.SortFunc(bands, func(a, b catalog.Pricing) int {
 		return cmp.Compare(a.Threshold, b.Threshold)
 	})
 	return bands, nil
@@ -353,7 +353,7 @@ func Generate(ctx context.Context, config Config) error {
 	if err != nil {
 		return fmt.Errorf("load %s: %w", experimental, err)
 	}
-	generated := make(map[string][]modelcatalog.Model, len(providerSources))
+	generated := make(map[string][]catalog.Model, len(providerSources))
 	for provider, source := range providerSources {
 		sourceProvider, found := api[source]
 		if !found || sourceProvider.ID != source {
@@ -363,7 +363,7 @@ func Generate(ctx context.Context, config Config) error {
 		if !found || described.ID != source {
 			return fmt.Errorf("provider %q missing or misidentified in the experimental view", source)
 		}
-		var models []modelcatalog.Model
+		var models []catalog.Model
 		for id, sourceModel := range sourceProvider.Models {
 			sourceModel.Provider = sourceModel.Provider.withDefaults(sourceProvider.apiModelProvider)
 			if !sourceModel.supportsChat(provider) {
@@ -382,7 +382,7 @@ func Generate(ctx context.Context, config Config) error {
 			}
 			models = append(models, model)
 		}
-		slices.SortFunc(models, func(a, b modelcatalog.Model) int { return cmp.Compare(a.ID, b.ID) })
+		slices.SortFunc(models, func(a, b catalog.Model) int { return cmp.Compare(a.ID, b.ID) })
 		generated[provider] = models
 	}
 	return writeCatalog(filepath.Join(config.Directory, "catalog.json"), generated)
@@ -400,13 +400,13 @@ func parseDate(value string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("invalid model date %q", value)
 }
 
-func toModalities(in []string) []modelcatalog.Modality {
+func toModalities(in []string) []catalog.Modality {
 	if len(in) == 0 {
 		return nil
 	}
-	out := make([]modelcatalog.Modality, len(in))
+	out := make([]catalog.Modality, len(in))
 	for i, s := range in {
-		out[i] = modelcatalog.Modality(s)
+		out[i] = catalog.Modality(s)
 	}
 	return out
 }
@@ -464,7 +464,7 @@ func readSource(reader io.Reader) ([]byte, error) {
 	return raw, nil
 }
 
-func writeCatalog(path string, models map[string][]modelcatalog.Model) error {
+func writeCatalog(path string, models map[string][]catalog.Model) error {
 	b, err := jsonv2.Marshal(models, jsonv2.Deterministic(true), jsontext.WithIndent("  "))
 	if err != nil {
 		return err

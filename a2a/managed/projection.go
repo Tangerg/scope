@@ -3,7 +3,7 @@ package managed
 import (
 	"encoding/json"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/agent/run"
@@ -50,37 +50,37 @@ func newPendingQuestion(owner run.ProcessID, wait run.Wait) pendingQuestion {
 	return question
 }
 
-func (p pendingQuestion) message(task *sdk.Task, content contentPolicy) (*sdk.Message, error) {
+func (p pendingQuestion) message(task *sdka2a.Task, content contentPolicy) (*sdka2a.Message, error) {
 	id, err := identityDigest(questionMessageIdentityDomain, p.Wait)
 	if err != nil {
 		return nil, err
 	}
-	return &sdk.Message{
-		ID: id, Role: sdk.MessageRoleAgent, TaskID: task.ID, ContextID: task.ContextID,
-		Parts:    []*sdk.Part{content.part(p.Question)},
+	return &sdka2a.Message{
+		ID: id, Role: sdka2a.MessageRoleAgent, TaskID: task.ID, ContextID: task.ContextID,
+		Parts:    []*sdka2a.Part{content.part(p.Question)},
 		Metadata: map[string]any{a2a.WaitMetadataKey: p.Wait, a2a.AnswerSchemaMetadataKey: string(p.AnswerSchema)},
 	}, nil
 }
 
-func projectTask(k taskKey, head run.TreeInspection, content contentPolicy) (*sdk.Task, error) {
+func projectTask(k taskKey, head run.TreeInspection, content contentPolicy) (*sdka2a.Task, error) {
 	root, found := head.Process(head.Root)
 	if !found {
-		return nil, sdk.ErrInternalError
+		return nil, sdka2a.ErrInternalError
 	}
-	task := &sdk.Task{ID: k.id, ContextID: k.context, Status: sdk.TaskStatus{State: sdk.TaskStateWorking}, Metadata: map[string]any{
+	task := &sdka2a.Task{ID: k.id, ContextID: k.context, Status: sdka2a.TaskStatus{State: sdka2a.TaskStateWorking}, Metadata: map[string]any{
 		RootKey: head.Root.String(), ProgramKey: root.Program.String(), RootStatusKey: root.Status.String(),
 	}}
 	if root.Termination.Valid() {
 		switch root.Termination.Status() {
 		case run.StatusCompleted:
-			task.Status.State = sdk.TaskStateCompleted
+			task.Status.State = sdka2a.TaskStateCompleted
 			if payload, ok := root.Termination.Output(); ok {
-				task.Artifacts = []*sdk.Artifact{{ID: resultArtifactID, Parts: []*sdk.Part{content.part(payload.JSON())}}}
+				task.Artifacts = []*sdka2a.Artifact{{ID: resultArtifactID, Parts: []*sdka2a.Part{content.part(payload.JSON())}}}
 			}
 		case run.StatusCanceled, run.StatusKilled:
-			task.Status.State = sdk.TaskStateCanceled
+			task.Status.State = sdka2a.TaskStateCanceled
 		default:
-			task.Status.State = sdk.TaskStateFailed
+			task.Status.State = sdka2a.TaskStateFailed
 		}
 		task.Metadata[TerminationKey] = root.Termination.Cause().String()
 		return task, nil
@@ -97,7 +97,7 @@ func projectTask(k taskKey, head run.TreeInspection, content contentPolicy) (*sd
 			return nil, err
 		}
 		task.Metadata[PendingKey] = questions
-		task.Status.State = sdk.TaskStateInputRequired
+		task.Status.State = sdka2a.TaskStateInputRequired
 		task.Status.Message = message
 	}
 	return task, nil

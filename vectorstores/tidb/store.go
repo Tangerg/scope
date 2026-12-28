@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"math"
 
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
@@ -69,14 +69,14 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
-func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) error {
+func (d DistanceMetric) checkVector(coordinates vector.Coordinates[float32]) error {
 	if d != DistanceCosine {
 		return nil
 	}
 	// TiDB adds the squares in float32, and a sum that overflows or underflows
 	// gives a NULL distance.
 	var squaredNorm float32
-	for _, value := range vector {
+	for _, value := range coordinates {
 		squaredNorm += value * value
 	}
 	if squaredNorm <= 0 || math.IsInf(float64(squaredNorm), 0) {

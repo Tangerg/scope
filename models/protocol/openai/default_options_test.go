@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/transcription"
@@ -21,7 +21,7 @@ func TestConstructionRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 		IgnoredOptions:  []ChatOption{ChatOptionPresencePenalty},
 		MaxTemperature:  &limit,
 	}
-	for name, defaults := range map[string]corechat.Options{
+	for name, defaults := range map[string]chat.Options{
 		"ignored option": {PresencePenalty: new(0.5)},
 		"top_k":          {TopK: new(int64(4))},
 		"temperature":    {Temperature: new(1.5)},
@@ -32,7 +32,7 @@ func TestConstructionRefusesDefaultsNoRequestCouldSend(t *testing.T) {
 		}
 	}
 
-	responsesConfig := ChatModelConfig{APIKey: "test", DefaultOptions: corechat.Options{Stop: []string{"END"}}}
+	responsesConfig := ChatModelConfig{APIKey: "test", DefaultOptions: chat.Options{Stop: []string{"END"}}}
 	if _, err := NewResponses(t.Context(), responsesConfig, ResponsesDialect{Provider: Provider}); err == nil {
 		t.Error("NewResponses accepted stop defaults")
 	}

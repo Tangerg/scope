@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	opensearchsdk "github.com/opensearch-project/opensearch-go/v5"
+	sdkopensearch "github.com/opensearch-project/opensearch-go/v5"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -57,7 +57,7 @@ type fixtureField struct {
 type nativeIndex struct {
 	*elastictest.Index
 	t      *testing.T
-	client *opensearchsdk.Client
+	client *sdkopensearch.Client
 }
 
 func newNativeIndex(t *testing.T) *nativeIndex {
@@ -73,7 +73,7 @@ func newNativeIndex(t *testing.T) *nativeIndex {
 	})
 	server := httptest.NewServer(index)
 	t.Cleanup(server.Close)
-	client, err := opensearchsdk.NewClient(opensearchsdk.Config{Addresses: []string{server.URL}, Transport: server.Client().Transport, DisableRetry: true, DiscoverNodesOnStart: new(false)})
+	client, err := sdkopensearch.NewClient(sdkopensearch.Config{Addresses: []string{server.URL}, Transport: server.Client().Transport, DisableRetry: true, DiscoverNodesOnStart: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

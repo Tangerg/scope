@@ -12,11 +12,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/httpguard"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestListModelsUsesTheBoundProvider(t *testing.T) {
@@ -37,7 +37,7 @@ func TestListModelsUsesTheBoundProvider(t *testing.T) {
 		_, _ = io.WriteString(writer, `{"data":[{"id":"model-b"},{"id":"model-a"},{"id":"model-b"}]}`)
 	}))
 	defer server.Close()
-	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 		APIKey: "test-key", BaseURL: server.URL + "/proxy/prefix", HTTPClient: server.Client(),
 		Headers: http.Header{"X-Provider-Binding": {"first", "second"}},
 	}, testChatDialect(),
@@ -81,7 +81,7 @@ func TestListModelsRejectsIncompleteOrMalformedResponses(t *testing.T) {
 				_, _ = io.WriteString(writer, body)
 			}))
 			defer server.Close()
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +102,7 @@ func TestListModelsEnforcesBudgets(t *testing.T) {
 		_, _ = io.WriteString(writer, body)
 	}))
 	defer server.Close()
-	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestListModelsPreservesHTTPFailuresWithoutRetry(t *testing.T) {
 				_, _ = io.WriteString(writer, `{"error":{"type":"upstream_error","message":"unavailable"}}`)
 			}))
 			defer server.Close()
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +152,7 @@ func TestListModelsPreservesHTTPFailuresWithoutRetry(t *testing.T) {
 			if !ok || failure.HTTPStatus() != status || failure.HTTPHeader().Get("Retry-After") != "60" || ids != nil {
 				t.Fatalf("HTTP failure: IDs = %v, error = %v", ids, err)
 			}
-			if provider, ok := errors.AsType[*openaisdk.Error](err); !ok || provider.Message != "unavailable" {
+			if provider, ok := errors.AsType[*sdkopenai.Error](err); !ok || provider.Message != "unavailable" {
 				t.Fatalf("provider error = %v", err)
 			}
 			if calls.Load() != 1 {
@@ -164,7 +164,7 @@ func TestListModelsPreservesHTTPFailuresWithoutRetry(t *testing.T) {
 
 func TestListModelsCancellationReachesHTTP(t *testing.T) {
 	server, lifecycle := modeltest.NewBlockingServer(t, nil)
-	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestListModelsAcceptsEmptyCompleteList(t *testing.T) {
 		_, _ = io.Copy(writer, strings.NewReader(`{"data":[]}`))
 	}))
 	defer server.Close()
-	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testChatDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestListModelsOwnsResponseCloseAndPreservesFailure(t *testing.T) {
 	closeErr := errors.New("response close failed")
 	body := &modelListClosingBody{Reader: strings.NewReader(`{"data":[]}`), closeErr: closeErr}
 	client := &http.Client{Transport: modelListTransport{body: body}}
-	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", HTTPClient: client}, testChatDialect())
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test-key", HTTPClient: client}, testChatDialect())
 	if err != nil {
 		t.Fatal(err)
 	}

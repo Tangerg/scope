@@ -4,7 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 )
 
@@ -38,9 +38,9 @@ func (p *protocolStreamParts) open() int {
 	return index
 }
 
-func (p *protocolStreamParts) field(kind corechat.PartKind) int {
+func (p *protocolStreamParts) field(kind chat.PartKind) int {
 	slot := &p.content
-	if kind == corechat.PartReasoning {
+	if kind == chat.PartReasoning {
 		slot = &p.thinking
 	}
 	if *slot == nil {
@@ -53,13 +53,13 @@ func newProtocolResponseMapper() *protocolResponseMapper {
 	return new(protocolResponseMapper)
 }
 
-func (p *protocolResponseMapper) mapDelta(requestModel string, response nativeChatResponse) (*corechat.ResponseDelta, error) {
+func (p *protocolResponseMapper) mapDelta(requestModel string, response nativeChatResponse) (*chat.ResponseDelta, error) {
 	if p.finished {
-		return nil, fmt.Errorf("ollama: stream: %w: response after done", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("ollama: stream: %w: response after done", chat.ErrInvalidResponse)
 	}
 	if response.Model != "" {
 		if p.model != "" && response.Model != p.model {
-			return nil, fmt.Errorf("ollama: stream: %w: model changed from %q to %q", corechat.ErrInvalidResponse, p.model, response.Model)
+			return nil, fmt.Errorf("ollama: stream: %w: model changed from %q to %q", chat.ErrInvalidResponse, p.model, response.Model)
 		}
 		p.model = response.Model
 	}
@@ -71,26 +71,26 @@ func (p *protocolResponseMapper) mapDelta(requestModel string, response nativeCh
 	if err != nil {
 		return nil, err
 	}
-	mapped := &corechat.ResponseDelta{Metadata: metadata}
+	mapped := &chat.ResponseDelta{Metadata: metadata}
 	parts, err := p.mapParts(response.Message)
 	if err != nil {
 		return nil, err
 	}
 	for index := range parts {
 		part := parts[index]
-		var delta corechat.PartDelta
+		var delta chat.PartDelta
 		switch part.Kind {
-		case corechat.PartText:
-			delta = corechat.NewTextDelta(part.Text)
+		case chat.PartText:
+			delta = chat.NewTextDelta(part.Text)
 			delta.Index = p.parts.field(part.Kind)
-		case corechat.PartMedia:
-			delta = corechat.NewMediaDelta(part.Media)
+		case chat.PartMedia:
+			delta = chat.NewMediaDelta(part.Media)
 			delta.Index = p.parts.open()
-		case corechat.PartReasoning:
-			delta = corechat.NewReasoningDelta(part.Text, part.ReasoningState)
+		case chat.PartReasoning:
+			delta = chat.NewReasoningDelta(part.Text, part.ReasoningState)
 			delta.Index = p.parts.field(part.Kind)
-		case corechat.PartToolCall:
-			delta = corechat.NewToolCallDelta(corechat.ToolCallDelta{
+		case chat.PartToolCall:
+			delta = chat.NewToolCallDelta(chat.ToolCallDelta{
 				ID: part.ToolCall.ID, Name: part.ToolCall.Name, Arguments: part.ToolCall.Arguments,
 			})
 			delta.Index = p.parts.open()
@@ -112,28 +112,28 @@ func (p *protocolResponseMapper) mapDelta(requestModel string, response nativeCh
 	return mapped, nil
 }
 
-func (p *protocolResponseMapper) mapParts(message nativeMessage) ([]corechat.Part, error) {
-	var parts []corechat.Part
+func (p *protocolResponseMapper) mapParts(message nativeMessage) ([]chat.Part, error) {
+	var parts []chat.Part
 	if message.Thinking != "" {
-		parts = append(parts, corechat.NewReasoningPart(message.Thinking, nil))
+		parts = append(parts, chat.NewReasoningPart(message.Thinking, nil))
 	}
 	if message.Content != "" {
-		parts = append(parts, corechat.NewTextPart(message.Content))
+		parts = append(parts, chat.NewTextPart(message.Content))
 	}
 	for index := range message.Images {
 		image, err := media.NewBytes("image/*", message.Images[index])
 		if err != nil {
-			return nil, fmt.Errorf("%w: ollama: message.images[%d]: %w", corechat.ErrInvalidResponse, index, err)
+			return nil, fmt.Errorf("%w: ollama: message.images[%d]: %w", chat.ErrInvalidResponse, index, err)
 		}
-		parts = append(parts, corechat.NewMediaPart(image))
+		parts = append(parts, chat.NewMediaPart(image))
 	}
 	for i := range message.ToolCalls {
 		toolCall := message.ToolCalls[i]
 		if toolCall.Function.Name == "" {
-			return nil, fmt.Errorf("%w: ollama: message.tool_calls[%d] requires a function name", corechat.ErrInvalidResponse, i)
+			return nil, fmt.Errorf("%w: ollama: message.tool_calls[%d] requires a function name", chat.ErrInvalidResponse, i)
 		}
 		if len(toolCall.Function.Arguments.raw) == 0 {
-			return nil, fmt.Errorf("%w: ollama: message.tool_calls[%d] requires arguments", corechat.ErrInvalidResponse, i)
+			return nil, fmt.Errorf("%w: ollama: message.tool_calls[%d] requires arguments", chat.ErrInvalidResponse, i)
 		}
 		arguments, err := jsonv2.Marshal(toolCall.Function.Arguments)
 		if err != nil {
@@ -142,11 +142,11 @@ func (p *protocolResponseMapper) mapParts(message nativeMessage) ([]corechat.Par
 		id := toolCall.ID
 		if id == "" {
 			if toolCall.Function.Index == nil || *toolCall.Function.Index < 0 {
-				return nil, fmt.Errorf("%w: ollama: message.tool_calls[%d] requires a nonnegative function index when no call id is reported", corechat.ErrInvalidResponse, i)
+				return nil, fmt.Errorf("%w: ollama: message.tool_calls[%d] requires a nonnegative function index when no call id is reported", chat.ErrInvalidResponse, i)
 			}
 			id = fmt.Sprintf("%s%d", protocolGeneratedToolPrefix, *toolCall.Function.Index)
 		}
-		parts = append(parts, corechat.NewToolCallPart(corechat.ToolCall{
+		parts = append(parts, chat.NewToolCallPart(chat.ToolCall{
 			ID:        id,
 			Name:      toolCall.Function.Name,
 			Arguments: string(arguments),
@@ -156,16 +156,16 @@ func (p *protocolResponseMapper) mapParts(message nativeMessage) ([]corechat.Par
 	return parts, nil
 }
 
-func normalizeProtocolDoneReason(reason string, hasToolCalls bool) corechat.FinishReason {
+func normalizeProtocolDoneReason(reason string, hasToolCalls bool) chat.FinishReason {
 	switch reason {
 	case "", nativeDoneReasonStop:
 		if hasToolCalls {
-			return corechat.FinishReasonToolCalls
+			return chat.FinishReasonToolCalls
 		}
-		return corechat.FinishReasonStop
+		return chat.FinishReasonStop
 	case nativeDoneReasonLength:
-		return corechat.FinishReasonLength
+		return chat.FinishReasonLength
 	default:
-		return corechat.FinishReasonOther
+		return chat.FinishReasonOther
 	}
 }

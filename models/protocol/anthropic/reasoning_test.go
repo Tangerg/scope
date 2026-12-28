@@ -3,18 +3,18 @@ package anthropic
 import (
 	"testing"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestReasoningClassificationAndReplayShareIssuerAdmission(t *testing.T) {
 	for _, provider := range []string{Provider, "minimax"} {
-		for _, block := range []anthropicsdk.ContentBlockUnion{
+		for _, block := range []sdkanthropic.ContentBlockUnion{
 			{Type: string(ReasoningBlockThinking), Thinking: "private thought", Signature: "signature"},
 			{Type: string(ReasoningBlockRedacted), Data: "redacted"},
 		} {
-			parts, err := mapProtocolContent([]anthropicsdk.ContentBlockUnion{block}, provider, nil)
+			parts, err := mapProtocolContent([]sdkanthropic.ContentBlockUnion{block}, provider, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -39,7 +39,7 @@ func TestReasoningClassificationAndReplayShareIssuerAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	part.Kind = corechat.PartText
+	part.Kind = chat.PartText
 	part.ReasoningState = nil
 	if kind, found, err := ReasoningBlockKindOf(part); err != nil || found || kind != "" {
 		t.Fatalf("text classified as reasoning: %q, %t, %v", kind, found, err)

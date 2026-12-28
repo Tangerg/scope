@@ -16,9 +16,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestEmptyToolObjectsReachBedrockWire(t *testing.T) {
@@ -46,14 +46,14 @@ func TestEmptyToolObjectsReachBedrockWire(t *testing.T) {
 		writer.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
 	}))
 	t.Cleanup(server.Close)
-	model := &Chat{api: &api{}, defaults: corechat.Options{Model: "anthropic.claude-test"}}
-	input, err := model.buildConverseStreamInput(&corechat.Request{
-		Messages: []corechat.Message{
-			corechat.NewUserMessage(corechat.NewTextPart("read the clock")),
-			corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "clock", Arguments: `{}`})),
-			corechat.NewToolMessage(corechat.ToolResult{ID: "call-1", Name: "clock", Output: toolcontract.Output{Details: json.RawMessage(`{}`)}}),
+	model := &Chat{api: &api{}, defaults: chat.Options{Model: "anthropic.claude-test"}}
+	input, err := model.buildConverseStreamInput(&chat.Request{
+		Messages: []chat.Message{
+			chat.NewUserMessage(chat.NewTextPart("read the clock")),
+			chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "clock", Arguments: `{}`})),
+			chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "clock", Output: tool.Output{Details: json.RawMessage(`{}`)}}),
 		},
-		Tools: []toolcontract.Definition{{Name: "clock", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
+		Tools: []tool.Definition{{Name: "clock", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestEmptyToolObjectsReachBedrockWire(t *testing.T) {
 func TestToolJSONDocumentsPreserveMeaningfulEmptyValues(t *testing.T) {
 	for _, raw := range []string{`{}`, `[]`, `null`, `0`, `false`} {
 		t.Run(raw, func(t *testing.T) {
-			blocks, err := mapToolResultContent(toolcontract.Output{Details: json.RawMessage(raw)})
+			blocks, err := mapToolResultContent(tool.Output{Details: json.RawMessage(raw)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +105,7 @@ func TestToolJSONDocumentsPreserveMeaningfulEmptyValues(t *testing.T) {
 			}
 		})
 	}
-	block, include, err := mapProtocolPart(corechat.NewToolCallPart(corechat.ToolCall{ID: "call-empty", Name: "clock"}))
+	block, include, err := mapProtocolPart(chat.NewToolCallPart(chat.ToolCall{ID: "call-empty", Name: "clock"}))
 	if err != nil || !include {
 		t.Fatalf("no-argument tool = %#v, %t, %v", block, include, err)
 	}
@@ -129,12 +129,12 @@ func TestConversePreservesExactOpenJSONNumbers(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer server.Close()
-	model := &Chat{api: &api{}, defaults: corechat.Options{Model: "anthropic.claude-test"}}
-	request := &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("lookup")),
-		corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{ID: "call", Name: "lookup", Arguments: `{"id":9007199254740993,"ratio":12345678901234567890.0123456789}`})),
-		corechat.NewToolMessage(corechat.ToolResult{ID: "call", Name: "lookup", Output: toolcontract.Output{Details: json.RawMessage(`{"id":9007199254740993}`)}}),
-	}, Tools: []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"id":{"const":9007199254740993}}}`))}}}
+	model := &Chat{api: &api{}, defaults: chat.Options{Model: "anthropic.claude-test"}}
+	request := &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("lookup")),
+		chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: "lookup", Arguments: `{"id":9007199254740993,"ratio":12345678901234567890.0123456789}`})),
+		chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "lookup", Output: tool.Output{Details: json.RawMessage(`{"id":9007199254740993}`)}}),
+	}, Tools: []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"id":{"const":9007199254740993}}}`))}}}
 	if err := request.Options.Extensions.Set(RequestExtensionKey, ChatRequestOptions{AdditionalModelRequestFields: modeltest.Metadata(t, map[string]json.Number{"native": json.Number("9007199254740993")})}); err != nil {
 		t.Fatal(err)
 	}

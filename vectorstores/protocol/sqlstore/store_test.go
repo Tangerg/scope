@@ -240,8 +240,8 @@ func TestUpsertEncodesNativeRowValues(t *testing.T) {
 	database := new(sqlstoretest.Database)
 	binding := fixtureBinding()
 	type lob struct{ value string }
-	binding.EncodeRow = func(_ context.Context, content string, metadata []byte) (any, any, error) {
-		return lob{content}, lob{string(metadata)}, nil
+	binding.EncodeRow = func(_ context.Context, content string, encoded []byte) (any, any, error) {
+		return lob{content}, lob{string(encoded)}, nil
 	}
 	if err := newStore(t, database, binding).Upsert(t.Context(), fixtureBatch("one")); err != nil {
 		t.Fatal(err)

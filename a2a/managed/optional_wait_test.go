@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/a2a/managed"
@@ -109,8 +109,8 @@ func TestUnconstrainedWaitRoundTripsThroughA2A(t *testing.T) {
 				handler, err := managed.NewHTTPHandler(managed.Config{
 					Runtime: runtime, Program: program.Erase(), Service: "wait-test",
 					Authority: func(context.Context, string) (string, error) { return "caller", nil },
-					Card: &sdk.AgentCard{Name: "wait-test", Description: "Unconstrained wait", DefaultOutputModes: []string{a2a.MediaTypePlainText},
-						SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("http://"+server.Listener.Addr().String()+"/rpc", sdk.TransportProtocolJSONRPC)}},
+					Card: &sdka2a.AgentCard{Name: "wait-test", Description: "Unconstrained wait", DefaultOutputModes: []string{a2a.MediaTypePlainText},
+						SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("http://"+server.Listener.Addr().String()+"/rpc", sdka2a.TransportProtocolJSONRPC)}},
 				})
 				if err != nil {
 					server.Close()

@@ -95,12 +95,12 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		return nil, errors.New("mongodb: collection client is required")
 	}
 	store.transact = func(ctx context.Context, apply func(context.Context) error) error {
-		session, err := client.StartSession()
+		clientSession, err := client.StartSession()
 		if err != nil {
 			return err
 		}
-		defer session.EndSession(ctx)
-		_, err = session.WithTransaction(ctx, func(ctx context.Context) (any, error) { return nil, apply(ctx) },
+		defer clientSession.EndSession(ctx)
+		_, err = clientSession.WithTransaction(ctx, func(ctx context.Context) (any, error) { return nil, apply(ctx) },
 			options.Transaction().SetReadConcern(readconcern.Snapshot()).SetWriteConcern(writeconcern.Majority()).SetReadPreference(readpref.Primary()))
 		return err
 	}

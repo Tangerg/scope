@@ -7,14 +7,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/mistral"
 )
 
 func TestChat_CoreConformance(t *testing.T) {
 	modeltest.RunChatContract(t, modeltest.ChatContract{
-		New: func(t *testing.T) (corechat.Model, corechat.Streamer) {
+		New: func(t *testing.T) (chat.Model, chat.Streamer) {
 			t.Helper()
 			adapter := newMistralConformanceChat(t, newMistralChatServer(t).URL)
 			return adapter, adapter
@@ -23,12 +23,12 @@ func TestChat_CoreConformance(t *testing.T) {
 	})
 }
 
-func newMistralConformanceRequest(t *testing.T) *corechat.Request {
+func newMistralConformanceRequest(t *testing.T) *chat.Request {
 	t.Helper()
-	return &corechat.Request{
-		Messages: []corechat.Message{
-			corechat.NewSystemMessage("be brief"),
-			corechat.NewUserMessage(corechat.NewTextPart("hello")),
+	return &chat.Request{
+		Messages: []chat.Message{
+			chat.NewSystemMessage("be brief"),
+			chat.NewUserMessage(chat.NewTextPart("hello")),
 		},
 	}
 }
@@ -38,7 +38,7 @@ func newMistralConformanceChat(t *testing.T, baseURL string) *mistral.Chat {
 	adapter, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
 		APIKey:         "test-key",
 		BaseURL:        baseURL,
-		DefaultOptions: corechat.Options{Model: "mistral-small-latest"},
+		DefaultOptions: chat.Options{Model: "mistral-small-latest"},
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)

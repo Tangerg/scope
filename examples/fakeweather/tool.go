@@ -8,7 +8,7 @@ import (
 	"math"
 	"strings"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type Request struct {
@@ -172,10 +172,10 @@ type Alert struct {
 	EndTime     int64         `json:"end_time"`
 }
 
-var _ toolcontract.Tool = (*Tool)(nil)
+var _ tool.Tool = (*Tool)(nil)
 
 type Tool struct {
-	toolcontract.Func[Request, *Response]
+	tool.Func[Request, *Response]
 	writer io.Writer
 }
 
@@ -185,10 +185,10 @@ func New(writer io.Writer) *Tool {
 		writer = io.Discard
 	}
 	t := &Tool{writer: writer}
-	typed, err := toolcontract.NewFunc[Request, *Response](
-		toolcontract.FuncConfig{
+	typed, err := tool.NewFunc[Request, *Response](
+		tool.FuncConfig{
 			Name:        "get_synthetic_weather",
-			Effect:      toolcontract.EffectSafe,
+			Effect:      tool.EffectSafe,
 			Description: "Generate a deterministic synthetic weather report for a location and date, optionally including hourly conditions and air quality. The result is test data, not real weather.",
 		},
 		t.generate,
@@ -200,7 +200,7 @@ func New(writer io.Writer) *Tool {
 	return t
 }
 
-func (t *Tool) Call(ctx context.Context, invocation toolcontract.Invocation) (toolcontract.Result, error) {
+func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Result, error) {
 	t.log("validated_request", invocation.Arguments())
 	out, err := t.Func.Call(ctx, invocation)
 	if err == nil {

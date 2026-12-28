@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/google/internal/protocol"
 )
@@ -26,7 +26,7 @@ func TestChat_BehaviorConformance(t *testing.T) {
 		},
 		StreamCancellation: streamCase,
 		EarlyStop:          streamCase,
-		FirstError: func(t *testing.T) corechat.Streamer {
+		FirstError: func(t *testing.T) chat.Streamer {
 			t.Helper()
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				writer.Header().Set("Content-Type", "text/event-stream")
@@ -45,7 +45,7 @@ func newGoogleBehaviorChat(t *testing.T, baseURL string) *protocol.Chat {
 	adapter, err := protocol.NewChat(t.Context(), protocol.ChatConfig{
 		Provider:       "google",
 		Client:         protocol.ClientConfig{APIKey: "test-key", BaseURL: baseURL},
-		DefaultOptions: corechat.Options{Model: "gemini-3-pro"},
+		DefaultOptions: chat.Options{Model: "gemini-3-pro"},
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)

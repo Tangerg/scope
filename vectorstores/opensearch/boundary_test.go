@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	opensearchsdk "github.com/opensearch-project/opensearch-go/v5"
+	sdkopensearch "github.com/opensearch-project/opensearch-go/v5"
 
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -57,7 +57,7 @@ func (n nativeBodyTransport) RoundTrip(request *http.Request) (*http.Response, e
 
 func TestNativeStreamingTransportEnforcesBoundBeforeBuffering(t *testing.T) {
 	body := &countedBody{Reader: strings.NewReader(strings.Repeat("x", 1<<20))}
-	client, err := opensearchsdk.NewClient(opensearchsdk.Config{Addresses: []string{"http://native.fixture"}, Transport: nativeBodyTransport{body: body}, DisableRetry: true, DiscoverNodesOnStart: new(false)})
+	client, err := sdkopensearch.NewClient(sdkopensearch.Config{Addresses: []string{"http://native.fixture"}, Transport: nativeBodyTransport{body: body}, DisableRetry: true, DiscoverNodesOnStart: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

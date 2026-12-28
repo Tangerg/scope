@@ -15,5 +15,5 @@
 // model, such as top_k or a thinking budget. Bedrock refuses one that repeats a
 // field of Converse. Content that Core does not have fails with
 // [errors.ErrUnsupported], and a stream that ends before messageStop with
-// [corechat.ErrInvalidResponse].
+// [chat.ErrInvalidResponse].
 package bedrock

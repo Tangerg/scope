@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestResponsesToolOutputPreservesStructuredAndMultimodalContent(t *testing.T) {
-	structured, err := mapResponsesToolOutput(toolcontract.Output{Details: json.RawMessage(`{"count":2}`)})
+	structured, err := mapResponsesToolOutput(tool.Output{Details: json.RawMessage(`{"count":2}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,8 +29,8 @@ func TestResponsesToolOutputPreservesStructuredAndMultimodalContent(t *testing.T
 		t.Fatal(err)
 	}
 	file.Name = "evidence.pdf"
-	mapped, err := mapResponsesToolOutput(toolcontract.Output{Content: []corecontent.Block{
-		{Kind: corecontent.Text, Text: "summary"}, {Kind: corecontent.Media, Media: image}, {Kind: corecontent.Media, Media: file},
+	mapped, err := mapResponsesToolOutput(tool.Output{Content: []content.Block{
+		{Kind: content.Text, Text: "summary"}, {Kind: content.Media, Media: image}, {Kind: content.Media, Media: file},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -54,8 +54,8 @@ func TestOpenAIChatToolOutputRejectsMediaInsteadOfDroppingIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message := corechat.NewToolMessage(corechat.ToolResult{
-		ID: "call", Name: "inspect", Output: toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: image}}},
+	message := chat.NewToolMessage(chat.ToolResult{
+		ID: "call", Name: "inspect", Output: tool.Output{Content: []content.Block{{Kind: content.Media, Media: image}}},
 	})
 	if _, err := mapRequestMessage(message); err == nil || !strings.Contains(err.Error(), "does not support media Tool output") {
 		t.Fatalf("mapRequestMessage error = %v", err)
@@ -63,20 +63,20 @@ func TestOpenAIChatToolOutputRejectsMediaInsteadOfDroppingIt(t *testing.T) {
 }
 
 func TestFlaglessToolResultsCarryTheErrorFlagInBand(t *testing.T) {
-	failed := corechat.ToolResult{ID: "call", Name: "inspect", Output: toolcontract.NewTextOutput("file not found"), IsError: true}
-	mapped, err := mapRequestMessage(corechat.NewToolMessage(failed))
+	failed := chat.ToolResult{ID: "call", Name: "inspect", Output: tool.NewTextOutput("file not found"), IsError: true}
+	mapped, err := mapRequestMessage(chat.NewToolMessage(failed))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(mapped) != 1 || mapped[0].OfTool == nil || mapped[0].OfTool.Content.OfString.Value != "error: file not found" {
 		t.Fatalf("chat completions tool message = %#v", mapped)
 	}
-	items, err := mapResponsesToolResults(corechat.NewToolMessage(failed).Parts, nil)
+	items, err := mapResponsesToolResults(chat.NewToolMessage(failed).Parts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	content := items[0].OfFunctionCallOutput.Output.OfResponseFunctionCallOutputItemArray
-	if len(content) != 2 || content[0].OfInputText == nil || content[0].OfInputText.Text != "error: " || content[1].OfInputText.Text != "file not found" {
+	output := items[0].OfFunctionCallOutput.Output.OfResponseFunctionCallOutputItemArray
+	if len(output) != 2 || output[0].OfInputText == nil || output[0].OfInputText.Text != "error: " || output[1].OfInputText.Text != "file not found" {
 		t.Fatalf("responses tool output = %#v", items)
 	}
 }

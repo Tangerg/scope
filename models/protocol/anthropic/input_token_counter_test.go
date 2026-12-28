@@ -12,8 +12,8 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	"github.com/Tangerg/scope/core/tool"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 func TestChatCountsTheSameMultimodalMessageInput(t *testing.T) {
@@ -43,7 +43,7 @@ func TestChatCountsTheSameMultimodalMessageInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey:         "test-key",
 		DefaultOptions: chat.Options{Model: "claude-test"},
 		BaseURL:        server.URL,
@@ -57,7 +57,7 @@ func TestChatCountsTheSameMultimodalMessageInput(t *testing.T) {
 			chat.NewSystemMessage("frozen instructions"),
 			chat.NewUserMessage(chat.NewTextPart("inspect"), chat.NewMediaPart(image)),
 		},
-		Tools: []toolcontract.Definition{{
+		Tools: []tool.Definition{{
 			Name: "inspect_image", Description: "Inspect an image",
 			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{}}`)),
 		}},
@@ -99,7 +99,7 @@ func TestRemoteCountsRequirePresentNonnegativeInputTokens(t *testing.T) {
 				_, _ = w.Write([]byte(test.body))
 			}))
 			defer server.Close()
-			model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}, testMessagesDialect())
+			model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}, testMessagesDialect())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 )
 
 // The decoder of go-redis skips a malformed hit or warning without an error.
-func parseSearchResult(raw any) (goredis.FTSearchResult, error) {
+func parseSearchResult(raw any) (sdkredis.FTSearchResult, error) {
 	const searchResultFormatString = "STRING"
-	var result goredis.FTSearchResult
+	var result sdkredis.FTSearchResult
 	fields, err := responseFields(raw)
 	if err != nil {
 		return result, err
@@ -53,7 +53,7 @@ func parseSearchResult(raw any) (goredis.FTSearchResult, error) {
 			}
 			values[key] = value
 		}
-		result.Docs = append(result.Docs, goredis.Document{ID: id, Fields: values})
+		result.Docs = append(result.Docs, sdkredis.Document{ID: id, Fields: values})
 	}
 	return result, nil
 }

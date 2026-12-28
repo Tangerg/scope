@@ -6,16 +6,16 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
-	corererank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/rag"
 	ragrerank "github.com/Tangerg/scope/rag/rerank"
 )
 
 func TestRerankerMapsModelIndicesToOwnedCandidates(t *testing.T) {
-	var seen *corererank.Request
-	model := corererank.ModelFunc(func(_ context.Context, request *corererank.Request) (*corererank.Response, error) {
+	var seen *rerank.Request
+	model := rerank.ModelFunc(func(_ context.Context, request *rerank.Request) (*rerank.Response, error) {
 		seen = request
-		return &corererank.Response{Results: []*corererank.Result{
+		return &rerank.Response{Results: []*rerank.Result{
 			{Index: 1, Score: 12.5},
 			{Index: 0, Score: -0.4},
 		}}, nil
@@ -43,11 +43,11 @@ func TestRerankerMapsModelIndicesToOwnedCandidates(t *testing.T) {
 }
 
 func TestRerankerTopKAndResponseContract(t *testing.T) {
-	model := corererank.ModelFunc(func(_ context.Context, request *corererank.Request) (*corererank.Response, error) {
+	model := rerank.ModelFunc(func(_ context.Context, request *rerank.Request) (*rerank.Response, error) {
 		if request.Options.TopK == nil || *request.Options.TopK != 1 {
 			t.Fatalf("TopK = %v, want pointer to 1", request.Options.TopK)
 		}
-		return &corererank.Response{Results: []*corererank.Result{{Index: 1, Score: 0.8}}}, nil
+		return &rerank.Response{Results: []*rerank.Result{{Index: 1, Score: 0.8}}}, nil
 	})
 	reranker, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{Model: model, TopK: 1})
 	if err != nil {
@@ -62,8 +62,8 @@ func TestRerankerTopKAndResponseContract(t *testing.T) {
 		t.Fatalf("Refine = %#v, %v", got, err)
 	}
 
-	invalid, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{Model: corererank.ModelFunc(func(context.Context, *corererank.Request) (*corererank.Response, error) {
-		return &corererank.Response{Results: []*corererank.Result{{Index: 2, Score: 0.8}}}, nil
+	invalid, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{Model: rerank.ModelFunc(func(context.Context, *rerank.Request) (*rerank.Response, error) {
+		return &rerank.Response{Results: []*rerank.Result{{Index: 2, Score: 0.8}}}, nil
 	})})
 	if err != nil {
 		t.Fatal(err)
@@ -74,11 +74,11 @@ func TestRerankerTopKAndResponseContract(t *testing.T) {
 }
 
 func TestRerankerTopKCapsShorterCandidateLists(t *testing.T) {
-	model := corererank.ModelFunc(func(_ context.Context, request *corererank.Request) (*corererank.Response, error) {
+	model := rerank.ModelFunc(func(_ context.Context, request *rerank.Request) (*rerank.Response, error) {
 		if got := request.Options.ResultLimit(len(request.Documents)); got != 2 {
 			t.Fatalf("result limit = %d, want 2", got)
 		}
-		return &corererank.Response{Results: []*corererank.Result{{Index: 1, Score: 0.8}, {Index: 0, Score: 0.3}}}, nil
+		return &rerank.Response{Results: []*rerank.Result{{Index: 1, Score: 0.8}, {Index: 0, Score: 0.3}}}, nil
 	})
 	reranker, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{Model: model, TopK: 5})
 	if err != nil {
@@ -98,12 +98,12 @@ func TestRerankerValidatesConstructionAndFormatting(t *testing.T) {
 	if _, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{}); !errors.Is(err, ragrerank.ErrNilModel) {
 		t.Fatalf("missing model error = %v", err)
 	}
-	if _, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{Model: corererank.ModelFunc(func(context.Context, *corererank.Request) (*corererank.Response, error) { return nil, nil }), TopK: -1}); !errors.Is(err, rag.ErrInvalidReranking) {
+	if _, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{Model: rerank.ModelFunc(func(context.Context, *rerank.Request) (*rerank.Response, error) { return nil, nil }), TopK: -1}); !errors.Is(err, rag.ErrInvalidReranking) {
 		t.Fatalf("negative TopK error = %v", err)
 	}
 	formatter := document.FormatterFunc(func(*document.Document) (string, error) { return " ", nil })
 	reranker, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{
-		Model:     corererank.ModelFunc(func(context.Context, *corererank.Request) (*corererank.Response, error) { return nil, nil }),
+		Model:     rerank.ModelFunc(func(context.Context, *rerank.Request) (*rerank.Response, error) { return nil, nil }),
 		Formatter: formatter,
 	})
 	if err != nil {
@@ -142,16 +142,16 @@ func identifiedDocument(t *testing.T, id, text string) *document.Document {
 }
 
 func TestRerankerChecksIndicesAgainstOriginalCandidates(t *testing.T) {
-	model := corererank.ModelFunc(func(_ context.Context, request *corererank.Request) (*corererank.Response, error) {
+	model := rerank.ModelFunc(func(_ context.Context, request *rerank.Request) (*rerank.Response, error) {
 		request.Documents = append(request.Documents, "foreign")
-		return &corererank.Response{Results: []*corererank.Result{{Index: 1, Score: 1}}}, nil
+		return &rerank.Response{Results: []*rerank.Result{{Index: 1, Score: 1}}}, nil
 	})
 	refiner, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{Model: model, TopK: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := refiner.Refine(t.Context(), mustQuery(t, "query"), rag.Candidates{candidate(identifiedDocument(t, "doc", "text"))})
-	if !errors.Is(err, rag.ErrInvalidReranking) || !errors.Is(err, corererank.ErrInvalidResponse) || got != nil {
+	if !errors.Is(err, rag.ErrInvalidReranking) || !errors.Is(err, rerank.ErrInvalidResponse) || got != nil {
 		t.Fatalf("mutated document range accepted: %v, %v", got, err)
 	}
 }

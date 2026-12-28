@@ -9,11 +9,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/httpguard"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 func TestMessagesRetainTruncatedErrorResponse(t *testing.T) {
@@ -28,7 +28,7 @@ func TestMessagesRetainTruncatedErrorResponse(t *testing.T) {
 				_, _ = w.Write([]byte(`{"error":`))
 			}))
 			defer endpoint.Close()
-			model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+			model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 				APIKey: "test", BaseURL: endpoint.URL, DefaultOptions: chat.Options{Model: "model"}, MaxRetries: new(1),
 			}, testMessagesDialect())
 			if err != nil {
@@ -61,12 +61,12 @@ func TestMessagesHonorsTransportRetryCount(t *testing.T) {
 				_, _ = w.Write([]byte(`{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`))
 			}))
 			defer endpoint.Close()
-			model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test", BaseURL: endpoint.URL, DefaultOptions: chat.Options{Model: "model"}, MaxRetries: &retries}, testMessagesDialect())
+			model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test", BaseURL: endpoint.URL, DefaultOptions: chat.Options{Model: "model"}, MaxRetries: &retries}, testMessagesDialect())
 			if err != nil {
 				t.Fatal(err)
 			}
 			_, err = model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("test"))}})
-			native, ok := errors.AsType[*anthropicsdk.Error](err)
+			native, ok := errors.AsType[*sdkanthropic.Error](err)
 			if !ok || native.StatusCode != http.StatusServiceUnavailable || native.Message != "busy" || int(calls.Load()) != 1+retries {
 				t.Fatalf("call returned %v after %d requests, want failure after %d", err, calls.Load(), 1+retries)
 			}

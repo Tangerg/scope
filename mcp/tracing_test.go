@@ -15,7 +15,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
@@ -170,7 +170,7 @@ func TestServerTelemetryRecordsOneOutcome(t *testing.T) {
 	require.NoError(t, err)
 	failure, err := tool.NewFailure(tool.FailureConfig{
 		Kind: tool.FailureKindFailed, Cause: errors.New(privateDiagnostic),
-		Output: tool.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: reference}}},
+		Output: tool.Output{Content: []content.Block{{Kind: content.Media, Media: reference}}},
 	})
 	require.NoError(t, err)
 	for _, test := range []struct {

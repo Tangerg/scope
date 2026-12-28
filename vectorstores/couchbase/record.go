@@ -5,16 +5,16 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/core/document"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 const maximumDocumentBytes = 20 << 20
 
 type storedDocument struct {
-	Content   string                          `json:"content"`
-	Metadata  string                          `json:"metadata"`
-	Embedding corevector.Coordinates[float64] `json:"embedding"`
+	Content   string                      `json:"content"`
+	Metadata  string                      `json:"metadata"`
+	Embedding vector.Coordinates[float64] `json:"embedding"`
 }
 
 type scannedRow struct {
@@ -41,15 +41,15 @@ func (s scannedRow) document() (*document.Document, error) {
 	return doc, nil
 }
 
-func encodeStoredDocument(doc *document.Document, vector corevector.Coordinates[float64], policy vectorPolicy) ([]byte, error) {
-	if err := policy.admit(vector); err != nil {
+func encodeStoredDocument(doc *document.Document, coordinates vector.Coordinates[float64], policy vectorPolicy) ([]byte, error) {
+	if err := policy.admit(coordinates); err != nil {
 		return nil, err
 	}
 	encoded, err := doc.MarshalStoredMetadata()
 	if err != nil {
 		return nil, err
 	}
-	payload, err := jsonv2.Marshal(storedDocument{Content: doc.Text, Metadata: string(encoded), Embedding: vector})
+	payload, err := jsonv2.Marshal(storedDocument{Content: doc.Text, Metadata: string(encoded), Embedding: coordinates})
 	if err != nil {
 		return nil, err
 	}

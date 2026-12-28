@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -42,7 +42,7 @@ var scanPatternEscaper = strings.NewReplacer(
 )
 
 type Client interface {
-	Eval(context.Context, string, []string, ...any) *goredis.Cmd
+	Eval(context.Context, string, []string, ...any) *sdkredis.Cmd
 }
 
 type StoreConfig struct {
@@ -50,9 +50,9 @@ type StoreConfig struct {
 
 	// ScanNodes calls its function with every master that holds keys of Client,
 	// and fails if one is unavailable. For a cluster use
-	// [goredis.ClusterClient.ForEachMaster]. [goredis.Ring.ForEachShard] does
+	// [sdkredis.ClusterClient.ForEachMaster]. [sdkredis.Ring.ForEachShard] does
 	// not suit, because it skips a shard that is down.
-	ScanNodes func(context.Context, func(context.Context, *goredis.Client) error) error
+	ScanNodes func(context.Context, func(context.Context, *sdkredis.Client) error) error
 
 	// KeyPrefix starts every key and cannot contain a brace. Empty selects
 	// [DefaultKeyPrefix].
@@ -83,7 +83,7 @@ var (
 
 type Store struct {
 	client    Client
-	scanNodes func(context.Context, func(context.Context, *goredis.Client) error) error
+	scanNodes func(context.Context, func(context.Context, *sdkredis.Client) error) error
 	keys      conversationKeyspace
 	ttl       time.Duration
 }
@@ -175,7 +175,7 @@ func (s *Store) Clear(ctx context.Context, conversationID session.ConversationID
 }
 
 type keyScanner interface {
-	Scan(ctx context.Context, cursor uint64, match string, count int64) *goredis.ScanCmd
+	Scan(ctx context.Context, cursor uint64, match string, count int64) *sdkredis.ScanCmd
 }
 
 // Conversations scans the whole keyspace.
@@ -222,7 +222,7 @@ type conversationCollector struct {
 	ids map[session.ConversationID]struct{}
 }
 
-func (c *conversationCollector) scanNode(ctx context.Context, node *goredis.Client) error {
+func (c *conversationCollector) scanNode(ctx context.Context, node *sdkredis.Client) error {
 	if node == nil {
 		return errors.New("redis: keyspace enumeration supplied a nil node")
 	}

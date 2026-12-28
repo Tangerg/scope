@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 // Anthropic's input_tokens leaves out cached tokens, and a later event can
@@ -21,17 +21,17 @@ type messagesUsage struct {
 	} `json:"output_tokens_details"`
 }
 
-func (m *messagesUsage) observe(raw string, dest *corechat.ResponseMetadata) error {
+func (m *messagesUsage) observe(raw string, dest *chat.ResponseMetadata) error {
 	if raw == "" || raw == "null" {
 		return nil
 	}
 	var update messagesUsage
 	if err := jsonv2.Unmarshal([]byte(raw), &update); err != nil {
-		return fmt.Errorf("%w: anthropic: malformed usage report: %w", corechat.ErrInvalidResponse, err)
+		return fmt.Errorf("%w: anthropic: malformed usage report: %w", chat.ErrInvalidResponse, err)
 	}
 	for _, value := range []*int64{update.Input, update.Output, update.Read, update.Write, update.Details.Thinking} {
 		if value != nil && *value < 0 {
-			return fmt.Errorf("%w: anthropic: negative usage count", corechat.ErrInvalidResponse)
+			return fmt.Errorf("%w: anthropic: negative usage count", chat.ErrInvalidResponse)
 		}
 	}
 	if update.Input != nil {
@@ -52,7 +52,7 @@ func (m *messagesUsage) observe(raw string, dest *corechat.ResponseMetadata) err
 	return dest.Extra.Set(protocolUsageKey, json.RawMessage(raw))
 }
 
-func (m messagesUsage) snapshot() (*corechat.Usage, error) {
+func (m messagesUsage) snapshot() (*chat.Usage, error) {
 	if m.Input == nil || m.Output == nil {
 		return nil, nil
 	}
@@ -60,11 +60,11 @@ func (m messagesUsage) snapshot() (*corechat.Usage, error) {
 	for _, value := range []*int64{m.Read, m.Write} {
 		if value != nil {
 			if *value > math.MaxInt64-total {
-				return nil, fmt.Errorf("%w: anthropic: input token counts overflow", corechat.ErrInvalidResponse)
+				return nil, fmt.Errorf("%w: anthropic: input token counts overflow", chat.ErrInvalidResponse)
 			}
 			total += *value
 		}
 	}
-	usage := corechat.Usage{InputTokens: total, OutputTokens: *m.Output, CacheReadInputTokens: m.Read, CacheWriteInputTokens: m.Write, ReasoningTokens: m.Details.Thinking}
+	usage := chat.Usage{InputTokens: total, OutputTokens: *m.Output, CacheReadInputTokens: m.Read, CacheWriteInputTokens: m.Write, ReasoningTokens: m.Details.Thinking}
 	return new(usage.Clone()), nil
 }

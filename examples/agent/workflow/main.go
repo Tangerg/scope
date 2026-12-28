@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
 )
 
@@ -19,14 +19,14 @@ const (
 )
 
 func main() {
-	if err := run(context.Background(), os.Stdout); err != nil {
+	if err := runExample(context.Background(), os.Stdout); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, output io.Writer) (err error) {
-	runtime, err := agentrun.New(ctx, agentrun.Config{Build: "example-workflow", Store: agentrun.NewMemoryStore()})
+func runExample(ctx context.Context, output io.Writer) (err error) {
+	runtime, err := run.New(ctx, run.Config{Build: "example-workflow", Store: run.NewMemoryStore()})
 	if err != nil {
 		return err
 	}
@@ -40,7 +40,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 		return err
 	}
 
-	resultHandle, err := runtime.Start(ctx, root, agentrun.StartRequest[request]{ID: agentrun.StartID{Scope: "example", Key: "review"}, Input: request{Text: "  ship managed workflow  "}})
+	resultHandle, err := runtime.Start(ctx, root, run.StartRequest[request]{ID: run.StartID{Scope: "example", Key: "review"}, Input: request{Text: "  ship managed workflow  "}})
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ type reviewReport struct {
 	Reviews []review `json:"reviews"`
 }
 
-func newManagedWorkflow(build agentrun.Build) (agentrun.Program[request, reviewReport], error) {
+func newManagedWorkflow(build run.Build) (run.Program[request, reviewReport], error) {
 	normalizer, err := transformProgram(build,
 		"example.workflow.normalizer",
 		"Normalize one review request.",
@@ -107,23 +107,23 @@ func newManagedWorkflow(build agentrun.Build) (agentrun.Program[request, reviewR
 		},
 	)
 	if err != nil {
-		return agentrun.Program[request, reviewReport]{}, err
+		return run.Program[request, reviewReport]{}, err
 	}
 	reviewers := []string{"clarity", "safety"}
-	budget := agentrun.Budget{
-		Steps: agentrun.NewQuota(workflowChildBudgetUnits), Effects: agentrun.NewQuota(workflowChildBudgetUnits), Messages: agentrun.NewQuota(workflowChildBudgetUnits),
+	budget := run.Budget{
+		Steps: run.NewQuota(workflowChildBudgetUnits), Effects: run.NewQuota(workflowChildBudgetUnits), Messages: run.NewQuota(workflowChildBudgetUnits),
 	}
-	normalize, err := workflow.Call("normalize", agentrun.ChildBinding{Program: normalizer, Budget: budget})
+	normalize, err := workflow.Call("normalize", run.ChildBinding{Program: normalizer, Budget: budget})
 	if err != nil {
-		return agentrun.Program[request, reviewReport]{}, err
+		return run.Program[request, reviewReport]{}, err
 	}
 	branches := make([]workflow.Branch, 0, len(reviewers))
 	for _, reviewer := range reviewers {
 		program, reviewerErr := reviewerProgram(build, reviewer)
 		if reviewerErr != nil {
-			return agentrun.Program[request, reviewReport]{}, reviewerErr
+			return run.Program[request, reviewReport]{}, reviewerErr
 		}
-		branches = append(branches, workflow.Branch{ID: reviewer, Child: agentrun.ChildBinding{Program: program, Budget: budget}})
+		branches = append(branches, workflow.Branch{ID: reviewer, Child: run.ChildBinding{Program: program, Budget: budget}})
 	}
 	reviewStage, err := workflow.Fork(workflow.ForkConfig[normalizedRequest, verdict, reviewReport]{
 		ID: "review", Branches: branches, MaxConcurrency: uint32(len(reviewers)),
@@ -136,7 +136,7 @@ func newManagedWorkflow(build agentrun.Build) (agentrun.Program[request, reviewR
 		},
 	})
 	if err != nil {
-		return agentrun.Program[request, reviewReport]{}, err
+		return run.Program[request, reviewReport]{}, err
 	}
 	return workflow.Compile[request, reviewReport](build, workflow.Config{Revision: "review-v1",
 		Name: "example.workflow.review", Description: "Normalize and review one request with managed child Processes.",
@@ -144,7 +144,7 @@ func newManagedWorkflow(build agentrun.Build) (agentrun.Program[request, reviewR
 	})
 }
 
-func reviewerProgram(build agentrun.Build, reviewer string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func reviewerProgram(build run.Build, reviewer string) (run.Program[run.Payload, run.Payload], error) {
 	return transformProgram(build,
 		"example.workflow.reviewer_"+reviewer,
 		"Return one deterministic "+reviewer+" review.",
@@ -155,15 +155,15 @@ func reviewerProgram(build agentrun.Build, reviewer string) (agentrun.Program[ag
 }
 
 func transformProgram[I, O any](
-	build agentrun.Build,
+	build run.Build,
 	name, description string,
 	transform workflow.TransformFunc[I, O],
-) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+) (run.Program[run.Payload, run.Payload], error) {
 	stage, err := workflow.Transform("apply", transform)
 	if err != nil {
-		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
+		return run.Program[run.Payload, run.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
+	return workflow.Compile[run.Payload, run.Payload](build, workflow.Config{
 		Name: name, Description: description, Revision: name, Stages: []workflow.Stage{stage},
 	})
 }

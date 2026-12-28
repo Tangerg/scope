@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/anthropic"
 )
 
@@ -65,7 +65,7 @@ func TestChatCompletionsValidatesAndUsesAnthropicEndpoint(t *testing.T) {
 	if transport.url != "" {
 		t.Fatal("construction performed I/O")
 	}
-	req, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	req, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatal(err)
 	}

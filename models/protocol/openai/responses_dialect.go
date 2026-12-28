@@ -10,7 +10,7 @@ import (
 	"github.com/openai/openai-go/v4/responses"
 	"github.com/openai/openai-go/v4/shared/constant"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -19,14 +19,14 @@ import (
 // defaults, and changes only its second argument.
 type ResponsesDialect struct {
 	Provider                   string
-	PrepareRequest             func(*corechat.Request, *CompatibleResponsesRequest) error
+	PrepareRequest             func(*chat.Request, *CompatibleResponsesRequest) error
 	DisableRawRequestExtension bool
 	PreserveStreamEvents       bool
 }
 
 func (r ResponsesDialect) Validate() error { return metadata.ValidateExtensionNamespace(r.Provider) }
 
-func (r ResponsesDialect) validateOptions(options corechat.Options) error {
+func (r ResponsesDialect) validateOptions(options chat.Options) error {
 	if options.FrequencyPenalty != nil || options.PresencePenalty != nil || options.TopK != nil || len(options.Stop) != 0 {
 		return errors.New("openai responses: frequency_penalty, presence_penalty, top_k, and stop are not supported")
 	}

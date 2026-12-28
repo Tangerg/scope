@@ -4,10 +4,10 @@ import (
 	"context"
 
 	"github.com/Tangerg/scope/core/speech"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-const SpeechRequestExtensionKey = Provider + openai.SpeechRequestExtensionSuffix
+const SpeechRequestExtensionKey = Provider + openaiprotocol.SpeechRequestExtensionSuffix
 
 type SpeechModelConfig struct {
 	Config
@@ -24,12 +24,12 @@ func (s SpeechModelConfig) Validate() error {
 	return err
 }
 
-func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*openai.SpeechModel, error) {
+func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*openaiprotocol.SpeechModel, error) {
 	endpoint, err := config.resolve()
 	if err != nil {
 		return nil, err
 	}
-	return openai.NewSpeechModel(ctx, openai.SpeechModelConfig{
+	return openaiprotocol.NewSpeechModel(ctx, openaiprotocol.SpeechModelConfig{
 		Provider:         Provider,
 		APIKey:           endpoint.apiKey,
 		DefaultOptions:   config.DefaultOptions,

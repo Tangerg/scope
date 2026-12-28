@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	"github.com/Tangerg/scope/core/chat"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 type bindingTransport struct {
@@ -27,12 +27,12 @@ func (b *bindingTransport) RoundTrip(request *http.Request) (*http.Response, err
 func TestConstructorsValidateHTTPBindingWithoutIO(t *testing.T) {
 	constructors := map[string]func(string, *http.Client) (bool, error){
 		"NewMessages": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, testMessagesDialect())
+			model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, testMessagesDialect())
 			return model == nil, err
 		},
 
 		"compatible NewMessages": func(endpoint string, client *http.Client) (bool, error) {
-			model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, anthropic.Dialect{Provider: "compatible", Revision: anthropic.MessagesRevision20261021, APIKeyScheme: anthropic.APIKeySchemeBearer})
+			model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", BaseURL: endpoint, HTTPClient: client}, anthropicprotocol.Dialect{Provider: "compatible", Revision: anthropicprotocol.MessagesRevision20261021, APIKeyScheme: anthropicprotocol.APIKeySchemeBearer})
 			return model == nil, err
 		},
 	}
@@ -93,9 +93,9 @@ func TestBindingCallsExplicitEndpointWithInvalidEnvironmentURL(t *testing.T) {
 		writeAnthropicBehaviorEvent(writer, "message_stop", `{"type":"message_stop"}`)
 	}))
 	defer server.Close()
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey: "test-key", BaseURL: server.URL + "/explicit", HTTPClient: server.Client(), Headers: headers,
-		DefaultOptions: corechat.Options{Model: "claude-test"},
+		DefaultOptions: chat.Options{Model: "claude-test"},
 	}, testMessagesDialect(),
 	)
 	if err != nil {
@@ -104,8 +104,8 @@ func TestBindingCallsExplicitEndpointWithInvalidEnvironmentURL(t *testing.T) {
 	headers.Set("X-Binding", "mutated")
 	t.Setenv("ANTHROPIC_BASE_URL", "/another-invalid-value")
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "changed-environment-token")
-	response, err := model.Call(t.Context(), &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
+	response, err := model.Call(t.Context(), &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func TestBindingPreservesHTTPClientRedirectPolicy(t *testing.T) {
 		redirects.Add(1)
 		return http.ErrUseLastResponse
 	}
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey: "test-key", BaseURL: server.URL, HTTPClient: client,
 	}, testMessagesDialect(),
 	)
@@ -151,11 +151,11 @@ func TestBindingPreservesHTTPClientRedirectPolicy(t *testing.T) {
 	}
 }
 
-// anthropicsdk.NewClient reads ANTHROPIC_BASE_URL.
+// sdkanthropic.NewClient reads ANTHROPIC_BASE_URL.
 func TestEmptyBaseURLSelectsTheDefaultEndpointWhateverTheEnvironment(t *testing.T) {
 	t.Setenv("ANTHROPIC_BASE_URL", "https://environment.example.test/")
 	transport := &bindingTransport{}
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", HTTPClient: &http.Client{Transport: transport}}, testMessagesDialect())
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", HTTPClient: &http.Client{Transport: transport}}, testMessagesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}

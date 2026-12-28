@@ -5,7 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type chatRole string
@@ -79,20 +79,20 @@ const (
 	finishReasonError       finishReason = "error"
 )
 
-func (f finishReason) normalized() corechat.FinishReason {
+func (f finishReason) normalized() chat.FinishReason {
 	switch f {
 	case "":
 		return ""
 	case finishReasonStop:
-		return corechat.FinishReasonStop
+		return chat.FinishReasonStop
 	case finishReasonLength, finishReasonModelLength:
-		return corechat.FinishReasonLength
+		return chat.FinishReasonLength
 	case finishReasonToolCalls:
-		return corechat.FinishReasonToolCalls
+		return chat.FinishReasonToolCalls
 	case finishReasonError:
-		return corechat.FinishReasonOther
+		return chat.FinishReasonOther
 	default:
-		return corechat.FinishReasonOther
+		return chat.FinishReasonOther
 	}
 }
 
@@ -109,21 +109,21 @@ type jsonSchemaDefinition struct {
 }
 
 type chatCompletionRequest struct {
-	ReasoningEffort   corechat.ReasoningEffort `json:"reasoning_effort,omitempty"`
-	Model             string                   `json:"model"`
-	Messages          []chatMessage            `json:"messages"`
-	Temperature       *float64                 `json:"temperature,omitzero"`
-	TopP              *float64                 `json:"top_p,omitzero"`
-	TopK              *int64                   `json:"top_k,omitzero"`
-	MaxTokens         *int64                   `json:"max_tokens,omitzero"`
-	Stream            bool                     `json:"stream"`
-	Stop              []string                 `json:"stop,omitzero"`
-	PresencePenalty   *float64                 `json:"presence_penalty,omitzero"`
-	FrequencyPenalty  *float64                 `json:"frequency_penalty,omitzero"`
-	Tools             []chatTool               `json:"tools,omitempty"`
-	ToolChoice        *toolChoice              `json:"tool_choice,omitzero"`
-	ParallelToolCalls *bool                    `json:"parallel_tool_calls,omitzero"`
-	ResponseFormat    *responseFormat          `json:"response_format,omitzero"`
+	ReasoningEffort   chat.ReasoningEffort `json:"reasoning_effort,omitempty"`
+	Model             string               `json:"model"`
+	Messages          []chatMessage        `json:"messages"`
+	Temperature       *float64             `json:"temperature,omitzero"`
+	TopP              *float64             `json:"top_p,omitzero"`
+	TopK              *int64               `json:"top_k,omitzero"`
+	MaxTokens         *int64               `json:"max_tokens,omitzero"`
+	Stream            bool                 `json:"stream"`
+	Stop              []string             `json:"stop,omitzero"`
+	PresencePenalty   *float64             `json:"presence_penalty,omitzero"`
+	FrequencyPenalty  *float64             `json:"frequency_penalty,omitzero"`
+	Tools             []chatTool           `json:"tools,omitempty"`
+	ToolChoice        *toolChoice          `json:"tool_choice,omitzero"`
+	ParallelToolCalls *bool                `json:"parallel_tool_calls,omitzero"`
+	ResponseFormat    *responseFormat      `json:"response_format,omitzero"`
 	ChatRequestOptions
 }
 
@@ -205,7 +205,7 @@ type chatToolCall struct {
 func (c chatToolCall) validate() error {
 	// Mistral can omit the type of a function call.
 	if c.Type != "" && c.Type != toolTypeFunction {
-		return fmt.Errorf("%w: tool call %d has unsupported type %q", corechat.ErrInvalidResponse, c.Index, c.Type)
+		return fmt.Errorf("%w: tool call %d has unsupported type %q", chat.ErrInvalidResponse, c.Index, c.Type)
 	}
 	return nil
 }
@@ -241,10 +241,10 @@ func (c *chatCompletionStreamChoice) UnmarshalJSON(data []byte) error {
 		FinishReason finishReason          `json:"finish_reason"`
 	}
 	if err := jsonv2.Unmarshal(data, &decoded); err != nil {
-		return fmt.Errorf("%w: decode stream choice: %w", corechat.ErrInvalidResponse, err)
+		return fmt.Errorf("%w: decode stream choice: %w", chat.ErrInvalidResponse, err)
 	}
 	if decoded.Index == nil {
-		return fmt.Errorf("%w: stream choice requires index", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: stream choice requires index", chat.ErrInvalidResponse)
 	}
 	*c = chatCompletionStreamChoice{Index: *decoded.Index, Delta: decoded.Delta, FinishReason: decoded.FinishReason}
 	return nil
@@ -259,11 +259,11 @@ type chatUsage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-func (c *chatUsage) usage() *corechat.Usage {
+func (c *chatUsage) usage() *chat.Usage {
 	if c == nil || c.PromptTokens == nil || c.CompletionTokens == nil {
 		return nil
 	}
-	mapped := corechat.Usage{InputTokens: *c.PromptTokens, OutputTokens: *c.CompletionTokens}
+	mapped := chat.Usage{InputTokens: *c.PromptTokens, OutputTokens: *c.CompletionTokens}
 	if c.PromptTokensDetails != nil && c.PromptTokensDetails.CachedTokens != nil {
 		mapped.CacheReadInputTokens = new(*c.PromptTokensDetails.CachedTokens)
 	}

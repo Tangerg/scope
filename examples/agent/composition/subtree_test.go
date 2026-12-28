@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
 
-func unknownComposition(t *testing.T, runtime *agentrun.Runtime, calls *atomic.Int32) (agentrun.Program[compositionInput, compositionOutput], agentrun.Program[interaction.Input, interaction.Output]) {
+func unknownComposition(t *testing.T, runtime *run.Runtime, calls *atomic.Int32) (run.Program[compositionInput, compositionOutput], run.Program[interaction.Input, interaction.Output]) {
 	t.Helper()
 	model := must(interaction.Compile(runtime.Build(), interaction.Config{Name: "test.uncertain_model", Description: "Preserve an unacknowledged model result.", Model: interaction.CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		calls.Add(1)
@@ -23,7 +23,7 @@ func unknownComposition(t *testing.T, runtime *agentrun.Runtime, calls *atomic.I
 	return must(newCompositionProgram(runtime.Build(), local, model)), model
 }
 
-func awaitUnknown(t *testing.T, runtime *agentrun.Runtime, id agentrun.ProcessID) agentrun.PendingEffect {
+func awaitUnknown(t *testing.T, runtime *run.Runtime, id run.ProcessID) run.PendingEffect {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -33,22 +33,22 @@ func awaitUnknown(t *testing.T, runtime *agentrun.Runtime, id agentrun.ProcessID
 		}
 		for _, process := range view.Processes {
 			for _, pending := range process.PendingEffects {
-				if pending.Outcome.Status() == agentrun.SettlementStatusUnknown {
+				if pending.Outcome.Status() == run.SettlementStatusUnknown {
 					return pending
 				}
 			}
 		}
 	}
 	t.Fatal("tree exited before publishing the expected unknown effect")
-	return agentrun.PendingEffect{}
+	return run.PendingEffect{}
 }
 
 func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
-	store := agentrun.NewMemoryStore()
-	runtime := newTestRuntime(t, agentrun.Config{Store: store, CheckpointInterval: 1})
+	store := run.NewMemoryStore()
+	runtime := newTestRuntime(t, run.Config{Store: store, CheckpointInterval: 1})
 	var calls atomic.Int32
 	program, model := unknownComposition(t, runtime, &calls)
-	handle := must(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "recover"}}))
+	handle := must(runtime.Start(t.Context(), program, run.StartRequest[compositionInput]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "recover"}}))
 	pending := awaitUnknown(t, runtime, handle.ID())
 	if pending.Request.ID().Process.Depth() != 2 {
 		t.Fatal("model was not a nested child")
@@ -56,7 +56,7 @@ func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 	if err := runtime.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	recoveredRuntime := newTestRuntime(t, agentrun.Config{Store: store})
+	recoveredRuntime := newTestRuntime(t, run.Config{Store: store})
 	recovered := must(recoveredRuntime.Recover(t.Context(), program, handle.ID()))
 	restored := awaitUnknown(t, recoveredRuntime, recovered.ID())
 	if restored.Request.ID() != pending.Request.ID() || !bytes.Equal(restored.Request.Effect().Payload().JSON(), pending.Request.Effect().Payload().JSON()) || restored.Request.ProgramRef() != pending.Request.ProgramRef() {
@@ -79,17 +79,17 @@ func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 }
 
 func TestCanceledCompositionExitsWithItsUnknownDescendantRecorded(t *testing.T) {
-	store := agentrun.NewMemoryStore()
-	runtime := newTestRuntime(t, agentrun.Config{Store: store})
+	store := run.NewMemoryStore()
+	runtime := newTestRuntime(t, run.Config{Store: store})
 	var calls atomic.Int32
 	program, _ := unknownComposition(t, runtime, &calls)
-	handle := must(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "cancel"}}))
+	handle := must(runtime.Start(t.Context(), program, run.StartRequest[compositionInput]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "cancel"}}))
 	pending := awaitUnknown(t, runtime, handle.ID())
-	if err := handle.Cancel(t.Context(), agentrun.Cancellation{Target: handle.ID(), Reason: "request withdrawn"}); err != nil {
+	if err := handle.Cancel(t.Context(), run.Cancellation{Target: handle.ID(), Reason: "request withdrawn"}); err != nil {
 		t.Fatal(err)
 	}
 	result := must(handle.Await(t.Context()))
-	if result.Termination().Status() != agentrun.StatusCanceled || calls.Load() != 1 {
+	if result.Termination().Status() != run.StatusCanceled || calls.Load() != 1 {
 		t.Fatalf("termination=%+v calls=%d", result.Termination(), calls.Load())
 	}
 	if _, present := result.Termination().Output(); present {
@@ -99,17 +99,17 @@ func TestCanceledCompositionExitsWithItsUnknownDescendantRecorded(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	var unknownAt, descendantExitAt, rootExitAt agentrun.LSN
+	var unknownAt, descendantExitAt, rootExitAt run.LSN
 	for _, entry := range log.Entries {
 		switch record := entry.Record.(type) {
-		case agentrun.EffectSettled:
+		case run.EffectSettled:
 			if record.ID == pending.Request.ID() {
-				if record.Outcome.Status() != agentrun.SettlementStatusUnknown {
+				if record.Outcome.Status() != run.SettlementStatusUnknown {
 					t.Fatal("cancellation invented a definite model outcome")
 				}
 				unknownAt = entry.LSN
 			}
-		case agentrun.Exited:
+		case run.Exited:
 			switch record.Process {
 			case pending.Request.ID().Process:
 				descendantExitAt = entry.LSN

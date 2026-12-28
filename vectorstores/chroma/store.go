@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	v2 "github.com/amikos-tech/chroma-go/pkg/api/v2"
-	chromaEmbed "github.com/amikos-tech/chroma-go/pkg/embeddings"
+	"github.com/amikos-tech/chroma-go/pkg/embeddings"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
@@ -145,7 +145,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	}
 	ids := make([]v2.DocumentID, len(batch.Records))
 	texts := make([]string, len(ids))
-	vectors := make([]chromaEmbed.Embedding, len(ids))
+	vectors := make([]embeddings.Embedding, len(ids))
 	facts := make([]v2.DocumentMetadata, len(ids))
 	for i, record := range batch.Records {
 		if err := ctx.Err(); err != nil {
@@ -161,7 +161,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		}
 		ids[i] = v2.DocumentID(record.Document.ID)
 		texts[i] = record.Document.Text
-		vectors[i] = chromaEmbed.NewEmbeddingFromFloat32(narrow)
+		vectors[i] = embeddings.NewEmbeddingFromFloat32(narrow)
 		facts[i] = v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, string(raw)))
 	}
 	if err := s.collection.Upsert(ctx, v2.WithIDs(ids...), v2.WithTexts(texts...), v2.WithEmbeddings(vectors...), v2.WithMetadatas(facts...)); err != nil {
@@ -209,7 +209,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	result, queryErr := s.collection.Query(ctx, v2.WithQueryEmbeddings(chromaEmbed.NewEmbeddingFromFloat32(vector)), v2.WithNResults(request.Options.ResultLimit()), v2.WithInclude(v2.IncludeDocuments, v2.IncludeMetadatas, v2.IncludeDistances))
+	result, queryErr := s.collection.Query(ctx, v2.WithQueryEmbeddings(embeddings.NewEmbeddingFromFloat32(vector)), v2.WithNResults(request.Options.ResultLimit()), v2.WithInclude(v2.IncludeDocuments, v2.IncludeMetadatas, v2.IncludeDistances))
 	if queryErr != nil {
 		return nil, nativeFailure(ctx, "query", queryErr)
 	}

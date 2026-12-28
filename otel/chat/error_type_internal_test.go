@@ -6,8 +6,8 @@ import (
 
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestErrorTypeAttributeKeepsItsPublishedLabels(t *testing.T) {
@@ -15,17 +15,17 @@ func TestErrorTypeAttributeKeepsItsPublishedLabels(t *testing.T) {
 		cause error
 		want  string
 	}{
-		{corechat.ErrInvalidRequest, "chat.invalid_request"},
-		{corechat.ErrInvalidResponse, "chat.invalid_response"},
-		{corechat.ErrInvalidMessage, "chat.invalid_message"},
-		{corechat.ErrInvalidPart, "chat.invalid_part"},
-		{corechat.ErrInvalidToolCall, "chat.invalid_tool_call"},
-		{corechat.ErrInvalidToolResult, "chat.invalid_tool_result"},
-		{toolcontract.ErrInvalidDefinition, "chat.invalid_tool_definition"},
-		{corechat.ErrInvalidOutputFormat, "chat.invalid_output_format"},
-		{corechat.ErrInvalidOptions, "chat.invalid_options"},
-		{corechat.ErrInvalidUsage, "chat.invalid_usage"},
-		{corechat.ErrNilStream, "chat.nil_stream"},
+		{chat.ErrInvalidRequest, "chat.invalid_request"},
+		{chat.ErrInvalidResponse, "chat.invalid_response"},
+		{chat.ErrInvalidMessage, "chat.invalid_message"},
+		{chat.ErrInvalidPart, "chat.invalid_part"},
+		{chat.ErrInvalidToolCall, "chat.invalid_tool_call"},
+		{chat.ErrInvalidToolResult, "chat.invalid_tool_result"},
+		{tool.ErrInvalidDefinition, "chat.invalid_tool_definition"},
+		{chat.ErrInvalidOutputFormat, "chat.invalid_output_format"},
+		{chat.ErrInvalidOptions, "chat.invalid_options"},
+		{chat.ErrInvalidUsage, "chat.invalid_usage"},
+		{chat.ErrNilStream, "chat.nil_stream"},
 	} {
 		attribute := errorTypeAttribute(fmt.Errorf("provider: %w", test.cause))
 		if attribute.Key != semconv.ErrorTypeKey || attribute.Value.AsString() != test.want {

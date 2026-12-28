@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
@@ -90,7 +90,7 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 				if metadata.ID != "resp_terminal" || metadata.Model != "gpt-5" || metadata.CreatedAt.Unix() != 1700000000 || metadata.Usage.InputTokens != 7 || metadata.Usage.OutputTokens != 3 {
 					t.Fatalf("terminal identity = %q/%q at %v, usage = %+v", metadata.ID, metadata.Model, metadata.CreatedAt, metadata.Usage)
 				}
-				native, found, decodeErr := metadata.Extra.Decode[any](openai.ResponsesResponseExtensionKey)
+				native, found, decodeErr := metadata.Extra.Decode[any](openaiprotocol.ResponsesResponseExtensionKey)
 				if decodeErr != nil || !found {
 					t.Fatalf("native response: found = %v, error = %v", found, decodeErr)
 				}

@@ -4,10 +4,10 @@ import (
 	"context"
 
 	"github.com/Tangerg/scope/core/transcription"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-const TranscriptionRequestExtensionKey = Provider + openai.TranscriptionRequestExtensionSuffix
+const TranscriptionRequestExtensionKey = Provider + openaiprotocol.TranscriptionRequestExtensionSuffix
 
 type TranscriptionModelConfig struct {
 	Config
@@ -23,12 +23,12 @@ func (t TranscriptionModelConfig) Validate() error {
 	return err
 }
 
-func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig) (*openai.TranscriptionModel, error) {
+func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig) (*openaiprotocol.TranscriptionModel, error) {
 	endpoint, err := config.resolve()
 	if err != nil {
 		return nil, err
 	}
-	return openai.NewTranscriptionModel(ctx, openai.TranscriptionModelConfig{
+	return openaiprotocol.NewTranscriptionModel(ctx, openaiprotocol.TranscriptionModelConfig{
 		Provider:       Provider,
 		APIKey:         endpoint.apiKey,
 		DefaultOptions: config.DefaultOptions,

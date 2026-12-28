@@ -19,7 +19,7 @@ import (
 
 	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 
-	opensearchsdk "github.com/opensearch-project/opensearch-go/v5"
+	sdkopensearch "github.com/opensearch-project/opensearch-go/v5"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -30,7 +30,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
 )
 
-func nativeCall(ctx context.Context, client *opensearchsdk.Client, method, path string, body []byte) (err error) {
+func nativeCall(ctx context.Context, client *sdkopensearch.Client, method, path string, body []byte) (err error) {
 	request, err := http.NewRequestWithContext(ctx, method, path, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -59,7 +59,7 @@ type liveConfig struct {
 	compression string
 }
 
-func liveStore(t *testing.T, config liveConfig) (*elastic.Store, *opensearchsdk.Client, string) {
+func liveStore(t *testing.T, config liveConfig) (*elastic.Store, *sdkopensearch.Client, string) {
 	t.Helper()
 	endpoint := os.Getenv("SCOPE_OPENSEARCH_ENDPOINT")
 	if endpoint == "" {
@@ -67,7 +67,7 @@ func liveStore(t *testing.T, config liveConfig) (*elastic.Store, *opensearchsdk.
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	t.Cleanup(transport.CloseIdleConnections)
-	client, err := opensearchsdk.NewClient(opensearchsdk.Config{Addresses: []string{endpoint}, Username: os.Getenv("SCOPE_OPENSEARCH_USERNAME"), Password: os.Getenv("SCOPE_OPENSEARCH_PASSWORD"), Transport: transport})
+	client, err := sdkopensearch.NewClient(sdkopensearch.Config{Addresses: []string{endpoint}, Username: os.Getenv("SCOPE_OPENSEARCH_USERNAME"), Password: os.Getenv("SCOPE_OPENSEARCH_PASSWORD"), Transport: transport})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func liveStore(t *testing.T, config liveConfig) (*elastic.Store, *opensearchsdk.
 	return store, client, name
 }
 
-func refreshNative(ctx context.Context, client *opensearchsdk.Client, name string) error {
+func refreshNative(ctx context.Context, client *sdkopensearch.Client, name string) error {
 	return nativeCall(ctx, client, http.MethodPost, "/"+name+"/_refresh", nil)
 }
 

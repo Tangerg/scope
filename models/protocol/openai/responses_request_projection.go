@@ -6,22 +6,22 @@ import (
 	"maps"
 	"slices"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/packages/param"
 	"github.com/openai/openai-go/v4/responses"
 	"github.com/openai/openai-go/v4/shared"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type responsesRequestProjection struct {
-	request   *corechat.Request
+	request   *chat.Request
 	dialect   ResponsesDialect
 	native    responses.ResponseNewParams
 	discovery *responsesDiscovery
 }
 
-func newResponsesRequestProjection(request *corechat.Request, defaults corechat.Options, dialect ResponsesDialect) (*responsesRequestProjection, error) {
+func newResponsesRequestProjection(request *chat.Request, defaults chat.Options, dialect ResponsesDialect) (*responsesRequestProjection, error) {
 	request, err := request.Resolve(defaults)
 	if err != nil {
 		return nil, fmt.Errorf("openai responses: request: %w", err)
@@ -60,10 +60,10 @@ func (r *responsesRequestProjection) project() (*responses.ResponseNewParams, er
 		r.native.Include = append(r.native.Include, responses.ResponseIncludableReasoningEncryptedContent)
 	}
 	if r.discovery != nil {
-		if choice := r.request.ToolChoice; choice != nil && choice.Parallelism == corechat.ToolParallelismAllow {
-			return nil, fmt.Errorf("%w: native tool search requires ordered tool calls", corechat.ErrInvalidRequest)
+		if choice := r.request.ToolChoice; choice != nil && choice.Parallelism == chat.ToolParallelismAllow {
+			return nil, fmt.Errorf("%w: native tool search requires ordered tool calls", chat.ErrInvalidRequest)
 		}
-		r.native.ParallelToolCalls = openaisdk.Bool(false)
+		r.native.ParallelToolCalls = sdkopenai.Bool(false)
 	}
 	if err := r.projectDialect(); err != nil {
 		return nil, err
@@ -75,15 +75,15 @@ func (r *responsesRequestProjection) projectOptions() error {
 	options := r.request.Options
 	r.native.Model = shared.ResponsesModel(options.Model)
 	if options.MaxOutputTokens != nil {
-		r.native.MaxOutputTokens = openaisdk.Int(*options.MaxOutputTokens)
+		r.native.MaxOutputTokens = sdkopenai.Int(*options.MaxOutputTokens)
 	}
 	if options.Temperature != nil {
-		r.native.Temperature = openaisdk.Float(*options.Temperature)
+		r.native.Temperature = sdkopenai.Float(*options.Temperature)
 	}
 	if options.TopP != nil {
-		r.native.TopP = openaisdk.Float(*options.TopP)
+		r.native.TopP = sdkopenai.Float(*options.TopP)
 	}
-	r.native.Reasoning.Effort = openaisdk.ReasoningEffort(options.ReasoningEffort)
+	r.native.Reasoning.Effort = sdkopenai.ReasoningEffort(options.ReasoningEffort)
 	if options.OutputFormat != nil {
 		format, err := mapResponsesOutputFormat(options.OutputFormat)
 		if err != nil {
@@ -100,15 +100,15 @@ func (r *responsesRequestProjection) projectToolChoice() error {
 		return nil
 	}
 	switch choice.Mode {
-	case corechat.ToolChoiceAuto:
-		r.native.ToolChoice.OfToolChoiceMode = openaisdk.Opt(responses.ToolChoiceOptionsAuto)
-	case corechat.ToolChoiceNone:
-		r.native.ToolChoice.OfToolChoiceMode = openaisdk.Opt(responses.ToolChoiceOptionsNone)
-	case corechat.ToolChoiceRequired:
-		r.native.ToolChoice.OfToolChoiceMode = openaisdk.Opt(responses.ToolChoiceOptionsRequired)
-	case corechat.ToolChoiceNamed:
+	case chat.ToolChoiceAuto:
+		r.native.ToolChoice.OfToolChoiceMode = sdkopenai.Opt(responses.ToolChoiceOptionsAuto)
+	case chat.ToolChoiceNone:
+		r.native.ToolChoice.OfToolChoiceMode = sdkopenai.Opt(responses.ToolChoiceOptionsNone)
+	case chat.ToolChoiceRequired:
+		r.native.ToolChoice.OfToolChoiceMode = sdkopenai.Opt(responses.ToolChoiceOptionsRequired)
+	case chat.ToolChoiceNamed:
 		if r.discovery != nil {
-			if r.discovery.mode == corechat.ToolDiscoveryClient && choice.Name == corechat.ToolSearchName {
+			if r.discovery.mode == chat.ToolDiscoveryClient && choice.Name == chat.ToolSearchName {
 				return fmt.Errorf("openai responses: %w: forced choice of native tool search", errors.ErrUnsupported)
 			}
 			if r.discovery.offers[choice.Name].namespace != "" {
@@ -118,10 +118,10 @@ func (r *responsesRequestProjection) projectToolChoice() error {
 		r.native.ToolChoice.OfFunctionTool = &responses.ToolChoiceFunctionParam{Name: choice.Name}
 	}
 	switch choice.Parallelism {
-	case corechat.ToolParallelismAllow:
-		r.native.ParallelToolCalls = openaisdk.Bool(true)
-	case corechat.ToolParallelismSingle:
-		r.native.ParallelToolCalls = openaisdk.Bool(false)
+	case chat.ToolParallelismAllow:
+		r.native.ParallelToolCalls = sdkopenai.Bool(true)
+	case chat.ToolParallelismSingle:
+		r.native.ParallelToolCalls = sdkopenai.Bool(false)
 	}
 	return nil
 }
@@ -149,7 +149,7 @@ func (r *responsesRequestProjection) projectDialect() error {
 	}
 	r.native.Store = param.Opt[bool]{}
 	if compatible.Store != nil {
-		r.native.Store = openaisdk.Bool(*compatible.Store)
+		r.native.Store = sdkopenai.Bool(*compatible.Store)
 	}
 	if compatible.BuiltInTools != nil && r.native.Tools == nil {
 		r.native.Tools = make([]responses.ToolUnionParam, 0, len(compatible.BuiltInTools))

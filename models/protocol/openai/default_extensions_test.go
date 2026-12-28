@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestChatDefaultsReachNativeExtensionAndDialect(t *testing.T) {
 	for _, override := range []bool{false, true} {
 		t.Run(map[bool]string{false: "defaults", true: "request"}[override], func(t *testing.T) {
-			defaults := corechat.Options{Model: "test"}
+			defaults := chat.Options{Model: "test"}
 			if err := defaults.Extensions.Set(RequestExtensionKey, map[string]any{"service_tier": "flex"}); err != nil {
 				t.Fatal(err)
 			}
 			if err := defaults.Extensions.Set("test/typed", "default"); err != nil {
 				t.Fatal(err)
 			}
-			request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+			request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -39,7 +39,7 @@ func TestChatDefaultsReachNativeExtensionAndDialect(t *testing.T) {
 				t.Fatal(err)
 			}
 			called := false
-			model, err := NewChatCompletions(t.Context(), ChatModelConfig{APIKey: "test", DefaultOptions: defaults}, DialectConfig{Provider: "openai", TokenLimitField: TokenLimitMaxCompletionTokens, PrepareRequest: func(source *corechat.Request, _ *CompatibleRequest) error {
+			model, err := NewChatCompletions(t.Context(), ChatModelConfig{APIKey: "test", DefaultOptions: defaults}, DialectConfig{Provider: "openai", TokenLimitField: TokenLimitMaxCompletionTokens, PrepareRequest: func(source *chat.Request, _ *CompatibleRequest) error {
 				called = true
 				value, found, decodeErr := source.Options.Extensions.Decode[string]("test/typed")
 				if decodeErr != nil || !found || value != wantTyped {
@@ -81,11 +81,11 @@ func TestChatDefaultsReachNativeExtensionAndDialect(t *testing.T) {
 func TestCompatibleRequestCannotOverwriteCoreFields(t *testing.T) {
 	for _, field := range []string{"model", "messages", "tools", "max_tokens", "max_completion_tokens", "temperature", "top_p", "reasoning_effort", "response_format", "tool_choice", "parallel_tool_calls", "stream"} {
 		t.Run(field, func(t *testing.T) {
-			model, err := NewChatCompletions(t.Context(), ChatModelConfig{APIKey: "test", BaseURL: "https://compatible.example.test/v1", DefaultOptions: corechat.Options{Model: "test-model"}}, DialectConfig{Provider: "test", TokenLimitField: TokenLimitMaxTokens, PrepareRequest: func(_ *corechat.Request, target *CompatibleRequest) error { return target.SetExtraField(field, nil) }})
+			model, err := NewChatCompletions(t.Context(), ChatModelConfig{APIKey: "test", BaseURL: "https://compatible.example.test/v1", DefaultOptions: chat.Options{Model: "test-model"}}, DialectConfig{Provider: "test", TokenLimitField: TokenLimitMaxTokens, PrepareRequest: func(_ *chat.Request, target *CompatibleRequest) error { return target.SetExtraField(field, nil) }})
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			if _, err := model.Call(t.Context(), request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
 				t.Fatalf("Call=%v", err)
 			}
@@ -94,11 +94,11 @@ func TestCompatibleRequestCannotOverwriteCoreFields(t *testing.T) {
 }
 
 func TestDisabledRawExtensionIsRejected(t *testing.T) {
-	model, err := NewChatCompletions(t.Context(), ChatModelConfig{APIKey: "test", BaseURL: "https://compatible.example.test/v1", DefaultOptions: corechat.Options{Model: "test-model"}}, DialectConfig{Provider: "test", TokenLimitField: TokenLimitMaxTokens, DisableRawRequestExtension: true})
+	model, err := NewChatCompletions(t.Context(), ChatModelConfig{APIKey: "test", BaseURL: "https://compatible.example.test/v1", DefaultOptions: chat.Options{Model: "test-model"}}, DialectConfig{Provider: "test", TokenLimitField: TokenLimitMaxTokens, DisableRawRequestExtension: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 	if err := request.Options.Extensions.Set("test/openai_request", map[string]any{"temperature": 0.7}); err != nil {
 		t.Fatal(err)
 	}

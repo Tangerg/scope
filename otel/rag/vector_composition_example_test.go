@@ -13,10 +13,10 @@ import (
 	"github.com/Tangerg/scope/core/embeddingclient"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
-	vectorotel "github.com/Tangerg/scope/otel/vectorstore"
+	otelvectorstore "github.com/Tangerg/scope/otel/vectorstore"
 	"github.com/Tangerg/scope/rag"
 	"github.com/Tangerg/scope/rag/index"
-	"github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 type vectorAdmission interface {
@@ -33,7 +33,7 @@ type observedVectors struct {
 
 var (
 	_ index.Destination = observedVectors{}
-	_ vector.Source     = observedVectors{}
+	_ ragvector.Source  = observedVectors{}
 )
 
 func Example_vectorStoreComposition() {
@@ -50,7 +50,7 @@ func Example_vectorStoreComposition() {
 			panic(shutdownErr)
 		}
 	}()
-	middleware, err := vectorotel.NewMiddleware(vectorotel.MiddlewareConfig{System: "memory", TracerProvider: tracer})
+	middleware, err := otelvectorstore.NewMiddleware(otelvectorstore.MiddlewareConfig{System: "memory", TracerProvider: tracer})
 	if err != nil {
 		panic(err)
 	}
@@ -65,9 +65,9 @@ func Example_vectorStoreComposition() {
 		}
 		return embedding.NewResponse(outputs, nil)
 	})
-	encoderFor := func(space vectorstore.SpaceID) *vector.Encoder {
+	encoderFor := func(space vectorstore.SpaceID) *ragvector.Encoder {
 		binding := embeddingclient.Config{Model: model}
-		encoder, encoderErr := vector.NewEncoder(vector.EncoderConfig{Space: space, Documents: binding, Queries: binding})
+		encoder, encoderErr := ragvector.NewEncoder(ragvector.EncoderConfig{Space: space, Documents: binding, Queries: binding})
 		if encoderErr != nil {
 			panic(encoderErr)
 		}
@@ -82,7 +82,7 @@ func Example_vectorStoreComposition() {
 	if writeErr := writer.Write(ctx, docs); writeErr != nil {
 		panic(writeErr)
 	}
-	retriever, err := vector.NewRetriever(vector.RetrieverConfig{Encoder: encoder, VectorStore: observed})
+	retriever, err := ragvector.NewRetriever(ragvector.RetrieverConfig{Encoder: encoder, VectorStore: observed})
 	if err != nil {
 		panic(err)
 	}
@@ -98,7 +98,7 @@ func Example_vectorStoreComposition() {
 
 	wrongSpace := encoderFor("other-space")
 	_, writerErr := index.NewWriter(index.WriterConfig{Destination: observed, Encoder: wrongSpace})
-	_, retrieverErr := vector.NewRetriever(vector.RetrieverConfig{Encoder: wrongSpace, VectorStore: observed})
+	_, retrieverErr := ragvector.NewRetriever(ragvector.RetrieverConfig{Encoder: wrongSpace, VectorStore: observed})
 	fmt.Println("foreign space refused:", errors.Is(writerErr, vectorstore.ErrIncompatibleSpace), errors.Is(retrieverErr, vectorstore.ErrIncompatibleSpace))
 	fmt.Println("embedding calls:", embeddingCalls)
 	for _, span := range spans.Ended() {

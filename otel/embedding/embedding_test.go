@@ -9,7 +9,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	coreembedding "github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/embedding"
 	otelembedding "github.com/Tangerg/scope/otel/embedding"
 )
 
@@ -27,16 +27,16 @@ func TestMiddlewarePreservesCallAndDoesNotObserveContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &coreembedding.Response{
-		Outputs: []*coreembedding.Output{{Embedding: []float64{0.25}}},
-		Metadata: &coreembedding.ResponseMetadata{
-			Model: "served", Usage: &coreembedding.Usage{InputTokens: 3},
+	want := &embedding.Response{
+		Outputs: []*embedding.Output{{Embedding: []float64{0.25}}},
+		Metadata: &embedding.ResponseMetadata{
+			Model: "served", Usage: &embedding.Usage{InputTokens: 3},
 		},
 	}
-	model := middleware.Call(coreembedding.ModelFunc(func(context.Context, *coreembedding.Request) (*coreembedding.Response, error) {
+	model := middleware.Call(embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
 		return want, nil
 	}))
-	request, _ := coreembedding.NewRequest([]string{"sensitive input"})
+	request, _ := embedding.NewRequest([]string{"sensitive input"})
 	request.Options.Model = "requested"
 	got, err := model.Call(t.Context(), request)
 	if err != nil || got != want {
@@ -64,7 +64,7 @@ func TestMiddlewareRejectsInvalidConstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var model coreembedding.ModelFunc
+	var model embedding.ModelFunc
 	if middleware.Call(model) != nil {
 		t.Fatal("a nil model was decorated")
 	}

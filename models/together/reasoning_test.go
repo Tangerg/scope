@@ -8,9 +8,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 	"github.com/Tangerg/scope/models/together"
 )
 
@@ -32,18 +32,18 @@ func TestReasoningFieldsKeepTheirReplayIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []openai.TextReasoningField{openai.TextReasoning, openai.TextReasoningContent} {
-		request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("solve"))}, Options: corechat.Options{Model: string(field)}}
+	for _, field := range []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoning, openaiprotocol.TextReasoningContent} {
+		request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("solve"))}, Options: chat.Options{Model: string(field)}}
 		response, err := model.Call(t.Context(), request)
 		if err != nil {
 			t.Fatal(err)
 		}
 		<-bodies
 		parts := response.Message.Parts
-		if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "thinking" || parts[1].Text != "answer" {
+		if len(parts) != 2 || parts[0].Kind != chat.PartReasoning || parts[0].Text != "thinking" || parts[1].Text != "answer" {
 			t.Fatalf("%s response parts = %#v", field, parts)
 		}
-		request.Messages = append(request.Messages, *response.Message, corechat.NewUserMessage(corechat.NewTextPart("continue")))
+		request.Messages = append(request.Messages, *response.Message, chat.NewUserMessage(chat.NewTextPart("continue")))
 		if _, err := model.Call(t.Context(), request); err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,7 @@ func TestReasoningFieldsKeepTheirReplayIdentity(t *testing.T) {
 		if assistant[string(field)] != "thinking" {
 			t.Fatalf("%s replay = %#v", field, assistant)
 		}
-		for _, other := range []openai.TextReasoningField{openai.TextReasoning, openai.TextReasoningContent} {
+		for _, other := range []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoning, openaiprotocol.TextReasoningContent} {
 			if _, exists := assistant[string(other)]; other != field && exists {
 				t.Fatalf("unexpected replay field %s: %#v", other, assistant)
 			}
@@ -74,19 +74,19 @@ func TestReasoningFieldCannotChangeWithinOneReply(t *testing.T) {
 				fmt.Fprint(writer, "data: {\"id\":\"reply\",\"model\":\"test\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 			}))
 			defer server.Close()
-			model, err := together.NewChatCompletions(t.Context(), together.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "test"}})
+			model, err := together.NewChatCompletions(t.Context(), together.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "test"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, err := model.Call(t.Context(), request)
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("Call = %v, %v", response, err)
 			}
 			failed := false
 			for delta, err := range model.Stream(t.Context(), request) {
 				if err != nil {
-					failed = errors.Is(err, corechat.ErrInvalidResponse)
+					failed = errors.Is(err, chat.ErrInvalidResponse)
 					continue
 				}
 				if delta.FinishReason != "" {
@@ -101,11 +101,11 @@ func TestReasoningFieldCannotChangeWithinOneReply(t *testing.T) {
 }
 
 func TestReasoningReplayRejectsMixedFieldOwners(t *testing.T) {
-	first, err := openai.NewTextReasoningPart("together", openai.TextReasoning, "first")
+	first, err := openaiprotocol.NewTextReasoningPart("together", openaiprotocol.TextReasoning, "first")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := openai.NewTextReasoningPart("together", openai.TextReasoningContent, "second")
+	second, err := openaiprotocol.NewTextReasoningPart("together", openaiprotocol.TextReasoningContent, "second")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,12 +114,12 @@ func TestReasoningReplayRejectsMixedFieldOwners(t *testing.T) {
 		http.Error(w, "invalid replay", http.StatusBadRequest)
 	}))
 	defer server.Close()
-	model, err := together.NewChatCompletions(t.Context(), together.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "test"}})
+	model, err := together.NewChatCompletions(t.Context(), together.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "test"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("hello")), corechat.NewAssistantMessage(first, second, corechat.NewTextPart("answer")), corechat.NewUserMessage(corechat.NewTextPart("next")),
+	response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("hello")), chat.NewAssistantMessage(first, second, chat.NewTextPart("answer")), chat.NewUserMessage(chat.NewTextPart("next")),
 	}})
 	if response != nil || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
 		t.Fatalf("Call = %v, %v", response, err)

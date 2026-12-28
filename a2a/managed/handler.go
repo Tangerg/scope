@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 
 	"github.com/Tangerg/scope/a2a"
@@ -31,7 +31,7 @@ type Config struct {
 	// the same modes. Without input modes it accepts both, and without output
 	// modes it writes JSON. If plain text is an output mode, a string is
 	// written as text. A client must accept all output modes.
-	Card *sdk.AgentCard
+	Card *sdka2a.AgentCard
 	// Authority authenticates the caller and returns a stable name for the
 	// authority that it acts under. A task is visible only under the authority
 	// that started it. The tenant comes from the client and is not verified.
@@ -70,7 +70,7 @@ func NewHTTPHandler(config Config) (http.Handler, error) {
 			return nil, fmt.Errorf("%w: external-wait capability is supplied by the binding", a2a.ErrInvalidCard)
 		}
 	}
-	card.Capabilities.Extensions = append(card.Capabilities.Extensions, sdk.AgentExtension{URI: a2a.ExternalWaitExtension, Description: "Select a pending wait by " + a2a.WaitMetadataKey + " and answer its declared schema."})
+	card.Capabilities.Extensions = append(card.Capabilities.Extensions, sdka2a.AgentExtension{URI: a2a.ExternalWaitExtension, Description: "Select a pending wait by " + a2a.WaitMetadataKey + " and answer its declared schema."})
 	content, err := newContentPolicy(card)
 	if err != nil {
 		return nil, err
@@ -84,16 +84,16 @@ func NewHTTPHandler(config Config) (http.Handler, error) {
 func (h *handler) scope(ctx context.Context, tenant string) (string, error) {
 	authority, err := h.authority(ctx, tenant)
 	if err != nil || strings.TrimSpace(authority) == "" {
-		return "", sdk.ErrTaskNotFound
+		return "", sdka2a.ErrTaskNotFound
 	}
 	key, err := identityDigest(h.service, authority)
 	if err != nil {
-		return "", sdk.ErrTaskNotFound
+		return "", sdka2a.ErrTaskNotFound
 	}
 	return authorityScopePrefix + key, nil
 }
 
-func (h *handler) resolveTaskKey(ctx context.Context, tenant string, id sdk.TaskID) (taskKey, error) {
+func (h *handler) resolveTaskKey(ctx context.Context, tenant string, id sdka2a.TaskID) (taskKey, error) {
 	scope, err := h.scope(ctx, tenant)
 	if err != nil {
 		return taskKey{}, err
@@ -112,17 +112,17 @@ func (h *handler) load(ctx context.Context, k taskKey) (run.TreeInspection, erro
 func taskReadError(err error) error {
 	switch {
 	case errors.Is(err, run.ErrTreeNotFound):
-		return sdk.ErrTaskNotFound
+		return sdka2a.ErrTaskNotFound
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	default:
-		return sdk.ErrInternalError
+		return sdka2a.ErrInternalError
 	}
 }
 
-func (h *handler) admit(ctx context.Context, request *sdk.SendMessageRequest) (taskKey, error) {
+func (h *handler) admit(ctx context.Context, request *sdka2a.SendMessageRequest) (taskKey, error) {
 	if request == nil || request.Message == nil {
-		return taskKey{}, sdk.ErrInvalidParams
+		return taskKey{}, sdka2a.ErrInvalidParams
 	}
 	scope, err := h.scope(ctx, request.Tenant)
 	if err != nil {
@@ -138,7 +138,7 @@ func (h *handler) admit(ctx context.Context, request *sdk.SendMessageRequest) (t
 	}
 	if request.Message.TaskID == "" {
 		if _, present := request.Message.Metadata[a2a.WaitMetadataKey]; present {
-			return taskKey{}, sdk.ErrInvalidParams
+			return taskKey{}, sdka2a.ErrInvalidParams
 		}
 		return key, h.startTask(ctx, key, payload)
 	}
@@ -151,19 +151,19 @@ func (h *handler) startTask(ctx context.Context, key taskKey, payload run.Payloa
 		return nil
 	}
 	if _, conflict := errors.AsType[*run.StartConflictError](err); conflict {
-		return sdk.NewError(sdk.ErrInvalidRequest, "message identity already accepted a different input")
+		return sdka2a.NewError(sdka2a.ErrInvalidRequest, "message identity already accepted a different input")
 	}
 	if errors.Is(err, run.ErrInvalidPayload) {
-		return sdk.ErrInvalidParams
+		return sdka2a.ErrInvalidParams
 	}
-	return sdk.NewError(sdk.ErrInternalError, "initial acceptance is unconfirmed; retry the same message and context IDs")
+	return sdka2a.NewError(sdka2a.ErrInternalError, "initial acceptance is unconfirmed; retry the same message and context IDs")
 }
 
 func (h *handler) answerWait(ctx context.Context, key taskKey, named any, payload run.Payload) error {
 	name, _ := named.(string)
 	wait, err := run.ParseWaitID(name)
 	if err != nil {
-		return sdk.ErrInvalidParams
+		return sdka2a.ErrInvalidParams
 	}
 	if err = h.runtime.Process(key.start.Root()).Answer(ctx, wait, payload); err != nil {
 		return answerFailure(err)
@@ -176,20 +176,20 @@ func answerFailure(err error) error {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	case errors.Is(err, run.ErrTreeNotFound):
-		return sdk.ErrTaskNotFound
+		return sdka2a.ErrTaskNotFound
 	case errors.Is(err, run.ErrSignalConflict), errors.Is(err, run.ErrSignalRejected), errors.Is(err, run.ErrWaitNotPending),
 		errors.Is(err, run.ErrInvalidPayload), errors.Is(err, run.ErrProcessNotFound):
-		return sdk.NewError(sdk.ErrInvalidRequest, "answer does not match the external wait")
+		return sdka2a.NewError(sdka2a.ErrInvalidRequest, "answer does not match the external wait")
 	case errors.Is(err, run.ErrProcessFinished):
-		return sdk.ErrUnsupportedOperation
+		return sdka2a.ErrUnsupportedOperation
 	default:
-		return sdk.NewError(sdk.ErrInternalError, "answer was not acknowledged; retry the same wait and answer")
+		return sdka2a.NewError(sdka2a.ErrInternalError, "answer was not acknowledged; retry the same wait and answer")
 	}
 }
 
-func (h *handler) GetTask(ctx context.Context, p *sdk.GetTaskRequest) (*sdk.Task, error) {
+func (h *handler) GetTask(ctx context.Context, p *sdka2a.GetTaskRequest) (*sdka2a.Task, error) {
 	if p == nil {
-		return nil, sdk.ErrInvalidParams
+		return nil, sdka2a.ErrInvalidParams
 	}
 	if err := validateHistoryLength(p.HistoryLength); err != nil {
 		return nil, err
@@ -205,9 +205,9 @@ func (h *handler) GetTask(ctx context.Context, p *sdk.GetTaskRequest) (*sdk.Task
 	return projectTask(k, head, h.content)
 }
 
-func (h *handler) CancelTask(ctx context.Context, p *sdk.CancelTaskRequest) (*sdk.Task, error) {
+func (h *handler) CancelTask(ctx context.Context, p *sdka2a.CancelTaskRequest) (*sdka2a.Task, error) {
 	if p == nil {
-		return nil, sdk.ErrInvalidParams
+		return nil, sdka2a.ErrInvalidParams
 	}
 	k, err := h.resolveTaskKey(ctx, p.Tenant, p.ID)
 	if err != nil {
@@ -219,10 +219,10 @@ func (h *handler) CancelTask(ctx context.Context, p *sdk.CancelTaskRequest) (*sd
 	}
 	err = h.runtime.Process(head.Root).Cancel(ctx, run.Cancellation{Target: head.Root, Reason: cancellationReason})
 	if errors.Is(err, run.ErrProcessFinished) {
-		return nil, sdk.ErrTaskNotCancelable
+		return nil, sdka2a.ErrTaskNotCancelable
 	}
 	if err != nil {
-		return nil, sdk.NewError(sdk.ErrInternalError, "cancellation was not acknowledged; read the task status")
+		return nil, sdka2a.NewError(sdka2a.ErrInternalError, "cancellation was not acknowledged; read the task status")
 	}
 	head, err = h.load(ctx, k)
 	if err != nil {
@@ -231,7 +231,7 @@ func (h *handler) CancelTask(ctx context.Context, p *sdk.CancelTaskRequest) (*sd
 	return projectTask(k, head, h.content)
 }
 
-func (h *handler) SendMessage(ctx context.Context, p *sdk.SendMessageRequest) (sdk.SendMessageResult, error) {
+func (h *handler) SendMessage(ctx context.Context, p *sdka2a.SendMessageRequest) (sdka2a.SendMessageResult, error) {
 	k, err := h.admit(ctx, p)
 	if err != nil {
 		return nil, err
@@ -251,15 +251,15 @@ func (h *handler) SendMessage(ctx context.Context, p *sdk.SendMessageRequest) (s
 			return task, nil
 		}
 	}
-	return nil, sdk.ErrInternalError
+	return nil, sdka2a.ErrInternalError
 }
 
-func settlesTurn(s sdk.TaskState) bool {
-	return s.Terminal() || s == sdk.TaskStateInputRequired
+func settlesTurn(s sdka2a.TaskState) bool {
+	return s.Terminal() || s == sdka2a.TaskStateInputRequired
 }
 
-func (h *handler) views(ctx context.Context, k taskKey) iter.Seq2[*sdk.Task, error] {
-	return func(yield func(*sdk.Task, error) bool) {
+func (h *handler) views(ctx context.Context, k taskKey) iter.Seq2[*sdka2a.Task, error] {
+	return func(yield func(*sdka2a.Task, error) bool) {
 		for head, err := range h.runtime.Watch(ctx, k.start.Root()) {
 			if err != nil {
 				yield(nil, taskReadError(err))
@@ -273,8 +273,8 @@ func (h *handler) views(ctx context.Context, k taskKey) iter.Seq2[*sdk.Task, err
 	}
 }
 
-func (h *handler) events(ctx context.Context, k taskKey, subscribing bool) iter.Seq2[sdk.Event, error] {
-	return func(yield func(sdk.Event, error) bool) {
+func (h *handler) events(ctx context.Context, k taskKey, subscribing bool) iter.Seq2[sdka2a.Event, error] {
+	return func(yield func(sdka2a.Event, error) bool) {
 		first := true
 		for t, err := range h.views(ctx, k) {
 			if err != nil {
@@ -284,7 +284,7 @@ func (h *handler) events(ctx context.Context, k taskKey, subscribing bool) iter.
 			if first {
 				// A2A refuses a new subscription to an already terminal task.
 				if subscribing && t.Status.State.Terminal() {
-					yield(nil, sdk.ErrUnsupportedOperation)
+					yield(nil, sdka2a.ErrUnsupportedOperation)
 					return
 				}
 				first = false
@@ -294,14 +294,14 @@ func (h *handler) events(ctx context.Context, k taskKey, subscribing bool) iter.
 				continue
 			}
 			for _, a := range t.Artifacts {
-				e := sdk.NewArtifactEvent(t, a.Parts...)
+				e := sdka2a.NewArtifactEvent(t, a.Parts...)
 				e.Artifact = a
 				e.LastChunk = true
 				if !yield(e, nil) {
 					return
 				}
 			}
-			e := sdk.NewStatusUpdateEvent(t, t.Status.State, t.Status.Message)
+			e := sdka2a.NewStatusUpdateEvent(t, t.Status.State, t.Status.Message)
 			e.Metadata = t.Metadata
 			if !yield(e, nil) {
 				return
@@ -310,10 +310,10 @@ func (h *handler) events(ctx context.Context, k taskKey, subscribing bool) iter.
 	}
 }
 
-func (h *handler) SendStreamingMessage(ctx context.Context, p *sdk.SendMessageRequest) iter.Seq2[sdk.Event, error] {
-	return func(yield func(sdk.Event, error) bool) {
+func (h *handler) SendStreamingMessage(ctx context.Context, p *sdka2a.SendMessageRequest) iter.Seq2[sdka2a.Event, error] {
+	return func(yield func(sdka2a.Event, error) bool) {
 		if !h.streaming {
-			yield(nil, sdk.ErrUnsupportedOperation)
+			yield(nil, sdka2a.ErrUnsupportedOperation)
 			return
 		}
 		k, err := h.admit(ctx, p)
@@ -325,16 +325,16 @@ func (h *handler) SendStreamingMessage(ctx context.Context, p *sdk.SendMessageRe
 	}
 }
 
-func failStream(err error) iter.Seq2[sdk.Event, error] {
-	return func(yield func(sdk.Event, error) bool) { yield(nil, err) }
+func failStream(err error) iter.Seq2[sdka2a.Event, error] {
+	return func(yield func(sdka2a.Event, error) bool) { yield(nil, err) }
 }
 
-func (h *handler) SubscribeToTask(ctx context.Context, p *sdk.SubscribeToTaskRequest) iter.Seq2[sdk.Event, error] {
+func (h *handler) SubscribeToTask(ctx context.Context, p *sdka2a.SubscribeToTaskRequest) iter.Seq2[sdka2a.Event, error] {
 	if !h.streaming {
-		return failStream(sdk.ErrUnsupportedOperation)
+		return failStream(sdka2a.ErrUnsupportedOperation)
 	}
 	if p == nil {
-		return failStream(sdk.ErrInvalidParams)
+		return failStream(sdka2a.ErrInvalidParams)
 	}
 	k, err := h.resolveTaskKey(ctx, p.Tenant, p.ID)
 	if err != nil {
@@ -343,26 +343,26 @@ func (h *handler) SubscribeToTask(ctx context.Context, p *sdk.SubscribeToTaskReq
 	return h.events(ctx, k, true)
 }
 
-func (h *handler) ListTasks(context.Context, *sdk.ListTasksRequest) (*sdk.ListTasksResponse, error) {
-	return nil, sdk.ErrUnsupportedOperation
+func (h *handler) ListTasks(context.Context, *sdka2a.ListTasksRequest) (*sdka2a.ListTasksResponse, error) {
+	return nil, sdka2a.ErrUnsupportedOperation
 }
 
-func (h *handler) GetTaskPushConfig(context.Context, *sdk.GetTaskPushConfigRequest) (*sdk.PushConfig, error) {
-	return nil, sdk.ErrPushNotificationNotSupported
+func (h *handler) GetTaskPushConfig(context.Context, *sdka2a.GetTaskPushConfigRequest) (*sdka2a.PushConfig, error) {
+	return nil, sdka2a.ErrPushNotificationNotSupported
 }
 
-func (h *handler) ListTaskPushConfigs(context.Context, *sdk.ListTaskPushConfigRequest) (*sdk.ListTaskPushConfigResponse, error) {
-	return nil, sdk.ErrPushNotificationNotSupported
+func (h *handler) ListTaskPushConfigs(context.Context, *sdka2a.ListTaskPushConfigRequest) (*sdka2a.ListTaskPushConfigResponse, error) {
+	return nil, sdka2a.ErrPushNotificationNotSupported
 }
 
-func (h *handler) CreateTaskPushConfig(context.Context, *sdk.PushConfig) (*sdk.PushConfig, error) {
-	return nil, sdk.ErrPushNotificationNotSupported
+func (h *handler) CreateTaskPushConfig(context.Context, *sdka2a.PushConfig) (*sdka2a.PushConfig, error) {
+	return nil, sdka2a.ErrPushNotificationNotSupported
 }
 
-func (h *handler) DeleteTaskPushConfig(context.Context, *sdk.DeleteTaskPushConfigRequest) error {
-	return sdk.ErrPushNotificationNotSupported
+func (h *handler) DeleteTaskPushConfig(context.Context, *sdka2a.DeleteTaskPushConfigRequest) error {
+	return sdka2a.ErrPushNotificationNotSupported
 }
 
-func (h *handler) GetExtendedAgentCard(context.Context, *sdk.GetExtendedAgentCardRequest) (*sdk.AgentCard, error) {
-	return nil, sdk.ErrUnsupportedOperation
+func (h *handler) GetExtendedAgentCard(context.Context, *sdka2a.GetExtendedAgentCardRequest) (*sdka2a.AgentCard, error) {
+	return nil, sdka2a.ErrUnsupportedOperation
 }

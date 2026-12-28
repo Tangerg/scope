@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/agent/run"
 )
 
 func TestTaskKeyBindsContextAndAuthority(t *testing.T) {
-	message := &sdk.Message{ID: "message", ContextID: "context"}
+	message := &sdka2a.Message{ID: "message", ContextID: "context"}
 	key, err := taskKeyFromMessage("a2a:scope", message)
 	if err != nil {
 		t.Fatal(err)
@@ -33,13 +33,13 @@ func TestTaskKeyBindsContextAndAuthority(t *testing.T) {
 		t.Fatalf("follow-up changed task identity: %+v %v", followup, err)
 	}
 	message.ContextID = "different"
-	if _, err := taskKeyFromMessage("a2a:scope", message); !errors.Is(err, sdk.ErrInvalidParams) {
+	if _, err := taskKeyFromMessage("a2a:scope", message); !errors.Is(err, sdka2a.ErrInvalidParams) {
 		t.Fatalf("mismatching context accepted: %v", err)
 	}
 }
 
 func TestTaskIdentityBoundsPrecedeTokenCreation(t *testing.T) {
-	maximum := &sdk.Message{ID: strings.Repeat("m", 1024), ContextID: strings.Repeat("c", 1024)}
+	maximum := &sdka2a.Message{ID: strings.Repeat("m", 1024), ContextID: strings.Repeat("c", 1024)}
 	key, err := taskKeyFromMessage("a2a:scope", maximum)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestTaskIdentityBoundsPrecedeTokenCreation(t *testing.T) {
 	if decoded, err := parseTaskKey("a2a:scope", key.id); err != nil || decoded != key {
 		t.Fatalf("maximum identity did not round trip: %+v %v", decoded, err)
 	}
-	for _, message := range []*sdk.Message{
+	for _, message := range []*sdka2a.Message{
 		nil,
 		{ID: " "},
 		{ID: strings.Repeat("m", 1025)},
@@ -56,11 +56,11 @@ func TestTaskIdentityBoundsPrecedeTokenCreation(t *testing.T) {
 		{ID: "message", ContextID: string([]byte{0xff})},
 		{ID: strings.Repeat("m", 1025), TaskID: key.id},
 	} {
-		if _, err := taskKeyFromMessage("a2a:scope", message); !errors.Is(err, sdk.ErrInvalidParams) {
+		if _, err := taskKeyFromMessage("a2a:scope", message); !errors.Is(err, sdka2a.ErrInvalidParams) {
 			t.Fatalf("invalid message identity=%+v error=%v", message, err)
 		}
 	}
-	if _, err := parseTaskKey("a2a:scope", sdk.TaskID(strings.Repeat("x", 1501))); !errors.Is(err, sdk.ErrTaskNotFound) {
+	if _, err := parseTaskKey("a2a:scope", sdka2a.TaskID(strings.Repeat("x", 1501))); !errors.Is(err, sdka2a.ErrTaskNotFound) {
 		t.Fatalf("oversized task token accepted: %v", err)
 	}
 }

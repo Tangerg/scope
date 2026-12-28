@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	telemetry "github.com/Tangerg/scope/otel/session"
+	otelsession "github.com/Tangerg/scope/otel/session"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
 )
@@ -63,7 +63,7 @@ func TestSessionObservesManagedTurnAndActiveContext(t *testing.T) {
 	if middleware.Context(nil) != nil || middleware.Range(nil) != nil || middleware.Recall(nil) != nil || middleware.Turns(nil) != nil {
 		t.Fatal("nil capability was wrapped")
 	}
-	invalid := telemetry.Middleware{}
+	invalid := otelsession.Middleware{}
 	for _, invalidCall := range []func() error{
 		func() error { _, err := invalid.Context(store).View(t.Context(), id); return err },
 		func() error {
@@ -75,7 +75,7 @@ func TestSessionObservesManagedTurnAndActiveContext(t *testing.T) {
 		func() error { _, err := invalid.Turns(store).BeginTurn(t.Context(), key, intent); return err },
 		func() error { return invalid.Turns(store).CompleteTurn(t.Context(), key, session.TurnCompletion{}) },
 	} {
-		if err := invalidCall(); !errors.Is(err, telemetry.ErrInvalidConfig) {
+		if err := invalidCall(); !errors.Is(err, otelsession.ErrInvalidConfig) {
 			t.Fatal(err)
 		}
 	}

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
@@ -77,7 +77,7 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 	}, nil
 }
 
-func (i *ImageModel) buildAPIImageRequest(req *image.Request) (*openai.ImageGenerateParams, error) {
+func (i *ImageModel) buildAPIImageRequest(req *image.Request) (*sdkopenai.ImageGenerateParams, error) {
 	req, err := req.Resolve(i.defaultOptions)
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func (i *ImageModel) buildAPIImageRequest(req *image.Request) (*openai.ImageGene
 	return params, nil
 }
 
-func mapImageOptions(provider string, effectiveOptions image.Options) (*openai.ImageGenerateParams, error) {
+func mapImageOptions(provider string, effectiveOptions image.Options) (*sdkopenai.ImageGenerateParams, error) {
 	if rejectUnsupportedOptionsErr := rejectUnsupportedOptions("openai: image", map[string]bool{
 		imageFieldNegativePrompt: effectiveOptions.NegativePrompt != "",
 		imageFieldSeed:           effectiveOptions.Seed != nil,
@@ -107,25 +107,25 @@ func mapImageOptions(provider string, effectiveOptions image.Options) (*openai.I
 	if err != nil {
 		return nil, err
 	}
-	params := &openai.ImageGenerateParams{}
+	params := &sdkopenai.ImageGenerateParams{}
 	params.SetExtraFields(fields)
 
 	params.Model = effectiveOptions.Model
 
 	if effectiveOptions.OutputFormat != "" {
-		params.OutputFormat = openai.ImageGenerateParamsOutputFormat(imageOutputFormat(effectiveOptions.OutputFormat))
+		params.OutputFormat = sdkopenai.ImageGenerateParamsOutputFormat(imageOutputFormat(effectiveOptions.OutputFormat))
 	}
 	if effectiveOptions.Width != nil && effectiveOptions.Height != nil {
-		params.Size = openai.ImageGenerateParamsSize(fmt.Sprintf("%dx%d", *effectiveOptions.Width, *effectiveOptions.Height))
+		params.Size = sdkopenai.ImageGenerateParamsSize(fmt.Sprintf("%dx%d", *effectiveOptions.Width, *effectiveOptions.Height))
 	}
 
 	return params, nil
 }
 
 type imageResponse struct {
-	Created      int64                              `json:"created"`
-	OutputFormat *openai.ImagesResponseOutputFormat `json:"output_format"`
-	Data         []generatedImage                   `json:"data"`
+	Created      int64                                 `json:"created"`
+	OutputFormat *sdkopenai.ImagesResponseOutputFormat `json:"output_format"`
+	Data         []generatedImage                      `json:"data"`
 }
 
 type generatedImage struct {
@@ -145,11 +145,11 @@ func (g generatedImage) media(mimeType string) (*media.Media, error) {
 	}
 }
 
-func (i *ImageModel) buildImageResponse(resp *imageResponse, requestedFormat openai.ImageGenerateParamsOutputFormat) (*image.Response, error) {
+func (i *ImageModel) buildImageResponse(resp *imageResponse, requestedFormat sdkopenai.ImageGenerateParamsOutputFormat) (*image.Response, error) {
 	if len(resp.Data) == 0 {
 		return nil, fmt.Errorf("%w: openai: image response has no data", image.ErrInvalidResponse)
 	}
-	format := cmp.Or(openai.ImagesResponseOutputFormat(requestedFormat), openai.ImagesResponseOutputFormatPNG)
+	format := cmp.Or(sdkopenai.ImagesResponseOutputFormat(requestedFormat), sdkopenai.ImagesResponseOutputFormatPNG)
 	if resp.OutputFormat != nil {
 		format = *resp.OutputFormat
 	}
@@ -184,18 +184,18 @@ func (i *ImageModel) buildImageResponse(resp *imageResponse, requestedFormat ope
 // OpenAI names this format svg. Its other format names are image subtypes.
 const imageSVGSubtype = "svg+xml"
 
-func imageOutputType(format openai.ImagesResponseOutputFormat) media.Type {
-	if format == openai.ImagesResponseOutputFormatSvg {
+func imageOutputType(format sdkopenai.ImagesResponseOutputFormat) media.Type {
+	if format == sdkopenai.ImagesResponseOutputFormatSvg {
 		return media.TopLevelImage.Type(imageSVGSubtype)
 	}
 	return media.TopLevelImage.Type(string(format))
 }
 
-func imageOutputFormat(mediaType media.Type) openai.ImagesResponseOutputFormat {
+func imageOutputFormat(mediaType media.Type) sdkopenai.ImagesResponseOutputFormat {
 	if mediaType.Subtype() == imageSVGSubtype {
-		return openai.ImagesResponseOutputFormatSvg
+		return sdkopenai.ImagesResponseOutputFormatSvg
 	}
-	return openai.ImagesResponseOutputFormat(mediaType.Subtype())
+	return sdkopenai.ImagesResponseOutputFormat(mediaType.Subtype())
 }
 
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {

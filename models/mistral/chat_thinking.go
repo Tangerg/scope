@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"maps"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 const (
@@ -180,11 +180,11 @@ type thinkingWireChunk struct {
 	Extra    map[string]json.RawMessage `json:",embed"`
 }
 
-func (t thinkingWireChunk) deltas(block uint64) ([]corechat.PartDelta, error) {
+func (t thinkingWireChunk) deltas(block uint64) ([]chat.PartDelta, error) {
 	if t.Type != contentTypeThinking || t.Thinking == nil {
 		return nil, errors.New("thinking chunk requires a thinking array")
 	}
-	parts := make([]corechat.PartDelta, 0, max(1, len(t.Thinking)))
+	parts := make([]chat.PartDelta, 0, max(1, len(t.Thinking)))
 	for index := range max(1, len(t.Thinking)) {
 		state := thinkingPartState{Block: block}
 		text := ""
@@ -203,7 +203,7 @@ func (t thinkingWireChunk) deltas(block uint64) ([]corechat.PartDelta, error) {
 		if err != nil {
 			return nil, err
 		}
-		parts = append(parts, corechat.NewReasoningDelta(text, frame))
+		parts = append(parts, chat.NewReasoningDelta(text, frame))
 	}
 	return parts, nil
 }

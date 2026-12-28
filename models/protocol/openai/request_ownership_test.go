@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func requestOwnershipBoundary(t *testing.T) (*httptest.Server, *atomic.Int32) {
@@ -54,24 +54,24 @@ func TestResponsesUnsupportedCoreOptionsCannotUseNativeFields(t *testing.T) {
 					if null {
 						value = nil
 					}
-					config := openai.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}
-					binding := openai.ResponsesDialect{Provider: "openai"}
+					config := openaiprotocol.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}
+					binding := openaiprotocol.ResponsesDialect{Provider: "openai"}
 					request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}
 					switch source {
 					case "request":
-						if err := request.Options.Extensions.Set(openai.ResponsesRequestExtensionKey, openai.RequestFields{field.name: value}); err != nil {
+						if err := request.Options.Extensions.Set(openaiprotocol.ResponsesRequestExtensionKey, openaiprotocol.RequestFields{field.name: value}); err != nil {
 							t.Fatal(err)
 						}
 					case "defaults":
-						if err := config.DefaultOptions.Extensions.Set(openai.ResponsesRequestExtensionKey, openai.RequestFields{field.name: value}); err != nil {
+						if err := config.DefaultOptions.Extensions.Set(openaiprotocol.ResponsesRequestExtensionKey, openaiprotocol.RequestFields{field.name: value}); err != nil {
 							t.Fatal(err)
 						}
 					case "dialect":
-						binding.PrepareRequest = func(_ *chat.Request, target *openai.CompatibleResponsesRequest) error {
+						binding.PrepareRequest = func(_ *chat.Request, target *openaiprotocol.CompatibleResponsesRequest) error {
 							return target.SetExtraField(field.name, value)
 						}
 					}
-					model, err := openai.NewResponses(t.Context(), config, binding)
+					model, err := openaiprotocol.NewResponses(t.Context(), config, binding)
 					if source == "defaults" {
 						if err == nil || !strings.Contains(err.Error(), field.name) {
 							t.Fatalf("NewResponses = %v", err)
@@ -120,16 +120,16 @@ func TestImageCoreOptionsCannotUseNativeFields(t *testing.T) {
 					if null {
 						value = nil
 					}
-					config := openai.ImageModelConfig{Provider: "openai", APIKey: "test", BaseURL: server.URL, DefaultOptions: image.Options{Model: "model"}}
+					config := openaiprotocol.ImageModelConfig{Provider: "openai", APIKey: "test", BaseURL: server.URL, DefaultOptions: image.Options{Model: "model"}}
 					request := &image.Request{Prompt: "a square"}
 					options := &request.Options
 					if defaults {
 						options = &config.DefaultOptions
 					}
-					if err := options.Extensions.Set(openai.ImageRequestExtensionKey, openai.RequestFields{field.name: value}); err != nil {
+					if err := options.Extensions.Set(openaiprotocol.ImageRequestExtensionKey, openaiprotocol.RequestFields{field.name: value}); err != nil {
 						t.Fatal(err)
 					}
-					model, err := openai.NewImageModel(t.Context(), config)
+					model, err := openaiprotocol.NewImageModel(t.Context(), config)
 					if defaults {
 						if err == nil || !strings.Contains(err.Error(), field.name) {
 							t.Fatalf("NewImageModel = %v", err)
@@ -173,18 +173,18 @@ func TestResponsesPreservesIndependentNativeControls(t *testing.T) {
 		writeResponsesCompletion(writer)
 	}))
 	t.Cleanup(server.Close)
-	binding := openai.ResponsesDialect{
+	binding := openaiprotocol.ResponsesDialect{
 		Provider: "openai",
-		PrepareRequest: func(_ *chat.Request, target *openai.CompatibleResponsesRequest) error {
+		PrepareRequest: func(_ *chat.Request, target *openaiprotocol.CompatibleResponsesRequest) error {
 			return target.SetExtraField("metadata", metadata)
 		},
 	}
-	model, err := openai.NewResponses(t.Context(), openai.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}, binding)
+	model, err := openaiprotocol.NewResponses(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}
-	if err := request.Options.Extensions.Set(openai.ResponsesRequestExtensionKey, openai.RequestFields{
+	if err := request.Options.Extensions.Set(openaiprotocol.ResponsesRequestExtensionKey, openaiprotocol.RequestFields{
 		"reasoning": map[string]any{"summary": "auto"},
 		"text":      map[string]any{"verbosity": "low"},
 	}); err != nil {
@@ -212,7 +212,7 @@ func TestImagePreservesNativeDeliveryAndCoreDimensions(t *testing.T) {
 	t.Cleanup(server.Close)
 	model := newImageModel(t, server.URL, "dall-e-3")
 	request := &image.Request{Prompt: "a square", Options: image.Options{Width: new(int64(1024)), Height: new(int64(1024))}}
-	if err := request.Options.Extensions.Set(openai.ImageRequestExtensionKey, openai.RequestFields{"response_format": "b64_json", "quality": "hd"}); err != nil {
+	if err := request.Options.Extensions.Set(openaiprotocol.ImageRequestExtensionKey, openaiprotocol.RequestFields{"response_format": "b64_json", "quality": "hd"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := model.Call(t.Context(), request); err != nil {

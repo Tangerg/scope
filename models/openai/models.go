@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/moderation"
@@ -19,7 +19,7 @@ const Provider = openaiprotocol.Provider
 // MaxRetries is that of [openaiprotocol.ChatModelConfig].
 type ChatModelConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	MaxRetries     *int

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	filesystem "github.com/Tangerg/scope/tools/fs"
+	toolfs "github.com/Tangerg/scope/tools/fs"
 )
 
 func TestLocalGlobRejectsCancellationWithoutMatches(t *testing.T) {
@@ -21,7 +21,7 @@ func TestLocalGlobRejectsCancellationWithoutMatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer directory.Close()
-	executor, err := filesystem.NewLocalExecutor(directory)
+	executor, err := toolfs.NewLocalExecutor(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestLocalGlobRejectsCancellationWithoutMatches(t *testing.T) {
 	} {
 		for _, pattern := range []string{"**/*.missing", "missing.txt", "present.txt"} {
 			t.Run(contextCase.name+"/"+pattern, func(t *testing.T) {
-				response, err := executor.Glob(contextCase.ctx, filesystem.GlobRequest{Pattern: pattern})
+				response, err := executor.Glob(contextCase.ctx, toolfs.GlobRequest{Pattern: pattern})
 				if !errors.Is(err, contextCase.want) || response.Paths != nil || response.Truncated {
 					t.Fatalf("canceled glob = %#v, error %v; want empty result and %v", response, err, contextCase.want)
 				}

@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const editToolName = "edit"
@@ -42,7 +42,7 @@ type EditResponse struct {
 	Replacements int `json:"replacements"`
 }
 
-type editFunc = toolcontract.Func[EditRequest, EditResponse]
+type editFunc = tool.Func[EditRequest, EditResponse]
 
 type EditTool struct{ editFunc }
 
@@ -54,8 +54,8 @@ func NewEditTool(executor Editor) (*EditTool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	typed, err := toolcontract.NewFunc(
-		toolcontract.FuncConfig{
+	typed, err := tool.NewFunc(
+		tool.FuncConfig{
 			Name: editToolName,
 			Description: "Replace exact text in one file. Read the file first so old_string reflects its current contents. " +
 				"Copy old_string verbatim from read output and keep it to the few unique lines needed. " +

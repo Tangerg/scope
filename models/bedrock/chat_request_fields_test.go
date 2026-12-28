@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/models/bedrock"
 )
@@ -48,7 +48,7 @@ func TestChatSendsModelFieldsBesideCoreOptions(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			request := newBedrockBehaviorRequest(t)
-			request.Options = corechat.Options{Temperature: new(0.25), TopP: new(0.75), MaxOutputTokens: new(int64(64)), Stop: []string{"END"}}
+			request.Options = chat.Options{Temperature: new(0.25), TopP: new(0.75), MaxOutputTokens: new(int64(64)), Stop: []string{"END"}}
 			var native metadata.Map
 			if err := jsonv2.Unmarshal([]byte(nativeJSON), &native); err != nil {
 				t.Fatal(err)

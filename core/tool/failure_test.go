@@ -9,14 +9,14 @@ import (
 	"reflect"
 	"testing"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestFailurePreservesCauseAndOwnedOutput(t *testing.T) {
 	cause := errors.New("operation failed")
 	output := tool.Output{
-		Content: []corecontent.Block{{Kind: corecontent.Text, Text: "first"}, {Kind: corecontent.Text, Text: "second"}},
+		Content: []content.Block{{Kind: content.Text, Text: "first"}, {Kind: content.Text, Text: "second"}},
 		Details: json.RawMessage(`{"committed":["one"]}`),
 	}
 	want := output.Clone()

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 )
 
 const (
@@ -32,9 +32,9 @@ var (
 // StoredDocument is the _source of a document. MetadataJSON is its metadata as
 // one JSON object.
 type StoredDocument struct {
-	Content      string                          `json:"content"`
-	Embedding    corevector.Coordinates[float32] `json:"embedding"`
-	MetadataJSON string                          `json:"metadata_json"`
+	Content      string                      `json:"content"`
+	Embedding    vector.Coordinates[float32] `json:"embedding"`
+	MetadataJSON string                      `json:"metadata_json"`
 }
 
 type indexMapping struct {

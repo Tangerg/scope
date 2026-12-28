@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/session"
@@ -30,11 +30,11 @@ func historyBatch(t *testing.T, conversation, id, text string) session.Batch {
 	return batch
 }
 
-func redisStore(t *testing.T, server *redisProcess, ttl time.Duration, dialer func(context.Context, string, string) (net.Conn, error)) (*redis.Store, *goredis.Client) {
+func redisStore(t *testing.T, server *redisProcess, ttl time.Duration, dialer func(context.Context, string, string) (net.Conn, error)) (*redis.Store, *sdkredis.Client) {
 	t.Helper()
-	client := goredis.NewClient(&goredis.Options{Addr: server.address, Protocol: 2, DisableIdentity: true, Dialer: dialer})
+	client := sdkredis.NewClient(&sdkredis.Options{Addr: server.address, Protocol: 2, DisableIdentity: true, Dialer: dialer})
 	t.Cleanup(func() { _ = client.Close() })
-	store, err := redis.NewStore(t.Context(), redis.StoreConfig{Client: client, TTL: ttl, ScanNodes: func(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
+	store, err := redis.NewStore(t.Context(), redis.StoreConfig{Client: client, TTL: ttl, ScanNodes: func(ctx context.Context, visit func(context.Context, *sdkredis.Client) error) error {
 		return visit(ctx, client)
 	}})
 	if err != nil {

@@ -9,17 +9,17 @@ import (
 	"fmt"
 	"net/http"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
-	OpenAIRequestExtensionKey        = Provider + openai.CompatibleRequestExtensionSuffix
-	OpenAIStreamChunkExtensionKey    = Provider + openai.CompatibleStreamExtensionSuffix
-	AnthropicRequestExtensionKey     = Provider + anthropic.CompatibleRequestExtensionSuffix
-	AnthropicStreamEventExtensionKey = Provider + anthropic.CompatibleStreamExtensionSuffix
+	OpenAIRequestExtensionKey        = Provider + openaiprotocol.CompatibleRequestExtensionSuffix
+	OpenAIStreamChunkExtensionKey    = Provider + openaiprotocol.CompatibleStreamExtensionSuffix
+	AnthropicRequestExtensionKey     = Provider + anthropicprotocol.CompatibleRequestExtensionSuffix
+	AnthropicStreamEventExtensionKey = Provider + anthropicprotocol.CompatibleStreamExtensionSuffix
 )
 
 const (
@@ -32,7 +32,7 @@ const (
 
 type ChatCompletionsConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	AppURL         string
 	AppTitle       string
@@ -47,39 +47,39 @@ func (c ChatCompletionsConfig) Validate() error {
 	return nil
 }
 
-func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
-	return openai.ChatModelConfig{
+func (c ChatCompletionsConfig) protocol() openaiprotocol.ChatModelConfig {
+	return openaiprotocol.ChatModelConfig{
 		APIKey: c.APIKey, DefaultOptions: c.DefaultOptions,
 		BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries,
 		Headers: providerHeaders(c.AppURL, c.AppTitle),
 	}
 }
 
-func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {
+func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*chat.StreamModel, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	dialect := openai.DialectConfig{
+	dialect := openaiprotocol.DialectConfig{
 		Provider:        Provider,
 		PrepareRequest:  prepareOpenAIRequest,
-		TokenLimitField: openai.TokenLimitMaxCompletionTokens,
+		TokenLimitField: openaiprotocol.TokenLimitMaxCompletionTokens,
 		SupportsTopK:    true,
-		Reasoning: openai.ReasoningDetailsConfig{
-			TextField:       openai.TextReasoning,
+		Reasoning: openaiprotocol.ReasoningDetailsConfig{
+			TextField:       openaiprotocol.TextReasoning,
 			DetailsField:    reasoningDetailsField,
 			ReplayPlainText: true,
 		},
 	}
-	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), dialect)
+	protocol, err := openaiprotocol.NewChatCompletions(ctx, config.protocol(), dialect)
 	if err != nil {
 		return nil, fmt.Errorf("openrouter: construct OpenAI-compatible chat: %w", err)
 	}
-	return corechat.NewStreamModel(protocol)
+	return chat.NewStreamModel(protocol)
 }
 
 type MessagesConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	AppURL         string
 	AppTitle       string
@@ -94,23 +94,23 @@ func (m MessagesConfig) Validate() error {
 	return nil
 }
 
-func (m MessagesConfig) protocol() anthropic.MessagesConfig {
-	return anthropic.MessagesConfig{
+func (m MessagesConfig) protocol() anthropicprotocol.MessagesConfig {
+	return anthropicprotocol.MessagesConfig{
 		APIKey: m.APIKey, DefaultOptions: m.DefaultOptions,
 		BaseURL: cmp.Or(m.BaseURL, BaseURLAnthropic), HTTPClient: m.HTTPClient, MaxRetries: m.MaxRetries,
 		Headers: providerHeaders(m.AppURL, m.AppTitle),
 	}
 }
 
-func NewMessages(ctx context.Context, config MessagesConfig) (*corechat.StreamModel, error) {
+func NewMessages(ctx context.Context, config MessagesConfig) (*chat.StreamModel, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	protocol, err := anthropic.NewMessages(ctx, config.protocol(), anthropic.Dialect{Provider: Provider, Revision: anthropic.MessagesRevision20230601, APIKeyScheme: anthropic.APIKeySchemeBearer, SupportsSampling: true})
+	protocol, err := anthropicprotocol.NewMessages(ctx, config.protocol(), anthropicprotocol.Dialect{Provider: Provider, Revision: anthropicprotocol.MessagesRevision20230601, APIKeyScheme: anthropicprotocol.APIKeySchemeBearer, SupportsSampling: true})
 	if err != nil {
 		return nil, fmt.Errorf("openrouter: construct Anthropic-compatible chat: %w", err)
 	}
-	return corechat.NewStreamModel(protocol)
+	return chat.NewStreamModel(protocol)
 }
 
 func providerHeaders(appURL, appTitle string) http.Header {
@@ -124,7 +124,7 @@ func providerHeaders(appURL, appTitle string) http.Header {
 	return headers
 }
 
-func prepareOpenAIRequest(source *corechat.Request, _ *openai.CompatibleRequest) error {
+func prepareOpenAIRequest(source *chat.Request, _ *openaiprotocol.CompatibleRequest) error {
 	fields, _, err := source.Options.Extensions.Decode[map[string]json.RawMessage](OpenAIRequestExtensionKey)
 	if err != nil {
 		return err

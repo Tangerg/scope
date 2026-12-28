@@ -15,7 +15,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
 	"github.com/Tangerg/scope/rag/index"
-	"github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 var errLostIndexReceipt = errors.New("simulated lost write acknowledgment")
@@ -43,7 +43,7 @@ func TestRefreshReusesEmbeddingsAfterMissingWriteAcknowledgment(t *testing.T) {
 		return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{float64(len(r.Texts[0])), 1}}}, nil)
 	})
 	binding := embeddingclient.Config{Model: model}
-	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: "offline/refresh", Documents: binding, Queries: binding})
+	encoder, err := ragvector.NewEncoder(ragvector.EncoderConfig{Space: "offline/refresh", Documents: binding, Queries: binding})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestRefreshReconcilesMembershipWithoutReembeddingUnchangedChunks(t *testing
 	ctx := t.Context()
 	model := new(modelCalls)
 	binding := embeddingclient.Config{Model: model}
-	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: "manuals", Documents: binding, Queries: binding})
+	encoder, err := ragvector.NewEncoder(ragvector.EncoderConfig{Space: "manuals", Documents: binding, Queries: binding})
 	if err != nil {
 		t.Fatal(err)
 	}

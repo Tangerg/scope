@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestEmbeddingHonorsTransportRetryCount(t *testing.T) {
@@ -21,7 +21,7 @@ func TestEmbeddingHonorsTransportRetryCount(t *testing.T) {
 				w.WriteHeader(http.StatusServiceUnavailable)
 			}))
 			defer endpoint.Close()
-			model, err := openai.NewEmbeddingModel(t.Context(), openai.EmbeddingModelConfig{Provider: openai.Provider, APIKey: "test", BaseURL: endpoint.URL, DefaultOptions: embedding.Options{Model: "model"}, MaxRetries: &retries})
+			model, err := openaiprotocol.NewEmbeddingModel(t.Context(), openaiprotocol.EmbeddingModelConfig{Provider: openaiprotocol.Provider, APIKey: "test", BaseURL: endpoint.URL, DefaultOptions: embedding.Options{Model: "model"}, MaxRetries: &retries})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -20,7 +20,7 @@ import (
 	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/core/speech"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/jsonschema"
@@ -98,7 +98,7 @@ func TestProtocolJSONPreservesOpenPayloads(t *testing.T) {
 	if err != nil || !present || string(extension) != opaque {
 		t.Fatalf("extension = %s, %t, %v", extension, present, err)
 	}
-	var output toolcontract.Output
+	var output tool.Output
 	if err := jsonv2.Unmarshal([]byte(`{"details":`+opaque+`}`), &output); err != nil {
 		t.Fatal(err)
 	}

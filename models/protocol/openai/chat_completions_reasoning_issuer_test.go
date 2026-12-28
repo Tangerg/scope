@@ -12,24 +12,24 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestReasoningDetailsReplayOnlyIssuerPlainText(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		issuer   string
-		field    openai.TextReasoningField
+		field    openaiprotocol.TextReasoningField
 		state    []byte
 		wantText string
 		reject   bool
 	}{
-		{name: "own field", issuer: "provider", field: openai.TextReasoning, wantText: "thinking"},
-		{name: "foreign provider", issuer: "other", field: openai.TextReasoning},
-		{name: "foreign provider and field", issuer: "other", field: openai.TextReasoningContent},
+		{name: "own field", issuer: "provider", field: openaiprotocol.TextReasoning, wantText: "thinking"},
+		{name: "foreign provider", issuer: "other", field: openaiprotocol.TextReasoning},
+		{name: "foreign provider and field", issuer: "other", field: openaiprotocol.TextReasoningContent},
 		{name: "unowned visible reasoning"},
 		{name: "foreign opaque state", state: []byte("foreign-signature")},
-		{name: "own incompatible field", issuer: "provider", field: openai.TextReasoningContent, reject: true},
+		{name: "own incompatible field", issuer: "provider", field: openaiprotocol.TextReasoningContent, reject: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var calls atomic.Int64
@@ -49,17 +49,17 @@ func TestReasoningDetailsReplayOnlyIssuerPlainText(t *testing.T) {
 				fmt.Fprint(writer, "data: {\"id\":\"response\",\"model\":\"model\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\n")
 			}))
 			t.Cleanup(server.Close)
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 				APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client(), DefaultOptions: chat.Options{Model: "model"},
-			}, openai.DialectConfig{Provider: "provider", TokenLimitField: openai.TokenLimitMaxTokens, Reasoning: openai.ReasoningDetailsConfig{
-				TextField: openai.TextReasoning, DetailsField: "reasoning_details", ReplayPlainText: true,
+			}, openaiprotocol.DialectConfig{Provider: "provider", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: openaiprotocol.ReasoningDetailsConfig{
+				TextField: openaiprotocol.TextReasoning, DetailsField: "reasoning_details", ReplayPlainText: true,
 			}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			part := chat.NewReasoningPart("thinking", test.state)
 			if test.issuer != "" {
-				part, err = openai.NewTextReasoningPart(test.issuer, test.field, "thinking")
+				part, err = openaiprotocol.NewTextReasoningPart(test.issuer, test.field, "thinking")
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
+	sdkclickhouse "github.com/ClickHouse/clickhouse-go/v2"
 )
 
 const nativeRollbackTimeout = 30 * time.Second
@@ -80,10 +80,10 @@ func discardSession(conn *sql.Conn) error {
 func nativeStatementContext(ctx context.Context, implicit bool) context.Context {
 	// A context can carry query options of clickhouse-go, such as an
 	// asynchronous insert.
-	return clickhouse.Context(ctx, func(options *clickhouse.QueryOptions) error {
-		*options = clickhouse.QueryOptions{}
+	return sdkclickhouse.Context(ctx, func(options *sdkclickhouse.QueryOptions) error {
+		*options = sdkclickhouse.QueryOptions{}
 		return nil
-	}, clickhouse.WithSettings(clickhouse.Settings{
+	}, sdkclickhouse.WithSettings(sdkclickhouse.Settings{
 		"async_insert":         false,
 		"implicit_transaction": implicit,
 		"throw_on_unsupported_query_inside_transaction": true,

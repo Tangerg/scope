@@ -14,7 +14,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/otel/errortelemetry"
@@ -24,7 +24,7 @@ import (
 // source and its name on the server, which can differ from the name in its
 // Definition.
 type RemoteTool interface {
-	toolcontract.Tool
+	tool.Tool
 	Identity() (sourceName, remoteName string)
 }
 
@@ -39,24 +39,24 @@ type remoteTool struct {
 
 var _ RemoteTool = remoteTool{}
 
-func (r remoteTool) Definition() toolcontract.Definition { return r.descriptor.definition }
+func (r remoteTool) Definition() tool.Definition { return r.descriptor.definition }
 
 func (r remoteTool) Identity() (sourceName, remoteName string) {
 	return r.sourceName, r.descriptor.remoteName
 }
 
-func (r remoteTool) ConcurrencyPolicy() func(toolcontract.Invocation) (string, bool) {
+func (r remoteTool) ConcurrencyPolicy() func(tool.Invocation) (string, bool) {
 	if r.concurrencyPolicy == nil {
 		return nil
 	}
 	policy, sourceName, remoteName := r.concurrencyPolicy, r.sourceName, r.descriptor.remoteName
 	annotations := r.descriptor.toolAnnotations
-	return func(invocation toolcontract.Invocation) (string, bool) {
+	return func(invocation tool.Invocation) (string, bool) {
 		return policy(sourceName, remoteName, cloneToolAnnotations(annotations), invocation)
 	}
 }
 
-func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation) (out toolcontract.Result, err error) {
+func (r remoteTool) Call(ctx context.Context, invocation tool.Invocation) (out tool.Result, err error) {
 	remoteName := r.descriptor.remoteName
 	ctx, span := mcpTracer.Start(ctx, "mcp.tool.call "+remoteName,
 		trace.WithSpanKind(trace.SpanKindClient),
@@ -85,30 +85,30 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 
 	if continuation, ok := invocation.Continuation(); ok {
 		if resumeErr := r.resume(params, invocation, continuation); resumeErr != nil {
-			return toolcontract.Result{}, resumeErr
+			return tool.Result{}, resumeErr
 		}
 	}
 	traced, sent := httpguard.WithSendTrace(ctx)
 	result, err := r.session.CallTool(traced, params)
 	if sdkmcp.RequestNotSent(err) || err != nil && !sent() && ctx.Err() == nil {
-		failure, failureErr := toolcontract.NewFailure(toolcontract.FailureConfig{
-			Kind:   toolcontract.FailureKindFailed,
+		failure, failureErr := tool.NewFailure(tool.FailureConfig{
+			Kind:   tool.FailureKindFailed,
 			Cause:  err,
-			Output: toolcontract.NewTextOutput("The remote tool request could not be sent."),
+			Output: tool.NewTextOutput("The remote tool request could not be sent."),
 		})
 		if failureErr != nil {
-			return toolcontract.Result{}, failureErr
+			return tool.Result{}, failureErr
 		}
-		return toolcontract.Result{}, failure
+		return tool.Result{}, failure
 	}
 	if err != nil {
-		return toolcontract.Result{}, fmt.Errorf("mcp: call tool %q: %w", remoteName, err)
+		return tool.Result{}, fmt.Errorf("mcp: call tool %q: %w", remoteName, err)
 	}
 	if result != nil && result.NeedsInput() {
 		return r.input(invocation, result)
 	}
 	output, err := remoteResult{remoteName: remoteName, value: result}.unwrap()
-	return toolcontract.Result{Output: output}, err
+	return tool.Result{Output: output}, err
 }
 
 type remoteCheckpoint struct {
@@ -118,30 +118,30 @@ type remoteCheckpoint struct {
 	State     string            `json:"state"`
 }
 
-func (r remoteTool) input(invocation toolcontract.Invocation, result *sdkmcp.CallToolResult) (toolcontract.Result, error) {
+func (r remoteTool) input(invocation tool.Invocation, result *sdkmcp.CallToolResult) (tool.Result, error) {
 	if initialized := r.session.InitializeResult(); initialized == nil || !elicitation.Supported(initialized.ProtocolVersion) || len(result.InputRequests) != 1 {
-		return toolcontract.Result{}, ErrIncompleteResult
+		return tool.Result{}, ErrIncompleteResult
 	}
 	for id, req := range result.InputRequests {
 		form, schema, err := admitElicitationForm(id, req)
 		if err != nil {
-			return toolcontract.Result{}, err
+			return tool.Result{}, err
 		}
 		state, err := jsonv2.Marshal(remoteCheckpoint{Binding: r.binding, Args: sha256.Sum256([]byte(invocation.Arguments())), RequestID: id, State: result.RequestState})
 		if err != nil {
-			return toolcontract.Result{}, err
+			return tool.Result{}, err
 		}
 		prompt, err := jsonv2.Marshal(form.Message)
 		if err != nil {
-			return toolcontract.Result{}, err
+			return tool.Result{}, err
 		}
-		request, err := toolcontract.NewInputRequest(toolcontract.InputRequestConfig{Prompt: prompt, ResponseSchema: schema, ContinuationState: state})
+		request, err := tool.NewInputRequest(tool.InputRequestConfig{Prompt: prompt, ResponseSchema: schema, ContinuationState: state})
 		if err != nil {
-			return toolcontract.Result{}, err
+			return tool.Result{}, err
 		}
-		return toolcontract.Result{InputRequest: &request}, nil
+		return tool.Result{InputRequest: &request}, nil
 	}
-	return toolcontract.Result{}, ErrIncompleteResult
+	return tool.Result{}, ErrIncompleteResult
 }
 
 func admitElicitationForm(id string, request sdkmcp.InputRequest) (*sdkmcp.ElicitParams, jsonschema.Schema, error) {
@@ -160,7 +160,7 @@ func admitElicitationForm(id string, request sdkmcp.InputRequest) (*sdkmcp.Elici
 	return form, schema, nil
 }
 
-func (r remoteTool) resume(params *sdkmcp.CallToolParams, invocation toolcontract.Invocation, continuation toolcontract.Continuation) error {
+func (r remoteTool) resume(params *sdkmcp.CallToolParams, invocation tool.Invocation, continuation tool.Continuation) error {
 	var checkpoint remoteCheckpoint
 	if err := jsonv2.Unmarshal(continuation.State(), &checkpoint, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: malformed remote checkpoint", ErrContinuationBinding)

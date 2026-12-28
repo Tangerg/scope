@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/invocation"
-	corererank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/rag"
 	ragchat "github.com/Tangerg/scope/rag/chat"
 	ragrerank "github.com/Tangerg/scope/rag/rerank"
@@ -118,7 +118,7 @@ func TestRerankModelHonorsTopKAndModelWithoutChangingInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := corererank.NewRequest("query", []string{"first", "second", "third"})
+	request, err := rerank.NewRequest("query", []string{"first", "second", "third"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,13 +149,13 @@ func TestRerankModelRequiresFullCoverageBeforeTopK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := corererank.NewRequest("query", []string{"first", "second"})
+	request, err := rerank.NewRequest("query", []string{"first", "second"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Options.TopK = new(1)
 	response, err := reranker.Call(t.Context(), request)
-	if response != nil || !errors.Is(err, corererank.ErrInvalidResponse) || model.calls != 1 || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+	if response != nil || !errors.Is(err, rerank.ErrInvalidResponse) || model.calls != 1 || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
 		t.Fatalf("response=%+v error=%v calls=%d", response, err, model.calls)
 	}
 }
@@ -171,7 +171,7 @@ func TestRerankModelPreservesCompleteCallEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request, err := corererank.NewRequest("query", []string{"first"})
+			request, err := rerank.NewRequest("query", []string{"first"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +186,7 @@ func TestRerankModelPreservesCompleteCallEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reranker.Call(t.Context(), nil); !errors.Is(err, corererank.ErrInvalidRequest) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || model.calls != 0 {
+	if _, err := reranker.Call(t.Context(), nil); !errors.Is(err, rerank.ErrInvalidRequest) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || model.calls != 0 {
 		t.Fatalf("invalid request: error=%v calls=%d", err, model.calls)
 	}
 }

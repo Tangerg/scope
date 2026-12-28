@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/sessionstores/redis"
 )
 
-func stubClient() *goredis.Client {
-	return goredis.NewClient(&goredis.Options{Addr: "127.0.0.1:0"})
+func stubClient() *sdkredis.Client {
+	return sdkredis.NewClient(&sdkredis.Options{Addr: "127.0.0.1:0"})
 }
 
-func noEnumeration(context.Context, func(context.Context, *goredis.Client) error) error {
+func noEnumeration(context.Context, func(context.Context, *sdkredis.Client) error) error {
 	return errors.New("unexpected enumeration")
 }
 
@@ -32,7 +32,7 @@ func TestNewStoreRequiresClient(t *testing.T) {
 	if !strings.Contains(err.Error(), "client") {
 		t.Fatalf("err = %v; should mention client", err)
 	}
-	var typedNil *goredis.Client
+	var typedNil *sdkredis.Client
 	if _, err := redis.NewStore(t.Context(), redis.StoreConfig{Client: typedNil}); err == nil {
 		t.Fatal("expected error when Client is a typed nil")
 	}

@@ -8,7 +8,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/media"
-	corererank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/rag"
 	ragchat "github.com/Tangerg/scope/rag/chat"
 	ragrerank "github.com/Tangerg/scope/rag/rerank"
@@ -34,7 +34,7 @@ func TestDefaultFormattersRejectMediaWithoutCallingModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	reranker, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{
-		Model: corererank.ModelFunc(func(context.Context, *corererank.Request) (*corererank.Response, error) {
+		Model: rerank.ModelFunc(func(context.Context, *rerank.Request) (*rerank.Response, error) {
 			t.Fatal("unsupported media reached model")
 			return nil, nil
 		}),

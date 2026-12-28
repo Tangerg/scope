@@ -3,14 +3,14 @@ package qdrant
 import (
 	"fmt"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
 
-func nativeFilter(predicate filter.Predicate) (*qdrantclient.Filter, error) {
+func nativeFilter(predicate filter.Predicate) (*sdkqdrant.Filter, error) {
 	if predicate.IsZero() {
 		return nil, nil
 	}
@@ -18,10 +18,10 @@ func nativeFilter(predicate filter.Predicate) (*qdrantclient.Filter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &qdrantclient.Filter{Must: []*qdrantclient.Condition{cond}}, nil
+	return &sdkqdrant.Filter{Must: []*sdkqdrant.Condition{cond}}, nil
 }
 
-func nativeCondition(expr filter.Predicate) (*qdrantclient.Condition, error) {
+func nativeCondition(expr filter.Predicate) (*sdkqdrant.Condition, error) {
 	switch expr.Operator() {
 	case filter.OpNot:
 		right, err := nativeCondition(expr.Right())
@@ -39,14 +39,14 @@ func nativeCondition(expr filter.Predicate) (*qdrantclient.Condition, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: qdrant cannot lower %s", vectorstore.ErrUnsupportedFilter, expr)
 	}
-	term := qdrantclient.NewMatchKeyword(termsField, condition.Term)
+	term := sdkqdrant.NewMatchKeyword(termsField, condition.Term)
 	if condition.Negated {
 		return mustNot(term), nil
 	}
 	return term, nil
 }
 
-func nativeJunction(e filter.Predicate) (*qdrantclient.Condition, error) {
+func nativeJunction(e filter.Predicate) (*sdkqdrant.Condition, error) {
 	left, err := nativeCondition(e.Left())
 	if err != nil {
 		return nil, err
@@ -55,13 +55,13 @@ func nativeJunction(e filter.Predicate) (*qdrantclient.Condition, error) {
 	if err != nil {
 		return nil, err
 	}
-	terms := []*qdrantclient.Condition{left, right}
+	terms := []*sdkqdrant.Condition{left, right}
 	if e.Operator() == filter.OpAnd {
-		return qdrantclient.NewFilterAsCondition(&qdrantclient.Filter{Must: terms}), nil
+		return sdkqdrant.NewFilterAsCondition(&sdkqdrant.Filter{Must: terms}), nil
 	}
-	return qdrantclient.NewFilterAsCondition(&qdrantclient.Filter{Should: terms}), nil
+	return sdkqdrant.NewFilterAsCondition(&sdkqdrant.Filter{Should: terms}), nil
 }
 
-func mustNot(condition *qdrantclient.Condition) *qdrantclient.Condition {
-	return qdrantclient.NewFilterAsCondition(&qdrantclient.Filter{MustNot: []*qdrantclient.Condition{condition}})
+func mustNot(condition *sdkqdrant.Condition) *sdkqdrant.Condition {
+	return sdkqdrant.NewFilterAsCondition(&sdkqdrant.Filter{MustNot: []*sdkqdrant.Condition{condition}})
 }

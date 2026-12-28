@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/scope/core/tokenizer"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/rag/index"
-	"github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 type modelCalls struct {
@@ -75,7 +75,7 @@ func TestPreparationAndEncoderPurpose(t *testing.T) {
 	ctx := t.Context()
 	m := &modelCalls{}
 	const space vectorstore.SpaceID = "paired-revision"
-	e, err := vector.NewEncoder(vector.EncoderConfig{Space: space,
+	e, err := ragvector.NewEncoder(ragvector.EncoderConfig{Space: space,
 		Documents: embeddingclient.Config{Model: m, Options: embedding.Options{Model: "document-model"}},
 		Queries:   embeddingclient.Config{Model: m, Options: embedding.Options{Model: "query-model"}},
 	})
@@ -148,7 +148,7 @@ func TestPreparationAndEncoderPurpose(t *testing.T) {
 func TestRejectedPreparationDoesNotSpendOrPublish(t *testing.T) {
 	model := new(modelCalls)
 	const space vectorstore.SpaceID = "test"
-	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: space, Documents: embeddingclient.Config{Model: model}, Queries: embeddingclient.Config{Model: model}})
+	encoder, err := ragvector.NewEncoder(ragvector.EncoderConfig{Space: space, Documents: embeddingclient.Config{Model: model}, Queries: embeddingclient.Config{Model: model}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,8 +210,8 @@ func TestRejectedPreparationDoesNotSpendOrPublish(t *testing.T) {
 
 func TestUnboundEncoderCannotReachEitherModel(t *testing.T) {
 	model := new(modelCalls)
-	for _, cfg := range []vector.EncoderConfig{{Space: "", Documents: embeddingclient.Config{Model: model}, Queries: embeddingclient.Config{Model: model}}, {Space: "valid", Documents: embeddingclient.Config{Model: model}}, {Space: "valid", Queries: embeddingclient.Config{Model: model}}} {
-		if e, err := vector.NewEncoder(cfg); err == nil || e != nil {
+	for _, cfg := range []ragvector.EncoderConfig{{Space: "", Documents: embeddingclient.Config{Model: model}, Queries: embeddingclient.Config{Model: model}}, {Space: "valid", Documents: embeddingclient.Config{Model: model}}, {Space: "valid", Queries: embeddingclient.Config{Model: model}}} {
+		if e, err := ragvector.NewEncoder(cfg); err == nil || e != nil {
 			t.Fatal("accepted an incomplete asymmetric space")
 		}
 	}

@@ -13,7 +13,7 @@ import (
 
 	"github.com/Tangerg/sse"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -37,7 +37,7 @@ type ChatRequestOptions struct {
 
 type ChatConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 }
@@ -61,7 +61,7 @@ func (c ChatConfig) Validate() error {
 	return err
 }
 
-func mapChatOptions(options corechat.Options) (*chatCompletionRequest, error) {
+func mapChatOptions(options chat.Options) (*chatCompletionRequest, error) {
 	responseFormat, err := newResponseFormat(options.OutputFormat)
 	if err != nil {
 		return nil, err
@@ -86,14 +86,14 @@ func mapChatOptions(options corechat.Options) (*chatCompletionRequest, error) {
 }
 
 var (
-	_ corechat.Model    = (*Chat)(nil)
-	_ corechat.Streamer = (*Chat)(nil)
+	_ chat.Model    = (*Chat)(nil)
+	_ chat.Streamer = (*Chat)(nil)
 )
 
 // Chat calls the Chat Completions API of Mistral.
 type Chat struct {
 	api      *api
-	defaults corechat.Options
+	defaults chat.Options
 }
 
 func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {
@@ -107,12 +107,12 @@ func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {
 	return &Chat{api: api, defaults: config.DefaultOptions.Clone()}, nil
 }
 
-func (c *Chat) Call(ctx context.Context, request *corechat.Request) (*corechat.Response, error) {
-	return corechat.Collect(c.Stream(ctx, request))
+func (c *Chat) Call(ctx context.Context, request *chat.Request) (*chat.Response, error) {
+	return chat.Collect(c.Stream(ctx, request))
 }
 
-func (c *Chat) Stream(ctx context.Context, request *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-	return func(yield func(*corechat.ResponseDelta, error) bool) {
+func (c *Chat) Stream(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+	return func(yield func(*chat.ResponseDelta, error) bool) {
 		wireRequest, err := c.buildRequest(request, true)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
@@ -130,7 +130,7 @@ func (c *Chat) Stream(ctx context.Context, request *corechat.Request) iter.Seq2[
 		events.MaxLineBytes = mistralStreamMaxBytes
 		events.MaxEventBytes = mistralStreamMaxBytes
 		state := newChatStreamState()
-		var terminal *corechat.ResponseDelta
+		var terminal *chat.ResponseDelta
 		for event, eventErr := range events.Messages() {
 			if eventErr != nil {
 				err = fmt.Errorf("mistral: read chat stream: %w", eventErr)
@@ -142,7 +142,7 @@ func (c *Chat) Stream(ctx context.Context, request *corechat.Request) iter.Seq2[
 			}
 			var chunk chatCompletionChunk
 			if decodeErr := jsonv2.Unmarshal(data, &chunk); decodeErr != nil {
-				err = fmt.Errorf("%w: mistral: decode chat stream chunk: %w", corechat.ErrInvalidResponse, decodeErr)
+				err = fmt.Errorf("%w: mistral: decode chat stream chunk: %w", chat.ErrInvalidResponse, decodeErr)
 				break
 			}
 			response, mapErr := state.mapChunk(chunk)
@@ -170,7 +170,7 @@ func (c *Chat) Stream(ctx context.Context, request *corechat.Request) iter.Seq2[
 	}
 }
 
-func (c *Chat) buildRequest(request *corechat.Request, stream bool) (*chatCompletionRequest, error) {
+func (c *Chat) buildRequest(request *chat.Request, stream bool) (*chatCompletionRequest, error) {
 	if c == nil || c.api == nil {
 		return nil, errors.New("mistral: nil Chat")
 	}

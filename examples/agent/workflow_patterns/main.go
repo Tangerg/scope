@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
 )
 
@@ -31,13 +31,13 @@ const (
 )
 
 func main() {
-	if err := run(context.Background(), os.Stdout); err != nil {
+	if err := runExample(context.Background(), os.Stdout); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, output io.Writer) error {
+func runExample(ctx context.Context, output io.Writer) error {
 	report, evidence, err := execute(ctx, patternRequest{Text: "  release agent  ", Urgent: true})
 	if err != nil {
 		return err
@@ -130,7 +130,7 @@ func execute(
 	ctx context.Context,
 	request patternRequest,
 ) (_ patternReport, _ executionEvidence, err error) {
-	runtime, err := agentrun.New(ctx, agentrun.Config{Build: "example-workflow-patterns", Store: agentrun.NewMemoryStore()})
+	runtime, err := run.New(ctx, run.Config{Build: "example-workflow-patterns", Store: run.NewMemoryStore()})
 	if err != nil {
 		return patternReport{}, executionEvidence{}, err
 	}
@@ -141,11 +141,11 @@ func execute(
 	if err != nil {
 		return patternReport{}, executionEvidence{}, err
 	}
-	input, err := agentrun.EncodePayload(request)
+	input, err := run.EncodePayload(request)
 	if err != nil {
 		return patternReport{}, executionEvidence{}, err
 	}
-	handle, err := runtime.Start(ctx, root, agentrun.StartRequest[agentrun.Payload]{ID: agentrun.StartID{Scope: "example", Key: "run"}, Input: input})
+	handle, err := runtime.Start(ctx, root, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "example", Key: "run"}, Input: input})
 	if err != nil {
 		return patternReport{}, executionEvidence{}, err
 	}
@@ -174,40 +174,40 @@ func execute(
 	return report, evidence, nil
 }
 
-func newWorkflowPatterns(build agentrun.Build) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func newWorkflowPatterns(build run.Build) (run.Program[run.Payload, run.Payload], error) {
 	children, err := newPatternChildren(build)
 	if err != nil {
-		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
+		return run.Program[run.Payload, run.Payload]{}, err
 	}
-	budget := agentrun.Budget{
-		Steps: agentrun.NewQuota(patternChildBudgetSteps), Effects: agentrun.NewQuota(patternChildBudgetEffects),
-		Messages: agentrun.NewQuota(patternChildBudgetMessages),
+	budget := run.Budget{
+		Steps: run.NewQuota(patternChildBudgetSteps), Effects: run.NewQuota(patternChildBudgetEffects),
+		Messages: run.NewQuota(patternChildBudgetMessages),
 	}
 	stages, err := newPatternStages(children, budget)
 	if err != nil {
-		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
+		return run.Program[run.Payload, run.Payload]{}, err
 	}
 	root, err := newPatternRoot(build, stages)
 	if err != nil {
-		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
+		return run.Program[run.Payload, run.Payload]{}, err
 	}
 	return root, nil
 }
 
 type patternChildren struct {
-	normalizer    agentrun.Program[agentrun.Payload, agentrun.Payload]
-	summarizer    agentrun.Program[agentrun.Payload, agentrun.Payload]
-	urgent        agentrun.Program[agentrun.Payload, agentrun.Payload]
-	standard      agentrun.Program[agentrun.Payload, agentrun.Payload]
-	facts         agentrun.Program[agentrun.Payload, agentrun.Payload]
-	risks         agentrun.Program[agentrun.Payload, agentrun.Payload]
-	approveFirst  agentrun.Program[agentrun.Payload, agentrun.Payload]
-	rejectFirst   agentrun.Program[agentrun.Payload, agentrun.Payload]
-	rejectSecond  agentrun.Program[agentrun.Payload, agentrun.Payload]
-	approveSecond agentrun.Program[agentrun.Payload, agentrun.Payload]
+	normalizer    run.Program[run.Payload, run.Payload]
+	summarizer    run.Program[run.Payload, run.Payload]
+	urgent        run.Program[run.Payload, run.Payload]
+	standard      run.Program[run.Payload, run.Payload]
+	facts         run.Program[run.Payload, run.Payload]
+	risks         run.Program[run.Payload, run.Payload]
+	approveFirst  run.Program[run.Payload, run.Payload]
+	rejectFirst   run.Program[run.Payload, run.Payload]
+	rejectSecond  run.Program[run.Payload, run.Payload]
+	approveSecond run.Program[run.Payload, run.Payload]
 }
 
-func newPatternChildren(build agentrun.Build) (patternChildren, error) {
+func newPatternChildren(build run.Build) (patternChildren, error) {
 	var children patternChildren
 	var err error
 	children.normalizer, err = transformProgram(build,
@@ -263,12 +263,12 @@ func newPatternChildren(build agentrun.Build) (patternChildren, error) {
 	return children, nil
 }
 
-func newPatternStages(children patternChildren, budget agentrun.Budget) ([]workflow.Stage, error) {
-	normalize, err := workflow.Call("normalize", agentrun.ChildBinding{Program: children.normalizer, Budget: budget})
+func newPatternStages(children patternChildren, budget run.Budget) ([]workflow.Stage, error) {
+	normalize, err := workflow.Call("normalize", run.ChildBinding{Program: children.normalizer, Budget: budget})
 	if err != nil {
 		return nil, err
 	}
-	summarize, err := workflow.Call("summarize", agentrun.ChildBinding{Program: children.summarizer, Budget: budget})
+	summarize, err := workflow.Call("summarize", run.ChildBinding{Program: children.summarizer, Budget: budget})
 	if err != nil {
 		return nil, err
 	}
@@ -276,16 +276,16 @@ func newPatternStages(children patternChildren, budget agentrun.Budget) ([]workf
 		ID:     "route",
 		Select: chainState.route,
 		Branches: []workflow.Branch{
-			{ID: urgentRouteID, Child: agentrun.ChildBinding{Program: children.urgent, Budget: budget}},
-			{ID: standardRouteID, Child: agentrun.ChildBinding{Program: children.standard, Budget: budget}},
+			{ID: urgentRouteID, Child: run.ChildBinding{Program: children.urgent, Budget: budget}},
+			{ID: standardRouteID, Child: run.ChildBinding{Program: children.standard, Budget: budget}},
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
 	sections := []workflow.Branch{
-		{ID: factsSectionID, Child: agentrun.ChildBinding{Program: children.facts, Budget: budget}},
-		{ID: risksSectionID, Child: agentrun.ChildBinding{Program: children.risks, Budget: budget}},
+		{ID: factsSectionID, Child: run.ChildBinding{Program: children.facts, Budget: budget}},
+		{ID: risksSectionID, Child: run.ChildBinding{Program: children.risks, Budget: budget}},
 	}
 	section, err := workflow.Fork(workflow.ForkConfig[routedState, sectionContent, findingBundle]{
 		ID: "section", Branches: sections, MaxConcurrency: sectionMaxConcurrency,
@@ -303,10 +303,10 @@ func newPatternStages(children patternChildren, budget agentrun.Budget) ([]workf
 	vote, err := workflow.Fork(workflow.ForkConfig[findingBundle, ballot, patternReport]{
 		ID: "vote",
 		Branches: []workflow.Branch{
-			{ID: approveFirstBallotID, Child: agentrun.ChildBinding{Program: children.approveFirst, Budget: budget}},
-			{ID: rejectFirstBallotID, Child: agentrun.ChildBinding{Program: children.rejectFirst, Budget: budget}},
-			{ID: rejectSecondBallotID, Child: agentrun.ChildBinding{Program: children.rejectSecond, Budget: budget}},
-			{ID: approveSecondBallotID, Child: agentrun.ChildBinding{Program: children.approveSecond, Budget: budget}},
+			{ID: approveFirstBallotID, Child: run.ChildBinding{Program: children.approveFirst, Budget: budget}},
+			{ID: rejectFirstBallotID, Child: run.ChildBinding{Program: children.rejectFirst, Budget: budget}},
+			{ID: rejectSecondBallotID, Child: run.ChildBinding{Program: children.rejectSecond, Budget: budget}},
+			{ID: approveSecondBallotID, Child: run.ChildBinding{Program: children.approveSecond, Budget: budget}},
 		},
 		MaxConcurrency: voteMaxConcurrency,
 		Reduce:         findingBundle.tally,
@@ -343,15 +343,15 @@ func (c chainState) route() (string, error) {
 	return standardRouteID, nil
 }
 
-func newPatternRoot(build agentrun.Build, stages []workflow.Stage) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
+func newPatternRoot(build run.Build, stages []workflow.Stage) (run.Program[run.Payload, run.Payload], error) {
+	return workflow.Compile[run.Payload, run.Payload](build, workflow.Config{
 		Name: "example.workflow_patterns", Description: "Chain, route, section, and vote through exact managed child Processes.", Revision: "patterns-v1", Stages: stages,
 	})
 }
 
-func routeProgram(build agentrun.Build, route string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func routeProgram(build run.Build, route string) (run.Program[run.Payload, run.Payload], error) {
 	if route != urgentRouteID && route != standardRouteID {
-		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, errors.New("route must be urgent or standard")
+		return run.Program[run.Payload, run.Payload]{}, errors.New("route must be urgent or standard")
 	}
 	return transformProgram(build,
 		"example.workflow_patterns.route_"+route,
@@ -368,9 +368,9 @@ func routeProgram(build agentrun.Build, route string) (agentrun.Program[agentrun
 	)
 }
 
-func findingProgram(build agentrun.Build, section string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func findingProgram(build run.Build, section string) (run.Program[run.Payload, run.Payload], error) {
 	if section != factsSectionID && section != risksSectionID {
-		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, errors.New("section must be facts or risks")
+		return run.Program[run.Payload, run.Payload]{}, errors.New("section must be facts or risks")
 	}
 	return transformProgram(build,
 		"example.workflow_patterns.section_"+section,
@@ -387,9 +387,9 @@ func findingProgram(build agentrun.Build, section string) (agentrun.Program[agen
 	)
 }
 
-func ballotProgram(build agentrun.Build, name string, choice ballotChoice) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func ballotProgram(build run.Build, name string, choice ballotChoice) (run.Program[run.Payload, run.Payload], error) {
 	if !choice.valid() {
-		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, errors.New("ballot choice must be approve or reject")
+		return run.Program[run.Payload, run.Payload]{}, errors.New("ballot choice must be approve or reject")
 	}
 	return transformProgram(build,
 		"example.workflow_patterns.vote_"+name,
@@ -437,16 +437,16 @@ func (f findingBundle) tally(ballots []ballot) (patternReport, error) {
 }
 
 func transformProgram[I, O any](
-	build agentrun.Build,
+	build run.Build,
 	name, description string,
 	configuration any,
 	transform workflow.TransformFunc[I, O],
-) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+) (run.Program[run.Payload, run.Payload], error) {
 	stage, err := workflow.Transform("transform", transform)
 	if err != nil {
-		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
+		return run.Program[run.Payload, run.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
+	return workflow.Compile[run.Payload, run.Payload](build, workflow.Config{
 		Name: name, Description: description, Revision: name, Stages: []workflow.Stage{stage}, Configuration: configuration,
 	})
 }

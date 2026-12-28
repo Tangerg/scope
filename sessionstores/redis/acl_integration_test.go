@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/sessionstores/redis"
@@ -21,13 +21,13 @@ func aclStore(t *testing.T, server *redisProcess, denied string, ttl time.Durati
 	if err := server.admin.Do(t.Context(), "ACL", "SETUSER", username, "reset", "on", ">"+password, "~*", "&*", "+@all", "-"+denied).Err(); err != nil {
 		t.Fatal(err)
 	}
-	client := goredis.NewClient(&goredis.Options{Addr: server.address, Username: username, Password: password, Protocol: 2, DisableIdentity: true, MaxRetries: -1})
+	client := sdkredis.NewClient(&sdkredis.Options{Addr: server.address, Username: username, Password: password, Protocol: 2, DisableIdentity: true, MaxRetries: -1})
 	t.Cleanup(func() {
 		if err := client.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	store, err := redis.NewStore(t.Context(), redis.StoreConfig{Client: client, TTL: ttl, ScanNodes: func(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
+	store, err := redis.NewStore(t.Context(), redis.StoreConfig{Client: client, TTL: ttl, ScanNodes: func(ctx context.Context, visit func(context.Context, *sdkredis.Client) error) error {
 		return visit(ctx, client)
 	}})
 	if err != nil {

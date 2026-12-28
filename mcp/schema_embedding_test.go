@@ -10,7 +10,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/jsonschema"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 func TestFormAllowsSchemaKeywordAsPropertyName(t *testing.T) {
@@ -41,7 +41,7 @@ func TestFormAllowsSchemaKeywordAsPropertyName(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer cs.Close()
-			candidates, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
+			candidates, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: cs}}, mcp.ToolDiscoveryConfig{}))
 			if err != nil {
 				t.Fatal(err)
 			}

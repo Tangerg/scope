@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	sdkneo4j "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 
 	"github.com/Tangerg/scope/session/storetest"
-	neo4jstore "github.com/Tangerg/scope/sessionstores/neo4j"
+	"github.com/Tangerg/scope/sessionstores/neo4j"
 )
 
 func TestNativeAppendAndClosure(t *testing.T) {
@@ -21,7 +21,7 @@ func TestNativeAppendAndClosure(t *testing.T) {
 	if uri == "" {
 		t.Skip("SCOPE_SESSION_NEO4J_URI is required")
 	}
-	driver, err := neo4j.NewDriver(uri, neo4j.BasicAuth(os.Getenv("SCOPE_SESSION_NEO4J_USER"), os.Getenv("SCOPE_SESSION_NEO4J_PASSWORD"), ""))
+	driver, err := sdkneo4j.NewDriver(uri, sdkneo4j.BasicAuth(os.Getenv("SCOPE_SESSION_NEO4J_USER"), os.Getenv("SCOPE_SESSION_NEO4J_PASSWORD"), ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestNativeAppendAndClosure(t *testing.T) {
 	})
 	label := "History_" + strings.ToLower(rand.Text())
 	conversationLabel := label + "Conversation"
-	store, err := neo4jstore.NewStore(t.Context(), neo4jstore.StoreConfig{Driver: driver, AppendLabel: label, ConversationLabel: conversationLabel, InitializeSchema: true})
+	store, err := neo4j.NewStore(t.Context(), neo4j.StoreConfig{Driver: driver, AppendLabel: label, ConversationLabel: conversationLabel, InitializeSchema: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestNativeAppendAndClosure(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
 		defer cancel()
 		for _, query := range []string{"MATCH (n:" + label + ") DELETE n", "MATCH (n:" + conversationLabel + ") DELETE n", "DROP CONSTRAINT " + label + "_id_unique IF EXISTS", "DROP CONSTRAINT " + conversationLabel + "_id_unique IF EXISTS", "DROP INDEX " + label + "_order IF EXISTS"} {
-			if _, err := neo4j.ExecuteQuery(ctx, driver, query, nil, neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(neo4jstore.DefaultDatabase)); err != nil {
+			if _, err := sdkneo4j.ExecuteQuery(ctx, driver, query, nil, sdkneo4j.EagerResultTransformer, sdkneo4j.ExecuteQueryWithDatabase(neo4j.DefaultDatabase)); err != nil {
 				t.Error(err)
 			}
 		}

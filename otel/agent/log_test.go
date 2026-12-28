@@ -18,12 +18,12 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
-	agentotel "github.com/Tangerg/scope/otel/agent"
+	otelagent "github.com/Tangerg/scope/otel/agent"
 )
 
 type observerHarness struct {
-	observer   *agentotel.Observer
-	middleware agentotel.Middleware
+	observer   *otelagent.Observer
+	middleware otelagent.Middleware
 	spans      *tracetest.SpanRecorder
 	metrics    *sdkmetric.ManualReader
 }
@@ -34,11 +34,11 @@ func newObserverHarness(t testing.TB) observerHarness {
 	tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans), sdktrace.WithSampler(sdktrace.AlwaysSample()))
 	reader := sdkmetric.NewManualReader()
 	meter := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	observer, err := agentotel.NewObserver(agentotel.ObserverConfig{TracerProvider: tracer, MeterProvider: meter})
+	observer, err := otelagent.NewObserver(otelagent.ObserverConfig{TracerProvider: tracer, MeterProvider: meter})
 	if err != nil {
 		t.Fatal(err)
 	}
-	middleware, err := agentotel.NewMiddleware(agentotel.MiddlewareConfig{TracerProvider: tracer, MeterProvider: meter})
+	middleware, err := otelagent.NewMiddleware(otelagent.MiddlewareConfig{TracerProvider: tracer, MeterProvider: meter})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestObservationRejectsNoncontiguousPositions(t *testing.T) {
 	h := newObserverHarness(t)
 	root, _ := run.ParseProcessID("root")
 	cursor, err := h.observer.Consume(t.Context(), recordedSource{{LSN: 2, Epoch: 1, Record: run.Activated{Writer: "one"}}}, root, 0)
-	if cursor != 0 || !errors.Is(err, agentotel.ErrObservationSequence) {
+	if cursor != 0 || !errors.Is(err, otelagent.ErrObservationSequence) {
 		t.Fatal(cursor, err)
 	}
 }
@@ -284,7 +284,7 @@ func TestCloseCancelsAndJoinsReaders(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err := h.observer.Consume(t.Context(), recordedSource{}, root, 0); !errors.Is(err, agentotel.ErrObservationClosed) {
+	if _, err := h.observer.Consume(t.Context(), recordedSource{}, root, 0); !errors.Is(err, otelagent.ErrObservationClosed) {
 		t.Fatal(err)
 	}
 }
@@ -357,25 +357,25 @@ func TestMiddlewareDecoratesNothingWithoutAValueAndFailsUnconstructed(t *testing
 			t.Fatalf("Dispatch(%T) = %T, want nil", next, dispatcher)
 		}
 	}
-	var zero agentotel.Middleware
+	var zero otelagent.Middleware
 	next := &rejectedStore{}
 	store := zero.Store(next)
 	root, _ := run.ParseProcessID("root")
-	if err := store.Append(t.Context(), observedBatch(t, root)); !errors.Is(err, agentotel.ErrInvalidConfig) {
+	if err := store.Append(t.Context(), observedBatch(t, root)); !errors.Is(err, otelagent.ErrInvalidConfig) {
 		t.Fatalf("Append = %v", err)
 	}
-	if _, found, err := store.Load(t.Context(), root); !errors.Is(err, agentotel.ErrInvalidConfig) || found {
+	if _, found, err := store.Load(t.Context(), root); !errors.Is(err, otelagent.ErrInvalidConfig) || found {
 		t.Fatalf("Load = %v, %v", found, err)
 	}
 	for _, err := range store.Read(t.Context(), root, 0) {
-		if !errors.Is(err, agentotel.ErrInvalidConfig) {
+		if !errors.Is(err, otelagent.ErrInvalidConfig) {
 			t.Fatalf("Read = %v", err)
 		}
 	}
 	if next.appends != 0 || next.loads != 0 || next.reads != 0 {
 		t.Fatal("an unconstructed Middleware passed calls through uninstrumented")
 	}
-	if _, err := zero.Dispatch(testDispatcher{}).Dispatch(t.Context(), run.EffectRequest{}, nil); !errors.Is(err, agentotel.ErrInvalidConfig) {
+	if _, err := zero.Dispatch(testDispatcher{}).Dispatch(t.Context(), run.EffectRequest{}, nil); !errors.Is(err, otelagent.ErrInvalidConfig) {
 		t.Fatalf("Dispatch = %v", err)
 	}
 }

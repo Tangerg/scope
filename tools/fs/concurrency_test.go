@@ -7,20 +7,20 @@ import (
 	"testing"
 	"time"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type concurrencyAware interface {
-	ConcurrencyPolicy() func(toolcontract.Invocation) (key string, concurrent bool)
+	ConcurrencyPolicy() func(tool.Invocation) (key string, concurrent bool)
 }
 
-func invocationFor(t *testing.T, executable toolcontract.Tool, arguments string) toolcontract.Invocation {
+func invocationFor(t *testing.T, executable tool.Tool, arguments string) tool.Invocation {
 	t.Helper()
-	binding, err := toolcontract.Bind(executable)
+	binding, err := tool.Bind(executable)
 	if err != nil {
 		t.Fatal(err)
 	}
-	invocation, err := binding.Contract().Prepare(toolcontract.Request{Name: binding.Contract().Definition().Name, Arguments: arguments}, toolcontract.Admission{})
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: binding.Contract().Definition().Name, Arguments: arguments}, tool.Admission{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestReadOnlyToolsDeclareNoConflict(t *testing.T) {
 	executor := mustLocalExecutor(t, root)
 
 	cases := map[string]struct {
-		tool      toolcontract.Tool
+		tool      tool.Tool
 		arguments string
 	}{
 		"read": {tool: mustReadTool(t, executor), arguments: `{"path":"a.txt"}`},
@@ -83,11 +83,11 @@ func TestReadToolUsesConcurrentReaderContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, err := toolcontract.Bind(executable)
+	binding, err := tool.Bind(executable)
 	if err != nil {
 		t.Fatal(err)
 	}
-	invocation, err := binding.Contract().Prepare(toolcontract.Request{Name: "read", Arguments: `{"path":"file.txt"}`}, toolcontract.Admission{})
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: "read", Arguments: `{"path":"file.txt"}`}, tool.Admission{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestReadToolUsesConcurrentReaderContract(t *testing.T) {
 
 func TestMutatingToolsDoNotDeclareBackendConcurrency(t *testing.T) {
 	executor := mustLocalExecutor(t, t.TempDir())
-	for _, executable := range []toolcontract.Tool{mustEditTool(t, executor), mustWriteTool(t, executor)} {
+	for _, executable := range []tool.Tool{mustEditTool(t, executor), mustWriteTool(t, executor)} {
 		if _, ok := executable.(concurrencyAware); ok {
 			t.Fatalf("%T declares concurrency without a backend contract", executable)
 		}

@@ -8,7 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	slashpath "path"
+	"path"
 	"path/filepath"
 	"sync"
 
@@ -58,28 +58,28 @@ func NewLocalExecutor(root *os.Root) (*LocalExecutor, error) {
 // Close refuses new operations. Operations in progress may finish.
 func (l *LocalExecutor) Close() error { return l.root.Close() }
 
-func (l *LocalExecutor) authorize(path string, allowRoot bool) (string, error) {
+func (l *LocalExecutor) authorize(name string, allowRoot bool) (string, error) {
 	if l == nil {
 		return "", ErrNilExecutor
 	}
-	if path == "" {
+	if name == "" {
 		if allowRoot {
 			return ".", nil
 		}
 		return "", ErrEmptyPath
 	}
-	if filepath.IsAbs(path) {
-		relative, err := filepath.Rel(l.rootPath, filepath.Clean(path))
+	if filepath.IsAbs(name) {
+		relative, err := filepath.Rel(l.rootPath, filepath.Clean(name))
 		if err != nil {
-			return "", fmt.Errorf("fs: resolve %q beneath root: %w", path, err)
+			return "", fmt.Errorf("fs: resolve %q beneath root: %w", name, err)
 		}
-		path = relative
+		name = relative
 	}
-	path = filepath.Clean(path)
-	if !filepath.IsLocal(path) || (!allowRoot && path == ".") {
-		return "", fmt.Errorf("%w: %q", ErrPathOutsideRoot, path)
+	name = filepath.Clean(name)
+	if !filepath.IsLocal(name) || (!allowRoot && name == ".") {
+		return "", fmt.Errorf("%w: %q", ErrPathOutsideRoot, name)
 	}
-	return path, nil
+	return name, nil
 }
 
 func (l *LocalExecutor) openRoot() (*os.Root, error) {
@@ -99,7 +99,7 @@ func (l *LocalExecutor) Read(ctx context.Context, in ReadInput) (_ ReadOutput, e
 	if err = in.validate(); err != nil {
 		return ReadOutput{}, err
 	}
-	path, err := l.authorize(in.Path, false)
+	name, err := l.authorize(in.Path, false)
 	if err != nil {
 		return ReadOutput{}, err
 	}
@@ -110,7 +110,7 @@ func (l *LocalExecutor) Read(ctx context.Context, in ReadInput) (_ ReadOutput, e
 	defer func() {
 		err = errors.Join(err, root.Close())
 	}()
-	file, info, err := openRegularRootFile(ctx, root, path)
+	file, info, err := openRegularRootFile(ctx, root, name)
 	if err != nil {
 		return ReadOutput{}, err
 	}
@@ -148,7 +148,7 @@ func (l *LocalExecutor) Write(ctx context.Context, in WriteRequest) (_ WriteResp
 	if validationErr := in.inputError(); validationErr != nil {
 		return WriteResponse{}, validationErr
 	}
-	path, err := l.authorize(in.Path, false)
+	name, err := l.authorize(in.Path, false)
 	if err != nil {
 		return WriteResponse{}, err
 	}
@@ -162,7 +162,7 @@ func (l *LocalExecutor) Write(ctx context.Context, in WriteRequest) (_ WriteResp
 
 	l.mutations.Lock()
 	defer l.mutations.Unlock()
-	target, err := openMutationTarget(root, path, true)
+	target, err := openMutationTarget(root, name, true)
 	if err != nil {
 		return WriteResponse{}, err
 	}
@@ -204,7 +204,7 @@ func (l *LocalExecutor) Edit(ctx context.Context, in EditRequest) (_ EditRespons
 	if validationErr := in.inputError(); validationErr != nil {
 		return EditResponse{}, validationErr
 	}
-	path, err := l.authorize(in.Path, false)
+	name, err := l.authorize(in.Path, false)
 	if err != nil {
 		return EditResponse{}, err
 	}
@@ -218,7 +218,7 @@ func (l *LocalExecutor) Edit(ctx context.Context, in EditRequest) (_ EditRespons
 
 	l.mutations.Lock()
 	defer l.mutations.Unlock()
-	target, err := openMutationTarget(root, path, false)
+	target, err := openMutationTarget(root, name, false)
 	if err != nil {
 		return EditResponse{}, err
 	}
@@ -316,7 +316,7 @@ func (l *LocalExecutor) Glob(ctx context.Context, in GlobRequest) (_ GlobRespons
 		options = append(options, doublestar.WithCaseInsensitive())
 	}
 	matches := sortedPathSet{limit: maxResults}
-	pattern := slashpath.Clean(filepath.ToSlash(in.Pattern))
+	pattern := path.Clean(filepath.ToSlash(in.Pattern))
 	err = doublestar.GlobWalk(globFilesystem{FS: directory.FS(), ctx: ctx}, pattern, func(name string, _ fs.DirEntry) error {
 		if contextErr := ctx.Err(); contextErr != nil {
 			return contextErr

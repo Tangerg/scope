@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
-	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
@@ -26,7 +26,7 @@ func TestStreamRejectsGenerationAfterFinish(t *testing.T) {
 			})
 			request := newToolStreamRequest(t)
 			response, err := adapter.Call(t.Context(), request)
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("Call returned %#v, %v; want ErrInvalidResponse", response, err)
 			}
 			var streamErr error
@@ -39,7 +39,7 @@ func TestStreamRejectsGenerationAfterFinish(t *testing.T) {
 					t.Fatalf("invalid stream completed: %#v", delta)
 				}
 			}
-			if !errors.Is(streamErr, corechat.ErrInvalidResponse) {
+			if !errors.Is(streamErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream error = %v", streamErr)
 			}
 		})
@@ -56,15 +56,15 @@ func TestStreamAcceptsAudioExpiryAndUsageAfterFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	parts := response.Message.Parts
-	if len(parts) != 2 || parts[0].Text != "answer" || parts[1].Media == nil || parts[1].Media.ID != "audio-1" || response.Metadata.Usage.OutputTokens != 2 || response.FinishReason != corechat.FinishReasonStop {
+	if len(parts) != 2 || parts[0].Text != "answer" || parts[1].Media == nil || parts[1].Media.ID != "audio-1" || response.Metadata.Usage.OutputTokens != 2 || response.FinishReason != chat.FinishReasonStop {
 		t.Fatalf("audio tail lost output or usage: %#v", response)
 	}
 }
 
 func TestStreamPreservesNativeFinishReason(t *testing.T) {
-	for native, want := range map[string]corechat.FinishReason{
-		"insufficient_system_resource": corechat.FinishReasonOther,
-		"stop":                         corechat.FinishReasonStop,
+	for native, want := range map[string]chat.FinishReason{
+		"insufficient_system_resource": chat.FinishReasonOther,
+		"stop":                         chat.FinishReasonStop,
 	} {
 		adapter := newLifecycleStreamModel(t, []string{
 			`{"index":0,"delta":{"content":"answer"},"finish_reason":"` + native + `"}`,
@@ -92,7 +92,7 @@ func TestStreamRejectsMalformedAudio(t *testing.T) {
 				`{"index":0,"delta":{"content":"answer","audio":` + audio + `},"finish_reason":"stop"}`,
 			})
 			request := newToolStreamRequest(t)
-			if response, err := adapter.Call(t.Context(), request); response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response, err := adapter.Call(t.Context(), request); response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("Call returned %#v, %v; want ErrInvalidResponse", response, err)
 			}
 			var streamErr error
@@ -102,7 +102,7 @@ func TestStreamRejectsMalformedAudio(t *testing.T) {
 					break
 				}
 			}
-			if !errors.Is(streamErr, corechat.ErrInvalidResponse) {
+			if !errors.Is(streamErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream error = %v", streamErr)
 			}
 		})
@@ -116,7 +116,7 @@ func TestStreamNullErrorStatesNoFailure(t *testing.T) {
 	}
 }
 
-func newLifecycleStreamModel(t *testing.T, choices []string) *scopeopenai.ChatCompletions {
+func newLifecycleStreamModel(t *testing.T, choices []string) *openaiprotocol.ChatCompletions {
 	t.Helper()
 	chunks := make([]string, 0, len(choices)+1)
 	for _, choice := range choices {
@@ -125,13 +125,13 @@ func newLifecycleStreamModel(t *testing.T, choices []string) *scopeopenai.ChatCo
 	return newChunkStreamModel(t, append(chunks, `{"id":"lifecycle","model":"model","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`))
 }
 
-func newChunkStreamModel(t *testing.T, chunks []string) *scopeopenai.ChatCompletions {
+func newChunkStreamModel(t *testing.T, chunks []string) *openaiprotocol.ChatCompletions {
 	t.Helper()
 	server := openaitest.ChatCompletionsServer(chunks)
 	t.Cleanup(server.Close)
-	adapter, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "model"},
-	}, newTextReasoningDialect(t, scopeopenai.TextReasoningConfig{Fields: []scopeopenai.TextReasoningField{scopeopenai.TextReasoningContent}, Replay: scopeopenai.TextReasoningReplayNever}))
+	adapter, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"},
+	}, newTextReasoningDialect(t, openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayNever}))
 	if err != nil {
 		t.Fatal(err)
 	}

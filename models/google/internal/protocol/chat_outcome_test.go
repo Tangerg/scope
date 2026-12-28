@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 )
 
@@ -28,12 +28,12 @@ func TestChatPromptRefusalEvidence(t *testing.T) {
 		} {
 			t.Run(provider+"/"+test.name, func(t *testing.T) {
 				model := newNativeContractChat(t, provider, nativeChatChunks(test.chunks...))
-				request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 				response, err := model.Call(t.Context(), request)
 				if response != nil || invocation.ClassifyFailure(err) != test.kind {
 					t.Fatalf("Call = %+v, %v; want %s", response, err, test.kind)
 				}
-				if contradictory := test.kind == invocation.FailureUnknown; errors.Is(err, corechat.ErrInvalidResponse) != contradictory {
+				if contradictory := test.kind == invocation.FailureUnknown; errors.Is(err, chat.ErrInvalidResponse) != contradictory {
 					t.Fatalf("Call = %v; want an invalid response: %t", err, contradictory)
 				}
 				var streamErr error

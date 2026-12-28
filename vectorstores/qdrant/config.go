@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -24,10 +24,10 @@ const (
 // APIClient is implemented by the client of the Qdrant SDK.
 type APIClient interface {
 	ListCollections(context.Context) ([]string, error)
-	GetCollectionInfo(context.Context, string) (*qdrantclient.CollectionInfo, error)
-	Upsert(context.Context, *qdrantclient.UpsertPoints) (*qdrantclient.UpdateResult, error)
-	Query(context.Context, *qdrantclient.QueryPoints) ([]*qdrantclient.ScoredPoint, error)
-	Delete(context.Context, *qdrantclient.DeletePoints) (*qdrantclient.UpdateResult, error)
+	GetCollectionInfo(context.Context, string) (*sdkqdrant.CollectionInfo, error)
+	Upsert(context.Context, *sdkqdrant.UpsertPoints) (*sdkqdrant.UpdateResult, error)
+	Query(context.Context, *sdkqdrant.QueryPoints) ([]*sdkqdrant.ScoredPoint, error)
+	Delete(context.Context, *sdkqdrant.DeletePoints) (*sdkqdrant.UpdateResult, error)
 }
 
 type StoreConfig struct {

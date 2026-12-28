@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
@@ -33,9 +33,9 @@ type ChatRequestOptions struct {
 	Thinking ThinkingType `json:"thinking,omitempty"`
 }
 
-func (c ChatRequestOptions) validateRequest(source *corechat.Request) error {
-	if choice := source.ToolChoice; choice != nil && choice.Mode != "" && choice.Mode != corechat.ToolChoiceAuto {
-		return fmt.Errorf("xiaomi: tool_choice %q is discarded by MiMo, which serves every request as %q", choice.Mode, corechat.ToolChoiceAuto)
+func (c ChatRequestOptions) validateRequest(source *chat.Request) error {
+	if choice := source.ToolChoice; choice != nil && choice.Mode != "" && choice.Mode != chat.ToolChoiceAuto {
+		return fmt.Errorf("xiaomi: tool_choice %q is discarded by MiMo, which serves every request as %q", choice.Mode, chat.ToolChoiceAuto)
 	}
 	if c.Thinking == ThinkingDisabled {
 		return nil
@@ -49,7 +49,7 @@ func (c ChatRequestOptions) validateRequest(source *corechat.Request) error {
 	return nil
 }
 
-func decodeRequestOptions(source *corechat.Request, nativeKey string) (ChatRequestOptions, error) {
+func decodeRequestOptions(source *chat.Request, nativeKey string) (ChatRequestOptions, error) {
 	options, err := decodeExtensions(source.Options.Extensions, nativeKey)
 	if err != nil {
 		return ChatRequestOptions{}, err
@@ -72,7 +72,7 @@ func decodeExtensions(extensions metadata.Extensions, nativeKey string) (ChatReq
 	return options, err
 }
 
-func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleRequest) error {
+func prepareOpenAIRequest(source *chat.Request, target *openaiprotocol.CompatibleRequest) error {
 	options, err := decodeRequestOptions(source, OpenAIRequestExtensionKey)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleReq
 	return target.SetExtraField(thinkingField, thinkingConfig{Type: options.Thinking})
 }
 
-func prepareAnthropicRequest(source *corechat.Request, fields map[string]any) error {
+func prepareAnthropicRequest(source *chat.Request, fields map[string]any) error {
 	options, err := decodeRequestOptions(source, AnthropicRequestExtensionKey)
 	if err != nil {
 		return err

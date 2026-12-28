@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/mistral"
 )
 
@@ -25,8 +25,8 @@ func TestChatRejectsNativeStreamIdentityChanges(t *testing.T) {
 					tail = `{` + identity + `,"choices":[],"usage":{"prompt_tokens":1}}`
 				}
 				model := newIdentityChat(t, first, tail)
-				request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
-				if response, err := model.Call(t.Context(), request); response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
+				if response, err := model.Call(t.Context(), request); response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 					t.Errorf("Call: response = %#v, error = %v; want invalid response", response, err)
 				}
 				var streamErr error
@@ -39,7 +39,7 @@ func TestChatRejectsNativeStreamIdentityChanges(t *testing.T) {
 						t.Error("Stream published a successful terminal delta")
 					}
 				}
-				if !errors.Is(streamErr, corechat.ErrInvalidResponse) {
+				if !errors.Is(streamErr, chat.ErrInvalidResponse) {
 					t.Errorf("Stream: error = %v; want invalid response", streamErr)
 				}
 			})
@@ -54,13 +54,13 @@ func TestChatBindsLateNativeStreamIdentityAndPreservesItWhenOmitted(t *testing.T
 		`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
 		`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2}}`,
 	)
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 	response, err := model.Call(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertMistralStreamIdentity(t, response)
-	response, err = corechat.Collect(model.Stream(t.Context(), request))
+	response, err = chat.Collect(model.Stream(t.Context(), request))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func newIdentityChat(t *testing.T, chunks ...string) *mistral.Chat {
 	}))
 	t.Cleanup(server.Close)
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "mistral-alias"},
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "mistral-alias"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -86,9 +86,9 @@ func newIdentityChat(t *testing.T, chunks ...string) *mistral.Chat {
 	return model
 }
 
-func assertMistralStreamIdentity(t *testing.T, response *corechat.Response) {
+func assertMistralStreamIdentity(t *testing.T, response *chat.Response) {
 	t.Helper()
-	if response.Text() != "ab" || response.Metadata.ID != "response-1" || response.Metadata.Model != "mistral-actual" || response.FinishReason != corechat.FinishReasonStop {
+	if response.Text() != "ab" || response.Metadata.ID != "response-1" || response.Metadata.Model != "mistral-actual" || response.FinishReason != chat.FinishReasonStop {
 		t.Fatalf("response = %#v, metadata = %#v, text = %q", response, response.Metadata, response.Text())
 	}
 }

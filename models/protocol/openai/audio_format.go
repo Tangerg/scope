@@ -3,7 +3,7 @@ package openai
 import (
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/media"
 )
@@ -20,17 +20,17 @@ const (
 
 func audioMIME(format string) string {
 	switch format {
-	case string(openaisdk.ChatCompletionAudioParamFormatWAV):
+	case string(sdkopenai.ChatCompletionAudioParamFormatWAV):
 		return audioMIMEWAV
-	case string(openaisdk.ChatCompletionAudioParamFormatMP3):
+	case string(sdkopenai.ChatCompletionAudioParamFormatMP3):
 		return audioMIMEMPEG
-	case string(openaisdk.ChatCompletionAudioParamFormatFLAC):
+	case string(sdkopenai.ChatCompletionAudioParamFormatFLAC):
 		return audioMIMEFLAC
-	case string(openaisdk.ChatCompletionAudioParamFormatOpus):
+	case string(sdkopenai.ChatCompletionAudioParamFormatOpus):
 		return audioMIMEOpus
-	case string(openaisdk.ChatCompletionAudioParamFormatAAC):
+	case string(sdkopenai.ChatCompletionAudioParamFormatAAC):
 		return audioMIMEAAC
-	case string(openaisdk.ChatCompletionAudioParamFormatPcm16):
+	case string(sdkopenai.ChatCompletionAudioParamFormatPcm16):
 		return audioMIMEL16
 	default:
 		return audioMIMEBinary
@@ -49,9 +49,9 @@ const (
 func audioFormat(mediaType media.Type) string {
 	switch subtype := strings.TrimPrefix(mediaType.Subtype(), unregisteredSubtypePrefix); subtype {
 	case audioSubtypeMPEG:
-		return string(openaisdk.ChatCompletionAudioParamFormatMP3)
+		return string(sdkopenai.ChatCompletionAudioParamFormatMP3)
 	case audioSubtypeWave, audioSubtypeVendorWave:
-		return string(openaisdk.ChatCompletionAudioParamFormatWAV)
+		return string(sdkopenai.ChatCompletionAudioParamFormatWAV)
 	default:
 		return subtype
 	}

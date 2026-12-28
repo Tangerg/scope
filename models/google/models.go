@@ -8,7 +8,7 @@ import (
 	"iter"
 	"net/http"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
@@ -68,7 +68,7 @@ func protocolClient(apiKey, baseURL string, httpClient *http.Client) protocol.Cl
 
 type ChatConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 }
@@ -91,23 +91,23 @@ func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {
 	return &Chat{protocol: model}, nil
 }
 
-func (c *Chat) Call(ctx context.Context, req *corechat.Request) (*corechat.Response, error) {
+func (c *Chat) Call(ctx context.Context, req *chat.Request) (*chat.Response, error) {
 	if c == nil || c.protocol == nil {
 		return nil, errors.New("google: nil Chat")
 	}
 	return c.protocol.Call(ctx, req)
 }
 
-func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
+func (c *Chat) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 	if c == nil || c.protocol == nil {
-		return func(yield func(*corechat.ResponseDelta, error) bool) { yield(nil, errors.New("google: nil Chat")) }
+		return func(yield func(*chat.ResponseDelta, error) bool) { yield(nil, errors.New("google: nil Chat")) }
 	}
 	return c.protocol.Stream(ctx, req)
 }
 
 type ChatCompletionsConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	MaxRetries     *int
@@ -124,18 +124,18 @@ func (c ChatCompletionsConfig) Validate() error {
 	return nil
 }
 
-func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {
+func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*chat.StreamModel, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	protocol, err := openaiprotocol.NewChatCompletions(ctx,
+	model, err := openaiprotocol.NewChatCompletions(ctx,
 		config.protocol(),
 		openaiprotocol.DialectConfig{Provider: Provider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens, RequestStreamUsage: true},
 	)
 	if err != nil {
 		return nil, err
 	}
-	return corechat.NewStreamModel(protocol)
+	return chat.NewStreamModel(model)
 }
 
 type EmbeddingModelConfig struct {

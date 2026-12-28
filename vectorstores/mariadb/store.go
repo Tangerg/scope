@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"math"
 
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
@@ -50,9 +50,9 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 }
 
 // MariaDB rejects a vector whose squared norm is not a finite float32.
-func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) error {
+func (d DistanceMetric) checkVector(coordinates vector.Coordinates[float32]) error {
 	var squaredNorm float32
-	for _, value := range vector {
+	for _, value := range coordinates {
 		squaredNorm += value * value
 	}
 	if math.IsInf(float64(squaredNorm), 0) {

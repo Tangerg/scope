@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
+	sdkclickhouse "github.com/ClickHouse/clickhouse-go/v2"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
@@ -26,13 +26,13 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
-	storeclickhouse "github.com/Tangerg/scope/vectorstores/clickhouse"
+	"github.com/Tangerg/scope/vectorstores/clickhouse"
 )
 
 type nativeFixture struct {
 	db      *sql.DB
 	schema  string
-	options *clickhouse.Options
+	options *sdkclickhouse.Options
 }
 
 func newNativeFixture(t *testing.T) *nativeFixture {
@@ -41,13 +41,13 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	if dsn == "" {
 		t.Fatal("SCOPE_CLICKHOUSE_DSN is required with -tags=integration; use an isolated ClickHouse server")
 	}
-	options, err := clickhouse.ParseDSN(dsn)
+	options, err := sdkclickhouse.ParseDSN(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	options.DialTimeout = 10 * time.Second
 	options.ReadTimeout = 30 * time.Second
-	db := clickhouse.OpenDB(options)
+	db := sdkclickhouse.OpenDB(options)
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
@@ -67,8 +67,8 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	return f
 }
 
-func (n *nativeFixture) config(metric storeclickhouse.DistanceMetric, create bool) storeclickhouse.StoreConfig {
-	config := storeclickhouse.StoreConfig{DB: n.db, DatabaseName: n.schema, Space: testSpace, DistanceMetric: metric}
+func (n *nativeFixture) config(metric clickhouse.DistanceMetric, create bool) clickhouse.StoreConfig {
+	config := clickhouse.StoreConfig{DB: n.db, DatabaseName: n.schema, Space: testSpace, DistanceMetric: metric}
 	if create {
 		config.CreateDimensions = 2
 	}
@@ -98,14 +98,14 @@ func testScanBudget() vectorstore.ScanBudget {
 }
 
 func TestNativeStoreSchemaAndDistances(t *testing.T) {
-	for _, metric := range []storeclickhouse.DistanceMetric{storeclickhouse.DistanceCosine, storeclickhouse.DistanceL2} {
+	for _, metric := range []clickhouse.DistanceMetric{clickhouse.DistanceCosine, clickhouse.DistanceL2} {
 		t.Run(metric.String(), func(t *testing.T) {
 			f := newNativeFixture(t)
-			store, err := storeclickhouse.NewStore(t.Context(), f.config(metric, true))
+			store, err := clickhouse.NewStore(t.Context(), f.config(metric, true))
 			if err != nil {
 				t.Fatalf("construct with native schema initialization: %v", err)
 			}
-			store, err = storeclickhouse.NewStore(t.Context(), f.config(metric, false))
+			store, err = clickhouse.NewStore(t.Context(), f.config(metric, false))
 			if err != nil {
 				t.Fatalf("reopen initialized native schema: %v", err)
 			}
@@ -136,7 +136,7 @@ func TestNativeStoreSchemaAndDistances(t *testing.T) {
 				t.Fatal("native result metadata differs from the indexed metadata")
 			}
 			wantFarScore := 0.5
-			if metric == storeclickhouse.DistanceL2 {
+			if metric == clickhouse.DistanceL2 {
 				wantFarScore = 1 / (1 + math.Sqrt(2))
 			}
 			if response.Results[0].Score != 1 || math.Abs(response.Results[1].Score.Float64()-wantFarScore) > 1e-6 {
@@ -160,16 +160,16 @@ func TestNativeStoreSchemaAndDistances(t *testing.T) {
 	}
 }
 
-func (n *nativeFixture) newStore(t *testing.T) *storeclickhouse.Store {
+func (n *nativeFixture) newStore(t *testing.T) *clickhouse.Store {
 	t.Helper()
-	store, err := storeclickhouse.NewStore(t.Context(), n.config(storeclickhouse.DistanceCosine, true))
+	store, err := clickhouse.NewStore(t.Context(), n.config(clickhouse.DistanceCosine, true))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return store
 }
 
-func (n *nativeFixture) install(ctx context.Context, store *storeclickhouse.Store, docs []*document.Document) error {
+func (n *nativeFixture) install(ctx context.Context, store *clickhouse.Store, docs []*document.Document) error {
 	if _, err := n.db.ExecContext(ctx, "TRUNCATE TABLE "+n.schema+"."+testSpace.StorageKey()+"_vector_store"); err != nil {
 		return err
 	}
@@ -343,7 +343,7 @@ func TestNativeCallerOptionsCannotAdvanceRequestFacts(t *testing.T) {
 	if err := store.Upsert(t.Context(), testBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
-	ctx := clickhouse.Context(t.Context(), clickhouse.WithParameters(clickhouse.Parameters{"scope_vector": "[0,1]", "scope_limit": "1", "scope_ids": "['far']"}), clickhouse.WithAsync(false), clickhouse.WithSettings(clickhouse.Settings{"implicit_transaction": false, "result_overflow_mode": "break", "max_result_rows": 1}))
+	ctx := sdkclickhouse.Context(t.Context(), sdkclickhouse.WithParameters(sdkclickhouse.Parameters{"scope_vector": "[0,1]", "scope_limit": "1", "scope_ids": "['far']"}), sdkclickhouse.WithAsync(false), sdkclickhouse.WithSettings(sdkclickhouse.Settings{"implicit_transaction": false, "result_overflow_mode": "break", "max_result_rows": 1}))
 	response, err := store.Query(ctx, &vectorstore.Query{Space: testSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{TopK: 2}})
 	if err != nil {
 		t.Fatal(err)
@@ -437,17 +437,17 @@ func (f *faultConnection) CheckNamedValue(value *driver.NamedValue) error {
 	return f.Conn.(driver.NamedValueChecker).CheckNamedValue(value)
 }
 
-func (n *nativeFixture) faultStore(t *testing.T, beforeExec func(context.Context, string) error) *storeclickhouse.Store {
+func (n *nativeFixture) faultStore(t *testing.T, beforeExec func(context.Context, string) error) *clickhouse.Store {
 	t.Helper()
-	db := sql.OpenDB(&faultConnector{inner: clickhouse.Connector(n.options), beforeExec: beforeExec})
+	db := sql.OpenDB(&faultConnector{inner: sdkclickhouse.Connector(n.options), beforeExec: beforeExec})
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	config := n.config(storeclickhouse.DistanceCosine, false)
+	config := n.config(clickhouse.DistanceCosine, false)
 	config.DB = db
-	store, err := storeclickhouse.NewStore(t.Context(), config)
+	store, err := clickhouse.NewStore(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,16 +547,16 @@ func TestNativeHostSettingsCannotResurrectDeletedDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := *f.options
-	options.Settings = clickhouse.Settings{"apply_deleted_mask": false, "implicit_transaction": false, "async_insert": true, "result_overflow_mode": "break"}
-	db := clickhouse.OpenDB(&options)
+	options.Settings = sdkclickhouse.Settings{"apply_deleted_mask": false, "implicit_transaction": false, "async_insert": true, "result_overflow_mode": "break"}
+	db := sdkclickhouse.OpenDB(&options)
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	config := f.config(storeclickhouse.DistanceCosine, false)
+	config := f.config(clickhouse.DistanceCosine, false)
 	config.DB = db
-	reader, err := storeclickhouse.NewStore(t.Context(), config)
+	reader, err := clickhouse.NewStore(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}

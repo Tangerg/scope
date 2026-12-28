@@ -10,7 +10,7 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/embedding"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -61,8 +61,8 @@ type embeddingOptions struct {
 }
 
 type embeddingResponse struct {
-	Embeddings []corevector.Coordinates[float64] `json:"embeddings"`
-	Model      string                            `json:"model"`
+	Embeddings []vector.Coordinates[float64] `json:"embeddings"`
+	Model      string                        `json:"model"`
 	Usage      struct {
 		PromptTokens *int64 `json:"prompt_tokens"`
 		TotalTokens  *int64 `json:"total_tokens"`

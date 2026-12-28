@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -26,13 +26,13 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-func liveStore(t *testing.T, metric string) (*Store, *goredis.Client, string) {
+func liveStore(t *testing.T, metric string) (*Store, *sdkredis.Client, string) {
 	t.Helper()
 	address := os.Getenv("SCOPE_REDIS_ADDR")
 	if address == "" {
 		t.Fatal("SCOPE_REDIS_ADDR is required with -tags=integration")
 	}
-	client := goredis.NewClient(&goredis.Options{Addr: address, Protocol: 3, Username: os.Getenv("SCOPE_REDIS_USERNAME"), Password: os.Getenv("SCOPE_REDIS_PASSWORD"), ContextTimeoutEnabled: true, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second})
+	client := sdkredis.NewClient(&sdkredis.Options{Addr: address, Protocol: 3, Username: os.Getenv("SCOPE_REDIS_USERNAME"), Password: os.Getenv("SCOPE_REDIS_PASSWORD"), ContextTimeoutEnabled: true, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second})
 	t.Cleanup(func() {
 		if err := client.Close(); err != nil {
 			t.Error(err)
@@ -40,7 +40,7 @@ func liveStore(t *testing.T, metric string) (*Store, *goredis.Client, string) {
 	})
 	name := "scope-redis-" + rand.Text()
 	prefix := name + "*?[\\]:" + fixtureSpace.StorageKey() + ":"
-	if err := client.FTCreate(t.Context(), name, &goredis.FTCreateOptions{OnHash: true, Prefix: []any{prefix}}, &goredis.FieldSchema{FieldName: embeddingField, FieldType: goredis.SearchFieldTypeVector, VectorArgs: &goredis.FTVectorArgs{FlatOptions: &goredis.FTFlatOptions{Type: "FLOAT32", Dim: 2, DistanceMetric: metric}}}, &goredis.FieldSchema{FieldName: termsField, FieldType: goredis.SearchFieldTypeTag}).Err(); err != nil {
+	if err := client.FTCreate(t.Context(), name, &sdkredis.FTCreateOptions{OnHash: true, Prefix: []any{prefix}}, &sdkredis.FieldSchema{FieldName: embeddingField, FieldType: sdkredis.SearchFieldTypeVector, VectorArgs: &sdkredis.FTVectorArgs{FlatOptions: &sdkredis.FTFlatOptions{Type: "FLOAT32", Dim: 2, DistanceMetric: metric}}}, &sdkredis.FieldSchema{FieldName: termsField, FieldType: sdkredis.SearchFieldTypeTag}).Err(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -50,7 +50,7 @@ func liveStore(t *testing.T, metric string) (*Store, *goredis.Client, string) {
 			t.Errorf("cleanup index: %v", err)
 		}
 	})
-	store, err := NewStore(t.Context(), StoreConfig{Client: client, ScanNodes: func(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
+	store, err := NewStore(t.Context(), StoreConfig{Client: client, ScanNodes: func(ctx context.Context, visit func(context.Context, *sdkredis.Client) error) error {
 		return visit(ctx, client)
 	}, IndexName: name, Space: fixtureSpace})
 	if err != nil {
@@ -128,7 +128,7 @@ func TestLiveNativeMetricsAndFilteredGroups(t *testing.T) {
 			if len(response.Results) != len(docs) || response.Results[len(docs)-1].Document.ID != "0000" {
 				t.Fatalf("native rank or group membership changed: %d hits, %v", len(response.Results), err)
 			}
-			native, err := client.FTSearchWithArgs(t.Context(), store.indexName, "*=>[KNN 300 @embedding $vec AS __vector_distance]", &goredis.FTSearchOptions{Params: map[string]any{"vec": float32sToBytes([]float32{1, 0})}, Return: []goredis.FTSearchReturn{{FieldName: distanceFieldName}}, Limit: 300, SortBy: []goredis.FTSearchSortBy{{FieldName: distanceFieldName, Asc: true}}, DialectVersion: 2}).Result()
+			native, err := client.FTSearchWithArgs(t.Context(), store.indexName, "*=>[KNN 300 @embedding $vec AS __vector_distance]", &sdkredis.FTSearchOptions{Params: map[string]any{"vec": float32sToBytes([]float32{1, 0})}, Return: []sdkredis.FTSearchReturn{{FieldName: distanceFieldName}}, Limit: 300, SortBy: []sdkredis.FTSearchSortBy{{FieldName: distanceFieldName, Asc: true}}, DialectVersion: 2}).Result()
 			if err != nil || len(native.Docs) != len(response.Results) {
 				t.Fatalf("independent native rank: %v", err)
 			}
@@ -150,19 +150,19 @@ func TestLiveNativeMetricsAndFilteredGroups(t *testing.T) {
 }
 
 type staleDeleteHook struct {
-	client *goredis.Client
+	client *sdkredis.Client
 	key    string
 	once   atomic.Bool
 }
 
-func (s *staleDeleteHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+func (s *staleDeleteHook) DialHook(next sdkredis.DialHook) sdkredis.DialHook { return next }
 
-func (s *staleDeleteHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+func (s *staleDeleteHook) ProcessPipelineHook(next sdkredis.ProcessPipelineHook) sdkredis.ProcessPipelineHook {
 	return next
 }
 
-func (s *staleDeleteHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
-	return func(ctx context.Context, command goredis.Cmder) error {
+func (s *staleDeleteHook) ProcessHook(next sdkredis.ProcessHook) sdkredis.ProcessHook {
+	return func(ctx context.Context, command sdkredis.Cmder) error {
 		if command.Name() == "eval" && command.Args()[1] == deleteObservedMetadata && s.once.CompareAndSwap(false, true) {
 			facts, err := metadata.FromValues(map[string]string{"value": "y"})
 			if err != nil {
@@ -209,9 +209,9 @@ func TestLiveRESP2RejectedBeforeUse(t *testing.T) {
 	store, client, _ := liveStore(t, "COSINE")
 	options := *client.Options()
 	options.Protocol = 2
-	resp2 := goredis.NewClient(&options)
+	resp2 := sdkredis.NewClient(&options)
 	t.Cleanup(func() { _ = resp2.Close() })
-	other, err := NewStore(t.Context(), StoreConfig{Client: resp2, ScanNodes: func(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
+	other, err := NewStore(t.Context(), StoreConfig{Client: resp2, ScanNodes: func(ctx context.Context, visit func(context.Context, *sdkredis.Client) error) error {
 		return visit(ctx, resp2)
 	}, IndexName: store.indexName, Space: fixtureSpace})
 	if other != nil || !errors.Is(err, ErrIncompatibleIndex) {

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -42,18 +42,18 @@ func TestProtocolValidationRejectsUnencodableStrings(t *testing.T) {
 			return chat.Options{ReasoningEffort: chat.ReasoningEffort(text)}
 		}, chat.ErrInvalidOptions},
 		{"chat.Stop", func(text string) validatedProtocolValue { return chat.Options{Stop: []string{text}} }, chat.ErrInvalidOptions},
-		{"corecontent.Citation.URI", func(text string) validatedProtocolValue {
-			return corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "https://example.test/" + text}
-		}, corecontent.ErrInvalidCitation},
-		{"corecontent.Citation.Reference", func(text string) validatedProtocolValue {
-			return corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: text}
-		}, corecontent.ErrInvalidCitation},
-		{"corecontent.Citation.Title", func(text string) validatedProtocolValue {
-			return corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "source"}, Title: text}
-		}, corecontent.ErrInvalidCitation},
-		{"corecontent.Citation.Quote", func(text string) validatedProtocolValue {
-			return corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "source"}, Quote: text}
-		}, corecontent.ErrInvalidCitation},
+		{"content.Citation.URI", func(text string) validatedProtocolValue {
+			return content.CitationSource{Kind: content.CitationSourceURI, Value: "https://example.test/" + text}
+		}, content.ErrInvalidCitation},
+		{"content.Citation.Reference", func(text string) validatedProtocolValue {
+			return content.CitationSource{Kind: content.CitationSourceReference, Value: text}
+		}, content.ErrInvalidCitation},
+		{"content.Citation.Title", func(text string) validatedProtocolValue {
+			return content.Citation{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "source"}, Title: text}
+		}, content.ErrInvalidCitation},
+		{"content.Citation.Quote", func(text string) validatedProtocolValue {
+			return content.Citation{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "source"}, Quote: text}
+		}, content.ErrInvalidCitation},
 		{"chat.OutputFormat.Name", func(text string) validatedProtocolValue {
 			return chat.OutputFormat{Type: chat.OutputFormatJSONSchema, Name: text, Schema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
 		}, chat.ErrInvalidOutputFormat},

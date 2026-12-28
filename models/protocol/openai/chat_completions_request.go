@@ -5,25 +5,25 @@ import (
 	"errors"
 	"fmt"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
-func mapToolDefinitions(definitions []toolcontract.Definition) ([]openaisdk.ChatCompletionToolUnionParam, error) {
-	tools := make([]openaisdk.ChatCompletionToolUnionParam, 0, len(definitions))
+func mapToolDefinitions(definitions []tool.Definition) ([]sdkopenai.ChatCompletionToolUnionParam, error) {
+	tools := make([]sdkopenai.ChatCompletionToolUnionParam, 0, len(definitions))
 	for i := range definitions {
 		schema, err := schemaFields(definitions[i].InputSchema.JSON())
 		if err != nil {
 			return nil, fmt.Errorf("openai: tools[%d].input_schema: %w", i, err)
 		}
-		tools = append(tools, openaisdk.ChatCompletionToolUnionParam{
-			OfFunction: &openaisdk.ChatCompletionFunctionToolParam{
-				Function: openaisdk.FunctionDefinitionParam{
+		tools = append(tools, sdkopenai.ChatCompletionToolUnionParam{
+			OfFunction: &sdkopenai.ChatCompletionFunctionToolParam{
+				Function: sdkopenai.FunctionDefinitionParam{
 					Name:        definitions[i].Name,
-					Description: openaisdk.String(definitions[i].Description),
+					Description: sdkopenai.String(definitions[i].Description),
 					Parameters:  schema,
 				},
 			},
@@ -32,8 +32,8 @@ func mapToolDefinitions(definitions []toolcontract.Definition) ([]openaisdk.Chat
 	return tools, nil
 }
 
-func mapRequestMessages(messages []corechat.Message) ([]openaisdk.ChatCompletionMessageParamUnion, error) {
-	result := make([]openaisdk.ChatCompletionMessageParamUnion, 0, len(messages))
+func mapRequestMessages(messages []chat.Message) ([]sdkopenai.ChatCompletionMessageParamUnion, error) {
+	result := make([]sdkopenai.ChatCompletionMessageParamUnion, 0, len(messages))
 	for i := range messages {
 		mapped, err := mapRequestMessage(messages[i])
 		if err != nil {
@@ -44,25 +44,25 @@ func mapRequestMessages(messages []corechat.Message) ([]openaisdk.ChatCompletion
 	return result, nil
 }
 
-func mapRequestMessage(message corechat.Message) ([]openaisdk.ChatCompletionMessageParamUnion, error) {
+func mapRequestMessage(message chat.Message) ([]sdkopenai.ChatCompletionMessageParamUnion, error) {
 	switch message.Role {
-	case corechat.RoleSystem:
-		return []openaisdk.ChatCompletionMessageParamUnion{openaisdk.SystemMessage(message.Text())}, nil
-	case corechat.RoleUser:
+	case chat.RoleSystem:
+		return []sdkopenai.ChatCompletionMessageParamUnion{sdkopenai.SystemMessage(message.Text())}, nil
+	case chat.RoleUser:
 		mapped, err := mapUserMessage(message)
-		return []openaisdk.ChatCompletionMessageParamUnion{mapped}, err
-	case corechat.RoleAssistant:
+		return []sdkopenai.ChatCompletionMessageParamUnion{mapped}, err
+	case chat.RoleAssistant:
 		mapped, err := mapAssistantMessage(message)
-		return []openaisdk.ChatCompletionMessageParamUnion{mapped}, err
-	case corechat.RoleTool:
-		mapped := make([]openaisdk.ChatCompletionMessageParamUnion, 0, len(message.Parts))
+		return []sdkopenai.ChatCompletionMessageParamUnion{mapped}, err
+	case chat.RoleTool:
+		mapped := make([]sdkopenai.ChatCompletionMessageParamUnion, 0, len(message.Parts))
 		for i := range message.Parts {
 			result := message.Parts[i].ToolResult
 			text, ok := result.MarkedOutput().Text()
 			if !ok {
 				return nil, fmt.Errorf("parts[%d]: OpenAI Chat Completions does not support media Tool output", i)
 			}
-			mapped = append(mapped, openaisdk.ToolMessage(text, result.ID))
+			mapped = append(mapped, sdkopenai.ToolMessage(text, result.ID))
 		}
 		return mapped, nil
 	default:
@@ -70,118 +70,118 @@ func mapRequestMessage(message corechat.Message) ([]openaisdk.ChatCompletionMess
 	}
 }
 
-func mapUserMessage(message corechat.Message) (openaisdk.ChatCompletionMessageParamUnion, error) {
-	if len(message.Parts) == 1 && message.Parts[0].Kind == corechat.PartText {
-		return openaisdk.UserMessage(message.Parts[0].Text), nil
+func mapUserMessage(message chat.Message) (sdkopenai.ChatCompletionMessageParamUnion, error) {
+	if len(message.Parts) == 1 && message.Parts[0].Kind == chat.PartText {
+		return sdkopenai.UserMessage(message.Parts[0].Text), nil
 	}
 
-	parts := make([]openaisdk.ChatCompletionContentPartUnionParam, 0, len(message.Parts))
+	parts := make([]sdkopenai.ChatCompletionContentPartUnionParam, 0, len(message.Parts))
 	for i := range message.Parts {
 		part := message.Parts[i]
 		switch part.Kind {
-		case corechat.PartText:
-			parts = append(parts, openaisdk.ChatCompletionContentPartUnionParam{
-				OfText: &openaisdk.ChatCompletionContentPartTextParam{Text: part.Text},
+		case chat.PartText:
+			parts = append(parts, sdkopenai.ChatCompletionContentPartUnionParam{
+				OfText: &sdkopenai.ChatCompletionContentPartTextParam{Text: part.Text},
 			})
-		case corechat.PartMedia:
+		case chat.PartMedia:
 			mapped, err := mapUserMedia(part.Media)
 			if err != nil {
-				return openaisdk.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: %w", i, err)
+				return sdkopenai.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: %w", i, err)
 			}
 			parts = append(parts, mapped)
 		default:
-			return openaisdk.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: unsupported user part %q", i, part.Kind)
+			return sdkopenai.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: unsupported user part %q", i, part.Kind)
 		}
 	}
-	return openaisdk.UserMessage(parts), nil
+	return sdkopenai.UserMessage(parts), nil
 }
 
-func mapUserMedia(value *media.Media) (openaisdk.ChatCompletionContentPartUnionParam, error) {
+func mapUserMedia(value *media.Media) (sdkopenai.ChatCompletionContentPartUnionParam, error) {
 	if err := value.RequireMIME(); err != nil {
-		return openaisdk.ChatCompletionContentPartUnionParam{}, err
+		return sdkopenai.ChatCompletionContentPartUnionParam{}, err
 	}
 	mediaType := value.Type()
 	switch mediaType.TopLevel() {
 	case media.TopLevelImage:
 		location, locationErr := value.URL()
 		if locationErr != nil {
-			return openaisdk.ChatCompletionContentPartUnionParam{}, fmt.Errorf("image source: %w", locationErr)
+			return sdkopenai.ChatCompletionContentPartUnionParam{}, fmt.Errorf("image source: %w", locationErr)
 		}
-		return openaisdk.ChatCompletionContentPartUnionParam{
-			OfImageURL: &openaisdk.ChatCompletionContentPartImageParam{
-				ImageURL: openaisdk.ChatCompletionContentPartImageImageURLParam{URL: location},
+		return sdkopenai.ChatCompletionContentPartUnionParam{
+			OfImageURL: &sdkopenai.ChatCompletionContentPartImageParam{
+				ImageURL: sdkopenai.ChatCompletionContentPartImageImageURLParam{URL: location},
 			},
 		}, nil
 	case media.TopLevelAudio:
 		if value.Source.Kind != media.SourceBytes {
-			return openaisdk.ChatCompletionContentPartUnionParam{}, fmt.Errorf("audio requires bytes, got %q", value.Source.Kind)
+			return sdkopenai.ChatCompletionContentPartUnionParam{}, fmt.Errorf("audio requires bytes, got %q", value.Source.Kind)
 		}
 		data, bytesErr := value.Bytes()
 		if bytesErr != nil {
-			return openaisdk.ChatCompletionContentPartUnionParam{}, bytesErr
+			return sdkopenai.ChatCompletionContentPartUnionParam{}, bytesErr
 		}
-		return openaisdk.ChatCompletionContentPartUnionParam{
-			OfInputAudio: &openaisdk.ChatCompletionContentPartInputAudioParam{
-				InputAudio: openaisdk.ChatCompletionContentPartInputAudioInputAudioParam{
+		return sdkopenai.ChatCompletionContentPartUnionParam{
+			OfInputAudio: &sdkopenai.ChatCompletionContentPartInputAudioParam{
+				InputAudio: sdkopenai.ChatCompletionContentPartInputAudioInputAudioParam{
 					Data:   base64.StdEncoding.EncodeToString(data),
 					Format: audioFormat(mediaType),
 				},
 			},
 		}, nil
 	default:
-		file := openaisdk.ChatCompletionContentPartFileFileParam{Filename: openaisdk.String(value.Name)}
+		file := sdkopenai.ChatCompletionContentPartFileFileParam{Filename: sdkopenai.String(value.Name)}
 		switch value.Source.Kind {
 		case media.SourceReference:
 			ref, refErr := value.Reference()
 			if refErr != nil {
-				return openaisdk.ChatCompletionContentPartUnionParam{}, refErr
+				return sdkopenai.ChatCompletionContentPartUnionParam{}, refErr
 			}
-			file.FileID = openaisdk.String(ref)
+			file.FileID = sdkopenai.String(ref)
 		case media.SourceBytes:
 			location, locationErr := value.URL()
 			if locationErr != nil {
-				return openaisdk.ChatCompletionContentPartUnionParam{}, locationErr
+				return sdkopenai.ChatCompletionContentPartUnionParam{}, locationErr
 			}
-			file.FileData = openaisdk.String(location)
+			file.FileData = sdkopenai.String(location)
 		case media.SourceURI:
-			return openaisdk.ChatCompletionContentPartUnionParam{}, errors.New("chat completions does not support file URIs; use bytes or a provider reference")
+			return sdkopenai.ChatCompletionContentPartUnionParam{}, errors.New("chat completions does not support file URIs; use bytes or a provider reference")
 		default:
-			return openaisdk.ChatCompletionContentPartUnionParam{}, fmt.Errorf("unsupported file source %q", value.Source.Kind)
+			return sdkopenai.ChatCompletionContentPartUnionParam{}, fmt.Errorf("unsupported file source %q", value.Source.Kind)
 		}
-		return openaisdk.ChatCompletionContentPartUnionParam{
-			OfFile: &openaisdk.ChatCompletionContentPartFileParam{File: file},
+		return sdkopenai.ChatCompletionContentPartUnionParam{
+			OfFile: &sdkopenai.ChatCompletionContentPartFileParam{File: file},
 		}, nil
 	}
 }
 
-func mapAssistantMessage(message corechat.Message) (openaisdk.ChatCompletionMessageParamUnion, error) {
+func mapAssistantMessage(message chat.Message) (sdkopenai.ChatCompletionMessageParamUnion, error) {
 	if len(message.Parts) == 0 {
-		return openaisdk.ChatCompletionMessageParamUnion{}, errors.New("assistant metadata has no replayable Chat Completions content")
+		return sdkopenai.ChatCompletionMessageParamUnion{}, errors.New("assistant metadata has no replayable Chat Completions content")
 	}
-	mapped := openaisdk.AssistantMessage(message.Text())
+	mapped := sdkopenai.AssistantMessage(message.Text())
 	assistant := mapped.OfAssistant
 	var audioID string
 	for i := range message.Parts {
 		part := message.Parts[i]
 		switch part.Kind {
-		case corechat.PartText:
-		case corechat.PartToolCall:
-			assistant.ToolCalls = append(assistant.ToolCalls, openaisdk.ChatCompletionMessageToolCallUnionParam{
-				OfFunction: &openaisdk.ChatCompletionMessageFunctionToolCallParam{
+		case chat.PartText:
+		case chat.PartToolCall:
+			assistant.ToolCalls = append(assistant.ToolCalls, sdkopenai.ChatCompletionMessageToolCallUnionParam{
+				OfFunction: &sdkopenai.ChatCompletionMessageFunctionToolCallParam{
 					ID: part.ToolCall.ID,
-					Function: openaisdk.ChatCompletionMessageFunctionToolCallFunctionParam{
+					Function: sdkopenai.ChatCompletionMessageFunctionToolCallFunctionParam{
 						Name:      part.ToolCall.Name,
 						Arguments: part.ToolCall.Arguments,
 					},
 				},
 			})
-		case corechat.PartReasoning:
-		case corechat.PartMedia:
+		case chat.PartReasoning:
+		case chat.PartMedia:
 			if audioID != "" {
-				return openaisdk.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: Chat Completions supports at most one assistant audio part", i)
+				return sdkopenai.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: Chat Completions supports at most one assistant audio part", i)
 			}
 			if part.Media.Type().TopLevel() != media.TopLevelAudio {
-				return openaisdk.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: Chat Completions supports only audio assistant media", i)
+				return sdkopenai.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: Chat Completions supports only audio assistant media", i)
 			}
 			switch part.Media.Source.Kind {
 			case media.SourceReference:
@@ -190,15 +190,15 @@ func mapAssistantMessage(message corechat.Message) (openaisdk.ChatCompletionMess
 				audioID = part.Media.ID
 			}
 			if audioID == "" {
-				return openaisdk.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: assistant audio replay requires a provider reference", i)
+				return sdkopenai.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: assistant audio replay requires a provider reference", i)
 			}
-		case corechat.PartRefusal:
+		case chat.PartRefusal:
 			if assistant.Refusal.Valid() {
-				return openaisdk.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: Chat Completions supports at most one refusal part", i)
+				return sdkopenai.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: Chat Completions supports at most one refusal part", i)
 			}
-			assistant.Refusal = openaisdk.String(part.Text)
+			assistant.Refusal = sdkopenai.String(part.Text)
 		default:
-			return openaisdk.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: unsupported assistant part %q", i, part.Kind)
+			return sdkopenai.ChatCompletionMessageParamUnion{}, fmt.Errorf("parts[%d]: unsupported assistant part %q", i, part.Kind)
 		}
 	}
 

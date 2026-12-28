@@ -17,8 +17,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	coretool "github.com/Tangerg/scope/core/tool"
-	toolotel "github.com/Tangerg/scope/otel/tool"
+	"github.com/Tangerg/scope/core/tool"
+	oteltool "github.com/Tangerg/scope/otel/tool"
 )
 
 type testTool struct {
@@ -27,16 +27,16 @@ type testTool struct {
 	called bool
 }
 
-func (*testTool) Definition() coretool.Definition {
-	return coretool.Definition{
+func (*testTool) Definition() tool.Definition {
+	return tool.Definition{
 		Name: "lookup", Description: "Look up one value.",
 		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 	}
 }
 
-func (t *testTool) Call(ctx context.Context, invocation coretool.Invocation) (coretool.Result, error) {
+func (t *testTool) Call(ctx context.Context, invocation tool.Invocation) (tool.Result, error) {
 	t.called = trace.SpanFromContext(ctx).SpanContext().IsValid() && invocation.Arguments() == `{"key":"secret"}`
-	return coretool.Result{Output: coretool.NewTextOutput(t.result)}, t.err
+	return tool.Result{Output: tool.NewTextOutput(t.result)}, t.err
 }
 
 type telemetryRig struct {
@@ -44,7 +44,7 @@ type telemetryRig struct {
 	reader *sdkmetric.ManualReader
 }
 
-func newRig(t *testing.T) (toolotel.Middleware, *telemetryRig) {
+func newRig(t *testing.T) (oteltool.Middleware, *telemetryRig) {
 	t.Helper()
 	spans := tracetest.NewSpanRecorder()
 	traces := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(spans))
@@ -54,7 +54,7 @@ func newRig(t *testing.T) (toolotel.Middleware, *telemetryRig) {
 		_ = traces.Shutdown(context.Background())
 		_ = meters.Shutdown(context.Background())
 	})
-	middleware, err := toolotel.NewMiddleware(toolotel.MiddlewareConfig{
+	middleware, err := oteltool.NewMiddleware(oteltool.MiddlewareConfig{
 		TracerProvider: traces, MeterProvider: meters,
 	})
 	if err != nil {
@@ -66,11 +66,11 @@ func newRig(t *testing.T) (toolotel.Middleware, *telemetryRig) {
 func TestMiddlewareTracesAndMeasuresExactToolBoundary(t *testing.T) {
 	middleware, rig := newRig(t)
 	inner := &testTool{result: "sensitive-result"}
-	binding, err := coretool.Bind(coretool.Wrap(inner, middleware.Call))
+	binding, err := tool.Bind(tool.Wrap(inner, middleware.Call))
 	if err != nil {
 		t.Fatal(err)
 	}
-	invocation, err := binding.Contract().Prepare(coretool.Request{Name: "lookup", Arguments: `{"key":"secret"}`}, coretool.Admission{})
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: "lookup", Arguments: `{"key":"secret"}`}, tool.Admission{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +110,11 @@ func TestMiddlewareTracesAndMeasuresExactToolBoundary(t *testing.T) {
 func TestMiddlewareClassifiesWrappedCancellationWithoutChangingError(t *testing.T) {
 	middleware, rig := newRig(t)
 	want := fmt.Errorf("tool stopped: %w", context.Canceled)
-	binding, err := coretool.Bind(coretool.Wrap(&testTool{err: want}, middleware.Call))
+	binding, err := tool.Bind(tool.Wrap(&testTool{err: want}, middleware.Call))
 	if err != nil {
 		t.Fatal(err)
 	}
-	invocation, err := binding.Contract().Prepare(coretool.Request{Name: "lookup", Arguments: `{}`}, coretool.Admission{})
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: "lookup", Arguments: `{}`}, tool.Admission{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,14 +130,14 @@ func TestMiddlewareClassifiesWrappedCancellationWithoutChangingError(t *testing.
 }
 
 func TestMiddlewareRejectsUnconfiguredExecution(t *testing.T) {
-	var zero toolotel.Middleware
-	if _, err := zero.Call(&testTool{}).Call(t.Context(), coretool.Invocation{}); !errors.Is(err, toolotel.ErrInvalidConfig) {
+	var zero oteltool.Middleware
+	if _, err := zero.Call(&testTool{}).Call(t.Context(), tool.Invocation{}); !errors.Is(err, oteltool.ErrInvalidConfig) {
 		t.Fatalf("zero middleware: %v", err)
 	}
 	middleware, _ := newRig(t)
 	var typedNil *testTool
-	for _, candidate := range []coretool.Caller{nil, typedNil} {
-		if _, err := middleware.Call(candidate).Call(t.Context(), coretool.Invocation{}); !errors.Is(err, toolotel.ErrInvalidTool) {
+	for _, candidate := range []tool.Caller{nil, typedNil} {
+		if _, err := middleware.Call(candidate).Call(t.Context(), tool.Invocation{}); !errors.Is(err, oteltool.ErrInvalidTool) {
 			t.Fatalf("nil caller: %v", err)
 		}
 	}

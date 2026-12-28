@@ -8,14 +8,14 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/Tangerg/scope/core/chat"
-	telemetry "github.com/Tangerg/scope/otel/session"
+	otelsession "github.com/Tangerg/scope/otel/session"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
 )
 
 func Example() {
 	ctx := context.Background()
-	middleware, err := telemetry.NewMiddleware(telemetry.MiddlewareConfig{System: "inmemory", MeterProvider: noop.NewMeterProvider(), TracerProvider: tracenoop.NewTracerProvider()})
+	middleware, err := otelsession.NewMiddleware(otelsession.MiddlewareConfig{System: "inmemory", MeterProvider: noop.NewMeterProvider(), TracerProvider: tracenoop.NewTracerProvider()})
 	if err != nil {
 		panic(err)
 	}

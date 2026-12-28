@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/ollama"
 )
 
@@ -24,7 +24,7 @@ func TestStreamRejectsBodyThatEndsBeforeDone(t *testing.T) {
 	if len(deltas) != 1 {
 		t.Fatalf("deltas = %d, want the one chunk that did arrive", len(deltas))
 	}
-	if !errors.Is(err, corechat.ErrInvalidResponse) {
+	if !errors.Is(err, chat.ErrInvalidResponse) {
 		t.Fatalf("Stream() error = %v, want ErrInvalidResponse", err)
 	}
 }
@@ -46,8 +46,8 @@ func TestStreamAcceptsTerminatedBody(t *testing.T) {
 	if len(deltas) != 2 {
 		t.Fatalf("deltas = %d, want 2", len(deltas))
 	}
-	if deltas[1].FinishReason != corechat.FinishReasonStop {
-		t.Fatalf("terminal FinishReason = %q, want %q", deltas[1].FinishReason, corechat.FinishReasonStop)
+	if deltas[1].FinishReason != chat.FinishReasonStop {
+		t.Fatalf("terminal FinishReason = %q, want %q", deltas[1].FinishReason, chat.FinishReasonStop)
 	}
 }
 
@@ -66,17 +66,17 @@ func TestStreamRejectsSecondDoneChunk(t *testing.T) {
 	}
 }
 
-func collectOllamaStream(t *testing.T, baseURL string) ([]*corechat.ResponseDelta, error) {
+func collectOllamaStream(t *testing.T, baseURL string) ([]*chat.ResponseDelta, error) {
 	t.Helper()
 	adapter, err := ollama.NewChat(t.Context(), ollama.ChatConfig{
-		DefaultOptions: corechat.Options{Model: "qwen3:8b"},
+		DefaultOptions: chat.Options{Model: "qwen3:8b"},
 		BaseURL:        baseURL,
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
 
-	var deltas []*corechat.ResponseDelta
+	var deltas []*chat.ResponseDelta
 	var streamErr error
 	for delta, err := range adapter.Stream(t.Context(), newProtocolChatRequest(t)) {
 		if err != nil {
@@ -126,7 +126,7 @@ func TestStreamRejectsUnknownMessageRole(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	deltas, err := collectOllamaStream(t, server.URL)
-	if len(deltas) != 0 || !errors.Is(err, corechat.ErrInvalidResponse) {
+	if len(deltas) != 0 || !errors.Is(err, chat.ErrInvalidResponse) {
 		t.Fatalf("unknown role produced deltas=%v error=%v", deltas, err)
 	}
 }

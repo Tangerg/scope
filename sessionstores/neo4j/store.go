@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	sdkneo4j "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -27,7 +27,7 @@ const (
 )
 
 type StoreConfig struct {
-	Driver            neo4j.Driver
+	Driver            sdkneo4j.Driver
 	Database          string
 	AppendLabel       string
 	ConversationLabel string
@@ -61,7 +61,7 @@ var (
 )
 
 type Store struct {
-	driver            neo4j.Driver
+	driver            sdkneo4j.Driver
 	database          string
 	appendLabel       string
 	conversationLabel string
@@ -121,8 +121,8 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) query(ctx context.Context, query string, parameters map[string]any) (*neo4j.EagerResult, error) {
-	return neo4j.ExecuteQuery(ctx, s.driver, query, parameters, neo4j.EagerResultTransformer, neo4j.ExecuteQueryWithDatabase(s.database), neo4j.ExecuteQueryWithWritersRouting())
+func (s *Store) query(ctx context.Context, query string, parameters map[string]any) (*sdkneo4j.EagerResult, error) {
+	return sdkneo4j.ExecuteQuery(ctx, s.driver, query, parameters, sdkneo4j.EagerResultTransformer, sdkneo4j.ExecuteQueryWithDatabase(s.database), sdkneo4j.ExecuteQueryWithWritersRouting())
 }
 
 func (s *Store) verifyConstraints(ctx context.Context) error {

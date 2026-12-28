@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 )
 
 type EmbeddingModelConfig struct {
@@ -71,27 +71,27 @@ const (
 	embeddingFieldEncodingFormat = "encoding_format"
 )
 
-func (e *EmbeddingModel) buildAPIEmbeddingRequest(req *embedding.Request) (*openai.EmbeddingNewParams, error) {
+func (e *EmbeddingModel) buildAPIEmbeddingRequest(req *embedding.Request) (*sdkopenai.EmbeddingNewParams, error) {
 	params, err := mapEmbeddingOptions(e.provider, req.Options)
 	if err != nil {
 		return nil, err
 	}
-	params.Input = openai.EmbeddingNewParamsInputUnion{OfArrayOfStrings: req.Texts}
+	params.Input = sdkopenai.EmbeddingNewParamsInputUnion{OfArrayOfStrings: req.Texts}
 	return params, nil
 }
 
-func mapEmbeddingOptions(provider string, options embedding.Options) (*openai.EmbeddingNewParams, error) {
+func mapEmbeddingOptions(provider string, options embedding.Options) (*sdkopenai.EmbeddingNewParams, error) {
 	fields, err := decodeRequestFields(options.Extensions, provider+EmbeddingRequestExtensionSuffix, embeddingFieldModel, embeddingFieldInput, embeddingFieldDimensions)
 	if err != nil {
 		return nil, err
 	}
-	if format, set := fields[embeddingFieldEncodingFormat]; set && format != string(openai.EmbeddingNewParamsEncodingFormatFloat) {
+	if format, set := fields[embeddingFieldEncodingFormat]; set && format != string(sdkopenai.EmbeddingNewParamsEncodingFormatFloat) {
 		return nil, fmt.Errorf("%w: openai: embedding encoding_format must be float for a Core embedding", errors.ErrUnsupported)
 	}
-	params := &openai.EmbeddingNewParams{Model: options.Model}
+	params := &sdkopenai.EmbeddingNewParams{Model: options.Model}
 	params.SetExtraFields(fields)
 	if options.Dimensions != nil {
-		params.Dimensions = openai.Int(*options.Dimensions)
+		params.Dimensions = sdkopenai.Int(*options.Dimensions)
 	}
 	return params, nil
 }
@@ -99,8 +99,8 @@ func mapEmbeddingOptions(provider string, options embedding.Options) (*openai.Em
 type embeddingResponse struct {
 	Model string `json:"model"`
 	Data  []struct {
-		Index     *int                            `json:"index"`
-		Embedding corevector.Coordinates[float64] `json:"embedding"`
+		Index     *int                        `json:"index"`
+		Embedding vector.Coordinates[float64] `json:"embedding"`
 	} `json:"data"`
 	Usage struct {
 		PromptTokens *int64 `json:"prompt_tokens"`

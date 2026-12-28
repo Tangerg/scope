@@ -2,7 +2,7 @@ package slog
 
 import (
 	"context"
-	stdslog "log/slog"
+	"log/slog"
 	"sync/atomic"
 
 	"go.opentelemetry.io/otel/codes"
@@ -12,13 +12,13 @@ import (
 // SpanExporter writes each finished span as one slog record, at the error level
 // if the span failed.
 type SpanExporter struct {
-	logger   *stdslog.Logger
+	logger   *slog.Logger
 	shutdown atomic.Bool
 }
 
-func NewSpanExporter(logger *stdslog.Logger) *SpanExporter {
+func NewSpanExporter(logger *slog.Logger) *SpanExporter {
 	if logger == nil {
-		logger = stdslog.Default()
+		logger = slog.Default()
 	}
 	return &SpanExporter{logger: logger}
 }
@@ -38,38 +38,38 @@ func (s *SpanExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnl
 		if s.shutdown.Load() {
 			return nil
 		}
-		attrs := make([]stdslog.Attr, 0, 7)
+		attrs := make([]slog.Attr, 0, 7)
 
 		sc := span.SpanContext()
 		attrs = append(attrs,
-			stdslog.String(traceIDKey, sc.TraceID().String()),
-			stdslog.String(spanIDKey, sc.SpanID().String()),
-			stdslog.String(spanNameKey, span.Name()),
-			stdslog.Duration(durationKey, span.EndTime().Sub(span.StartTime())),
+			slog.String(traceIDKey, sc.TraceID().String()),
+			slog.String(spanIDKey, sc.SpanID().String()),
+			slog.String(spanNameKey, span.Name()),
+			slog.Duration(durationKey, span.EndTime().Sub(span.StartTime())),
 		)
 
 		if parent := span.Parent(); parent.HasSpanID() {
-			attrs = append(attrs, stdslog.String(parentSpanIDKey, parent.SpanID().String()))
+			attrs = append(attrs, slog.String(parentSpanIDKey, parent.SpanID().String()))
 		}
 
-		attributes := make([]stdslog.Attr, 0, len(span.Attributes()))
+		attributes := make([]slog.Attr, 0, len(span.Attributes()))
 		for _, kv := range span.Attributes() {
 			attributes = append(attributes, attributeToSlog(kv))
 		}
-		attrs = append(attrs, stdslog.GroupAttrs(attributesKey, attributes...))
+		attrs = append(attrs, slog.GroupAttrs(attributesKey, attributes...))
 
 		if evs := span.Events(); len(evs) > 0 {
 			names := make([]string, len(evs))
 			for i, ev := range evs {
 				names[i] = ev.Name
 			}
-			attrs = append(attrs, stdslog.Any(eventsKey, names))
+			attrs = append(attrs, slog.Any(eventsKey, names))
 		}
 
-		level := stdslog.LevelInfo
+		level := slog.LevelInfo
 		msg := "span"
 		if status := span.Status(); status.Code == codes.Error {
-			level = stdslog.LevelError
+			level = slog.LevelError
 			if status.Description != "" {
 				msg = "span (error): " + status.Description
 			} else {

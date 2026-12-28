@@ -11,9 +11,9 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestChatAdmitsToolHistoryOnlyWithEnabledDefinitions(t *testing.T) {
@@ -21,16 +21,16 @@ func TestChatAdmitsToolHistoryOnlyWithEnabledDefinitions(t *testing.T) {
 		name        string
 		history     bool
 		definitions bool
-		choice      *corechat.ToolChoice
+		choice      *chat.ToolChoice
 		unsupported bool
 	}{
 		{name: "no tools"},
-		{name: "disabled tools without history", definitions: true, choice: &corechat.ToolChoice{Mode: corechat.ToolChoiceNone}},
+		{name: "disabled tools without history", definitions: true, choice: &chat.ToolChoice{Mode: chat.ToolChoiceNone}},
 		{name: "history with default choice", history: true, definitions: true},
-		{name: "history with auto choice", history: true, definitions: true, choice: &corechat.ToolChoice{Mode: corechat.ToolChoiceAuto}},
-		{name: "history with required choice", history: true, definitions: true, choice: &corechat.ToolChoice{Mode: corechat.ToolChoiceRequired}},
-		{name: "history with named choice", history: true, definitions: true, choice: &corechat.ToolChoice{Mode: corechat.ToolChoiceNamed, Name: "weather"}},
-		{name: "history with disabled tools", history: true, definitions: true, choice: &corechat.ToolChoice{Mode: corechat.ToolChoiceNone}, unsupported: true},
+		{name: "history with auto choice", history: true, definitions: true, choice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto}},
+		{name: "history with required choice", history: true, definitions: true, choice: &chat.ToolChoice{Mode: chat.ToolChoiceRequired}},
+		{name: "history with named choice", history: true, definitions: true, choice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "weather"}},
+		{name: "history with disabled tools", history: true, definitions: true, choice: &chat.ToolChoice{Mode: chat.ToolChoiceNone}, unsupported: true},
 		{name: "history without definitions", history: true, unsupported: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -67,22 +67,22 @@ func TestChatAdmitsToolHistoryOnlyWithEnabledDefinitions(t *testing.T) {
 			request := newBedrockBehaviorRequest(t)
 			request.ToolChoice = test.choice
 			if test.definitions {
-				request.Tools = []toolcontract.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
+				request.Tools = []tool.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
 			}
 			if test.history {
 				request.Messages = append(request.Messages,
-					corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "weather", Arguments: `{}`})),
-					corechat.NewToolMessage(corechat.ToolResult{ID: "call-1", Name: "weather", Output: toolcontract.NewTextOutput("sunny")}),
+					chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "weather", Arguments: `{}`})),
+					chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: tool.NewTextOutput("sunny")}),
 				)
 			}
 			if err := request.Validate(); err != nil {
 				t.Fatalf("invalid Core test request: %v", err)
 			}
 			for _, stream := range []bool{false, true} {
-				var response *corechat.Response
+				var response *chat.Response
 				var err error
 				if stream {
-					response, err = corechat.Collect(model.Stream(t.Context(), request))
+					response, err = chat.Collect(model.Stream(t.Context(), request))
 				} else {
 					response, err = model.Call(t.Context(), request)
 				}

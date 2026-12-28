@@ -2,7 +2,7 @@ package slog
 
 import (
 	"context"
-	stdslog "log/slog"
+	"log/slog"
 	"sync/atomic"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -13,13 +13,13 @@ import (
 // LogExporter writes each log record as one slog record. Its logger must not
 // feed the same LoggerProvider, or every record causes another.
 type LogExporter struct {
-	logger   *stdslog.Logger
+	logger   *slog.Logger
 	shutdown atomic.Bool
 }
 
-func NewLogExporter(logger *stdslog.Logger) *LogExporter {
+func NewLogExporter(logger *slog.Logger) *LogExporter {
 	if logger == nil {
-		logger = stdslog.Default()
+		logger = slog.Default()
 	}
 	return &LogExporter{logger: logger}
 }
@@ -39,25 +39,25 @@ func (l *LogExporter) Export(ctx context.Context, records []sdklog.Record) error
 		if l.shutdown.Load() {
 			return sdklog.ErrExporterShutdown
 		}
-		attrs := make([]stdslog.Attr, 0, 5)
+		attrs := make([]slog.Attr, 0, 5)
 		if tid := rec.TraceID(); tid.IsValid() {
-			attrs = append(attrs, stdslog.String(traceIDKey, tid.String()))
+			attrs = append(attrs, slog.String(traceIDKey, tid.String()))
 		}
 		if sid := rec.SpanID(); sid.IsValid() {
-			attrs = append(attrs, stdslog.String(spanIDKey, sid.String()))
+			attrs = append(attrs, slog.String(spanIDKey, sid.String()))
 		}
 		if scope := rec.InstrumentationScope().Name; scope != "" {
-			attrs = append(attrs, stdslog.String(scopeKey, scope))
+			attrs = append(attrs, slog.String(scopeKey, scope))
 		}
 		if eventName := rec.EventName(); eventName != "" {
-			attrs = append(attrs, stdslog.String(eventNameKey, eventName))
+			attrs = append(attrs, slog.String(eventNameKey, eventName))
 		}
-		attributes := make([]stdslog.Attr, 0, rec.AttributesLen())
+		attributes := make([]slog.Attr, 0, rec.AttributesLen())
 		rec.WalkAttributes(func(kv attribute.KeyValue) bool {
 			attributes = append(attributes, attributeToSlog(kv))
 			return true
 		})
-		attrs = append(attrs, stdslog.GroupAttrs(attributesKey, attributes...))
+		attrs = append(attrs, slog.GroupAttrs(attributesKey, attributes...))
 		l.logger.LogAttrs(ctx, severityToLevel(rec.Severity()), rec.Body().String(), attrs...)
 	}
 	return nil
@@ -81,15 +81,15 @@ func (l *LogExporter) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-func severityToLevel(s otellog.Severity) stdslog.Level {
+func severityToLevel(s otellog.Severity) slog.Level {
 	switch {
 	case s >= otellog.SeverityError:
-		return stdslog.LevelError
+		return slog.LevelError
 	case s >= otellog.SeverityWarn:
-		return stdslog.LevelWarn
+		return slog.LevelWarn
 	case s >= otellog.SeverityInfo:
-		return stdslog.LevelInfo
+		return slog.LevelInfo
 	default:
-		return stdslog.LevelDebug
+		return slog.LevelDebug
 	}
 }

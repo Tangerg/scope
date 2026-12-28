@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -19,26 +19,26 @@ const (
 
 // NewReasoningPart returns a reasoning block. The signature that Bedrock
 // returned for text is required.
-func NewReasoningPart(text string, signature []byte) (corechat.Part, error) {
+func NewReasoningPart(text string, signature []byte) (chat.Part, error) {
 	if text == "" || len(signature) == 0 {
-		return corechat.Part{}, errors.New("bedrock: reasoning text and signature are required")
+		return chat.Part{}, errors.New("bedrock: reasoning text and signature are required")
 	}
-	part := corechat.NewReasoningPart(text, signature)
+	part := chat.NewReasoningPart(text, signature)
 	if err := setReasoningKind(&part.Metadata, ReasoningBlockText); err != nil {
-		return corechat.Part{}, err
+		return chat.Part{}, err
 	}
 	return part, nil
 }
 
 // NewRedactedReasoningPart returns a reasoning block whose content only the
 // provider can read. content is required.
-func NewRedactedReasoningPart(content []byte) (corechat.Part, error) {
+func NewRedactedReasoningPart(content []byte) (chat.Part, error) {
 	if len(content) == 0 {
-		return corechat.Part{}, errors.New("bedrock: redacted reasoning content is required")
+		return chat.Part{}, errors.New("bedrock: redacted reasoning content is required")
 	}
-	part := corechat.NewReasoningPart("", content)
+	part := chat.NewReasoningPart("", content)
 	if err := setReasoningKind(&part.Metadata, ReasoningBlockRedacted); err != nil {
-		return corechat.Part{}, err
+		return chat.Part{}, err
 	}
 	return part, nil
 }
@@ -46,7 +46,7 @@ func NewRedactedReasoningPart(content []byte) (corechat.Part, error) {
 // ReasoningBlockKindOf returns the type of the Bedrock reasoning block in part,
 // and false if part has none. A text block without a signature does not go back
 // to Bedrock.
-func ReasoningBlockKindOf(part corechat.Part) (ReasoningBlockKind, bool, error) {
+func ReasoningBlockKindOf(part chat.Part) (ReasoningBlockKind, bool, error) {
 	kind, found, err := part.Metadata.Decode[ReasoningBlockKind](reasoningKindKey)
 	if err != nil {
 		return "", found, fmt.Errorf("bedrock: reasoning metadata: %w", err)

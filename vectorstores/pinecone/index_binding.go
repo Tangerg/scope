@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 
 	"github.com/Tangerg/scope/core/vectorstore"
 )
@@ -24,7 +24,7 @@ func readIndex(ctx context.Context, control APIClient, name string, space vector
 	return native.Host, schema, nil
 }
 
-func admitQuery(options vectorstore.SearchOptions) (*pineconesdk.MetadataFilter, error) {
+func admitQuery(options vectorstore.SearchOptions) (*sdkpinecone.MetadataFilter, error) {
 	if err := options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestStreamChoiceDecodingIsAtomic(t *testing.T) {
@@ -22,11 +22,11 @@ func TestStreamChoiceDecodingIsAtomic(t *testing.T) {
 		data string
 		want error
 	}{
-		{`null`, corechat.ErrInvalidResponse},
-		{`{"delta":{"content":"changed"}}`, corechat.ErrInvalidResponse},
-		{`{"index":null,"delta":{"content":"changed"}}`, corechat.ErrInvalidResponse},
-		{`{"index":"0","delta":{"content":"changed"}}`, corechat.ErrInvalidResponse},
-		{`{"index":0,"delta":{"role":false}}`, corechat.ErrInvalidResponse},
+		{`null`, chat.ErrInvalidResponse},
+		{`{"delta":{"content":"changed"}}`, chat.ErrInvalidResponse},
+		{`{"index":null,"delta":{"content":"changed"}}`, chat.ErrInvalidResponse},
+		{`{"index":"0","delta":{"content":"changed"}}`, chat.ErrInvalidResponse},
+		{`{"index":0,"delta":{"role":false}}`, chat.ErrInvalidResponse},
 		{`{"index":0,"index":1,"delta":{"content":"changed"}}`, nil},
 	} {
 		if decodeErr := jsonv2.Unmarshal([]byte(sample.data), &choice); decodeErr == nil || sample.want != nil && !errors.Is(decodeErr, sample.want) {

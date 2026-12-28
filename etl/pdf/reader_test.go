@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/etl"
 	"github.com/Tangerg/scope/etl/pdf"
 )
@@ -49,7 +49,7 @@ func TestNewReaderRejectsSourceBeyondBudget(t *testing.T) {
 
 func TestReadWholeExtractsRealPDFAndOwnsMetadata(t *testing.T) {
 	payload := testPDF("First page", "Second page")
-	metadata, err := coremetadata.FromValues(map[string]any{
+	facts, err := metadata.FromValues(map[string]any{
 		"custom": "kept",
 	})
 	if err != nil {
@@ -57,12 +57,12 @@ func TestReadWholeExtractsRealPDFAndOwnsMetadata(t *testing.T) {
 	}
 	reader, err := pdf.NewReader(bytes.NewReader(payload), int64(len(payload)), pdf.ReaderConfig{
 		SourceName: "actual.pdf",
-		Metadata:   metadata,
+		Metadata:   facts,
 	})
 	if err != nil {
 		t.Fatalf("NewReader: %v", err)
 	}
-	if setErr := metadata.Set("custom", "mutated"); setErr != nil {
+	if setErr := facts.Set("custom", "mutated"); setErr != nil {
 		t.Fatalf("mutate input metadata: %v", setErr)
 	}
 
@@ -126,9 +126,9 @@ func TestReadMalformedPDFReturnsError(t *testing.T) {
 	}
 }
 
-func assertMetadata[T comparable](t *testing.T, metadata coremetadata.Map, key string, want T) {
+func assertMetadata[T comparable](t *testing.T, facts metadata.Map, key string, want T) {
 	t.Helper()
-	got, found, err := metadata.Decode[T](key)
+	got, found, err := facts.Decode[T](key)
 	if err != nil || !found || got != want {
 		t.Fatalf("metadata %q = %v, found=%v, err=%v; want %v", key, got, found, err, want)
 	}

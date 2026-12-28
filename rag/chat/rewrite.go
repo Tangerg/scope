@@ -3,7 +3,7 @@ package chat
 import (
 	"context"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/rag"
 )
@@ -17,7 +17,7 @@ Original query:
 Rewritten query:`
 
 type RewriteTransformerConfig struct {
-	Model corechat.Model
+	Model chat.Model
 
 	// TargetSearchSystem names the search engine that receives the query, for
 	// example "web search engine". It is required.

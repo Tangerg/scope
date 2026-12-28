@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/rag"
-	decisionrag "github.com/Tangerg/scope/rag/decision"
+	ragdecision "github.com/Tangerg/scope/rag/decision"
 )
 
 func TestDecisionRefinementPreservesEvidenceAndUsesQuestionOrder(t *testing.T) {
-	model := coredecision.ModelFunc(func(_ context.Context, request coredecision.Request) (*coredecision.Response, error) {
+	model := decision.ModelFunc(func(_ context.Context, request decision.Request) (*decision.Response, error) {
 		if request.QuestionCount() != 2 || !strings.Contains(string(request.Input()), "refund") {
 			t.Fatalf("missing relevance evidence: %+v", request)
 		}
-		return &coredecision.Response{Answers: []coredecision.Answer{
-			{Name: "document_0", Predicate: new(coredecision.Probability(0.2))},
-			{Name: "document_1", Predicate: new(coredecision.Probability(0.8))},
+		return &decision.Response{Answers: []decision.Answer{
+			{Name: "document_0", Predicate: new(decision.Probability(0.2))},
+			{Name: "document_1", Predicate: new(decision.Probability(0.8))},
 		}}, nil
 	})
 	query, err := rag.NewQuery("Can I get a refund?")
@@ -29,7 +29,7 @@ func TestDecisionRefinementPreservesEvidenceAndUsesQuestionOrder(t *testing.T) {
 	}
 	evidence := &document.Document{ID: "return-policy", Text: "Request a refund within 30 days.", Provenance: document.NewProvenance("policy", []byte("return-policy"))}
 	candidates := rag.Candidates{{Document: &document.Document{Text: "Company hours"}, Score: 0.9}, {Document: evidence, Score: 0.1}}
-	filter, err := decisionrag.NewFilter(decisionrag.FilterConfig{Model: model, Threshold: 0.7})
+	filter, err := ragdecision.NewFilter(ragdecision.FilterConfig{Model: model, Threshold: 0.7})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestDecisionRefinementPreservesEvidenceAndUsesQuestionOrder(t *testing.T) {
 	if err != nil || len(filtered) != 1 || filtered[0].Document == evidence || filtered[0].Document.ID != evidence.ID || filtered[0].Document.Provenance.Revision != evidence.Provenance.Revision || filtered[0].Score != 0.1 {
 		t.Fatalf("filtered evidence: %+v, %v", filtered, err)
 	}
-	ranker, err := decisionrag.NewRerankModel(decisionrag.RerankModelConfig{Model: model})
+	ranker, err := ragdecision.NewRerankModel(ragdecision.RerankModelConfig{Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,14 +50,14 @@ func TestDecisionRefinementPreservesEvidenceAndUsesQuestionOrder(t *testing.T) {
 
 func TestDecisionRefinementFailsBeforeCallingProviderOnInvalidEvidence(t *testing.T) {
 	encodeFailure := errors.New("evidence is inaccessible")
-	model := coredecision.ModelFunc(func(_ context.Context, _ coredecision.Request) (*coredecision.Response, error) {
+	model := decision.ModelFunc(func(_ context.Context, _ decision.Request) (*decision.Response, error) {
 		t.Fatal("invalid evidence reached the model")
 		return nil, nil
 	})
-	if _, configErr := decisionrag.NewFilter(decisionrag.FilterConfig{Model: model, Threshold: 1.1}); configErr == nil {
+	if _, configErr := ragdecision.NewFilter(ragdecision.FilterConfig{Model: model, Threshold: 1.1}); configErr == nil {
 		t.Fatal("invalid probability was accepted")
 	}
-	filter, err := decisionrag.NewFilter(decisionrag.FilterConfig{
+	filter, err := ragdecision.NewFilter(ragdecision.FilterConfig{
 		Model: model, Formatter: document.FormatterFunc(func(*document.Document) (string, error) { return "", encodeFailure }),
 	})
 	if err != nil {
@@ -79,10 +79,10 @@ func TestDecisionRefinementFailsBeforeCallingProviderOnInvalidEvidence(t *testin
 	if _, refineErr := filter.Refine(canceled, query, candidates); !errors.Is(refineErr, context.Canceled) {
 		t.Fatalf("canceled call was attempted: %v", refineErr)
 	}
-	if _, configErr := decisionrag.NewRerankModel(decisionrag.RerankModelConfig{}); configErr == nil {
+	if _, configErr := ragdecision.NewRerankModel(ragdecision.RerankModelConfig{}); configErr == nil {
 		t.Fatal("missing model was accepted")
 	}
-	ranker, err := decisionrag.NewRerankModel(decisionrag.RerankModelConfig{Model: model})
+	ranker, err := ragdecision.NewRerankModel(ragdecision.RerankModelConfig{Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +92,10 @@ func TestDecisionRefinementFailsBeforeCallingProviderOnInvalidEvidence(t *testin
 }
 
 func TestDecisionFilterReportsRefusal(t *testing.T) {
-	model := coredecision.ModelFunc(func(_ context.Context, _ coredecision.Request) (*coredecision.Response, error) {
-		return &coredecision.Response{Answers: []coredecision.Answer{{Name: "document_0", Refusal: &coredecision.Refusal{}}}}, nil
+	model := decision.ModelFunc(func(_ context.Context, _ decision.Request) (*decision.Response, error) {
+		return &decision.Response{Answers: []decision.Answer{{Name: "document_0", Refusal: &decision.Refusal{}}}}, nil
 	})
-	filter, err := decisionrag.NewFilter(decisionrag.FilterConfig{Model: model})
+	filter, err := ragdecision.NewFilter(ragdecision.FilterConfig{Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}

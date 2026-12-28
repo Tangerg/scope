@@ -12,48 +12,48 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/deepseek"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestChat_ReasoningReplay(t *testing.T) {
-	privateChain, err := openai.NewTextReasoningPart("deepseek", openai.TextReasoningContent, "private chain")
+	privateChain, err := openaiprotocol.NewTextReasoningPart("deepseek", openaiprotocol.TextReasoningContent, "private chain")
 	if err != nil {
 		t.Fatalf("NewTextReasoningPart: %v", err)
 	}
-	toolReasoning, err := openai.NewTextReasoningPart("deepseek", openai.TextReasoningContent, "need a tool")
+	toolReasoning, err := openaiprotocol.NewTextReasoningPart("deepseek", openaiprotocol.TextReasoningContent, "need a tool")
 	if err != nil {
 		t.Fatalf("NewTextReasoningPart: %v", err)
 	}
 	tests := []struct {
 		name              string
-		messages          []corechat.Message
+		messages          []chat.Message
 		wantReasoningWire bool
 	}{
 		{
 			name:              "ordinary previous turn replays reasoning when tools are enabled",
 			wantReasoningWire: true,
-			messages: []corechat.Message{
-				corechat.NewUserMessage(corechat.NewTextPart("first")),
-				corechat.NewAssistantMessage(
+			messages: []chat.Message{
+				chat.NewUserMessage(chat.NewTextPart("first")),
+				chat.NewAssistantMessage(
 					privateChain,
-					corechat.NewTextPart("first answer"),
+					chat.NewTextPart("first answer"),
 				),
-				corechat.NewUserMessage(corechat.NewTextPart("second")),
+				chat.NewUserMessage(chat.NewTextPart("second")),
 			},
 		},
 		{
 			name: "tool turn replays reasoning",
-			messages: []corechat.Message{
-				corechat.NewUserMessage(corechat.NewTextPart("search")),
-				corechat.NewAssistantMessage(
+			messages: []chat.Message{
+				chat.NewUserMessage(chat.NewTextPart("search")),
+				chat.NewAssistantMessage(
 					toolReasoning,
-					corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "search", Arguments: `{"q":"scope"}`}),
+					chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "search", Arguments: `{"q":"scope"}`}),
 				),
-				corechat.NewToolMessage(corechat.ToolResult{
-					ID: "call-1", Name: "search", Output: toolcontract.NewTextOutput("found"),
+				chat.NewToolMessage(chat.ToolResult{
+					ID: "call-1", Name: "search", Output: tool.NewTextOutput("found"),
 				}),
 			},
 			wantReasoningWire: true,
@@ -79,14 +79,14 @@ func TestChat_ReasoningReplay(t *testing.T) {
 			model, err := deepseek.NewChatCompletions(t.Context(), deepseek.ChatCompletionsConfig{
 				APIKey:  "test-key",
 				BaseURL: server.URL,
-				DefaultOptions: corechat.Options{
+				DefaultOptions: chat.Options{
 					Model: deepseek.ModelFlash,
 				},
 			})
 			if err != nil {
 				t.Fatalf("NewChatCompletions: %v", err)
 			}
-			if _, err := model.Call(t.Context(), &corechat.Request{Messages: test.messages, Tools: []toolcontract.Definition{{Name: "search", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}}); err != nil {
+			if _, err := model.Call(t.Context(), &chat.Request{Messages: test.messages, Tools: []tool.Definition{{Name: "search", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}}); err != nil {
 				t.Fatalf("Call: %v", err)
 			}
 
@@ -115,28 +115,28 @@ func TestChatMapsOfficialRequestOptions(t *testing.T) {
 	model, err := deepseek.NewChatCompletions(t.Context(), deepseek.ChatCompletionsConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: deepseek.ModelFlash},
+		DefaultOptions: chat.Options{Model: deepseek.ModelFlash},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
 	logProbs := true
 	topLogProbs := int64(5)
-	request := &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("Return JSON"))},
-		Tools: []toolcontract.Definition{{
+	request := &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("Return JSON"))},
+		Tools: []tool.Definition{{
 			Name:        "lookup",
 			Description: "Look up a record",
 			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{}}`)),
 		}},
 	}
-	format, err := corechat.NewOutputFormat(corechat.OutputFormatJSON)
+	format, err := chat.NewOutputFormat(chat.OutputFormatJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Options.OutputFormat = &format
 	request.Options.ReasoningEffort = "max"
-	request.ToolChoice = &corechat.ToolChoice{Mode: corechat.ToolChoiceAuto}
+	request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceAuto}
 	if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, deepseek.RequestOptions{
 		LogProbs:    &logProbs,
 		TopLogProbs: &topLogProbs,
@@ -182,15 +182,15 @@ func TestChatThinkingDisabledAllowsSampling(t *testing.T) {
 	model, err := deepseek.NewChatCompletions(t.Context(), deepseek.ChatCompletionsConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: deepseek.ModelFlash},
+		DefaultOptions: chat.Options{Model: deepseek.ModelFlash},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
 	temperature := 0.7
-	request := &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
-		Options:  corechat.Options{Temperature: &temperature, ReasoningEffort: "none"},
+	request := &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
+		Options:  chat.Options{Temperature: &temperature, ReasoningEffort: "none"},
 	}
 	if _, err := model.Call(t.Context(), request); err != nil {
 		t.Fatalf("Call: %v", err)
@@ -203,32 +203,32 @@ func TestChatThinkingDisabledAllowsSampling(t *testing.T) {
 func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 	model, err := deepseek.NewChatCompletions(t.Context(), deepseek.ChatCompletionsConfig{
 		APIKey:         "test-key",
-		DefaultOptions: corechat.Options{Model: deepseek.ModelFlash},
+		DefaultOptions: chat.Options{Model: deepseek.ModelFlash},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
 	tests := []struct {
 		name   string
-		core   corechat.Options
-		choice *corechat.ToolChoice
-		tools  []toolcontract.Definition
+		core   chat.Options
+		choice *chat.ToolChoice
+		tools  []tool.Definition
 		want   string
 	}{
-		{name: "ignored temperature", core: corechat.Options{Temperature: new(0.5)}, want: "temperature has no effect"},
-		{name: "ignored presence penalty", core: corechat.Options{PresencePenalty: new(0.5)}, want: "ignores presence_penalty"},
-		{name: "ignored frequency penalty", core: corechat.Options{FrequencyPenalty: new(0.5)}, want: "ignores frequency_penalty"},
+		{name: "ignored temperature", core: chat.Options{Temperature: new(0.5)}, want: "temperature has no effect"},
+		{name: "ignored presence penalty", core: chat.Options{PresencePenalty: new(0.5)}, want: "ignores presence_penalty"},
+		{name: "ignored frequency penalty", core: chat.Options{FrequencyPenalty: new(0.5)}, want: "ignores frequency_penalty"},
 		{
 			name:   "missing named tool",
-			choice: &corechat.ToolChoice{Mode: corechat.ToolChoiceNamed, Name: "missing"},
-			tools:  []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
+			choice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "missing"},
+			tools:  []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 			want:   "undefined tool",
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			request := &corechat.Request{
-				Messages:   []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
+			request := &chat.Request{
+				Messages:   []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
 				Options:    test.core,
 				ToolChoice: test.choice,
 				Tools:      test.tools,
@@ -244,8 +244,8 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 		{"tool_choice": "auto"},
 		{"thinking": map[string]any{"type": "disabled"}},
 	} {
-		request := &corechat.Request{
-			Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
+		request := &chat.Request{
+			Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
 		}
 		if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, field); err != nil {
 			t.Fatal(err)

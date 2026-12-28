@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	stdslog "log/slog"
+	"log/slog"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -14,7 +14,7 @@ import (
 
 func TestLogExporterIsEnabledBehindAProvider(t *testing.T) {
 	provider := sdklog.NewLoggerProvider(
-		sdklog.WithProcessor(sdklog.NewSimpleProcessor(NewLogExporter(stdslog.Default()))),
+		sdklog.WithProcessor(sdklog.NewSimpleProcessor(NewLogExporter(slog.Default()))),
 	)
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
@@ -25,7 +25,7 @@ func TestLogExporterIsEnabledBehindAProvider(t *testing.T) {
 
 func TestLogExporterLifecycle(t *testing.T) {
 	var output bytes.Buffer
-	exporter := NewLogExporter(stdslog.New(stdslog.NewTextHandler(&output, nil)))
+	exporter := NewLogExporter(slog.New(slog.NewTextHandler(&output, nil)))
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/httpguard"
 )
@@ -21,7 +21,7 @@ const (
 
 type MessagesConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	// Nil selects the default of the SDK, and zero sends every request once.
@@ -45,14 +45,14 @@ func (m MessagesConfig) Validate() error {
 }
 
 var (
-	_ corechat.Model    = (*Messages)(nil)
-	_ corechat.Streamer = (*Messages)(nil)
+	_ chat.Model    = (*Messages)(nil)
+	_ chat.Streamer = (*Messages)(nil)
 )
 
 // Messages calls the Messages API of Anthropic or of a compatible provider.
 type Messages struct {
 	api      *api
-	defaults corechat.Options
+	defaults chat.Options
 	dialect  Dialect
 }
 
@@ -92,16 +92,16 @@ func (m *Messages) ListModels(ctx context.Context, maxModels int, maxResponseByt
 	return m.api.listModels(ctx, maxModels, maxResponseBytes)
 }
 
-func (m *Messages) Call(ctx context.Context, req *corechat.Request) (*corechat.Response, error) {
-	return corechat.Collect(m.Stream(ctx, req))
+func (m *Messages) Call(ctx context.Context, req *chat.Request) (*chat.Response, error) {
+	return chat.Collect(m.Stream(ctx, req))
 }
 
-func (m *Messages) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool {
-	return m != nil && m.dialect.NativeToolDiscovery && (mode == corechat.ToolDiscoveryHosted || mode == corechat.ToolDiscoveryClient)
+func (m *Messages) SupportsToolDiscovery(mode chat.ToolDiscoveryMode) bool {
+	return m != nil && m.dialect.NativeToolDiscovery && (mode == chat.ToolDiscoveryHosted || mode == chat.ToolDiscoveryClient)
 }
 
 // CountInputTokens asks the provider how many input tokens req has.
-func (m *Messages) CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error) {
+func (m *Messages) CountInputTokens(ctx context.Context, req *chat.Request) (int64, error) {
 	request, err := m.buildProtocolRequest(req)
 	if err != nil {
 		return 0, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
@@ -113,8 +113,8 @@ func (m *Messages) CountInputTokens(ctx context.Context, req *corechat.Request) 
 	return m.api.countTokens(ctx, *countParams)
 }
 
-func (m *Messages) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-	return func(yield func(*corechat.ResponseDelta, error) bool) {
+func (m *Messages) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+	return func(yield func(*chat.ResponseDelta, error) bool) {
 		request, err := m.buildProtocolRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
@@ -127,7 +127,7 @@ func (m *Messages) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[
 
 		state := newProtocolStreamState(m.dialect.Provider, request.documents)
 		state.discovery = request.discovery
-		var terminal *corechat.ResponseDelta
+		var terminal *chat.ResponseDelta
 		for stream.Next() {
 			event := stream.Current()
 			response, mapErr := state.mapEvent(event)
@@ -155,7 +155,7 @@ func (m *Messages) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[
 	}
 }
 
-func (m *Messages) buildProtocolRequest(req *corechat.Request) (*protocolRequest, error) {
+func (m *Messages) buildProtocolRequest(req *chat.Request) (*protocolRequest, error) {
 	if m == nil || m.api == nil {
 		return nil, errors.New("anthropic: nil Messages")
 	}

@@ -23,7 +23,7 @@ import (
 	"github.com/Tangerg/scope/rag"
 	ragchat "github.com/Tangerg/scope/rag/chat"
 	"github.com/Tangerg/scope/rag/index"
-	"github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 const (
@@ -71,7 +71,7 @@ func (wordCounter) CountText(ctx context.Context, s string) (int, error) {
 	return len(strings.Fields(s)), ctx.Err()
 }
 
-func ingest(ctx context.Context, encoder *vector.Encoder, source, raw string) (*inmemory.Store, error) {
+func ingest(ctx context.Context, encoder *ragvector.Encoder, source, raw string) (*inmemory.Store, error) {
 	reader, err := text.NewReader(strings.NewReader(raw), text.ReaderConfig{SourceName: source})
 	if err != nil {
 		return nil, err
@@ -133,7 +133,7 @@ type report struct {
 func run(ctx context.Context, userQuestion string) (report, error) {
 	var result report
 	model := embedding.ModelFunc(result.calls.encode)
-	encoder, err := vector.NewEncoder(vector.EncoderConfig{
+	encoder, err := ragvector.NewEncoder(ragvector.EncoderConfig{
 		Space:     "offline/keyword-v1",
 		Documents: embeddingclient.Config{Model: model, Options: embedding.Options{Model: documentEmbeddingModel}},
 		Queries:   embeddingclient.Config{Model: model, Options: embedding.Options{Model: queryEmbeddingModel}},

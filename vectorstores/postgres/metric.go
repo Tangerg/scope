@@ -1,7 +1,7 @@
 package postgres
 
 import (
-	pgvec "github.com/pgvector/pgvector-go"
+	sdkpgvector "github.com/pgvector/pgvector-go"
 
 	"github.com/Tangerg/scope/core/vectorstore"
 )
@@ -42,17 +42,17 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
-func (d DistanceMetric) vector(values []float64, width int) (pgvec.Vector, error) {
+func (d DistanceMetric) vector(values []float64, width int) (sdkpgvector.Vector, error) {
 	narrowed, err := vectorstore.Narrow(values, width)
 	if err != nil {
-		return pgvec.Vector{}, err
+		return sdkpgvector.Vector{}, err
 	}
 	if d == DistanceCosine {
 		if err := vectorstore.RequireDirection(narrowed); err != nil {
-			return pgvec.Vector{}, err
+			return sdkpgvector.Vector{}, err
 		}
 	}
-	return pgvec.NewVector(narrowed), nil
+	return sdkpgvector.NewVector(narrowed), nil
 }
 
 // IndexOpClass returns the operator class of pgvector for an index. It panics

@@ -10,7 +10,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
@@ -76,12 +76,12 @@ func TestFinishPreservesReturnedErrorsAndPanics(t *testing.T) {
 }
 
 type exceptionLogger struct {
-	log.Logger
+	otellog.Logger
 	ctx     context.Context
-	records []log.Record
+	records []otellog.Record
 }
 
-func (e *exceptionLogger) Emit(ctx context.Context, record log.Record) {
+func (e *exceptionLogger) Emit(ctx context.Context, record otellog.Record) {
 	e.ctx = ctx
 	e.records = append(e.records, record.Clone())
 }
@@ -99,7 +99,7 @@ func TestEmitGenAIExceptionRetainsCorrelationAfterCancellation(t *testing.T) {
 		t.Fatalf("exception lost cancellation correlation: records=%d context=%v", len(logger.records), logger.ctx)
 	}
 	record := logger.records[0]
-	if record.EventName() != "gen_ai.client.operation.exception" || !record.Timestamp().Equal(occurredAt) || record.Severity() != log.SeverityWarn || record.SeverityText() != "WARN" {
+	if record.EventName() != "gen_ai.client.operation.exception" || !record.Timestamp().Equal(occurredAt) || record.Severity() != otellog.SeverityWarn || record.SeverityText() != "WARN" {
 		t.Fatalf("exception event identity changed: %+v", record)
 	}
 	if record.Body().Type() != attribute.EMPTY || record.AttributesLen() != 1 {
@@ -151,9 +151,9 @@ func TestRecordKeepsOnlyStableClassification(t *testing.T) {
 			if len(events) != 1 || events[0].Name != "exception" || !events[0].Time.Equal(occurredAt) || len(events[0].Attributes) != 1 {
 				t.Fatalf("events = %v, want one exception at the observed time", events)
 			}
-			attribute := events[0].Attributes[0]
-			if attribute.Key != semconv.ExceptionTypeKey || attribute.Value.AsString() != test.want {
-				t.Errorf("exception attribute = %v, want exception.type=%s", attribute, test.want)
+			exceptionType := events[0].Attributes[0]
+			if exceptionType.Key != semconv.ExceptionTypeKey || exceptionType.Value.AsString() != test.want {
+				t.Errorf("exception attribute = %v, want exception.type=%s", exceptionType, test.want)
 			}
 			if strings.Contains(fmt.Sprint(recorded.Attributes(), recorded.Events(), recorded.Status()), "private") {
 				t.Fatal("telemetry contains raw error content")

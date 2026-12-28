@@ -11,14 +11,14 @@ import (
 	"time"
 
 	"github.com/Tangerg/go-sdk/jsonrpc"
-	sdk "github.com/Tangerg/go-sdk/mcp"
+	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 	"github.com/Tangerg/scope/mcp/managed"
 )
 
@@ -87,7 +87,7 @@ func program(build run.Build, starts *atomic.Int64) run.Program[request, decisio
 type service struct {
 	runtime *run.Runtime
 	store   *run.MemoryStore
-	server  *sdk.Server
+	server  *sdkmcp.Server
 	grants  sync.Map
 	starts  atomic.Int64
 	cfg     managed.Config[request, decision]
@@ -97,14 +97,14 @@ func newService(t *testing.T) *service {
 	t.Helper()
 	storage := run.NewMemoryStore()
 	rt := must(run.New(t.Context(), run.Config{Build: "managed-test", Store: storage}))
-	s := &service{runtime: rt, store: storage, server: sdk.NewServer(&sdk.Implementation{Name: "managed", Version: "v1"}, nil)}
+	s := &service{runtime: rt, store: storage, server: sdkmcp.NewServer(&sdkmcp.Implementation{Name: "managed", Version: "v1"}, nil)}
 	t.Cleanup(func() {
 		if err := rt.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
 	s.cfg = managed.Config[request, decision]{Runtime: rt, Program: program(rt.Build(), &s.starts), ResumeKey: [32]byte{42}, TokenLifetime: time.Minute,
-		Authorize: func(_ context.Context, r *sdk.CallToolRequest) (managed.Grant, error) {
+		Authorize: func(_ context.Context, r *sdkmcp.CallToolRequest) (managed.Grant, error) {
 			v, ok := s.grants.Load(r.Session)
 			if !ok {
 				return managed.Grant{}, errors.New("not authorized")
@@ -142,11 +142,11 @@ func TestRegisterRejectsInvalidSDKAnnotationsBeforePublishing(t *testing.T) {
 }
 
 type identifiedTransport struct {
-	sdk.Transport
+	sdkmcp.Transport
 	id string
 }
 
-func (i identifiedTransport) Connect(ctx context.Context) (sdk.Connection, error) {
+func (i identifiedTransport) Connect(ctx context.Context) (sdkmcp.Connection, error) {
 	conn, err := i.Transport.Connect(ctx)
 	if err != nil {
 		return nil, err
@@ -155,16 +155,16 @@ func (i identifiedTransport) Connect(ctx context.Context) (sdk.Connection, error
 }
 
 type identifiedConnection struct {
-	sdk.Connection
+	sdkmcp.Connection
 	id string
 }
 
 func (i identifiedConnection) SessionID() string { return i.id }
 
-func (s *service) connect(t *testing.T, session string, forms bool, nativeID ...string) *sdk.ClientSession {
+func (s *service) connect(t *testing.T, session string, forms bool, nativeID ...string) *sdkmcp.ClientSession {
 	t.Helper()
-	st, ct := sdk.NewInMemoryTransports()
-	var transport sdk.Transport = st
+	st, ct := sdkmcp.NewInMemoryTransports()
+	var transport sdkmcp.Transport = st
 	if len(nativeID) == 1 {
 		transport = identifiedTransport{Transport: st, id: nativeID[0]}
 	}
@@ -173,22 +173,22 @@ func (s *service) connect(t *testing.T, session string, forms bool, nativeID ...
 	if session != "" {
 		s.grants.Store(ss, managed.Grant{StartID: run.StartID{Scope: "tenant:1", Key: "order:1"}, Session: session})
 	}
-	caps := &sdk.ClientCapabilities{}
+	caps := &sdkmcp.ClientCapabilities{}
 	if forms {
-		caps.Elicitation = &sdk.ElicitationCapabilities{Form: &sdk.FormElicitationCapabilities{}}
+		caps.Elicitation = &sdkmcp.ElicitationCapabilities{Form: &sdkmcp.FormElicitationCapabilities{}}
 	}
-	cl := sdk.NewClient(&sdk.Implementation{Name: "host", Version: "v1"}, &sdk.ClientOptions{Capabilities: caps, MultiRoundTrip: &sdk.MultiRoundTripOptions{Disabled: true}})
+	cl := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "host", Version: "v1"}, &sdkmcp.ClientOptions{Capabilities: caps, MultiRoundTrip: &sdkmcp.MultiRoundTripOptions{Disabled: true}})
 	cs := must(cl.Connect(t.Context(), ct, nil))
 	t.Cleanup(func() { _ = cs.Close() })
 	return cs
 }
 
-func call(ctx context.Context, s *sdk.ClientSession, token string, replies sdk.InputResponseMap, order string) (*sdk.CallToolResult, error) {
-	return s.CallTool(ctx, &sdk.CallToolParams{Name: "test.booking", Arguments: request{Order: order}, RequestState: token, InputResponses: replies})
+func call(ctx context.Context, s *sdkmcp.ClientSession, token string, replies sdkmcp.InputResponseMap, order string) (*sdkmcp.CallToolResult, error) {
+	return s.CallTool(ctx, &sdkmcp.CallToolParams{Name: "test.booking", Arguments: request{Order: order}, RequestState: token, InputResponses: replies})
 }
 
-func answer(action string, fields map[string]any) sdk.InputResponseMap {
-	return sdk.InputResponseMap{"answer": &sdk.ElicitResult{Action: action, Content: fields}}
+func answer(action string, fields map[string]any) sdkmcp.InputResponseMap {
+	return sdkmcp.InputResponseMap{"answer": &sdkmcp.ElicitResult{Action: action, Content: fields}}
 }
 
 func wantCode(t *testing.T, err error, code int64) {
@@ -218,16 +218,16 @@ func TestManagedChildFormOverSDK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form, ok := pending.InputRequests["answer"].(*sdk.ElicitParams)
+	form, ok := pending.InputRequests["answer"].(*sdkmcp.ElicitParams)
 	if !ok || form.Message != "Which city?" || pending.RequestState == "" {
 		t.Fatalf("pending: %#v", pending)
 	}
 	token := pending.RequestState
 	accept := answer("accept", map[string]any{"city": "Paris"})
 	for _, check := range []struct {
-		cs           *sdk.ClientSession
+		cs           *sdkmcp.ClientSession
 		token, order string
-		reply        sdk.InputResponseMap
+		reply        sdkmcp.InputResponseMap
 		code         int64
 	}{
 		{other, token, "order", accept, managed.CodeInvalidContinuation}, {first, token + "x", "order", accept, managed.CodeInvalidContinuation},
@@ -241,14 +241,14 @@ func TestManagedChildFormOverSDK(t *testing.T) {
 	}
 	for _, retry := range []bool{false, true} {
 		result, callErr := call(ctx, first, token, accept, "order")
-		if callErr != nil || result.IsError || result.NeedsInput() || len(result.Content) != 1 || result.Content[0].(*sdk.TextContent).Text != "Paris" {
+		if callErr != nil || result.IsError || result.NeedsInput() || len(result.Content) != 1 || result.Content[0].(*sdkmcp.TextContent).Text != "Paris" {
 			t.Fatalf("retry %t: %#v %v", retry, result, callErr)
 		}
 	}
 	_, err = call(ctx, first, token, answer("accept", map[string]any{"city": "Berlin"}), "order")
 	wantCode(t, err, jsonrpc.CodeInvalidParams)
 	result, err := call(ctx, first, "", nil, "order")
-	if err != nil || result.Content[0].(*sdk.TextContent).Text != "Paris" || s.starts.Load() != 1 {
+	if err != nil || result.Content[0].(*sdkmcp.TextContent).Text != "Paris" || s.starts.Load() != 1 {
 		t.Fatalf("resubmit: %#v %v starts=%d", result, err, s.starts.Load())
 	}
 }
@@ -261,10 +261,10 @@ func TestAManagedCallWithoutAResultTellsOnlyTheHostWhy(t *testing.T) {
 		code   int64
 	}{
 		{"refused start", func(c *managed.Config[request, decision]) {
-			c.Authorize = func(context.Context, *sdk.CallToolRequest) (managed.Grant, error) { return managed.Grant{}, private }
+			c.Authorize = func(context.Context, *sdkmcp.CallToolRequest) (managed.Grant, error) { return managed.Grant{}, private }
 		}, managed.CodeUnauthorized},
 		{"authorization panic", func(c *managed.Config[request, decision]) {
-			c.Authorize = func(context.Context, *sdk.CallToolRequest) (managed.Grant, error) { panic(private) }
+			c.Authorize = func(context.Context, *sdkmcp.CallToolRequest) (managed.Grant, error) { panic(private) }
 		}, jsonrpc.CodeInternalError},
 		{"unprojectable output", func(c *managed.Config[request, decision]) {
 			c.Project = func(decision) (tool.Output, error) { return tool.Output{}, private }
@@ -276,10 +276,10 @@ func TestAManagedCallWithoutAResultTellsOnlyTheHostWhy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newService(t)
 			tc.defect(&s.cfg)
-			s.server = sdk.NewServer(&sdk.Implementation{Name: "defective", Version: "v1"}, nil)
+			s.server = sdkmcp.NewServer(&sdkmcp.Implementation{Name: "defective", Version: "v1"}, nil)
 			observed := make(chan error, 2)
-			s.server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
-				return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
+			s.server.AddReceivingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+				return func(ctx context.Context, method string, request sdkmcp.Request) (sdkmcp.Result, error) {
 					result, err := next(ctx, method, request)
 					if method == "tools/call" && err != nil {
 						observed <- err
@@ -311,14 +311,14 @@ func TestReadOnlyNodeDoesNotAcquireManagedChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	origin := s.connect(t, "shared-host-session", true)
-	node := &service{server: sdk.NewServer(&sdk.Implementation{Name: "reader", Version: "v1"}, nil), runtime: must(run.New(ctx, run.Config{Build: "managed-test", Store: s.store})), cfg: s.cfg}
+	node := &service{server: sdkmcp.NewServer(&sdkmcp.Implementation{Name: "reader", Version: "v1"}, nil), runtime: must(run.New(ctx, run.Config{Build: "managed-test", Store: s.store})), cfg: s.cfg}
 	t.Cleanup(func() {
 		if err := node.runtime.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
 	node.cfg.Runtime = node.runtime
-	node.cfg.Authorize = func(_ context.Context, r *sdk.CallToolRequest) (managed.Grant, error) {
+	node.cfg.Authorize = func(_ context.Context, r *sdkmcp.CallToolRequest) (managed.Grant, error) {
 		v, ok := node.grants.Load(r.Session)
 		if !ok {
 			return managed.Grant{}, errors.New("denied")
@@ -341,7 +341,7 @@ func TestReadOnlyNodeDoesNotAcquireManagedChild(t *testing.T) {
 		t.Fatalf("read-only pending: %v %v", echo, err)
 	}
 	success, err := call(ctx, origin, echo.RequestState, reply, "order")
-	if err != nil || success.Content[0].(*sdk.TextContent).Text != "Paris" {
+	if err != nil || success.Content[0].(*sdkmcp.TextContent).Text != "Paris" {
 		t.Fatalf("owner acceptance: %v %v", success, err)
 	}
 	for _, initial := range []bool{false, true} {
@@ -352,7 +352,7 @@ func TestReadOnlyNodeDoesNotAcquireManagedChild(t *testing.T) {
 			replies = nil
 		}
 		got, callErr := call(ctx, reader, token, replies, "order")
-		if callErr != nil || got.Content[0].(*sdk.TextContent).Text != "Paris" {
+		if callErr != nil || got.Content[0].(*sdkmcp.TextContent).Text != "Paris" {
 			t.Fatalf("read-only terminal: %v %v", got, callErr)
 		}
 	}
@@ -372,7 +372,7 @@ func TestScopeClientConsumesManagedServerForm(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	cs := s.connect(t, "dialog", true)
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Session: cs}}, mcp.ToolDiscoveryConfig{}))
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("discovery: %v %v", tools, err)
 	}
@@ -403,7 +403,7 @@ func TestNativeSessionsRemainIndependentOfHostDialog(t *testing.T) {
 	_, err = call(ctx, b, pending.RequestState, reply, "order")
 	wantCode(t, err, managed.CodeInvalidContinuation)
 	result, err := call(ctx, a, pending.RequestState, reply, "order")
-	if err != nil || result.Content[0].(*sdk.TextContent).Text != "Paris" {
+	if err != nil || result.Content[0].(*sdkmcp.TextContent).Text != "Paris" {
 		t.Fatalf("native owner: %v %v", result, err)
 	}
 }
@@ -443,11 +443,11 @@ func TestOldMCPWriterDoesNotRepublishReplacedWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := call(ctx, client, "", nil, "order")
-	if err != nil || result.NeedsInput() || len(result.Content) != 1 || result.Content[0].(*sdk.TextContent).Text != "Paris" {
+	if err != nil || result.NeedsInput() || len(result.Content) != 1 || result.Content[0].(*sdkmcp.TextContent).Text != "Paris" {
 		t.Fatalf("superseded writer predicted another wait after durable completion: %+v %v", result, err)
 	}
 	retry, err := call(ctx, client, pending.RequestState, answer("accept", map[string]any{"city": "Paris"}), "order")
-	if err != nil || retry.NeedsInput() || len(retry.Content) != 1 || retry.Content[0].(*sdk.TextContent).Text != "Paris" {
+	if err != nil || retry.NeedsInput() || len(retry.Content) != 1 || retry.Content[0].(*sdkmcp.TextContent).Text != "Paris" {
 		t.Fatalf("accepted answer replay reached stale writer: %+v %v", retry, err)
 	}
 }
@@ -489,7 +489,7 @@ func TestManagedFormRoundTripPreservesEmptyAndExactNumbers(t *testing.T) {
 			ctx := t.Context()
 			rt := must(run.New(ctx, run.Config{Build: "exact-form", Store: run.NewMemoryStore()}))
 			t.Cleanup(func() { _ = rt.Close(context.Background()) })
-			s := &service{runtime: rt, server: sdk.NewServer(&sdk.Implementation{Name: "exact-form", Version: "1"}, nil)}
+			s := &service{runtime: rt, server: sdkmcp.NewServer(&sdkmcp.Implementation{Name: "exact-form", Version: "1"}, nil)}
 			id := run.StartID{Scope: "test", Key: tc.name}
 			def := definition{
 				starts: &s.starts,
@@ -505,7 +505,7 @@ func TestManagedFormRoundTripPreservesEmptyAndExactNumbers(t *testing.T) {
 			p := must(rt.Build().Bind[request, json.RawMessage](run.BindingConfig{Definition: def, Revision: "wire"}))
 			err := managed.Register(s.server, managed.Config[request, json.RawMessage]{
 				Runtime: rt, Program: p, ResumeKey: [32]byte{42}, TokenLifetime: time.Minute,
-				Authorize: func(context.Context, *sdk.CallToolRequest) (managed.Grant, error) {
+				Authorize: func(context.Context, *sdkmcp.CallToolRequest) (managed.Grant, error) {
 					return managed.Grant{StartID: id, Session: "one"}, nil
 				},
 				Project: func(value json.RawMessage) (tool.Output, error) { return tool.NewTextOutput(string(value)), nil },
@@ -514,7 +514,7 @@ func TestManagedFormRoundTripPreservesEmptyAndExactNumbers(t *testing.T) {
 				t.Fatal(err)
 			}
 			session := s.connect(t, "one", true)
-			candidates := must(modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})))
+			candidates := must(modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{})))
 			if len(candidates) != 1 {
 				t.Fatalf("tools = %d", len(candidates))
 			}

@@ -8,7 +8,7 @@ import (
 	"maps"
 	"slices"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type chatStreamTool struct {
@@ -64,19 +64,19 @@ func (c *chatStreamParts) tool(native int) int {
 
 func (c *chatStreamParts) citation() (int, error) {
 	if c.lastText == nil {
-		return 0, fmt.Errorf("%w: reference precedes any text", corechat.ErrInvalidResponse)
+		return 0, fmt.Errorf("%w: reference precedes any text", chat.ErrInvalidResponse)
 	}
 	return *c.lastText, nil
 }
 
 func (c *chatStreamState) terminated() bool { return c.finish != "" }
 
-func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*corechat.ResponseDelta, error) {
+func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*chat.ResponseDelta, error) {
 	if err := c.bindIdentity(chunk); err != nil {
 		return nil, err
 	}
-	response := &corechat.ResponseDelta{
-		Metadata: &corechat.ResponseMetadata{
+	response := &chat.ResponseDelta{
+		Metadata: &chat.ResponseMetadata{
 			ID: c.responseID, Model: c.model, Usage: chunk.Usage.usage(),
 		},
 	}
@@ -84,22 +84,22 @@ func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*corechat.Respons
 		return nil, err
 	}
 	if len(chunk.Choices) > expectedResponseChoices {
-		return nil, fmt.Errorf("%w: mistral: stream chunk has %d choices; Core supports one output", corechat.ErrInvalidResponse, len(chunk.Choices))
+		return nil, fmt.Errorf("%w: mistral: stream chunk has %d choices; Core supports one output", chat.ErrInvalidResponse, len(chunk.Choices))
 	}
 	if len(chunk.Choices) == expectedResponseChoices {
 		wireChoice := chunk.Choices[0]
 		if wireChoice.Index != firstChoiceIndex {
-			return nil, fmt.Errorf("mistral: %w: stream choice index is %d, want %d", corechat.ErrInvalidResponse, wireChoice.Index, firstChoiceIndex)
+			return nil, fmt.Errorf("mistral: %w: stream choice index is %d, want %d", chat.ErrInvalidResponse, wireChoice.Index, firstChoiceIndex)
 		}
 		if c.terminated() && len(wireChoice.Delta.ToolCalls) != 0 {
-			return nil, fmt.Errorf("mistral: stream: %w: tool calls after finish_reason", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("mistral: stream: %w: tool calls after finish_reason", chat.ErrInvalidResponse)
 		}
 		parts, err := c.mapContentDeltas(wireChoice.Delta.Content)
 		if err != nil {
-			return nil, fmt.Errorf("%w: mistral: stream output content: %w", corechat.ErrInvalidResponse, err)
+			return nil, fmt.Errorf("%w: mistral: stream output content: %w", chat.ErrInvalidResponse, err)
 		}
 		if c.terminated() && len(parts) != 0 {
-			return nil, fmt.Errorf("mistral: stream: %w: content after finish_reason", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("mistral: stream: %w: content after finish_reason", chat.ErrInvalidResponse)
 		}
 		toolParts, err := c.mapToolDeltas(wireChoice.Delta.ToolCalls)
 		if err != nil {
@@ -109,7 +109,7 @@ func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*corechat.Respons
 		response.Parts = parts
 		if wireChoice.FinishReason != "" {
 			if c.terminated() {
-				return nil, fmt.Errorf("mistral: stream: %w: more than one finish_reason", corechat.ErrInvalidResponse)
+				return nil, fmt.Errorf("mistral: stream: %w: more than one finish_reason", chat.ErrInvalidResponse)
 			}
 			c.finish = wireChoice.FinishReason
 		}
@@ -122,10 +122,10 @@ func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*corechat.Respons
 
 func (c *chatStreamState) bindIdentity(chunk chatCompletionChunk) error {
 	if chunk.ID != "" && c.responseID != "" && chunk.ID != c.responseID {
-		return fmt.Errorf("mistral: stream: %w: response id changed from %q to %q", corechat.ErrInvalidResponse, c.responseID, chunk.ID)
+		return fmt.Errorf("mistral: stream: %w: response id changed from %q to %q", chat.ErrInvalidResponse, c.responseID, chunk.ID)
 	}
 	if chunk.Model != "" && c.model != "" && chunk.Model != c.model {
-		return fmt.Errorf("mistral: stream: %w: model changed from %q to %q", corechat.ErrInvalidResponse, c.model, chunk.Model)
+		return fmt.Errorf("mistral: stream: %w: model changed from %q to %q", chat.ErrInvalidResponse, c.model, chunk.Model)
 	}
 	if chunk.ID != "" {
 		c.responseID = chunk.ID
@@ -136,9 +136,9 @@ func (c *chatStreamState) bindIdentity(chunk chatCompletionChunk) error {
 	return nil
 }
 
-func (c *chatStreamState) complete(delta *corechat.ResponseDelta) (*corechat.ResponseDelta, error) {
+func (c *chatStreamState) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || !c.terminated() {
-		return nil, fmt.Errorf("mistral: stream: %w: missing terminal response", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("mistral: stream: %w: missing terminal response", chat.ErrInvalidResponse)
 	}
 	if err := c.requireIdentifiedTools(); err != nil {
 		return nil, err
@@ -158,13 +158,13 @@ func (c *chatStreamState) requireIdentifiedTools() error {
 			continue
 		}
 		return fmt.Errorf("mistral: stream: %w: tool call %d ended with id=%q name=%q and %d buffered argument byte(s), so the call cannot be reported",
-			corechat.ErrInvalidResponse, index, tool.id, tool.name, len(tool.pendingArguments))
+			chat.ErrInvalidResponse, index, tool.id, tool.name, len(tool.pendingArguments))
 	}
 	return nil
 }
 
-func (c *chatStreamState) mapToolDeltas(calls []chatToolCall) ([]corechat.PartDelta, error) {
-	parts := make([]corechat.PartDelta, 0, len(calls))
+func (c *chatStreamState) mapToolDeltas(calls []chatToolCall) ([]chat.PartDelta, error) {
+	parts := make([]chat.PartDelta, 0, len(calls))
 	for position := range calls {
 		call := calls[position]
 		if err := call.validate(); err != nil {
@@ -174,18 +174,18 @@ func (c *chatStreamState) mapToolDeltas(calls []chatToolCall) ([]corechat.PartDe
 		tool := c.tools[index]
 		if call.ID != "" {
 			if tool.id != "" && tool.id != call.ID {
-				return nil, fmt.Errorf("%w: tool call %d changed id from %q to %q", corechat.ErrInvalidResponse, index, tool.id, call.ID)
+				return nil, fmt.Errorf("%w: tool call %d changed id from %q to %q", chat.ErrInvalidResponse, index, tool.id, call.ID)
 			}
 			for otherIndex, other := range c.tools {
 				if otherIndex != index && other.id == call.ID {
-					return nil, fmt.Errorf("%w: tool id %q reused at index %d", corechat.ErrInvalidResponse, call.ID, index)
+					return nil, fmt.Errorf("%w: tool id %q reused at index %d", chat.ErrInvalidResponse, call.ID, index)
 				}
 			}
 			tool.id = call.ID
 		}
 		if call.Function.Name != "" {
 			if tool.name != "" && tool.name != call.Function.Name {
-				return nil, fmt.Errorf("%w: tool call %d changed name from %q to %q", corechat.ErrInvalidResponse, index, tool.name, call.Function.Name)
+				return nil, fmt.Errorf("%w: tool call %d changed name from %q to %q", chat.ErrInvalidResponse, index, tool.name, call.Function.Name)
 			}
 			tool.name = call.Function.Name
 		}
@@ -201,14 +201,14 @@ func (c *chatStreamState) mapToolDeltas(calls []chatToolCall) ([]corechat.PartDe
 		deltaArguments := tool.pendingArguments
 		tool.pendingArguments = ""
 		c.tools[index] = tool
-		part := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: tool.id, Name: tool.name, Arguments: deltaArguments})
+		part := chat.NewToolCallDelta(chat.ToolCallDelta{ID: tool.id, Name: tool.name, Arguments: deltaArguments})
 		part.Index = c.parts.tool(index)
 		parts = append(parts, part)
 	}
 	return parts, nil
 }
 
-func (c *chatStreamState) mapContentDeltas(raw json.RawMessage) ([]corechat.PartDelta, error) {
+func (c *chatStreamState) mapContentDeltas(raw json.RawMessage) ([]chat.PartDelta, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return nil, nil
@@ -221,15 +221,15 @@ func (c *chatStreamState) mapContentDeltas(raw json.RawMessage) ([]corechat.Part
 		if text == "" {
 			return nil, nil
 		}
-		part := corechat.NewTextDelta(text)
+		part := chat.NewTextDelta(text)
 		part.Index = c.parts.text()
-		return []corechat.PartDelta{part}, nil
+		return []chat.PartDelta{part}, nil
 	}
 	var chunks []json.RawMessage
 	if err := jsonv2.Unmarshal(trimmed, &chunks); err != nil {
 		return nil, err
 	}
-	deltas := make([]corechat.PartDelta, 0, len(chunks))
+	deltas := make([]chat.PartDelta, 0, len(chunks))
 	for index := range chunks {
 		citations, reference, err := mapMistralReferenceChunk(chunks[index])
 		if err != nil {
@@ -237,7 +237,7 @@ func (c *chatStreamState) mapContentDeltas(raw json.RawMessage) ([]corechat.Part
 		}
 		if reference {
 			for citationIndex := range citations {
-				part := corechat.NewCitationDelta(citations[citationIndex])
+				part := chat.NewCitationDelta(citations[citationIndex])
 				if part.Index, err = c.parts.citation(); err != nil {
 					return nil, fmt.Errorf("chunk[%d]: %w", index, err)
 				}
@@ -267,12 +267,12 @@ func (c *chatStreamState) mapContentDeltas(raw json.RawMessage) ([]corechat.Part
 			continue
 		}
 		switch part.Kind {
-		case corechat.PartText:
-			delta := corechat.NewTextDelta(part.Text)
+		case chat.PartText:
+			delta := chat.NewTextDelta(part.Text)
 			delta.Index = c.parts.text()
 			deltas = append(deltas, delta)
-		case corechat.PartMedia:
-			delta := corechat.NewMediaDelta(part.Media)
+		case chat.PartMedia:
+			delta := chat.NewMediaDelta(part.Media)
 			delta.Index = c.parts.open()
 			deltas = append(deltas, delta)
 		default:
@@ -282,7 +282,7 @@ func (c *chatStreamState) mapContentDeltas(raw json.RawMessage) ([]corechat.Part
 	return deltas, nil
 }
 
-func (c *chatStreamState) mapThinkingDeltas(raw json.RawMessage) ([]corechat.PartDelta, error) {
+func (c *chatStreamState) mapThinkingDeltas(raw json.RawMessage) ([]chat.PartDelta, error) {
 	var chunk thinkingWireChunk
 	if err := jsonv2.Unmarshal(raw, &chunk); err != nil {
 		return nil, err

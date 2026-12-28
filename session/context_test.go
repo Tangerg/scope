@@ -88,11 +88,11 @@ func TestRecallToolUsesHostConversationAndClosesWithIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invocation, err := binding.Contract().Prepare(tool.Request{Name: "recall_session", Arguments: `{"text":"metric"}`}, tool.Admission{})
+	prepared, err := binding.Contract().Prepare(tool.Request{Name: "recall_session", Arguments: `{"text":"metric"}`}, tool.Admission{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := binding.Call(t.Context(), invocation)
+	result, err := binding.Call(t.Context(), prepared)
 	if err != nil || !strings.Contains(string(result.Output.Details), `"conversation":"selected"`) {
 		t.Fatalf("recall result = %+v, %v", result, err)
 	}

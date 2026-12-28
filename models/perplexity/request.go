@@ -3,8 +3,8 @@ package perplexity
 import (
 	"encoding/json"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
@@ -27,10 +27,10 @@ type RequestOptions struct {
 }
 
 func (r RequestOptions) Validate() error {
-	return (openai.CompatibleResponsesRequest{BuiltInTools: r.Tools}).Validate()
+	return (openaiprotocol.CompatibleResponsesRequest{BuiltInTools: r.Tools}).Validate()
 }
 
-func decodeRequestOptions(options corechat.Options) (RequestOptions, error) {
+func decodeRequestOptions(options chat.Options) (RequestOptions, error) {
 	native, _, err := options.Extensions.Decode[RequestOptions](RequestExtensionKey)
 	if err != nil {
 		return RequestOptions{}, err
@@ -38,7 +38,7 @@ func decodeRequestOptions(options corechat.Options) (RequestOptions, error) {
 	return native, native.Validate()
 }
 
-func prepareRequest(source *corechat.Request, target *openai.CompatibleResponsesRequest) error {
+func prepareRequest(source *chat.Request, target *openaiprotocol.CompatibleResponsesRequest) error {
 	options, err := decodeRequestOptions(source.Options)
 	if err != nil {
 		return err

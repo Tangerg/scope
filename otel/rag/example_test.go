@@ -4,20 +4,20 @@ import (
 	"context"
 	"fmt"
 
-	ragotel "github.com/Tangerg/scope/otel/rag"
-	corerag "github.com/Tangerg/scope/rag"
+	otelrag "github.com/Tangerg/scope/otel/rag"
+	"github.com/Tangerg/scope/rag"
 )
 
 func ExampleMiddleware_Retrieve() {
-	middleware, err := ragotel.NewMiddleware(ragotel.MiddlewareConfig{})
+	middleware, err := otelrag.NewMiddleware(otelrag.MiddlewareConfig{})
 	if err != nil {
 		panic(err)
 	}
-	retriever := middleware.Retrieve(corerag.RetrieverFunc(
-		func(context.Context, corerag.Query) (corerag.Candidates, error) {
-			return corerag.Candidates{}, nil
+	retriever := middleware.Retrieve(rag.RetrieverFunc(
+		func(context.Context, rag.Query) (rag.Candidates, error) {
+			return rag.Candidates{}, nil
 		}))
-	query, err := corerag.NewQuery("scope documentation")
+	query, err := rag.NewQuery("scope documentation")
 	if err != nil {
 		panic(err)
 	}

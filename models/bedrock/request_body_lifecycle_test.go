@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/bedrock"
 )
 
@@ -33,7 +33,7 @@ func TestChatResponseSurvivesPendingRequestBodyCompletion(t *testing.T) {
 		Region: "us-east-1", BaseURL: "https://bedrock.example.test",
 		Credentials:    &bedrock.Credentials{AccessKeyID: "id", SecretAccessKey: "secret"},
 		HTTPClient:     &http.Client{Transport: transport},
-		DefaultOptions: corechat.Options{Model: "anthropic.claude-test"},
+		DefaultOptions: chat.Options{Model: "anthropic.claude-test"},
 	})
 	if err != nil {
 		t.Fatal(err)

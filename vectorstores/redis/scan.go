@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -46,7 +46,7 @@ return redis.call('HGET',KEYS[1],ARGV[1])
 
 func (s *scanGrant) selectRecords(ctx context.Context, store *Store, p filter.Predicate) (map[string]string, error) {
 	scan := &keyScan{grant: s, store: store, predicate: p, seen: make(map[string]bool), selected: make(map[string]string)}
-	if err := store.scanNodes(ctx, func(ctx context.Context, client *goredis.Client) error { return scan.node(ctx, client) }); err != nil {
+	if err := store.scanNodes(ctx, func(ctx context.Context, client *sdkredis.Client) error { return scan.node(ctx, client) }); err != nil {
 		return nil, err
 	}
 	return scan.selected, nil
@@ -61,7 +61,7 @@ type keyScan struct {
 	selected  map[string]string
 }
 
-func (k *keyScan) node(ctx context.Context, c *goredis.Client) error {
+func (k *keyScan) node(ctx context.Context, c *sdkredis.Client) error {
 	pattern := strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?", "[", "\\[", "]", "\\]").Replace(k.store.schema.prefix) + "*"
 	cursor := scanCursorStart
 	for {
@@ -82,7 +82,7 @@ func (k *keyScan) node(ctx context.Context, c *goredis.Client) error {
 	}
 }
 
-func (k *keyScan) page(ctx context.Context, c *goredis.Client, cursor, pattern string) (string, []string, error) {
+func (k *keyScan) page(ctx context.Context, c *sdkredis.Client, cursor, pattern string) (string, []string, error) {
 	budget := k.grant.grant
 	page, err := c.Eval(ctx, scanKeyPage, nil, cursor, pattern, min(filterPageSize, budget.MaxRecords), budget.MaxRecords, budget.MaxBytes).Slice()
 	if err != nil {
@@ -127,13 +127,13 @@ func (k *keyScan) claim(keys []string) []string {
 	})
 }
 
-func (k *keyScan) consider(ctx context.Context, c *goredis.Client, keys []string) error {
+func (k *keyScan) consider(ctx context.Context, c *sdkredis.Client, keys []string) error {
 	present, sizes, err := k.admit(ctx, c, keys)
 	if err != nil {
 		return err
 	}
 	pipe := c.Pipeline()
-	replies := make([]*goredis.Cmd, len(present))
+	replies := make([]*sdkredis.Cmd, len(present))
 	for index, key := range present {
 		replies[index] = pipe.Eval(ctx, readMeasuredMetadata, []string{key}, metadataField, sizes[index])
 	}
@@ -162,9 +162,9 @@ func (k *keyScan) consider(ctx context.Context, c *goredis.Client, keys []string
 	return nil
 }
 
-func (k *keyScan) admit(ctx context.Context, c *goredis.Client, keys []string) ([]string, []int64, error) {
+func (k *keyScan) admit(ctx context.Context, c *sdkredis.Client, keys []string) ([]string, []int64, error) {
 	pipe := c.Pipeline()
-	replies := make([]*goredis.Cmd, len(keys))
+	replies := make([]*sdkredis.Cmd, len(keys))
 	for index, key := range keys {
 		replies[index] = pipe.Eval(ctx, measureMetadata, []string{key}, metadataField)
 	}

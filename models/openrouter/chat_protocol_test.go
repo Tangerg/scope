@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/openrouter"
 )
 
@@ -42,13 +42,13 @@ func TestChatPreservesStructuredReasoningDetails(t *testing.T) {
 	model, err := openrouter.NewChatCompletions(t.Context(), openrouter.ChatCompletionsConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: "anthropic/claude-sonnet"},
+		DefaultOptions: chat.Options{Model: "anthropic/claude-sonnet"},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	firstRequest := &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("solve it")),
+	firstRequest := &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("solve it")),
 	}}
 	firstResponse, err := model.Call(t.Context(), firstRequest)
 	if err != nil {
@@ -65,10 +65,10 @@ func TestChatPreservesStructuredReasoningDetails(t *testing.T) {
 		t.Errorf("summary/answer = %#v", message.Parts)
 	}
 
-	secondRequest := &corechat.Request{Messages: []corechat.Message{
+	secondRequest := &chat.Request{Messages: []chat.Message{
 		firstRequest.Messages[0],
 		message.Clone(),
-		corechat.NewUserMessage(corechat.NewTextPart("continue")),
+		chat.NewUserMessage(chat.NewTextPart("continue")),
 	}}
 	if _, err := model.Call(t.Context(), secondRequest); err != nil {
 		t.Fatalf("second Call: %v", err)
@@ -116,14 +116,14 @@ func TestChatCoalescesStreamedReasoningDetailsForReplay(t *testing.T) {
 	model, err := openrouter.NewChatCompletions(t.Context(), openrouter.ChatCompletionsConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: "model"},
+		DefaultOptions: chat.Options{Model: "model"},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	first := corechat.NewUserMessage(corechat.NewTextPart("solve"))
-	var accumulator corechat.ResponseAccumulator
-	for response, streamErr := range model.Stream(t.Context(), &corechat.Request{Messages: []corechat.Message{first}}) {
+	first := chat.NewUserMessage(chat.NewTextPart("solve"))
+	var accumulator chat.ResponseAccumulator
+	for response, streamErr := range model.Stream(t.Context(), &chat.Request{Messages: []chat.Message{first}}) {
 		if streamErr != nil {
 			t.Fatalf("Stream: %v", streamErr)
 		}
@@ -142,10 +142,10 @@ func TestChatCoalescesStreamedReasoningDetailsForReplay(t *testing.T) {
 	if len(message.Parts) != 2 || message.Parts[0].Text != "step two" || message.Parts[1].Text != "answer" {
 		t.Fatalf("aggregated parts = %#v", message.Parts)
 	}
-	if _, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
+	if _, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{
 		first,
 		message.Clone(),
-		corechat.NewUserMessage(corechat.NewTextPart("continue")),
+		chat.NewUserMessage(chat.NewTextPart("continue")),
 	}}); err != nil {
 		t.Fatalf("replay Call: %v", err)
 	}

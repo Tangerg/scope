@@ -4,20 +4,20 @@ import (
 	"strings"
 	"testing"
 
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/etl/html"
 )
 
 func TestConfigMetadataAppliedToEveryDocument(t *testing.T) {
-	metadata := modeltest.Metadata(t, map[string]any{"source": "page.html", "tenant": "acme"})
+	facts := modeltest.Metadata(t, map[string]any{"source": "page.html", "tenant": "acme"})
 	r, err := html.NewReader(strings.NewReader(samplePage),
-		html.ReaderConfig{Metadata: metadata},
+		html.ReaderConfig{Metadata: facts},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata.Delete("source")
+	facts.Delete("source")
 	docs, err := r.Read(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestConfigMetadataAppliedToEveryDocument(t *testing.T) {
 }
 
 func TestReaderPreservesExplicitlyEmptyMetadata(t *testing.T) {
-	for _, facts := range []coremetadata.Map{{}, coremetadata.NewMap()} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap()} {
 		reader, err := html.NewReader(strings.NewReader("<p>Content</p>"), html.ReaderConfig{Metadata: facts})
 		if err != nil {
 			t.Fatal(err)

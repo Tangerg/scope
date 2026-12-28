@@ -11,9 +11,9 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestResponsesFileWirePreservesSourceAndMIME(t *testing.T) {
@@ -103,11 +103,11 @@ func TestResponsesFileWirePreservesSourceAndMIME(t *testing.T) {
 						request.Messages = []chat.Message{
 							chat.NewUserMessage(chat.NewTextPart("read the file")),
 							chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "read", Arguments: `{}`})),
-							chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "read", Output: toolcontract.Output{
-								Content: []corecontent.Block{{Kind: corecontent.Media, Media: value}},
+							chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "read", Output: tool.Output{
+								Content: []content.Block{{Kind: content.Media, Media: value}},
 							}}),
 						}
-						request.Tools = []toolcontract.Definition{{Name: "read", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
+						request.Tools = []tool.Definition{{Name: "read", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
 					}
 					model := newResponsesModel(t, server.URL, "gpt-5")
 					if operation == "count" {

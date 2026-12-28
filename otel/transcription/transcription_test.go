@@ -9,7 +9,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	coretranscription "github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/core/transcription"
 	oteltranscription "github.com/Tangerg/scope/otel/transcription"
 )
 
@@ -27,14 +27,14 @@ func TestMiddlewarePreservesCallAndDoesNotObserveTranscript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &coretranscription.Response{
-		Output:   &coretranscription.Output{Text: "sensitive transcript"},
-		Metadata: &coretranscription.ResponseMetadata{Model: "served"},
+	want := &transcription.Response{
+		Output:   &transcription.Output{Text: "sensitive transcript"},
+		Metadata: &transcription.ResponseMetadata{Model: "served"},
 	}
-	model := middleware.Call(coretranscription.ModelFunc(func(context.Context, *coretranscription.Request) (*coretranscription.Response, error) {
+	model := middleware.Call(transcription.ModelFunc(func(context.Context, *transcription.Request) (*transcription.Response, error) {
 		return want, nil
 	}))
-	request := &coretranscription.Request{Options: coretranscription.Options{Model: "requested"}}
+	request := &transcription.Request{Options: transcription.Options{Model: "requested"}}
 	got, err := model.Call(t.Context(), request)
 	if err != nil || got != want {
 		t.Fatalf("Call = (%p, %v), want (%p, nil)", got, err, want)
@@ -58,7 +58,7 @@ func TestMiddlewareRejectsInvalidConstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var model coretranscription.ModelFunc
+	var model transcription.ModelFunc
 	if middleware.Call(model) != nil {
 		t.Fatal("a nil model was decorated")
 	}

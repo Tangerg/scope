@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/Tangerg/typesafe-sdk-go"
+	sdktypesafe "github.com/Tangerg/typesafe-sdk-go"
 
 	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/invocation"
@@ -168,7 +168,7 @@ func TestDecisionMalformedResponseKeepsFailureEvidence(t *testing.T) {
 }
 
 func TestDecisionRejectionAndSingleHTTPAttempt(t *testing.T) {
-	t.Setenv(sdk.EnvDefaultModel, "ambient-model")
+	t.Setenv(sdktypesafe.EnvDefaultModel, "ambient-model")
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

@@ -7,25 +7,25 @@ import (
 	"net/http"
 	"strings"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
-	OpenAIRequestExtensionKey     = Provider + openai.CompatibleRequestExtensionSuffix
-	OpenAIStreamChunkExtensionKey = Provider + openai.CompatibleStreamExtensionSuffix
+	OpenAIRequestExtensionKey     = Provider + openaiprotocol.CompatibleRequestExtensionSuffix
+	OpenAIStreamChunkExtensionKey = Provider + openaiprotocol.CompatibleStreamExtensionSuffix
 )
 
 type ChatCompletionsConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	MaxRetries     *int
 }
 
-func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
-	return openai.ChatModelConfig{APIKey: cmp.Or(c.APIKey, "ollama"), BaseURL: resolveOpenAIBaseURL(c.BaseURL), HTTPClient: c.HTTPClient, DefaultOptions: c.DefaultOptions, MaxRetries: c.MaxRetries}
+func (c ChatCompletionsConfig) protocol() openaiprotocol.ChatModelConfig {
+	return openaiprotocol.ChatModelConfig{APIKey: cmp.Or(c.APIKey, "ollama"), BaseURL: resolveOpenAIBaseURL(c.BaseURL), HTTPClient: c.HTTPClient, DefaultOptions: c.DefaultOptions, MaxRetries: c.MaxRetries}
 }
 
 func (c ChatCompletionsConfig) Validate() error {
@@ -35,15 +35,15 @@ func (c ChatCompletionsConfig) Validate() error {
 	return nil
 }
 
-func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {
+func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*chat.StreamModel, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), openai.DialectConfig{Provider: Provider, TokenLimitField: openai.TokenLimitMaxTokens, RequestStreamUsage: true})
+	protocol, err := openaiprotocol.NewChatCompletions(ctx, config.protocol(), openaiprotocol.DialectConfig{Provider: Provider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens, RequestStreamUsage: true})
 	if err != nil {
 		return nil, fmt.Errorf("ollama: construct OpenAI-compatible chat: %w", err)
 	}
-	return corechat.NewStreamModel(protocol)
+	return chat.NewStreamModel(protocol)
 }
 
 func resolveOpenAIBaseURL(base string) string {

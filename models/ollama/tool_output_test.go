@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolOutputRejectsMediaInsteadOfDroppingIt(t *testing.T) {
@@ -15,10 +15,10 @@ func TestToolOutputRejectsMediaInsteadOfDroppingIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message := corechat.NewToolMessage(corechat.ToolResult{
-		ID: "call", Name: "inspect", Output: toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: image}}},
+	message := chat.NewToolMessage(chat.ToolResult{
+		ID: "call", Name: "inspect", Output: tool.Output{Content: []content.Block{{Kind: content.Media, Media: image}}},
 	})
-	if _, err := mapProtocolMessages([]corechat.Message{message}); err == nil || !strings.Contains(err.Error(), "media Tool output is unsupported") {
+	if _, err := mapProtocolMessages([]chat.Message{message}); err == nil || !strings.Contains(err.Error(), "media Tool output is unsupported") {
 		t.Fatalf("mapProtocolMessages error = %v", err)
 	}
 }

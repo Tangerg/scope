@@ -10,13 +10,13 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/document"
+	sdkdocument "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/document"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestChatBuildConverseStreamInput(t *testing.T) {
@@ -29,22 +29,22 @@ func TestChatBuildConverseStreamInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &corechat.Request{
-		Messages: []corechat.Message{
-			corechat.NewSystemMessage("system"),
-			corechat.NewUserMessage(corechat.NewTextPart("look"), corechat.NewMediaPart(image)),
-			corechat.NewAssistantMessage(
+	request := &chat.Request{
+		Messages: []chat.Message{
+			chat.NewSystemMessage("system"),
+			chat.NewUserMessage(chat.NewTextPart("look"), chat.NewMediaPart(image)),
+			chat.NewAssistantMessage(
 				reasoning,
-				corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "weather", Arguments: `{"city":"Paris"}`}),
+				chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "weather", Arguments: `{"city":"Paris"}`}),
 			),
-			corechat.NewToolMessage(corechat.ToolResult{
-				ID: "call-1", Name: "weather", Output: toolcontract.NewTextOutput("rain"), IsError: true,
+			chat.NewToolMessage(chat.ToolResult{
+				ID: "call-1", Name: "weather", Output: tool.NewTextOutput("rain"), IsError: true,
 			}),
 		},
-		Tools: []toolcontract.Definition{{
+		Tools: []tool.Definition{{
 			Name: "weather", Description: "Get weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		}},
-		Options: corechat.Options{Temperature: &temperature},
+		Options: chat.Options{Temperature: &temperature},
 	}
 	if setExtensionErr := request.Options.Extensions.Set(RequestExtensionKey, ChatRequestOptions{
 		AdditionalModelRequestFields: modeltest.Metadata(t, map[string]bool{"thinking": true}),
@@ -53,7 +53,7 @@ func TestChatBuildConverseStreamInput(t *testing.T) {
 		t.Fatal(setExtensionErr)
 	}
 
-	model := &Chat{api: &api{}, defaults: corechat.Options{Model: "anthropic.claude-test"}}
+	model := &Chat{api: &api{}, defaults: chat.Options{Model: "anthropic.claude-test"}}
 	input, err := model.buildConverseStreamInput(request)
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestProtocolChunkAccumulatorRejectsCompetingToolIdentities(t *testing.T) {
 			if _, _, err := accumulator.add(start); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := accumulator.add(&types.ConverseStreamOutputMemberContentBlockStart{Value: conflicting}); !errors.Is(err, corechat.ErrInvalidResponse) {
+			if _, _, err := accumulator.add(&types.ConverseStreamOutputMemberContentBlockStart{Value: conflicting}); !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("conflicting start = %v, want ErrInvalidResponse", err)
 			}
 			delta, _, err := accumulator.add(&types.ConverseStreamOutputMemberContentBlockDelta{Value: types.ContentBlockDeltaEvent{
@@ -196,7 +196,7 @@ func TestProtocolChunkAccumulatorRejectsMissingBlockStartPayload(t *testing.T) {
 	delta, include, err := accumulator.add(&types.ConverseStreamOutputMemberContentBlockStart{
 		Value: types.ContentBlockStartEvent{ContentBlockIndex: aws.Int32(0)},
 	})
-	if !errors.Is(err, corechat.ErrInvalidResponse) || include || delta != nil {
+	if !errors.Is(err, chat.ErrInvalidResponse) || include || delta != nil {
 		t.Fatalf("add() = %#v, %v, %v; want ErrInvalidResponse", delta, include, err)
 	}
 }
@@ -222,9 +222,9 @@ func TestProtocolChunkAccumulatorPreservesReasoningKind(t *testing.T) {
 }
 
 func TestMapProtocolToolsPreservesPortableChoice(t *testing.T) {
-	definitions := []toolcontract.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
+	definitions := []tool.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
 
-	configuration, err := mapProtocolTools(definitions, &corechat.ToolChoice{Mode: corechat.ToolChoiceRequired})
+	configuration, err := mapProtocolTools(definitions, &chat.ToolChoice{Mode: chat.ToolChoiceRequired})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestMapProtocolToolsPreservesPortableChoice(t *testing.T) {
 		t.Fatalf("required choice = %#v", configuration.ToolChoice)
 	}
 
-	configuration, err = mapProtocolTools(definitions, &corechat.ToolChoice{Mode: corechat.ToolChoiceNamed, Name: "weather"})
+	configuration, err = mapProtocolTools(definitions, &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "weather"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,13 +241,13 @@ func TestMapProtocolToolsPreservesPortableChoice(t *testing.T) {
 		t.Fatalf("named choice = %#v", configuration.ToolChoice)
 	}
 
-	configuration, err = mapProtocolTools(definitions, &corechat.ToolChoice{Mode: corechat.ToolChoiceNone})
+	configuration, err = mapProtocolTools(definitions, &chat.ToolChoice{Mode: chat.ToolChoiceNone})
 	if err != nil || configuration != nil {
 		t.Fatalf("none choice = %#v, %v", configuration, err)
 	}
 
-	_, err = mapProtocolTools(definitions, &corechat.ToolChoice{
-		Mode: corechat.ToolChoiceAuto, Parallelism: corechat.ToolParallelismSingle,
+	_, err = mapProtocolTools(definitions, &chat.ToolChoice{
+		Mode: chat.ToolChoiceAuto, Parallelism: chat.ToolParallelismSingle,
 	})
 	if err == nil {
 		t.Fatal("single parallelism was silently ignored")
@@ -339,16 +339,16 @@ func TestInferenceOptionsRejectMaxTokensBeyondInt32(t *testing.T) {
 	t.Parallel()
 
 	beyond := int64(math.MaxInt32) + 1
-	err := ChatConfig{DefaultOptions: corechat.Options{MaxOutputTokens: &beyond}}.Validate()
+	err := ChatConfig{DefaultOptions: chat.Options{MaxOutputTokens: &beyond}}.Validate()
 	if err == nil || !strings.Contains(err.Error(), "exceeds the int32 Converse accepts") {
 		t.Fatalf("Validate() = %v, want an int32 bound error", err)
 	}
 
 	within := int64(math.MaxInt32)
-	if err := (ChatConfig{DefaultOptions: corechat.Options{MaxOutputTokens: &within}}).Validate(); err != nil {
+	if err := (ChatConfig{DefaultOptions: chat.Options{MaxOutputTokens: &within}}).Validate(); err != nil {
 		t.Fatalf("Validate(MaxInt32) = %v, want nil", err)
 	}
-	configuration := mapInferenceOptions(corechat.Options{MaxOutputTokens: &within})
+	configuration := mapInferenceOptions(chat.Options{MaxOutputTokens: &within})
 	if configuration.MaxTokens == nil || *configuration.MaxTokens != math.MaxInt32 {
 		t.Fatalf("MaxTokens = %v, want %d", configuration.MaxTokens, int32(math.MaxInt32))
 	}
@@ -357,7 +357,7 @@ func TestInferenceOptionsRejectMaxTokensBeyondInt32(t *testing.T) {
 func TestConverseStreamPreservesNativeDocuments(t *testing.T) {
 	event := &types.ConverseStreamOutputMemberMessageStop{Value: types.MessageStopEvent{
 		StopReason:                    types.StopReasonEndTurn,
-		AdditionalModelResponseFields: document.NewLazyDocument(map[string]any{"provider_count": int64(9007199254740993)}),
+		AdditionalModelResponseFields: sdkdocument.NewLazyDocument(map[string]any{"provider_count": int64(9007199254740993)}),
 	}}
 	mapper := newStartedConverseStream(t, "model")
 	delta, include, err := mapper.add(event)
@@ -368,8 +368,8 @@ func TestConverseStreamPreservesNativeDocuments(t *testing.T) {
 	if err != nil || !found || !strings.Contains(string(native), `"AdditionalModelResponseFields":{"provider_count":9007199254740993}`) {
 		t.Fatalf("native event = %s, %v, %v", native, found, err)
 	}
-	model := &Chat{defaults: corechat.Options{Model: "model"}, api: &scriptedConverse{events: []types.ConverseStreamOutput{messageStartEvent(), event, &types.ConverseStreamOutputMemberMetadata{Value: types.ConverseStreamMetadataEvent{Usage: &types.TokenUsage{InputTokens: aws.Int32(11), OutputTokens: aws.Int32(7), CacheReadInputTokens: aws.Int32(3)}}}}}}
-	response, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}})
+	model := &Chat{defaults: chat.Options{Model: "model"}, api: &scriptedConverse{events: []types.ConverseStreamOutput{messageStartEvent(), event, &types.ConverseStreamOutputMemberMetadata{Value: types.ConverseStreamMetadataEvent{Usage: &types.TokenUsage{InputTokens: aws.Int32(11), OutputTokens: aws.Int32(7), CacheReadInputTokens: aws.Int32(3)}}}}}}
+	response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +381,7 @@ func TestConverseStreamPreservesNativeDocuments(t *testing.T) {
 	if usage.InputTokens != 14 || usage.OutputTokens != 7 || usage.CacheReadInputTokens == nil || *usage.CacheReadInputTokens != 3 {
 		t.Fatalf("usage = %#v", usage)
 	}
-	event.Value.AdditionalModelResponseFields = document.NewLazyDocument(make(chan int))
+	event.Value.AdditionalModelResponseFields = sdkdocument.NewLazyDocument(make(chan int))
 	if delta, _, err := newStartedConverseStream(t, "model").add(event); err == nil || delta != nil {
 		t.Fatalf("invalid native document = %v, %v", delta, err)
 	}
@@ -399,15 +399,15 @@ func TestRedactedReasoningPartReplaysAsRedactedContent(t *testing.T) {
 	if err != nil || !found || kind != ReasoningBlockRedacted {
 		t.Fatalf("kind = %q, %t, %v; want redacted", kind, found, err)
 	}
-	if textKind, textFound, textErr := ReasoningBlockKindOf(corechat.NewTextPart("plain")); textErr != nil || textFound || textKind != "" {
+	if textKind, textFound, textErr := ReasoningBlockKindOf(chat.NewTextPart("plain")); textErr != nil || textFound || textKind != "" {
 		t.Fatalf("text part kind = %q, %t, %v; want none", textKind, textFound, textErr)
 	}
-	request := &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("question")),
-		corechat.NewAssistantMessage(part, corechat.NewTextPart("answer")),
-		corechat.NewUserMessage(corechat.NewTextPart("follow up")),
+	request := &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("question")),
+		chat.NewAssistantMessage(part, chat.NewTextPart("answer")),
+		chat.NewUserMessage(chat.NewTextPart("follow up")),
 	}}
-	model := &Chat{api: &api{}, defaults: corechat.Options{Model: "anthropic.claude-test"}}
+	model := &Chat{api: &api{}, defaults: chat.Options{Model: "anthropic.claude-test"}}
 	input, err := model.buildConverseStreamInput(request)
 	if err != nil {
 		t.Fatal(err)

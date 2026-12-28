@@ -3,8 +3,8 @@ package moonshot
 import (
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
@@ -18,14 +18,14 @@ const RequestExtensionKey = Provider + "/request"
 // ChatRequestOptions holds the request fields of Kimi that Core does not have.
 // It goes under [RequestExtensionKey]. Partial has the model continue the last
 // message, which must be one of the assistant. Kimi advises against it together
-// with [corechat.OutputFormatJSON].
+// with [chat.OutputFormatJSON].
 type ChatRequestOptions struct {
 	PromptCacheKey   string `json:"prompt_cache_key,omitempty"`
 	SafetyIdentifier string `json:"safety_identifier,omitempty"`
 	Partial          *bool  `json:"partial,omitzero"`
 }
 
-func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleRequest) error {
+func prepareOpenAIRequest(source *chat.Request, target *openaiprotocol.CompatibleRequest) error {
 	options, _, err := source.Options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
 	if err != nil {
 		return err

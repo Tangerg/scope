@@ -12,7 +12,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/etl"
 	"github.com/Tangerg/scope/etl/internal/origin"
 	"github.com/Tangerg/scope/etl/pdf/internal/parser"
@@ -44,7 +44,7 @@ type ReaderConfig struct {
 	// UserPassword is the password in the encoding that the producer of the
 	// file used.
 	UserPassword []byte
-	Metadata     coremetadata.Map
+	Metadata     metadata.Map
 	SourceBudget etl.SourceBudget
 	MaxPages     int
 	ParseBudget  ParseBudget
@@ -57,7 +57,7 @@ type Reader struct {
 	sourceName    string
 	sourceBudget  etl.SourceBudget
 	userPassword  []byte
-	extraMetadata coremetadata.Map
+	extraMetadata metadata.Map
 	maxPages      int
 	parseLimits   parser.Limits
 }
@@ -239,10 +239,10 @@ func (r *Reader) pageTexts(ctx context.Context, pages *parser.Pages, visit func(
 	return failures, nil
 }
 
-func (r *Reader) baseMetadata(total int) (coremetadata.Map, error) {
+func (r *Reader) baseMetadata(total int) (metadata.Map, error) {
 	md := r.extraMetadata.Clone()
 	if err := md.Set(MetadataPagesTotal, total); err != nil {
-		return coremetadata.Map{}, err
+		return metadata.Map{}, err
 	}
 	return md, nil
 }

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/agent/run"
@@ -17,7 +17,7 @@ type contentPolicy struct {
 	inputs, outputs []string
 }
 
-func newContentPolicy(card sdk.AgentCard) (contentPolicy, error) {
+func newContentPolicy(card sdka2a.AgentCard) (contentPolicy, error) {
 	policy := contentPolicy{inputs: slices.Clone(card.DefaultInputModes), outputs: slices.Clone(card.DefaultOutputModes)}
 	if len(policy.inputs) == 0 {
 		policy.inputs = []string{a2a.MediaTypePlainText, a2a.MediaTypeJSON}
@@ -28,19 +28,19 @@ func newContentPolicy(card sdk.AgentCard) (contentPolicy, error) {
 	for _, modes := range [][]string{policy.inputs, policy.outputs} {
 		for _, mode := range modes {
 			if mode != a2a.MediaTypePlainText && mode != a2a.MediaTypeJSON {
-				return contentPolicy{}, sdk.ErrUnsupportedContentType
+				return contentPolicy{}, sdka2a.ErrUnsupportedContentType
 			}
 		}
 	}
 	for _, skill := range card.Skills {
 		if len(skill.InputModes) > 0 && !sameModes(skill.InputModes, policy.inputs) || len(skill.OutputModes) > 0 && !sameModes(skill.OutputModes, policy.outputs) {
-			return contentPolicy{}, sdk.ErrUnsupportedContentType
+			return contentPolicy{}, sdka2a.ErrUnsupportedContentType
 		}
 	}
 	return policy, nil
 }
 
-func (c contentPolicy) prepare(request *sdk.SendMessageRequest) (run.Payload, error) {
+func (c contentPolicy) prepare(request *sdka2a.SendMessageRequest) (run.Payload, error) {
 	if request.Config != nil {
 		if err := validateHistoryLength(request.Config.HistoryLength); err != nil {
 			return run.Payload{}, err
@@ -51,15 +51,15 @@ func (c contentPolicy) prepare(request *sdk.SendMessageRequest) (run.Payload, er
 		return run.Payload{}, err
 	}
 	if request.Config != nil && request.Config.PushConfig != nil {
-		return run.Payload{}, sdk.ErrPushNotificationNotSupported
+		return run.Payload{}, sdka2a.ErrPushNotificationNotSupported
 	}
 	if !slices.Contains(c.inputs, content.mediaType) {
-		return run.Payload{}, sdk.ErrUnsupportedContentType
+		return run.Payload{}, sdka2a.ErrUnsupportedContentType
 	}
 	if request.Config != nil && len(request.Config.AcceptedOutputModes) > 0 {
 		for _, mode := range c.outputs {
 			if !slices.Contains(request.Config.AcceptedOutputModes, mode) {
-				return run.Payload{}, sdk.ErrUnsupportedContentType
+				return run.Payload{}, sdka2a.ErrUnsupportedContentType
 			}
 		}
 	}
@@ -72,25 +72,25 @@ type messageContent struct {
 }
 
 // The SDK's generic Data decoder rounds numbers through float64.
-func parseMessageContent(message *sdk.Message) (messageContent, error) {
-	if message == nil || message.Role != sdk.MessageRoleUser || len(message.Parts) != 1 || message.Parts[0] == nil {
-		return messageContent{}, sdk.ErrUnsupportedContentType
+func parseMessageContent(message *sdka2a.Message) (messageContent, error) {
+	if message == nil || message.Role != sdka2a.MessageRoleUser || len(message.Parts) != 1 || message.Parts[0] == nil {
+		return messageContent{}, sdka2a.ErrUnsupportedContentType
 	}
 	part := message.Parts[0]
 	if part.Filename != "" || len(part.Metadata) > 0 {
-		return messageContent{}, sdk.ErrUnsupportedContentType
+		return messageContent{}, sdka2a.ErrUnsupportedContentType
 	}
 	var kind media.Type
 	if part.MediaType != "" {
 		var err error
 		kind, err = media.ParseType(part.MediaType)
 		if err != nil {
-			return messageContent{}, sdk.ErrUnsupportedContentType
+			return messageContent{}, sdka2a.ErrUnsupportedContentType
 		}
 	}
 	var raw []byte
 	switch value := part.Content.(type) {
-	case sdk.Text:
+	case sdka2a.Text:
 		switch kind {
 		case "", a2a.MediaTypePlainText:
 			payload, err := run.EncodePayload(string(value))
@@ -98,25 +98,25 @@ func parseMessageContent(message *sdk.Message) (messageContent, error) {
 		case a2a.MediaTypeJSON:
 			raw = []byte(value)
 		default:
-			return messageContent{}, sdk.ErrUnsupportedContentType
+			return messageContent{}, sdka2a.ErrUnsupportedContentType
 		}
-	case sdk.Raw:
+	case sdka2a.Raw:
 		if kind != a2a.MediaTypeJSON {
-			return messageContent{}, sdk.ErrUnsupportedContentType
+			return messageContent{}, sdka2a.ErrUnsupportedContentType
 		}
 		raw = []byte(value)
-	case sdk.Data:
+	case sdka2a.Data:
 		if kind != "" && kind != a2a.MediaTypeJSON || !exactData(value.Value) {
-			return messageContent{}, sdk.ErrUnsupportedContentType
+			return messageContent{}, sdka2a.ErrUnsupportedContentType
 		}
 		payload, err := run.EncodePayload(value.Value)
 		return messageContent{payload: payload, mediaType: a2a.MediaTypeJSON}, err
 	default:
-		return messageContent{}, sdk.ErrUnsupportedContentType
+		return messageContent{}, sdka2a.ErrUnsupportedContentType
 	}
 	payload, err := run.ParsePayload(raw)
 	if err != nil {
-		return messageContent{}, fmt.Errorf("%w: malformed JSON part", sdk.ErrInvalidParams)
+		return messageContent{}, fmt.Errorf("%w: malformed JSON part", sdka2a.ErrInvalidParams)
 	}
 	return messageContent{payload: payload, mediaType: a2a.MediaTypeJSON}, nil
 }
@@ -144,14 +144,14 @@ func exactData(value any) bool {
 	}
 }
 
-func (c contentPolicy) part(raw json.RawMessage) *sdk.Part {
+func (c contentPolicy) part(raw json.RawMessage) *sdka2a.Part {
 	var text *string
 	if slices.Contains(c.outputs, a2a.MediaTypePlainText) && jsonv2.Unmarshal(raw, &text) == nil && text != nil {
-		part := sdk.NewTextPart(*text)
+		part := sdka2a.NewTextPart(*text)
 		part.MediaType = a2a.MediaTypePlainText
 		return part
 	}
-	part := sdk.NewTextPart(string(raw))
+	part := sdka2a.NewTextPart(string(raw))
 	part.MediaType = a2a.MediaTypePlainText
 	if slices.Contains(c.outputs, a2a.MediaTypeJSON) {
 		part.MediaType = a2a.MediaTypeJSON
@@ -171,7 +171,7 @@ func validateHistoryLength(length *int) error {
 		return nil
 	}
 	if *length < 0 {
-		return sdk.ErrInvalidParams
+		return sdka2a.ErrInvalidParams
 	}
-	return sdk.ErrUnsupportedOperation
+	return sdka2a.ErrUnsupportedOperation
 }

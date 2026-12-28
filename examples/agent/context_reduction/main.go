@@ -13,13 +13,13 @@ const exampleTimeout = 30 * time.Second
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), exampleTimeout)
 	defer cancel()
-	if err := run(ctx, os.Stdout); err != nil {
+	if err := runExample(ctx, os.Stdout); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, output io.Writer) error {
+func runExample(ctx context.Context, output io.Writer) error {
 	for _, task := range contextTasks() {
 		for _, policy := range []contextPolicy{
 			{ID: unchangedContextPolicy}, {ID: duplicateOutputPolicyID, Reducer: duplicateToolOutputReducer{}},

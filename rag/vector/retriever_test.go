@@ -11,7 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/rag"
-	ragvectorstore "github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 type fakeVectorSearcher struct {
@@ -36,16 +36,16 @@ func (f *fakeVectorSearcher) Query(_ context.Context, req *vectorstore.Query) (*
 }
 
 func TestNewVectorStoreRetrieverRejectsInvalidConfig(t *testing.T) {
-	if _, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{}); err == nil {
+	if _, err := ragvector.NewRetriever(ragvector.RetrieverConfig{}); err == nil {
 		t.Fatal("nil config must error")
 	}
-	if _, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+	if _, err := ragvector.NewRetriever(ragvector.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: &fakeVectorSearcher{},
 		MinScore: 1.5,
 	}); err == nil {
 		t.Fatal("out-of-range MinScore must error")
 	}
-	if _, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+	if _, err := ragvector.NewRetriever(ragvector.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: &fakeVectorSearcher{}, SearchMode: vectorstore.SearchModeHybrid, MinScore: 0.5,
 	}); err == nil {
 		t.Fatal("hybrid MinScore must error")
@@ -54,7 +54,7 @@ func TestNewVectorStoreRetrieverRejectsInvalidConfig(t *testing.T) {
 
 func TestRetrieverAppliesTopKAndMinScore(t *testing.T) {
 	store := &fakeVectorSearcher{}
-	r, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+	r, err := ragvector.NewRetriever(ragvector.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: store,
 		TopK:     7,
 		MinScore: 0.42,
@@ -81,7 +81,7 @@ func TestRetrieverAppliesTopKAndMinScore(t *testing.T) {
 
 func TestRetrieverForwardsHybridMode(t *testing.T) {
 	store := &fakeVectorSearcher{}
-	retriever, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+	retriever, err := ragvector.NewRetriever(ragvector.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: store, SearchMode: vectorstore.SearchModeHybrid,
 	})
 	if err != nil {
@@ -99,7 +99,7 @@ func TestRetrieverForwardsHybridMode(t *testing.T) {
 func TestRetrieverFilterFuncBuildsThePredicate(t *testing.T) {
 	minimumYear := 2020
 	store := &fakeVectorSearcher{metadata: modeltest.Metadata(t, map[string]any{"tenant": "acme", "year": 2021})}
-	r, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+	r, err := ragvector.NewRetriever(ragvector.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: store,
 		FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) {
 			return filter.And(filter.EQ("tenant", "acme"), filter.GE("year", minimumYear)), nil
@@ -122,7 +122,7 @@ func TestRetrieverFilterFuncBuildsThePredicate(t *testing.T) {
 func TestRetrieverPropagatesFilterFuncError(t *testing.T) {
 	want := errors.New("filter unavailable")
 	store := &fakeVectorSearcher{}
-	r, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+	r, err := ragvector.NewRetriever(ragvector.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: store,
 		FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) {
 			return filter.Predicate{}, want
@@ -144,7 +144,7 @@ func TestRetrieverPropagatesFilterFuncError(t *testing.T) {
 func TestRetrieverPropagatesError(t *testing.T) {
 	want := errors.New("boom")
 	store := &fakeVectorSearcher{err: want}
-	r, _ := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{Encoder: demoEncoder(), VectorStore: store})
+	r, _ := ragvector.NewRetriever(ragvector.RetrieverConfig{Encoder: demoEncoder(), VectorStore: store})
 
 	q, _ := rag.NewQuery("hi")
 	if _, err := r.Retrieve(t.Context(), q); !errors.Is(err, want) {
@@ -154,7 +154,7 @@ func TestRetrieverPropagatesError(t *testing.T) {
 
 func TestRetrieverRejectsNilVectorStoreResponse(t *testing.T) {
 	store := &fakeVectorSearcher{nilResponse: true}
-	r, _ := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{Encoder: demoEncoder(), VectorStore: store})
+	r, _ := ragvector.NewRetriever(ragvector.RetrieverConfig{Encoder: demoEncoder(), VectorStore: store})
 	query, _ := rag.NewQuery("hi")
 
 	if _, err := r.Retrieve(t.Context(), query); !errors.Is(err, vectorstore.ErrInvalidResponse) {
@@ -163,7 +163,7 @@ func TestRetrieverRejectsNilVectorStoreResponse(t *testing.T) {
 }
 
 func TestRetrieverRejectsZeroQuery(t *testing.T) {
-	r, _ := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+	r, _ := ragvector.NewRetriever(ragvector.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: &fakeVectorSearcher{},
 	})
 	if _, err := r.Retrieve(t.Context(), rag.Query{}); err == nil {
@@ -172,7 +172,7 @@ func TestRetrieverRejectsZeroQuery(t *testing.T) {
 }
 
 func TestVectorStoreRetrieverPreservesInvalidOptions(t *testing.T) {
-	for name, config := range map[string]ragvectorstore.RetrieverConfig{
+	for name, config := range map[string]ragvector.RetrieverConfig{
 		"negative top k": {TopK: -1}, "invalid score": {MinScore: 2},
 		"unknown mode": {SearchMode: "unknown"},
 		"hybrid score": {SearchMode: vectorstore.SearchModeHybrid, MinScore: 0.5},
@@ -180,7 +180,7 @@ func TestVectorStoreRetrieverPreservesInvalidOptions(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			config.Encoder = demoEncoder()
 			config.VectorStore = &fakeVectorSearcher{}
-			if _, err := ragvectorstore.NewRetriever(config); !errors.Is(err, vectorstore.ErrInvalidOptions) {
+			if _, err := ragvector.NewRetriever(config); !errors.Is(err, vectorstore.ErrInvalidOptions) {
 				t.Fatalf("NewRetriever error = %v, want ErrInvalidOptions", err)
 			}
 		})

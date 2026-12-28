@@ -10,7 +10,7 @@ import (
 	"os"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/tool"
@@ -23,14 +23,14 @@ const (
 )
 
 func main() {
-	if err := run(context.Background(), os.Stdout); err != nil {
+	if err := runExample(context.Background(), os.Stdout); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, output io.Writer) (err error) {
-	runtime, err := agentrun.New(ctx, agentrun.Config{Build: "example-autonomous", Store: agentrun.NewMemoryStore()})
+func runExample(ctx context.Context, output io.Writer) (err error) {
+	runtime, err := run.New(ctx, run.Config{Build: "example-autonomous", Store: run.NewMemoryStore()})
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 	}
 	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.autonomous_calculator", Description: "Use available tools to complete the requested calculation.",
-		Model: interaction.CallModel(client), Tools: tools, MaxModelCalls: agentrun.NewQuota(calculatorFinalAnswerCall),
+		Model: interaction.CallModel(client), Tools: tools, MaxModelCalls: run.NewQuota(calculatorFinalAnswerCall),
 	})
 	if err != nil {
 		return err

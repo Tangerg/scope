@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/web"
 )
 
@@ -28,8 +28,8 @@ func TestSearchRejectsFinalNativeQueryBeforeHTTP(t *testing.T) {
 		{Query: strings.Repeat("a", maximumQueryCharacters-5), AllowedDomains: []string{"example.com"}},
 	} {
 		_, err := client.Search(t.Context(), request)
-		failure, definite := toolcontract.ClassifyFailure(err)
-		if !definite || failure.Kind() != toolcontract.FailureKindFailed || !errors.Is(failure.Cause(), web.ErrInvalidQuery) {
+		failure, definite := tool.ClassifyFailure(err)
+		if !definite || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), web.ErrInvalidQuery) {
 			t.Fatalf("unsupported final query admitted: %v", err)
 		}
 	}

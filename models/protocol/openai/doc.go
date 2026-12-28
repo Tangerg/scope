@@ -25,7 +25,7 @@
 //
 // A JSON body and each event of a stream are limited to
 // [httpguard.DefaultMaxJSONResponseBytes]. A stream that ends before its last
-// event fails with [corechat.ErrInvalidResponse]. Usage that the provider does
+// event fails with [chat.ErrInvalidResponse]. Usage that the provider does
 // not report stays unknown. Reasoning goes back only to the provider that
 // issued it.
 package openai

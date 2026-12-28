@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 )
 
 const (
@@ -19,7 +19,7 @@ type indexInfo struct {
 	keyType    string
 	prefixes   []string
 	filtered   bool
-	attributes []goredis.FTAttribute
+	attributes []sdkredis.FTAttribute
 }
 
 // FT.INFO spells SEPARATOR in upper or lower case, depending on the version of
@@ -116,29 +116,29 @@ func filteredByOptions(raw any) (bool, error) {
 	return false, nil
 }
 
-func parseIndexAttribute(raw any) (goredis.FTAttribute, error) {
+func parseIndexAttribute(raw any) (sdkredis.FTAttribute, error) {
 	attribute, err := responseFields(raw)
 	if err != nil {
-		return goredis.FTAttribute{}, err
+		return sdkredis.FTAttribute{}, err
 	}
 	name, _ := attribute[infoAttribute].(string)
 	identifier, _ := attribute[infoIdentifier].(string)
 	kind, _ := attribute[infoType].(string)
-	if name == termsField && kind == goredis.SearchFieldTypeTag.String() {
+	if name == termsField && kind == sdkredis.SearchFieldTypeTag.String() {
 		if err = validateTermsAttribute(attribute); err != nil {
-			return goredis.FTAttribute{}, err
+			return sdkredis.FTAttribute{}, err
 		}
 	}
-	if kind != goredis.SearchFieldTypeVector.String() {
-		return goredis.FTAttribute{Identifier: identifier, Attribute: name, Type: kind}, nil
+	if kind != sdkredis.SearchFieldTypeVector.String() {
+		return sdkredis.FTAttribute{Identifier: identifier, Attribute: name, Type: kind}, nil
 	}
 	dataType, _ := attribute[infoDataType].(string)
 	metric, _ := attribute[infoDistanceMetric].(string)
 	dim, err := strconv.Atoi(fmt.Sprint(attribute[infoDimension]))
 	if err != nil {
-		return goredis.FTAttribute{}, fmt.Errorf("redis: invalid FT.INFO vector dimension: %w", err)
+		return sdkredis.FTAttribute{}, fmt.Errorf("redis: invalid FT.INFO vector dimension: %w", err)
 	}
-	return goredis.FTAttribute{Identifier: identifier, Attribute: name, Type: kind, DataType: dataType, DistanceMetric: metric, Dim: dim}, nil
+	return sdkredis.FTAttribute{Identifier: identifier, Attribute: name, Type: kind, DataType: dataType, DistanceMetric: metric, Dim: dim}, nil
 }
 
 func validateTermsAttribute(attribute map[string]any) error {

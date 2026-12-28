@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestEditRejectsInvalidReplacementsWithoutChangingFile(t *testing.T) {
@@ -38,7 +38,7 @@ func TestEditRejectsInvalidReplacementsWithoutChangingFile(t *testing.T) {
 				var err error
 				if viaTool {
 					executable := mustEditTool(t, executor)
-					binding, bindErr := toolcontract.Bind(executable)
+					binding, bindErr := tool.Bind(executable)
 					if bindErr != nil {
 						t.Fatal(bindErr)
 					}
@@ -46,7 +46,7 @@ func TestEditRejectsInvalidReplacementsWithoutChangingFile(t *testing.T) {
 					if encodeErr != nil {
 						t.Fatal(encodeErr)
 					}
-					invocation, prepareErr := binding.Contract().Prepare(toolcontract.Request{Name: "edit", Arguments: string(arguments)}, toolcontract.Admission{})
+					invocation, prepareErr := binding.Contract().Prepare(tool.Request{Name: "edit", Arguments: string(arguments)}, tool.Admission{})
 					err = prepareErr
 					if err == nil {
 						_, err = binding.Call(context.Background(), invocation)
@@ -56,13 +56,13 @@ func TestEditRejectsInvalidReplacementsWithoutChangingFile(t *testing.T) {
 				}
 				diagnostic := err
 				if viaTool && test.admission {
-					rejection, public := toolcontract.ClassifyInputRejection(err)
-					if !public || !errors.Is(err, toolcontract.ErrInvalidInvocation) {
+					rejection, public := tool.ClassifyInputRejection(err)
+					if !public || !errors.Is(err, tool.ErrInvalidInvocation) {
 						t.Fatalf("pure input error passed admission: %v", err)
 					}
 					diagnostic = rejection.Cause()
 				} else if viaTool {
-					failure, ok := toolcontract.ClassifyFailure(err)
+					failure, ok := tool.ClassifyFailure(err)
 					if !ok {
 						t.Fatalf("tool lost definite rejection: %v", err)
 					}

@@ -8,8 +8,8 @@ import (
 
 	"github.com/openai/openai-go/v4/responses"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/httpguard"
 )
 
@@ -45,17 +45,17 @@ func newResponsesStreamState(provider string, attempts *httpguard.Attempts) *res
 	}
 }
 
-func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion) (*corechat.ResponseDelta, error) {
+func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion) (*chat.ResponseDelta, error) {
 	if err := validateResponseWire[struct {
 		Type responseWireString `json:"type"`
 	}](event.RawJSON()); err != nil {
-		return nil, fmt.Errorf("%w: openai responses: event: %w", corechat.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("%w: openai responses: event: %w", chat.ErrInvalidResponse, err)
 	}
 	variant := event.AsAny()
 	if err := admitResponsesEvent(event, variant); err != nil {
 		return nil, err
 	}
-	var part *corechat.PartDelta
+	var part *chat.PartDelta
 	var key responsesStreamPart
 	var err error
 	switch typed := variant.(type) {
@@ -152,7 +152,7 @@ func admitResponsesEvent(event responses.ResponseStreamEventUnion, variant any) 
 	}
 }
 
-func (r *responsesStreamState) finishItem(event responses.ResponseOutputItemDoneEvent) (*corechat.ResponseDelta, error) {
+func (r *responsesStreamState) finishItem(event responses.ResponseOutputItemDoneEvent) (*chat.ResponseDelta, error) {
 	if event.Item.Type == responsesItemTypeMessage {
 		return nil, r.content.finishMessage(event)
 	}
@@ -182,7 +182,7 @@ func (r *responsesStreamState) bindResponseIdentity(response responses.Response)
 
 func (r *responsesStreamState) admitTerminal(response responses.Response, status responses.ResponseStatus) error {
 	if response.Status != status {
-		return fmt.Errorf("%w: openai responses: response.%s carries status %q", corechat.ErrInvalidResponse, status, response.Status)
+		return fmt.Errorf("%w: openai responses: response.%s carries status %q", chat.ErrInvalidResponse, status, response.Status)
 	}
 	return r.bindResponseIdentity(response)
 }
@@ -194,7 +194,7 @@ func (r *responsesStreamState) failure(response responses.Response) error {
 	return r.attempts.ResponseError(fmt.Errorf("openai responses: failed: %s: %s", response.Error.Code, response.Error.Message))
 }
 
-func (r *responsesStreamState) terminalDelta(response responses.Response, status responses.ResponseStatus) (*corechat.ResponseDelta, error) {
+func (r *responsesStreamState) terminalDelta(response responses.Response, status responses.ResponseStatus) (*chat.ResponseDelta, error) {
 	if err := r.admitTerminal(response, status); err != nil {
 		return nil, err
 	}
@@ -213,11 +213,11 @@ func (r *responsesStreamState) terminalDelta(response responses.Response, status
 	return responsesTerminalDelta(&response, r.responseExtensionKey, r.identity)
 }
 
-func (r *responsesStreamState) deltaResponse(key responsesStreamPart, part corechat.PartDelta) (*corechat.ResponseDelta, error) {
+func (r *responsesStreamState) deltaResponse(key responsesStreamPart, part chat.PartDelta) (*chat.ResponseDelta, error) {
 	if r.discovery != nil {
 		if _, seen := r.outputOrder[key.output]; !seen {
 			if key.output < r.lastOutput {
-				return nil, fmt.Errorf("%w: Responses items arrived outside discovery order", corechat.ErrInvalidResponse)
+				return nil, fmt.Errorf("%w: Responses items arrived outside discovery order", chat.ErrInvalidResponse)
 			}
 			if r.outputOrder == nil {
 				r.outputOrder = make(map[int64]struct{})
@@ -227,8 +227,8 @@ func (r *responsesStreamState) deltaResponse(key responsesStreamPart, part corec
 		}
 	}
 	part.Index = r.parts.of(key)
-	response := &corechat.ResponseDelta{
-		Parts:    []corechat.PartDelta{part},
+	response := &chat.ResponseDelta{
+		Parts:    []chat.PartDelta{part},
 		Metadata: r.identity.metadata(),
 	}
 	if err := response.Validate(); err != nil {
@@ -237,15 +237,15 @@ func (r *responsesStreamState) deltaResponse(key responsesStreamPart, part corec
 	return response, nil
 }
 
-func (r *responsesStreamState) observeDiscovery(index int64, raw jsontext.Value) (*corechat.PartDelta, error) {
+func (r *responsesStreamState) observeDiscovery(index int64, raw jsontext.Value) (*chat.PartDelta, error) {
 	if r.discovery == nil {
 		return nil, requireNoResponsesDiscovery(raw)
 	}
 	if _, duplicate := r.discoveryItems[index]; duplicate || index < 0 {
-		return nil, fmt.Errorf("%w: duplicate or invalid hosted search index", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: duplicate or invalid hosted search index", chat.ErrInvalidResponse)
 	}
-	var delta corechat.PartDelta
-	if r.discovery.mode == corechat.ToolDiscoveryClient {
+	var delta chat.PartDelta
+	if r.discovery.mode == chat.ToolDiscoveryClient {
 		item, err := r.discovery.clientSearchDelta(raw)
 		if err != nil {
 			return nil, err
@@ -256,7 +256,7 @@ func (r *responsesStreamState) observeDiscovery(index int64, raw jsontext.Value)
 		if err != nil {
 			return nil, err
 		}
-		delta = corechat.NewToolDiscoveryDelta(*item)
+		delta = chat.NewToolDiscoveryDelta(*item)
 	}
 	if r.discoveryItems == nil {
 		r.discoveryItems = make(map[int64]jsontext.Value)
@@ -279,12 +279,12 @@ func (r *responsesStreamState) validateDiscoveryTerminal(response responses.Resp
 			continue
 		}
 		if value, found := r.discoveryItems[int64(index)]; !found || !equalDiscoveryJSON(value, raw) {
-			return fmt.Errorf("%w: terminal response introduced or changed a tool discovery item", corechat.ErrInvalidResponse)
+			return fmt.Errorf("%w: terminal response introduced or changed a tool discovery item", chat.ErrInvalidResponse)
 		}
 		matched++
 	}
 	if matched != len(r.discoveryItems) {
-		return fmt.Errorf("%w: terminal response omitted tool search items", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: terminal response omitted tool search items", chat.ErrInvalidResponse)
 	}
 	return nil
 }
@@ -294,7 +294,7 @@ func requireNoResponsesDiscovery(raw jsontext.Value) error {
 		Execution string `json:"execution"`
 	}
 	if err := jsonv2.Unmarshal(raw, &item); err != nil {
-		return fmt.Errorf("%w: decode tool search item: %w", corechat.ErrInvalidResponse, err)
+		return fmt.Errorf("%w: decode tool search item: %w", chat.ErrInvalidResponse, err)
 	}
 	if item.Execution == responsesSearchClient || item.Execution == responsesSearchServer {
 		return fmt.Errorf("%w: received %s tool search for an unconfigured protocol", errors.ErrUnsupported, item.Execution)
@@ -302,30 +302,30 @@ func requireNoResponsesDiscovery(raw jsontext.Value) error {
 	return nil
 }
 
-func responsesStreamCitation(annotation responses.ResponseOutputTextAnnotationAddedEventAnnotationUnion) (corecontent.Citation, bool, error) {
+func responsesStreamCitation(annotation responses.ResponseOutputTextAnnotationAddedEventAnnotationUnion) (content.Citation, bool, error) {
 	switch typed := annotation.AsAny().(type) {
 	case responses.ResponseOutputTextAnnotationAddedEventAnnotationURLCitation:
-		return corecontent.Citation{
-			Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: typed.URL},
+		return content.Citation{
+			Source: content.CitationSource{Kind: content.CitationSourceURI, Value: typed.URL},
 			Title:  typed.Title,
 		}, true, nil
 	case responses.ResponseOutputTextAnnotationAddedEventAnnotationFileCitation:
-		return corecontent.Citation{
-			Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: typed.FileID},
+		return content.Citation{
+			Source: content.CitationSource{Kind: content.CitationSourceReference, Value: typed.FileID},
 			Title:  typed.Filename,
 		}, true, nil
 	case responses.ResponseOutputTextAnnotationAddedEventAnnotationContainerFileCitation:
-		return corecontent.Citation{
-			Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: typed.FileID},
+		return content.Citation{
+			Source: content.CitationSource{Kind: content.CitationSourceReference, Value: typed.FileID},
 			Title:  typed.Filename,
 		}, true, nil
 	case responses.ResponseOutputTextAnnotationAddedEventAnnotationFilePath:
-		return corecontent.Citation{
-			Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: typed.FileID},
+		return content.Citation{
+			Source: content.CitationSource{Kind: content.CitationSourceReference, Value: typed.FileID},
 		}, true, nil
 	case nil:
-		return corecontent.Citation{}, false, nil
+		return content.Citation{}, false, nil
 	default:
-		return corecontent.Citation{}, false, fmt.Errorf("openai responses: unsupported stream annotation %T", typed)
+		return content.Citation{}, false, fmt.Errorf("openai responses: unsupported stream annotation %T", typed)
 	}
 }

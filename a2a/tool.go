@@ -17,18 +17,18 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
-	corejsonschema "github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
 var errEmptyToolName = errors.New("a2a: tool name must not be empty")
 
 func inputFailure(cause error) error {
-	return toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+	return tool.FailureFromCause(tool.FailureKindFailed, cause)
 }
 
 type callArguments struct {
@@ -45,34 +45,34 @@ func (c callArguments) validate() error {
 type remoteTool struct {
 	binding           string
 	client            *a2aclient.Client
-	definition        toolcontract.Definition
+	definition        tool.Definition
 	concurrencyPolicy ToolConcurrencyPolicy
 }
 
-var _ toolcontract.Tool = remoteTool{}
+var _ tool.Tool = remoteTool{}
 
 type remoteToolConfig struct {
 	client               *a2aclient.Client
 	card                 *sdka2a.AgentCard
 	name                 string
 	concurrencyPolicy    ToolConcurrencyPolicy
-	effect               toolcontract.Effect
+	effect               tool.Effect
 	cardURL              string
 	continuationIdentity string
 }
 
 func newRemoteTool(config remoteToolConfig) (remoteTool, error) {
 	if config.name == "" {
-		config.name = corechat.SanitizeToolName(config.card.Name)
+		config.name = chat.SanitizeToolName(config.card.Name)
 	}
 	if config.name == "" {
 		return remoteTool{}, errEmptyToolName
 	}
-	inputSchema, err := corejsonschema.For[callArguments]()
+	inputSchema, err := jsonschema.For[callArguments]()
 	if err != nil {
 		return remoteTool{}, fmt.Errorf("a2a: derive input schema: %w", err)
 	}
-	definition := toolcontract.Definition{
+	definition := tool.Definition{
 		Name:        config.name,
 		Description: describeAgent(config.card),
 		InputSchema: inputSchema,
@@ -102,7 +102,7 @@ func newRemoteTool(config remoteToolConfig) (remoteTool, error) {
 	}, nil
 }
 
-func (r remoteTool) Definition() toolcontract.Definition { return r.definition }
+func (r remoteTool) Definition() tool.Definition { return r.definition }
 
 func (remoteTool) InputValidator() func([]byte) error {
 	return func(arguments []byte) error {
@@ -110,7 +110,7 @@ func (remoteTool) InputValidator() func([]byte) error {
 		if err == nil {
 			return nil
 		}
-		rejection, buildErr := toolcontract.NewInputRejection(toolcontract.InputRejectionConfig{
+		rejection, buildErr := tool.NewInputRejection(tool.InputRejectionConfig{
 			Message: "Provide a JSON object with a non-empty message string and no other fields.",
 			Cause:   err,
 		})
@@ -121,11 +121,11 @@ func (remoteTool) InputValidator() func([]byte) error {
 	}
 }
 
-func (r remoteTool) ConcurrencyPolicy() func(toolcontract.Invocation) (string, bool) {
+func (r remoteTool) ConcurrencyPolicy() func(tool.Invocation) (string, bool) {
 	return r.concurrencyPolicy
 }
 
-func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation) (out toolcontract.Result, err error) {
+func (r remoteTool) Call(ctx context.Context, invocation tool.Invocation) (out tool.Result, err error) {
 	ctx, span := a2aTracer.Start(ctx, "a2a.agent.call "+r.definition.Name,
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(semconv.GenAIAgentName(r.definition.Name)),
@@ -139,7 +139,7 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 
 	input, err := parseCallArguments([]byte(invocation.Arguments()))
 	if err != nil {
-		return toolcontract.Result{}, inputFailure(fmt.Errorf("a2a: decode arguments for agent %q: %w", r.definition.Name, err))
+		return tool.Result{}, inputFailure(fmt.Errorf("a2a: decode arguments for agent %q: %w", r.definition.Name, err))
 	}
 
 	projection := textProjection{}
@@ -150,7 +150,7 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 	if c, ok := invocation.Continuation(); ok {
 		req.Message, err = r.reply(invocation, c)
 		if err != nil {
-			return toolcontract.Result{}, err
+			return tool.Result{}, err
 		}
 	}
 	traced, sent := httpguard.WithSendTrace(ctx)
@@ -158,21 +158,21 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 	if err != nil {
 		err = fmt.Errorf("a2a: call agent %q: %w", r.definition.Name, err)
 		if sent() || ctx.Err() != nil {
-			return toolcontract.Result{}, err
+			return tool.Result{}, err
 		}
-		failure, failureErr := toolcontract.NewFailure(toolcontract.FailureConfig{
-			Kind:   toolcontract.FailureKindFailed,
+		failure, failureErr := tool.NewFailure(tool.FailureConfig{
+			Kind:   tool.FailureKindFailed,
 			Cause:  err,
-			Output: toolcontract.NewTextOutput("The remote agent request could not be sent."),
+			Output: tool.NewTextOutput("The remote agent request could not be sent."),
 		})
 		if failureErr != nil {
-			return toolcontract.Result{}, errors.Join(err, failureErr)
+			return tool.Result{}, errors.Join(err, failureErr)
 		}
-		return toolcontract.Result{}, failure
+		return tool.Result{}, failure
 	}
 
 	if req.Message.TaskID != "" && (lo.IsNil(result) || result.TaskInfo() != req.Message.TaskInfo()) {
-		return toolcontract.Result{}, ErrContinuationBinding
+		return tool.Result{}, ErrContinuationBinding
 	}
 	if task, ok := result.(*sdka2a.Task); ok && task != nil {
 		if task.Status.State == sdka2a.TaskStateInputRequired {
@@ -181,9 +181,9 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 	}
 	text, err := projection.result(result)
 	if err != nil {
-		return toolcontract.Result{}, fmt.Errorf("a2a: result from agent %q: %w", r.definition.Name, err)
+		return tool.Result{}, fmt.Errorf("a2a: result from agent %q: %w", r.definition.Name, err)
 	}
-	return toolcontract.Result{Output: toolcontract.NewTextOutput(text)}, nil
+	return tool.Result{Output: tool.NewTextOutput(text)}, nil
 }
 
 func parseCallArguments(arguments []byte) (callArguments, error) {
@@ -226,32 +226,32 @@ type remoteTurn struct {
 	Wait     string            `json:"wait,omitzero"`
 }
 
-func (r remoteTool) awaitInput(task *sdka2a.Task, inv toolcontract.Invocation) (toolcontract.Result, error) {
+func (r remoteTool) awaitInput(task *sdka2a.Task, inv tool.Invocation) (tool.Result, error) {
 	if task.ID == "" || task.ContextID == "" {
-		return toolcontract.Result{}, fmt.Errorf("%w: input-required task lacks a bound question", ErrInvalidResult)
+		return tool.Result{}, fmt.Errorf("%w: input-required task lacks a bound question", ErrInvalidResult)
 	}
 	question, err := parseRemoteQuestion(task.Status.Message)
 	if err != nil {
-		return toolcontract.Result{}, err
+		return tool.Result{}, err
 	}
 	state, err := jsonv2.Marshal(remoteTurn{Binding: r.binding, Original: sha256.Sum256([]byte(inv.Arguments())), Task: task.ID, Context: task.ContextID, Reply: rand.Text(), Wait: question.wait})
 	if err != nil {
-		return toolcontract.Result{}, err
+		return tool.Result{}, err
 	}
-	request, err := toolcontract.NewInputRequest(toolcontract.InputRequestConfig{Prompt: question.prompt, ResponseSchema: question.schema, ContinuationState: state})
+	request, err := tool.NewInputRequest(tool.InputRequestConfig{Prompt: question.prompt, ResponseSchema: question.schema, ContinuationState: state})
 	if err != nil {
-		return toolcontract.Result{}, err
+		return tool.Result{}, err
 	}
-	return toolcontract.Result{InputRequest: &request}, nil
+	return tool.Result{InputRequest: &request}, nil
 }
 
 type remoteQuestion struct {
 	prompt json.RawMessage
-	schema corejsonschema.Schema
+	schema jsonschema.Schema
 	wait   string
 }
 
-var freeTextAnswerSchema = corejsonschema.MustParse([]byte(`{"type":"string","minLength":1}`))
+var freeTextAnswerSchema = jsonschema.MustParse([]byte(`{"type":"string","minLength":1}`))
 
 func parseRemoteQuestion(msg *sdka2a.Message) (remoteQuestion, error) {
 	if err := requireAgentMessage(msg); err != nil {
@@ -285,7 +285,7 @@ func parseBoundQuestion(declared, rawSchema any, parts sdka2a.ContentParts) (rem
 	if !named || strings.TrimSpace(wait) == "" || !described || len(parts) != 1 || parts[0] == nil {
 		return remoteQuestion{}, fmt.Errorf("%w: malformed remote wait", ErrInvalidResult)
 	}
-	schema, err := corejsonschema.Parse([]byte(encodedSchema))
+	schema, err := jsonschema.Parse([]byte(encodedSchema))
 	if err != nil {
 		return remoteQuestion{}, err
 	}
@@ -312,7 +312,7 @@ func parseBoundQuestion(declared, rawSchema any, parts sdka2a.ContentParts) (rem
 	return remoteQuestion{prompt: prompt, schema: schema, wait: wait}, nil
 }
 
-func (r remoteTool) reply(inv toolcontract.Invocation, c toolcontract.Continuation) (*sdka2a.Message, error) {
+func (r remoteTool) reply(inv tool.Invocation, c tool.Continuation) (*sdka2a.Message, error) {
 	var turn remoteTurn
 	if err := jsonv2.Unmarshal(c.State(), &turn, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, errors.Join(ErrContinuationBinding, err)

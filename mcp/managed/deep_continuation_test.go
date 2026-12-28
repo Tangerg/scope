@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/Tangerg/go-sdk/mcp"
+	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
@@ -17,7 +17,7 @@ import (
 func TestManagedDeepFormCanResumeOverSDK(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
-	s := &service{store: run.NewMemoryStore(), server: sdk.NewServer(&sdk.Implementation{Name: "audit", Version: "1"}, nil)}
+	s := &service{store: run.NewMemoryStore(), server: sdkmcp.NewServer(&sdkmcp.Implementation{Name: "audit", Version: "1"}, nil)}
 	s.runtime = must(run.New(ctx, run.Config{Build: "audit-token-capacity", Store: s.store, TreeLimits: run.TreeLimits{MaxDepth: 96}}))
 	t.Cleanup(func() { _ = s.runtime.Close(context.Background()) })
 	p := program(s.runtime.Build(), &s.starts)
@@ -31,7 +31,7 @@ func TestManagedDeepFormCanResumeOverSDK(t *testing.T) {
 	}
 	s.cfg = managed.Config[request, decision]{
 		Runtime: s.runtime, Program: p, ResumeKey: [32]byte{42}, TokenLifetime: time.Minute,
-		Authorize: func(_ context.Context, req *sdk.CallToolRequest) (managed.Grant, error) {
+		Authorize: func(_ context.Context, req *sdkmcp.CallToolRequest) (managed.Grant, error) {
 			value, ok := s.grants.Load(req.Session)
 			if !ok {
 				return managed.Grant{}, fmt.Errorf("unauthorized")

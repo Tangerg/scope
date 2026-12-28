@@ -14,7 +14,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 func startServerWithFailing(t *testing.T, ctx context.Context) (*sdkmcp.ClientSession, func()) {
@@ -50,7 +50,7 @@ func TestTool_IsErrorPreservesCompleteFailure(t *testing.T) {
 	cs, cleanup := startServerWithFailing(t, ctx)
 	defer cleanup()
 
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "s", Session: cs}}, mcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, tools, 1)
 
@@ -86,7 +86,7 @@ func TestRemoteCallAroundTheEndOfItsSession(t *testing.T) {
 	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "client"}, nil).Connect(t.Context(), clientTransport, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = session.Close() })
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, tools, 1)
 
@@ -106,7 +106,7 @@ func TestTool_EmptyArgumentsAreValidatedAsEmptyObject(t *testing.T) {
 	cs, _, cleanup := startServerWithEcho(t, ctx)
 	defer cleanup()
 
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "s", Session: cs}}, mcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 
 	callable := tools[0]
@@ -138,7 +138,7 @@ func TestTool_MetaForwardedToServer(t *testing.T) {
 	defer cs.Close()
 
 	userID := json.RawMessage(`"u-42"`)
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "src", Session: cs}}, scopemcp.ToolDiscoveryConfig{
+	tools, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "src", Session: cs}}, mcp.ToolDiscoveryConfig{
 		RequestMeta: func(_ context.Context, invocation tool.Invocation) sdkmcp.Meta {
 			return sdkmcp.Meta{"userId": userID, "tool": json.RawMessage(strconv.Quote(invocation.Definition().Name))}
 		},

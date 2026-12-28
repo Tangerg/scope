@@ -3,8 +3,8 @@ package slog_test
 import (
 	"bytes"
 	"context"
-	"encoding/json/v2"
-	stdslog "log/slog"
+	jsonv2 "encoding/json/v2"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -16,7 +16,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/Tangerg/scope/otel/slog"
+	otelslog "github.com/Tangerg/scope/otel/slog"
 )
 
 func TestSpanExporterSeparatesAttributesFromSpanMetadata(t *testing.T) {
@@ -37,7 +37,7 @@ func TestSpanExporterSeparatesAttributesFromSpanMetadata(t *testing.T) {
 		Attributes: attributes, Events: []sdktrace.Event{{Name: "native.event"}},
 	}.Snapshot()
 	var output bytes.Buffer
-	exporter := slog.NewSpanExporter(stdslog.New(stdslog.NewJSONHandler(&output, nil)))
+	exporter := otelslog.NewSpanExporter(slog.New(slog.NewJSONHandler(&output, nil)))
 	if err := exporter.ExportSpans(t.Context(), []sdktrace.ReadOnlySpan{span}); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestSpanExporterSeparatesAttributesFromSpanMetadata(t *testing.T) {
 		Message      string            `json:"msg"`
 		Attributes   map[string]string `json:"attributes"`
 	}
-	if err := json.Unmarshal(output.Bytes(), &record, json.RejectUnknownMembers(true)); err != nil {
+	if err := jsonv2.Unmarshal(output.Bytes(), &record, jsonv2.RejectUnknownMembers(true)); err != nil {
 		t.Fatalf("decode exported span: %v; output = %s", err, output.Bytes())
 	}
 	if record.TraceID != spanContext.TraceID().String() || record.SpanID != spanContext.SpanID().String() || record.ParentSpanID != parent.SpanID().String() {
@@ -92,7 +92,7 @@ func TestLogExporterSeparatesAttributesFromRecordMetadata(t *testing.T) {
 				scopeName, eventName = "native.scope", "native.event"
 			}
 			var output bytes.Buffer
-			exporter := slog.NewLogExporter(stdslog.New(stdslog.NewJSONHandler(&output, nil)))
+			exporter := otelslog.NewLogExporter(slog.New(slog.NewJSONHandler(&output, nil)))
 			provider := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(exporter)))
 			t.Cleanup(func() {
 				if err := provider.Shutdown(context.Background()); err != nil {
@@ -118,7 +118,7 @@ func TestLogExporterSeparatesAttributesFromRecordMetadata(t *testing.T) {
 				Message    string            `json:"msg"`
 				Attributes map[string]string `json:"attributes"`
 			}
-			if err := json.Unmarshal(output.Bytes(), &record, json.RejectUnknownMembers(true)); err != nil {
+			if err := jsonv2.Unmarshal(output.Bytes(), &record, jsonv2.RejectUnknownMembers(true)); err != nil {
 				t.Fatalf("decode exported log: %v; output = %s", err, output.Bytes())
 			}
 			if populated {

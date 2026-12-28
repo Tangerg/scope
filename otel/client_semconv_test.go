@@ -18,12 +18,12 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	coreembedding "github.com/Tangerg/scope/core/embedding"
-	coreimage "github.com/Tangerg/scope/core/image"
-	coremoderation "github.com/Tangerg/scope/core/moderation"
-	corererank "github.com/Tangerg/scope/core/rerank"
-	corespeech "github.com/Tangerg/scope/core/speech"
-	coretranscription "github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/core/moderation"
+	"github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/speech"
+	"github.com/Tangerg/scope/core/transcription"
 	otelembedding "github.com/Tangerg/scope/otel/embedding"
 	otelimage "github.com/Tangerg/scope/otel/image"
 	otelmoderation "github.com/Tangerg/scope/otel/moderation"
@@ -43,10 +43,10 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			wrapped := middleware.Call(coreembedding.ModelFunc(func(context.Context, *coreembedding.Request) (*coreembedding.Response, error) {
-				return &coreembedding.Response{Metadata: &coreembedding.ResponseMetadata{Usage: &coreembedding.Usage{InputTokens: 3}}}, failure
+			wrapped := middleware.Call(embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
+				return &embedding.Response{Metadata: &embedding.ResponseMetadata{Usage: &embedding.Usage{InputTokens: 3}}}, failure
 			}))
-			_, err = wrapped.Call(ctx, &coreembedding.Request{Texts: []string{"input"}, Options: coreembedding.Options{Model: "requested", Dimensions: new(int64(8))}})
+			_, err = wrapped.Call(ctx, &embedding.Request{Texts: []string{"input"}, Options: embedding.Options{Model: "requested", Dimensions: new(int64(8))}})
 			return err
 		}},
 		{name: "image", operation: "generate_content", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
@@ -54,10 +54,10 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			wrapped := middleware.Call(coreimage.ModelFunc(func(context.Context, *coreimage.Request) (*coreimage.Response, error) {
-				return &coreimage.Response{}, failure
+			wrapped := middleware.Call(image.ModelFunc(func(context.Context, *image.Request) (*image.Response, error) {
+				return &image.Response{}, failure
 			}))
-			_, err = wrapped.Call(ctx, &coreimage.Request{Prompt: "input", Options: coreimage.Options{Model: "requested"}})
+			_, err = wrapped.Call(ctx, &image.Request{Prompt: "input", Options: image.Options{Model: "requested"}})
 			return err
 		}},
 		{name: "moderation", operation: "moderate", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
@@ -65,10 +65,10 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			wrapped := middleware.Call(coremoderation.ModelFunc(func(context.Context, *coremoderation.Request) (*coremoderation.Response, error) {
-				return &coremoderation.Response{}, failure
+			wrapped := middleware.Call(moderation.ModelFunc(func(context.Context, *moderation.Request) (*moderation.Response, error) {
+				return &moderation.Response{}, failure
 			}))
-			_, err = wrapped.Call(ctx, &coremoderation.Request{Texts: []string{"input"}, Options: coremoderation.Options{Model: "requested"}})
+			_, err = wrapped.Call(ctx, &moderation.Request{Texts: []string{"input"}, Options: moderation.Options{Model: "requested"}})
 			return err
 		}},
 		{name: "rerank", operation: "rerank", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
@@ -76,10 +76,10 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			wrapped := middleware.Call(corererank.ModelFunc(func(context.Context, *corererank.Request) (*corererank.Response, error) {
-				return &corererank.Response{Metadata: &corererank.ResponseMetadata{Usage: &corererank.Usage{InputTokens: 3}}}, failure
+			wrapped := middleware.Call(rerank.ModelFunc(func(context.Context, *rerank.Request) (*rerank.Response, error) {
+				return &rerank.Response{Metadata: &rerank.ResponseMetadata{Usage: &rerank.Usage{InputTokens: 3}}}, failure
 			}))
-			_, err = wrapped.Call(ctx, &corererank.Request{Query: "input", Documents: []string{"document"}, Options: corererank.Options{Model: "requested"}})
+			_, err = wrapped.Call(ctx, &rerank.Request{Query: "input", Documents: []string{"document"}, Options: rerank.Options{Model: "requested"}})
 			return err
 		}},
 		{name: "speech", operation: "synthesize_speech", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
@@ -87,10 +87,10 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			wrapped := middleware.Call(corespeech.ModelFunc(func(context.Context, *corespeech.Request) (*corespeech.Response, error) {
-				return &corespeech.Response{}, failure
+			wrapped := middleware.Call(speech.ModelFunc(func(context.Context, *speech.Request) (*speech.Response, error) {
+				return &speech.Response{}, failure
 			}))
-			_, err = wrapped.Call(ctx, &corespeech.Request{Text: "input", Options: corespeech.Options{Model: "requested"}})
+			_, err = wrapped.Call(ctx, &speech.Request{Text: "input", Options: speech.Options{Model: "requested"}})
 			return err
 		}},
 		{name: "transcription", operation: "transcribe", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
@@ -98,10 +98,10 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			wrapped := middleware.Call(coretranscription.ModelFunc(func(context.Context, *coretranscription.Request) (*coretranscription.Response, error) {
-				return &coretranscription.Response{}, failure
+			wrapped := middleware.Call(transcription.ModelFunc(func(context.Context, *transcription.Request) (*transcription.Response, error) {
+				return &transcription.Response{}, failure
 			}))
-			_, err = wrapped.Call(ctx, &coretranscription.Request{Options: coretranscription.Options{Model: "requested"}})
+			_, err = wrapped.Call(ctx, &transcription.Request{Options: transcription.Options{Model: "requested"}})
 			return err
 		}},
 	}
@@ -224,12 +224,12 @@ func TestSpeechStreamRecordsChunkLatency(t *testing.T) {
 					t.Fatal(err)
 				}
 				closed := false
-				streamer := middleware.Stream(corespeech.StreamerFunc(func(context.Context, *corespeech.Request) iter.Seq2[*corespeech.Response, error] {
-					return func(yield func(*corespeech.Response, error) bool) {
+				streamer := middleware.Stream(speech.StreamerFunc(func(context.Context, *speech.Request) iter.Seq2[*speech.Response, error] {
+					return func(yield func(*speech.Response, error) bool) {
 						defer func() { closed = true }()
 						for _, delay := range []time.Duration{time.Second, 2 * time.Second, 3 * time.Second} {
 							time.Sleep(delay)
-							response := &corespeech.Response{Output: &corespeech.Output{MIME: "audio/mpeg", Audio: []byte("audio")}, Metadata: &corespeech.ResponseMetadata{Model: "served"}}
+							response := &speech.Response{Output: &speech.Output{MIME: "audio/mpeg", Audio: []byte("audio")}, Metadata: &speech.ResponseMetadata{Model: "served"}}
 							if !yield(response, nil) {
 								return
 							}
@@ -237,7 +237,7 @@ func TestSpeechStreamRecordsChunkLatency(t *testing.T) {
 					}
 				}))
 				count := 0
-				for _, streamErr := range streamer.Stream(t.Context(), &corespeech.Request{Text: "input", Options: corespeech.Options{Model: "requested"}}) {
+				for _, streamErr := range streamer.Stream(t.Context(), &speech.Request{Text: "input", Options: speech.Options{Model: "requested"}}) {
 					if streamErr != nil {
 						t.Fatal(streamErr)
 					}

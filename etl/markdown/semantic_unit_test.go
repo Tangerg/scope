@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	markdownsplitter "github.com/Tangerg/scope/etl/markdown"
+	"github.com/Tangerg/scope/etl/markdown"
 )
 
 func TestSplitterNamesTheIndivisibleUnit(t *testing.T) {
@@ -34,7 +34,7 @@ func TestSplitterNamesTheIndivisibleUnit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			splitter := newSplitter(t, 25, 0)
 			_, err := splitter.SplitText(t.Context(), testCase.source)
-			if !errors.Is(err, markdownsplitter.ErrSemanticUnitTooLarge) {
+			if !errors.Is(err, markdown.ErrSemanticUnitTooLarge) {
 				t.Fatalf("SplitText error = %v, want ErrSemanticUnitTooLarge", err)
 			}
 			if !strings.Contains(err.Error(), testCase.unit+" requires") {

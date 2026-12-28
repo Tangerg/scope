@@ -7,13 +7,13 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
 type descriptorSnapshot struct {
 	remoteName      string
-	definition      toolcontract.Definition
+	definition      tool.Definition
 	toolAnnotations sdkmcp.ToolAnnotations
 }
 
@@ -29,7 +29,7 @@ func newDescriptorSnapshot(descriptor sdkmcp.Tool, publicName string) (descripto
 	if err != nil {
 		return descriptorSnapshot{}, fmt.Errorf("mcp: input schema: %w", err)
 	}
-	definition := toolcontract.Definition{
+	definition := tool.Definition{
 		Name: publicName, Title: displayTitle(descriptor), Description: descriptor.Description, InputSchema: input,
 	}
 	if err := definition.Validate(); err != nil {

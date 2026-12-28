@@ -17,7 +17,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/instrument"
-	coresession "github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session"
 )
 
 const (
@@ -98,28 +98,28 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	}, nil
 }
 
-func (m Middleware) Store(next coresession.Store) coresession.Store {
+func (m Middleware) Store(next session.Store) session.Store {
 	if lo.IsNil(next) {
 		return nil
 	}
 	return historyStore{middleware: m, next: next}
 }
 
-func (m Middleware) Conversations(next coresession.Lister) coresession.Lister {
+func (m Middleware) Conversations(next session.Lister) session.Lister {
 	if lo.IsNil(next) {
 		return nil
 	}
 	return historyLister{middleware: m, next: next}
 }
 
-func (m Middleware) Context(next coresession.ContextStore) coresession.ContextStore {
+func (m Middleware) Context(next session.ContextStore) session.ContextStore {
 	if lo.IsNil(next) {
 		return nil
 	}
 	return contextStore{middleware: m, next: next}
 }
 
-func (m Middleware) Range(next coresession.RangeReader) coresession.RangeReader {
+func (m Middleware) Range(next session.RangeReader) session.RangeReader {
 	if lo.IsNil(next) {
 		return nil
 	}
@@ -133,7 +133,7 @@ func (m Middleware) Recall(next RecallSearcher) RecallSearcher {
 	return recallSearcher{middleware: m, next: next}
 }
 
-func (m Middleware) Turns(next coresession.TurnStore) coresession.TurnStore {
+func (m Middleware) Turns(next session.TurnStore) session.TurnStore {
 	if lo.IsNil(next) {
 		return nil
 	}
@@ -150,7 +150,7 @@ func (m Middleware) validate() error {
 func (m Middleware) start(
 	ctx context.Context,
 	operation historyOperation,
-	conversationID coresession.ConversationID,
+	conversationID session.ConversationID,
 	extra ...attribute.KeyValue,
 ) (context.Context, historyObservation, error) {
 	if err := m.validate(); err != nil {
@@ -178,19 +178,19 @@ type historyObservation struct {
 
 func (h historyObservation) finish(err error) {
 	h.measurement.End(h.ctx, h.duration, errortelemetry.Classify(err,
-		errortelemetry.Class{Err: coresession.ErrContextConflict, Type: "session.context_conflict"},
-		errortelemetry.Class{Err: coresession.ErrTurnInProgress, Type: "session.turn_in_progress"},
-		errortelemetry.Class{Err: coresession.ErrTurnConflict, Type: "session.turn_conflict"},
-		errortelemetry.Class{Err: coresession.ErrConversationClosed, Type: "session.closed"},
+		errortelemetry.Class{Err: session.ErrContextConflict, Type: "session.context_conflict"},
+		errortelemetry.Class{Err: session.ErrTurnInProgress, Type: "session.turn_in_progress"},
+		errortelemetry.Class{Err: session.ErrTurnConflict, Type: "session.turn_conflict"},
+		errortelemetry.Class{Err: session.ErrConversationClosed, Type: "session.closed"},
 	), h.metricAttributes...)
 }
 
 type historyStore struct {
 	middleware Middleware
-	next       coresession.Store
+	next       session.Store
 }
 
-func (h historyStore) Read(ctx context.Context, conversationID coresession.ConversationID) (messages []chat.Message, err error) {
+func (h historyStore) Read(ctx context.Context, conversationID session.ConversationID) (messages []chat.Message, err error) {
 	ctx, observation, err := h.middleware.start(ctx, operationRead, conversationID)
 	if err != nil {
 		return messages, err
@@ -201,7 +201,7 @@ func (h historyStore) Read(ctx context.Context, conversationID coresession.Conve
 	return messages, err
 }
 
-func (h historyStore) Append(ctx context.Context, batch coresession.Batch) (receipt coresession.Receipt, err error) {
+func (h historyStore) Append(ctx context.Context, batch session.Batch) (receipt session.Receipt, err error) {
 	ctx, observation, err := h.middleware.start(ctx, operationAppend, batch.Receipt().ConversationID,
 		attribute.Int(messageCountAttribute, batch.Transcript().Len()),
 	)
@@ -212,7 +212,7 @@ func (h historyStore) Append(ctx context.Context, batch coresession.Batch) (rece
 	return h.next.Append(ctx, batch)
 }
 
-func (h historyStore) Clear(ctx context.Context, conversationID coresession.ConversationID) (err error) {
+func (h historyStore) Clear(ctx context.Context, conversationID session.ConversationID) (err error) {
 	ctx, observation, err := h.middleware.start(ctx, operationClear, conversationID)
 	if err != nil {
 		return err
@@ -223,10 +223,10 @@ func (h historyStore) Clear(ctx context.Context, conversationID coresession.Conv
 
 type historyLister struct {
 	middleware Middleware
-	next       coresession.Lister
+	next       session.Lister
 }
 
-func (h historyLister) Conversations(ctx context.Context) (ids []coresession.ConversationID, err error) {
+func (h historyLister) Conversations(ctx context.Context) (ids []session.ConversationID, err error) {
 	ctx, observation, err := h.middleware.start(ctx, operationList, "")
 	if err != nil {
 		return ids, err

@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -16,21 +16,21 @@ const (
 	receiptModelCallLimit = 2
 )
 
-func newProgram(build agentrun.Build, remote *remoteLedger, model *receiptModel) (agentrun.Program[interaction.Input, interaction.Output], error) {
+func newProgram(build run.Build, remote *remoteLedger, model *receiptModel) (run.Program[interaction.Input, interaction.Output], error) {
 	recordNote, err := newRecordNoteTool(remote)
 	if err != nil {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, err
+		return run.Program[interaction.Input, interaction.Output]{}, err
 	}
 	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{
 		Entries: []interaction.ToolEntry{{Tool: recordNote}},
 	})
 	if err != nil {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, err
+		return run.Program[interaction.Input, interaction.Output]{}, err
 	}
 	return interaction.Compile(build, interaction.Config{
 		Name: "example.reconciliation", Description: "Report a reconciled business receipt.",
 		Model:         interaction.CallModel(model),
-		MaxModelCalls: agentrun.NewQuota(receiptModelCallLimit), Tools: tools,
+		MaxModelCalls: run.NewQuota(receiptModelCallLimit), Tools: tools,
 	})
 }
 

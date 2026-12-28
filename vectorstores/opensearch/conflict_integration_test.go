@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	opensearchsdk "github.com/opensearch-project/opensearch-go/v5"
+	sdkopensearch "github.com/opensearch-project/opensearch-go/v5"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -19,7 +19,7 @@ import (
 )
 
 type concurrentWriter struct {
-	client *opensearchsdk.Client
+	client *sdkopensearch.Client
 	index  string
 	done   bool
 }

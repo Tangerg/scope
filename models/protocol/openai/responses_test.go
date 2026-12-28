@@ -12,16 +12,16 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/tool"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-func newResponsesModel(t *testing.T, baseURL, modelID string) *openai.Responses {
+func newResponsesModel(t *testing.T, baseURL, modelID string) *openaiprotocol.Responses {
 	t.Helper()
-	m, err := openai.NewResponses(t.Context(), openai.ChatModelConfig{
+	m, err := openaiprotocol.NewResponses(t.Context(), openaiprotocol.ChatModelConfig{
 		APIKey:         "test-key",
 		DefaultOptions: chat.Options{Model: modelID},
 		BaseURL:        baseURL,
@@ -150,7 +150,7 @@ func TestResponsesChatCountsTheSameMultimodalInput(t *testing.T) {
 			chat.NewTextPart("inspect"),
 			chat.NewMediaPart(image),
 		)},
-		Tools: []toolcontract.Definition{{
+		Tools: []tool.Definition{{
 			Name: "inspect_image", Description: "Inspect an image",
 			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{}}`)),
 		}},
@@ -214,7 +214,7 @@ func TestResponsesChatReplaysProviderIssuedReasoningItem(t *testing.T) {
 		userMessage,
 		message,
 		chat.NewToolMessage(chat.ToolResult{
-			ID: "call_w", Name: "weather", Output: toolcontract.NewTextOutput("sunny"),
+			ID: "call_w", Name: "weather", Output: tool.NewTextOutput("sunny"),
 		}),
 	}}); err != nil {
 		t.Fatalf("second Call: %v", err)
@@ -266,7 +266,7 @@ func TestResponsesChatMapsPortableToolChoice(t *testing.T) {
 	model := newResponsesModel(t, server.URL, "gpt-5")
 	request := &chat.Request{
 		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("weather"))},
-		Tools: []toolcontract.Definition{{
+		Tools: []tool.Definition{{
 			Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		}},
 		ToolChoice: &chat.ToolChoice{
@@ -348,12 +348,12 @@ func TestRemoteCountsRequirePresentNonnegativeInputTokens(t *testing.T) {
 func TestResponsesProjectsEveryCitationThroughStreamAndCall(t *testing.T) {
 	for _, sample := range []struct {
 		annotation, value string
-		kind              corecontent.CitationSourceKind
+		kind              content.CitationSourceKind
 	}{
-		{`{"type":"url_citation","url":"https://example.com","title":"Source","start_index":0,"end_index":5}`, "https://example.com", corecontent.CitationSourceURI},
-		{`{"type":"file_citation","file_id":"file-1","filename":"paper.pdf","index":0}`, "file-1", corecontent.CitationSourceReference},
-		{`{"type":"container_file_citation","container_id":"container","file_id":"file-2","filename":"result.txt","start_index":0,"end_index":5}`, "file-2", corecontent.CitationSourceReference},
-		{`{"type":"file_path","file_id":"file-3","index":0}`, "file-3", corecontent.CitationSourceReference},
+		{`{"type":"url_citation","url":"https://example.com","title":"Source","start_index":0,"end_index":5}`, "https://example.com", content.CitationSourceURI},
+		{`{"type":"file_citation","file_id":"file-1","filename":"paper.pdf","index":0}`, "file-1", content.CitationSourceReference},
+		{`{"type":"container_file_citation","container_id":"container","file_id":"file-2","filename":"result.txt","start_index":0,"end_index":5}`, "file-2", content.CitationSourceReference},
+		{`{"type":"file_path","file_id":"file-3","index":0}`, "file-3", content.CitationSourceReference},
 	} {
 		t.Run(sample.value, func(t *testing.T) {
 			item := `{"type":"message","id":"msg","role":"assistant","status":"completed","content":[{"type":"output_text","text":"claim","annotations":[` + sample.annotation + `]}]}`

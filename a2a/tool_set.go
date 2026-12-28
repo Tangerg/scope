@@ -9,14 +9,14 @@ import (
 
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 // ToolSet holds one tool for each remote agent, and the clients that the tools
 // use until Close.
 type ToolSet struct {
 	clients   []*a2aclient.Client
-	tools     []toolcontract.Tool
+	tools     []tool.Tool
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -28,7 +28,7 @@ func OpenToolSet(ctx context.Context, endpoints ...Endpoint) (*ToolSet, error) {
 	seen := make(map[string]struct{}, len(endpoints))
 	for _, endpoint := range endpoints {
 		if !endpoint.Effect.Valid() {
-			return nil, errors.Join(fmt.Errorf("%w: invalid endpoint effect", toolcontract.ErrInvalidDefinition), toolSet.Close())
+			return nil, errors.Join(fmt.Errorf("%w: invalid endpoint effect", tool.ErrInvalidDefinition), toolSet.Close())
 		}
 		client, card, err := dial(ctx, endpoint)
 		if err != nil {
@@ -58,7 +58,7 @@ func OpenToolSet(ctx context.Context, endpoints ...Endpoint) (*ToolSet, error) {
 }
 
 // Tools returns the tools in the order of the endpoints.
-func (t *ToolSet) Tools() []toolcontract.Tool {
+func (t *ToolSet) Tools() []tool.Tool {
 	if t == nil {
 		return nil
 	}

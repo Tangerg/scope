@@ -7,16 +7,16 @@ import (
 
 	"go.opentelemetry.io/otel/codes"
 
-	corerag "github.com/Tangerg/scope/rag"
+	"github.com/Tangerg/scope/rag"
 )
 
 func TestRetrievePanicEndsObservationAndPropagates(t *testing.T) {
 	middleware, rig := newRig(t)
 	value := &struct{ Secret string }{Secret: "private-panic-payload"}
-	wrapped := middleware.Retrieve(corerag.RetrieverFunc(func(context.Context, corerag.Query) (corerag.Candidates, error) {
+	wrapped := middleware.Retrieve(rag.RetrieverFunc(func(context.Context, rag.Query) (rag.Candidates, error) {
 		panic(value)
 	}))
-	query, err := corerag.NewQuery("sensitive query")
+	query, err := rag.NewQuery("sensitive query")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,8 +5,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolReplayPreservesCurrentCoreIdentity(t *testing.T) {
@@ -21,7 +21,7 @@ func TestToolReplayPreservesCurrentCoreIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var accumulator corechat.ResponseAccumulator
+			var accumulator chat.ResponseAccumulator
 			if addErr := accumulator.Add(delta); addErr != nil {
 				t.Fatal(addErr)
 			}
@@ -33,15 +33,15 @@ func TestToolReplayPreservesCurrentCoreIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var restored corechat.Message
+			var restored chat.Message
 			if err := jsonv2.Unmarshal(encoded, &restored); err != nil {
 				t.Fatal(err)
 			}
 			for _, id := range []string{restored.Parts[0].ToolCall.ID, "ollama/generated/current"} {
 				restored.Parts[0].ToolCall.ID = id
-				messages, err := mapProtocolMessages([]corechat.Message{
+				messages, err := mapProtocolMessages([]chat.Message{
 					restored,
-					corechat.NewToolMessage(corechat.ToolResult{ID: id, Name: "lookup", Output: toolcontract.NewTextOutput("found")}),
+					chat.NewToolMessage(chat.ToolResult{ID: id, Name: "lookup", Output: tool.NewTextOutput("found")}),
 				})
 				if err != nil {
 					t.Fatal(err)

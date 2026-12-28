@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/vectorstore"
-	"github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 // Destination is a vector store for a [Writer].
@@ -27,7 +27,7 @@ type Destination interface {
 
 type WriterConfig struct {
 	Destination Destination
-	Encoder     *vector.Encoder
+	Encoder     *ragvector.Encoder
 	Formatter   document.Formatter
 	Batching    BatchConfig
 }

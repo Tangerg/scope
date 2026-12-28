@@ -9,7 +9,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/responses"
 )
 
@@ -22,7 +22,7 @@ func TestCompletionUsageRequiresReportedTotals(t *testing.T) {
 		{`{"prompt_tokens":0,"completion_tokens":0}`, true},
 		{`{"prompt_tokens":3,"completion_tokens":2}`, true},
 	} {
-		var usage openaisdk.CompletionUsage
+		var usage sdkopenai.CompletionUsage
 		if err := jsonv2.Unmarshal([]byte(test.wire), &usage); err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestUsageKeepsEveryReportedDetail(t *testing.T) {
 		project             func([]byte) (*chat.Usage, error)
 	}{
 		{"chat completions", "prompt", "completion", func(wire []byte) (*chat.Usage, error) {
-			var usage openaisdk.CompletionUsage
+			var usage sdkopenai.CompletionUsage
 			if err := jsonv2.Unmarshal(wire, &usage); err != nil {
 				return nil, err
 			}
@@ -75,7 +75,7 @@ func TestUsageKeepsEveryReportedDetail(t *testing.T) {
 
 func TestUsageRejectsCoercedProviderCounters(t *testing.T) {
 	for _, amount := range []string{`true`, `"4"`, `0.5`, `9223372036854775808`, `-1`} {
-		var chatUsage openaisdk.CompletionUsage
+		var chatUsage sdkopenai.CompletionUsage
 		var responsesUsageValue responses.ResponseUsage
 		if err := jsonv2.Unmarshal([]byte(`{"prompt_tokens":4,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":`+amount+`}}`), &chatUsage); err != nil {
 			t.Fatal(err)

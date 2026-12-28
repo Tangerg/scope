@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/mistral"
 )
 
@@ -17,9 +17,9 @@ func TestChatSendsThePortableReasoningEffort(t *testing.T) {
 	server := newRecordingServer(t, bodies)
 
 	model := newChatModel(t, server.URL)
-	if _, err := model.Call(t.Context(), &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
-		Options:  corechat.Options{ReasoningEffort: "max"},
+	if _, err := model.Call(t.Context(), &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))},
+		Options:  chat.Options{ReasoningEffort: "max"},
 	}); err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -29,12 +29,12 @@ func TestChatSendsThePortableReasoningEffort(t *testing.T) {
 }
 
 func TestChatRejectsNativeReasoningEffort(t *testing.T) {
-	options := corechat.Options{}
+	options := chat.Options{}
 	if err := options.Extensions.Set(mistral.RequestExtensionKey, map[string]any{"reasoning_effort": "medium"}); err != nil {
 		t.Fatal(err)
 	}
 	model := newChatModel(t, "http://127.0.0.1:1")
-	_, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))}, Options: options})
+	_, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))}, Options: options})
 	if err == nil || !strings.Contains(err.Error(), "reasoning_effort") || !strings.Contains(err.Error(), "unknown") {
 		t.Fatalf("Call = %v", err)
 	}
@@ -65,7 +65,7 @@ func newChatModel(t *testing.T, baseURL string) *mistral.Chat {
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
 		APIKey:         "test-key",
 		BaseURL:        baseURL,
-		DefaultOptions: corechat.Options{Model: "mistral-large-latest"},
+		DefaultOptions: chat.Options{Model: "mistral-large-latest"},
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)

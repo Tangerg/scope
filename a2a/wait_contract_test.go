@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/a2aproject/a2a-go/v2/a2asrv/taskstore"
 
@@ -24,24 +24,24 @@ func TestMalformedWaitExtensionNeverFallsBackToUnaddressedText(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		meta  map[string]any
-		part  *sdk.Part
+		part  *sdka2a.Part
 		cause error
 	}{
-		{"schema without address", map[string]any{AnswerSchemaMetadataKey: schema}, sdk.NewTextPart("question"), ErrInvalidResult},
-		{"address without schema", map[string]any{WaitMetadataKey: "w"}, sdk.NewTextPart("question"), ErrInvalidResult},
-		{"address is not text", fields(map[string]any{"process": "root", "key": "price"}, schema), sdk.NewTextPart("question"), ErrInvalidResult},
-		{"blank address", fields(" ", schema), sdk.NewTextPart("question"), ErrInvalidResult},
-		{"unencodable schema", fields("root/child/price", true), sdk.NewTextPart("question"), ErrInvalidResult},
-		{"invalid schema", fields("root/child/price", "{"), sdk.NewTextPart("question"), nil},
-		{"binary is not a question", fields("root/child/price", schema), sdk.NewRawPart([]byte{255}), ErrUnsupportedContent},
-		{"incorrect MIME", fields("root/child/price", schema), &sdk.Part{Content: sdk.Text("html"), MediaType: "text/html"}, ErrUnsupportedContent},
-		{"malformed MIME parameter", fields("root/child/price", schema), &sdk.Part{Content: sdk.Text("question"), MediaType: "text/plain; charset"}, ErrUnsupportedContent},
-		{"malformed JSON question", fields("root/child/price", schema), &sdk.Part{Content: sdk.Text("{"), MediaType: "application/json"}, nil},
+		{"schema without address", map[string]any{AnswerSchemaMetadataKey: schema}, sdka2a.NewTextPart("question"), ErrInvalidResult},
+		{"address without schema", map[string]any{WaitMetadataKey: "w"}, sdka2a.NewTextPart("question"), ErrInvalidResult},
+		{"address is not text", fields(map[string]any{"process": "root", "key": "price"}, schema), sdka2a.NewTextPart("question"), ErrInvalidResult},
+		{"blank address", fields(" ", schema), sdka2a.NewTextPart("question"), ErrInvalidResult},
+		{"unencodable schema", fields("root/child/price", true), sdka2a.NewTextPart("question"), ErrInvalidResult},
+		{"invalid schema", fields("root/child/price", "{"), sdka2a.NewTextPart("question"), nil},
+		{"binary is not a question", fields("root/child/price", schema), sdka2a.NewRawPart([]byte{255}), ErrUnsupportedContent},
+		{"incorrect MIME", fields("root/child/price", schema), &sdka2a.Part{Content: sdka2a.Text("html"), MediaType: "text/html"}, ErrUnsupportedContent},
+		{"malformed MIME parameter", fields("root/child/price", schema), &sdka2a.Part{Content: sdka2a.Text("question"), MediaType: "text/plain; charset"}, ErrUnsupportedContent},
+		{"malformed JSON question", fields("root/child/price", schema), &sdka2a.Part{Content: sdka2a.Text("{"), MediaType: "application/json"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			msg := sdk.NewMessage(sdk.MessageRoleAgent, tc.part)
+			msg := sdka2a.NewMessage(sdka2a.MessageRoleAgent, tc.part)
 			msg.Metadata = tc.meta
-			task := &sdk.Task{ID: "remote-task", ContextID: "context", Status: sdk.TaskStatus{State: sdk.TaskStateInputRequired, Message: msg}}
+			task := &sdka2a.Task{ID: "remote-task", ContextID: "context", Status: sdka2a.TaskStatus{State: sdka2a.TaskStateInputRequired, Message: msg}}
 			res, err := r.awaitInput(task, tool.Invocation{})
 			if err == nil || res.InputRequest != nil || tc.cause != nil && !errors.Is(err, tc.cause) {
 				t.Fatalf("input authority created from malformed remote evidence: %+v %v", res, err)
@@ -57,32 +57,32 @@ func TestProtocolHandlerAndRemoteToolShareAnExactStructuredWait(t *testing.T) {
 	const opaqueWait = "a name only this agent reads"
 	s := httptest.NewUnstartedServer(nil)
 	addr := "http://" + s.Listener.Addr().String() + "/rpc"
-	card := &sdk.AgentCard{Name: "priced", Description: "Choose an exact amount", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface(addr, sdk.TransportProtocolJSONRPC)}}
+	card := &sdka2a.AgentCard{Name: "priced", Description: "Choose an exact amount", SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface(addr, sdka2a.TransportProtocolJSONRPC)}}
 	var calls atomic.Int32
-	var orig sdk.TaskInfo
-	exec := a2asrv.AgentExecutorFunc(func(ctx context.Context, e *a2asrv.ExecutorContext) iter.Seq2[sdk.Event, error] {
-		return func(yield func(sdk.Event, error) bool) {
+	var orig sdka2a.TaskInfo
+	exec := a2asrv.AgentExecutorFunc(func(ctx context.Context, e *a2asrv.ExecutorContext) iter.Seq2[sdka2a.Event, error] {
+		return func(yield func(sdka2a.Event, error) bool) {
 			calls.Add(1)
 			if e.StoredTask == nil {
 				orig = e.TaskInfo()
-				if !yield(sdk.NewSubmittedTask(e, e.Message), nil) {
+				if !yield(sdka2a.NewSubmittedTask(e, e.Message), nil) {
 					return
 				}
-				p := sdk.NewTextPart(question)
+				p := sdka2a.NewTextPart(question)
 				p.MediaType = "Application/JSON; charset=utf-8"
-				m := sdk.NewMessageForTask(sdk.MessageRoleAgent, e, p)
+				m := sdka2a.NewMessageForTask(sdka2a.MessageRoleAgent, e, p)
 				m.Metadata = map[string]any{WaitMetadataKey: opaqueWait, AnswerSchemaMetadataKey: schema}
-				yield(sdk.NewStatusUpdateEvent(e, sdk.TaskStateInputRequired, m), nil)
+				yield(sdka2a.NewStatusUpdateEvent(e, sdka2a.TaskStateInputRequired, m), nil)
 				return
 			}
 			m := e.Message
 			if e.TaskInfo() != orig || m.ID == "" || m.TaskID != orig.TaskID || m.ContextID != orig.ContextID || m.Metadata[WaitMetadataKey] != opaqueWait || len(m.Parts) != 1 || m.Parts[0].MediaType != "application/json" || m.Parts[0].Text() != answer {
 				t.Errorf("misbound or lossy reply: %+v", m)
 			}
-			if !yield(sdk.NewArtifactEvent(e, sdk.NewTextPart("accepted")), nil) {
+			if !yield(sdka2a.NewArtifactEvent(e, sdka2a.NewTextPart("accepted")), nil) {
 				return
 			}
-			yield(sdk.NewStatusUpdateEvent(e, sdk.TaskStateCompleted, nil), nil)
+			yield(sdka2a.NewStatusUpdateEvent(e, sdka2a.TaskStateCompleted, nil), nil)
 		}
 	})
 	store := taskstore.NewInMemory(&taskstore.InMemoryStoreConfig{Authenticator: a2asrv.NewTaskStoreAuthenticator()})

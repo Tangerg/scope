@@ -5,8 +5,8 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/mcp"
 )
 
 func TestAnnotatedReadOnlyConcurrencyPolicy(t *testing.T) {
@@ -40,8 +40,8 @@ func TestAnnotatedReadOnlyConcurrencyPolicy(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			key, concurrent := scopemcp.AnnotatedReadOnlyConcurrencyPolicy(
-				"source", "tool", test.annotations, toolcontract.Invocation{},
+			key, concurrent := mcp.AnnotatedReadOnlyConcurrencyPolicy(
+				"source", "tool", test.annotations, tool.Invocation{},
 			)
 			if key != "" || concurrent != test.concurrent {
 				t.Fatalf("AnnotatedReadOnlyConcurrencyPolicy() = %q, %t, want empty key, %t", key, concurrent, test.concurrent)

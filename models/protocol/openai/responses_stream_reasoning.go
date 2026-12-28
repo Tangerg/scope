@@ -5,7 +5,7 @@ import (
 
 	"github.com/openai/openai-go/v4/responses"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type responsesReasoningEvidence struct {
@@ -23,10 +23,10 @@ type responsesReasoningCompletion struct {
 
 func (r *responsesReasoningEvidence) append(text string, segment responsesReasoningSegment) error {
 	if r.completion != nil {
-		return fmt.Errorf("%w: openai responses: reasoning changed after item completion", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai responses: reasoning changed after item completion", chat.ErrInvalidResponse)
 	}
 	if err := segment.validate(); err != nil {
-		return fmt.Errorf("%w: openai responses: %w", corechat.ErrInvalidResponse, err)
+		return fmt.Errorf("%w: openai responses: %w", chat.ErrInvalidResponse, err)
 	}
 	if r.segments == nil {
 		r.segments = make(map[responsesReasoningSegment][]byte)
@@ -38,20 +38,20 @@ func (r *responsesReasoningEvidence) append(text string, segment responsesReason
 
 func (r *responsesReasoningEvidence) validateText(item responses.ResponseReasoningItem) error {
 	if len(r.segments) != len(item.Summary)+len(item.Content) {
-		return fmt.Errorf("%w: openai responses: reasoning segment structure changed", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai responses: reasoning segment structure changed", chat.ErrInvalidResponse)
 	}
 	for index, summary := range item.Summary {
 		segment := responsesReasoningSegment{ItemID: r.itemID, Kind: responsesReasoningSummary, Index: int64(index)}
 		text, exists := r.segments[segment]
 		if !exists || string(text) != summary.Text {
-			return fmt.Errorf("%w: openai responses: reasoning summary %d changed", corechat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai responses: reasoning summary %d changed", chat.ErrInvalidResponse, index)
 		}
 	}
 	for index, content := range item.Content {
 		segment := responsesReasoningSegment{ItemID: r.itemID, Kind: responsesReasoningContent, Index: int64(index)}
 		text, exists := r.segments[segment]
 		if !exists || string(text) != content.Text {
-			return fmt.Errorf("%w: openai responses: reasoning content %d changed", corechat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai responses: reasoning content %d changed", chat.ErrInvalidResponse, index)
 		}
 	}
 	return nil
@@ -64,17 +64,17 @@ type responsesStreamReasoning struct {
 
 func (r responsesStreamReasoning) bind(index int64, itemID string) (*responsesReasoningEvidence, error) {
 	if index < 0 || itemID == "" {
-		return nil, fmt.Errorf("%w: openai responses: reasoning requires a nonnegative output index and item ID", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: openai responses: reasoning requires a nonnegative output index and item ID", chat.ErrInvalidResponse)
 	}
 	if evidence, exists := r.items[index]; exists {
 		if evidence.itemID != itemID {
-			return nil, fmt.Errorf("%w: openai responses: reasoning item identity changed at output %d", corechat.ErrInvalidResponse, index)
+			return nil, fmt.Errorf("%w: openai responses: reasoning item identity changed at output %d", chat.ErrInvalidResponse, index)
 		}
 		return evidence, nil
 	}
 	for _, other := range r.items {
 		if other.itemID == itemID {
-			return nil, fmt.Errorf("%w: openai responses: reasoning item identity reused", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: openai responses: reasoning item identity reused", chat.ErrInvalidResponse)
 		}
 	}
 	evidence := &responsesReasoningEvidence{itemID: itemID}
@@ -82,9 +82,9 @@ func (r responsesStreamReasoning) bind(index int64, itemID string) (*responsesRe
 	return evidence, nil
 }
 
-func (r responsesStreamReasoning) delta(index int64, indexPresent bool, text string, segment responsesReasoningSegment) (*corechat.PartDelta, responsesStreamPart, error) {
+func (r responsesStreamReasoning) delta(index int64, indexPresent bool, text string, segment responsesReasoningSegment) (*chat.PartDelta, responsesStreamPart, error) {
 	if !indexPresent {
-		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning delta requires its output and segment indices", corechat.ErrInvalidResponse)
+		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning delta requires its output and segment indices", chat.ErrInvalidResponse)
 	}
 	evidence, err := r.bind(index, segment.ItemID)
 	if err != nil {
@@ -97,12 +97,12 @@ func (r responsesStreamReasoning) delta(index int64, indexPresent bool, text str
 	if err != nil {
 		return nil, responsesStreamPart{}, err
 	}
-	return new(corechat.NewReasoningDelta(text, frame)), segment.part(index), nil
+	return new(chat.NewReasoningDelta(text, frame)), segment.part(index), nil
 }
 
-func (r responsesStreamReasoning) finish(event responses.ResponseOutputItemDoneEvent) (*corechat.PartDelta, responsesStreamPart, error) {
+func (r responsesStreamReasoning) finish(event responses.ResponseOutputItemDoneEvent) (*chat.PartDelta, responsesStreamPart, error) {
 	if !event.JSON.OutputIndex.Valid() {
-		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning completion requires an output index", corechat.ErrInvalidResponse)
+		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning completion requires an output index", chat.ErrInvalidResponse)
 	}
 	item := event.Item.AsReasoning()
 	evidence, err := r.bind(event.OutputIndex, item.ID)
@@ -110,18 +110,18 @@ func (r responsesStreamReasoning) finish(event responses.ResponseOutputItemDoneE
 		return nil, responsesStreamPart{}, err
 	}
 	if evidence.completion != nil {
-		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning item completed twice", corechat.ErrInvalidResponse)
+		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning item completed twice", chat.ErrInvalidResponse)
 	}
 	state, err := completedResponsesReasoningState(item)
 	if err != nil {
-		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning completion: %w", corechat.ErrInvalidResponse, err)
+		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning completion: %w", chat.ErrInvalidResponse, err)
 	}
 	if validationErr := evidence.validateText(item); validationErr != nil {
 		return nil, responsesStreamPart{}, validationErr
 	}
 	frame, err := r.codec.encodeFrame(state)
 	if err != nil {
-		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning completion: %w", corechat.ErrInvalidResponse, err)
+		return nil, responsesStreamPart{}, fmt.Errorf("%w: openai responses: reasoning completion: %w", chat.ErrInvalidResponse, err)
 	}
 	key := responsesStreamPart{output: event.OutputIndex}
 	if evidence.lastSegment != nil {
@@ -130,30 +130,30 @@ func (r responsesStreamReasoning) finish(event responses.ResponseOutputItemDoneE
 	evidence.completion = &responsesReasoningCompletion{
 		encryptedContent: item.EncryptedContent, encryptedContentPresent: item.JSON.EncryptedContent.Valid(), status: item.Status,
 	}
-	return new(corechat.NewReasoningDelta("", frame)), key, nil
+	return new(chat.NewReasoningDelta("", frame)), key, nil
 }
 
 func (r responsesStreamReasoning) validateTerminal(response responses.Response) error {
 	for index, evidence := range r.items {
 		if index >= int64(len(response.Output)) || response.Output[index].Type != responsesItemTypeReasoning || response.Output[index].ID != evidence.itemID {
-			return fmt.Errorf("%w: openai responses: terminal response omitted or changed reasoning at output %d", corechat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai responses: terminal response omitted or changed reasoning at output %d", chat.ErrInvalidResponse, index)
 		}
 		item := response.Output[index].AsReasoning()
 		if _, err := completedResponsesReasoningState(item); err != nil {
-			return fmt.Errorf("%w: openai responses: terminal reasoning: %w", corechat.ErrInvalidResponse, err)
+			return fmt.Errorf("%w: openai responses: terminal reasoning: %w", chat.ErrInvalidResponse, err)
 		}
 		if err := evidence.validateText(item); err != nil {
 			return err
 		}
 		if evidence.completion == nil {
 			if response.Status == responses.ResponseStatusCompleted {
-				return fmt.Errorf("%w: openai responses: completed response has unfinished reasoning at output %d", corechat.ErrInvalidResponse, index)
+				return fmt.Errorf("%w: openai responses: completed response has unfinished reasoning at output %d", chat.ErrInvalidResponse, index)
 			}
 			continue
 		}
 		completed := evidence.completion
 		if item.EncryptedContent != completed.encryptedContent || item.JSON.EncryptedContent.Valid() != completed.encryptedContentPresent || item.Status != completed.status {
-			return fmt.Errorf("%w: openai responses: terminal response changed completed reasoning state", corechat.ErrInvalidResponse)
+			return fmt.Errorf("%w: openai responses: terminal response changed completed reasoning state", chat.ErrInvalidResponse)
 		}
 	}
 	if response.Status != responses.ResponseStatusCompleted {
@@ -161,7 +161,7 @@ func (r responsesStreamReasoning) validateTerminal(response responses.Response) 
 	}
 	for index, item := range response.Output {
 		if item.Type == responsesItemTypeReasoning && r.items[int64(index)] == nil {
-			return fmt.Errorf("%w: openai responses: completed response introduced reasoning at output %d", corechat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai responses: completed response introduced reasoning at output %d", chat.ErrInvalidResponse, index)
 		}
 	}
 	return nil

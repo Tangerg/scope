@@ -8,31 +8,31 @@ import (
 
 	"github.com/samber/lo"
 
-	corevs "github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/rag"
 )
 
 // Source is a vector store for a [Retriever].
 type Source interface {
-	corevs.Querier
-	Space() corevs.SpaceID
+	vectorstore.Querier
+	Space() vectorstore.SpaceID
 	// CheckOptions returns an error if the store does not support the options.
 	// The [Retriever] calls it before it encodes a query, with options that
-	// [corevs.SearchOptions.Validate] accepts.
-	CheckOptions(corevs.SearchOptions) error
+	// [vectorstore.SearchOptions.Validate] accepts.
+	CheckOptions(vectorstore.SearchOptions) error
 }
 
 type RetrieverConfig struct {
 	Encoder     *Encoder
 	VectorStore Source
 
-	// TopK, MinScore, and SearchMode are those of [corevs.SearchOptions].
+	// TopK, MinScore, and SearchMode are those of [vectorstore.SearchOptions].
 	TopK int
 
-	MinScore corevs.Score
+	MinScore vectorstore.Score
 
-	SearchMode corevs.SearchMode
+	SearchMode vectorstore.SearchMode
 
 	// FilterFunc, if set, returns the metadata filter for a query. No other
 	// filter applies, so FilterFunc must add restrictions such as the tenant.
@@ -44,7 +44,7 @@ var _ rag.Retriever = (*Retriever)(nil)
 type Retriever struct {
 	encoder     *Encoder
 	vectorStore Source
-	options     corevs.SearchOptions
+	options     vectorstore.SearchOptions
 	filterFunc  func(ctx context.Context, query rag.Query) (filter.Predicate, error)
 }
 
@@ -52,7 +52,7 @@ func NewRetriever(config RetrieverConfig) (*Retriever, error) {
 	if lo.IsNil(config.VectorStore) || config.Encoder == nil {
 		return nil, errors.New("rag/vector: query source and encoder are required")
 	}
-	options := corevs.SearchOptions{TopK: config.TopK, MinScore: config.MinScore, Mode: config.SearchMode}
+	options := vectorstore.SearchOptions{TopK: config.TopK, MinScore: config.MinScore, Mode: config.SearchMode}
 	if err := options.Validate(); err != nil {
 		return nil, fmt.Errorf("rag: vector-store search options: %w", err)
 	}

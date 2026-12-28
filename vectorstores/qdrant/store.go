@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -72,7 +72,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	req := &qdrantclient.UpsertPoints{CollectionName: s.collectionName, Wait: new(true)}
+	req := &sdkqdrant.UpsertPoints{CollectionName: s.collectionName, Wait: new(true)}
 	for _, record := range batch.Records {
 		point, err := encodeRecord(record.Document)
 		if err != nil {
@@ -82,7 +82,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		point.Vectors = qdrantclient.NewVectorsDense(values)
+		point.Vectors = sdkqdrant.NewVectorsDense(values)
 		req.Points = append(req.Points, point)
 	}
 	result, err := s.client.Upsert(ctx, req)
@@ -94,7 +94,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		for i, r := range batch.Records {
 			ids[i] = r.Document.ID
 		}
-		if result.GetStatus() == qdrantclient.UpdateStatus_ClockRejected {
+		if result.GetStatus() == sdkqdrant.UpdateStatus_ClockRejected {
 			return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Rejected: ids})
 		}
 		return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Unconfirmed: ids})
@@ -125,7 +125,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	native := &qdrantclient.QueryPoints{CollectionName: s.collectionName, Limit: new(uint64(request.Options.ResultLimit())), WithPayload: qdrantclient.NewWithPayloadInclude(contentField, metadataField), Query: qdrantclient.NewQueryDense(query), Filter: where}
+	native := &sdkqdrant.QueryPoints{CollectionName: s.collectionName, Limit: new(uint64(request.Options.ResultLimit())), WithPayload: sdkqdrant.NewWithPayloadInclude(contentField, metadataField), Query: sdkqdrant.NewQueryDense(query), Filter: where}
 	hits, err := s.client.Query(ctx, native)
 	if err != nil {
 		return nil, err
@@ -151,7 +151,7 @@ func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) err
 	if err != nil {
 		return err
 	}
-	result, err := s.client.Delete(ctx, s.buildDeletePoints(qdrantclient.NewPointsSelectorFilter(where)))
+	result, err := s.client.Delete(ctx, s.buildDeletePoints(sdkqdrant.NewPointsSelectorFilter(where)))
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	if err != nil {
 		return err
 	}
-	var points []*qdrantclient.PointId
+	var points []*sdkqdrant.PointId
 	for _, id := range ids {
 		point, parseErr := parsePointID(id)
 		if parseErr != nil {
@@ -174,19 +174,19 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	if len(points) == 0 {
 		return nil
 	}
-	result, err := s.client.Delete(ctx, s.buildDeletePoints(qdrantclient.NewPointsSelector(points...)))
+	result, err := s.client.Delete(ctx, s.buildDeletePoints(sdkqdrant.NewPointsSelector(points...)))
 	if err != nil {
 		return err
 	}
 	return requireAppliedUpdate(result, "delete by ID")
 }
 
-func (s *Store) buildDeletePoints(selector *qdrantclient.PointsSelector) *qdrantclient.DeletePoints {
-	return &qdrantclient.DeletePoints{CollectionName: s.collectionName, Wait: new(true), Points: selector}
+func (s *Store) buildDeletePoints(selector *sdkqdrant.PointsSelector) *sdkqdrant.DeletePoints {
+	return &sdkqdrant.DeletePoints{CollectionName: s.collectionName, Wait: new(true), Points: selector}
 }
 
-func requireAppliedUpdate(result *qdrantclient.UpdateResult, operation string) error {
-	if result == nil || result.Status != qdrantclient.UpdateStatus_Completed {
+func requireAppliedUpdate(result *sdkqdrant.UpdateResult, operation string) error {
+	if result == nil || result.Status != sdkqdrant.UpdateStatus_Completed {
 		return fmt.Errorf("qdrant: %s did not complete: %s", operation, result.GetStatus())
 	}
 	return nil

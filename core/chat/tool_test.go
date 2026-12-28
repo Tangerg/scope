@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolCallValidate(t *testing.T) {
@@ -62,7 +62,7 @@ func TestToolResultRequiresAnExplicitOutput(t *testing.T) {
 		`{"id":"q","name":"read","output":{},"extra":true}`,
 	}
 	checkSchema[chat.ToolResult](t, []string{empty}, invalid)
-	original := chat.ToolResult{ID: "previous", Name: "search", Output: toolcontract.NewTextOutput("retained")}
+	original := chat.ToolResult{ID: "previous", Name: "search", Output: tool.NewTextOutput("retained")}
 	for _, body := range invalid {
 		got := original.Clone()
 		if err := jsonv2.Unmarshal([]byte(body), &got); !errors.Is(err, chat.ErrInvalidToolResult) {
@@ -89,11 +89,11 @@ func TestToolResultRequiresAnExplicitOutput(t *testing.T) {
 }
 
 func TestRequestPreservesToolResultErrors(t *testing.T) {
-	bad := chat.ToolResult{ID: "q", Name: "read", Output: toolcontract.Output{Details: json.RawMessage(`{"x":1,"x":2}`)}}
+	bad := chat.ToolResult{ID: "q", Name: "read", Output: tool.Output{Details: json.RawMessage(`{"x":1,"x":2}`)}}
 	request := chat.Request{Messages: []chat.Message{chat.NewToolMessage(bad)}}
 	_, encodeErr := jsonv2.Marshal(request)
 	for _, err := range []error{request.Validate(), encodeErr} {
-		for _, want := range []error{chat.ErrInvalidRequest, chat.ErrInvalidMessage, chat.ErrInvalidPart, chat.ErrInvalidToolResult, toolcontract.ErrInvalidOutput} {
+		for _, want := range []error{chat.ErrInvalidRequest, chat.ErrInvalidMessage, chat.ErrInvalidPart, chat.ErrInvalidToolResult, tool.ErrInvalidOutput} {
 			if !errors.Is(err, want) {
 				t.Fatalf("error = %v, want %v", err, want)
 			}
@@ -113,7 +113,7 @@ func TestRequestPreservesToolResultErrors(t *testing.T) {
 }
 
 func TestToolOutputPreservesStructuredAndMediaContent(t *testing.T) {
-	structured, err := toolcontract.NewJSONOutput(json.RawMessage(`{"ok":true}`))
+	structured, err := tool.NewJSONOutput(json.RawMessage(`{"ok":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestToolOutputPreservesStructuredAndMediaContent(t *testing.T) {
 		t.Fatalf("structured Text = %q, %v", text, ok)
 	}
 
-	mediaOutput := toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: mustImage(t)}}}
+	mediaOutput := tool.Output{Content: []content.Block{{Kind: content.Media, Media: mustImage(t)}}}
 	if err := mediaOutput.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -129,32 +129,32 @@ func TestToolOutputPreservesStructuredAndMediaContent(t *testing.T) {
 		t.Fatal("media output reported a lossless text projection")
 	}
 
-	invalid := toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Kind(chat.PartToolCall)}}}
+	invalid := tool.Output{Content: []content.Block{{Kind: content.Kind(chat.PartToolCall)}}}
 	if err := invalid.Validate(); err == nil {
 		t.Fatal("nested tool call was accepted as Tool output content")
 	}
-	if _, err := toolcontract.NewJSONOutput(json.RawMessage(`{`)); err == nil {
+	if _, err := tool.NewJSONOutput(json.RawMessage(`{`)); err == nil {
 		t.Fatal("malformed structured details were accepted")
 	}
 }
 
 func TestJSONToolOutputRequiresDocument(t *testing.T) {
 	for _, raw := range []json.RawMessage{nil, {}, []byte(" ")} {
-		if _, err := toolcontract.NewJSONOutput(raw); !errors.Is(err, toolcontract.ErrInvalidOutput) {
+		if _, err := tool.NewJSONOutput(raw); !errors.Is(err, tool.ErrInvalidOutput) {
 			t.Errorf("NewJSONToolOutput(%q) error = %v", raw, err)
 		}
 	}
-	output, err := toolcontract.NewJSONOutput([]byte(`null`))
+	output, err := tool.NewJSONOutput([]byte(`null`))
 	if err != nil || string(output.Details) != "null" {
 		t.Fatalf("null output = %#v, error = %v", output, err)
 	}
-	if err := (toolcontract.Output{}).Validate(); err != nil {
+	if err := (tool.Output{}).Validate(); err != nil {
 		t.Fatalf("zero output: %v", err)
 	}
 }
 
 func TestToolOutputJSONOwnsValidation(t *testing.T) {
-	original, err := toolcontract.NewJSONOutput(json.RawMessage(`{"ok":true}`))
+	original, err := tool.NewJSONOutput(json.RawMessage(`{"ok":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestToolOutputJSONOwnsValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var decoded toolcontract.Output
+	var decoded tool.Output
 	if err := jsonv2.Unmarshal(data, &decoded); err != nil {
 		t.Fatal(err)
 	}
@@ -170,14 +170,14 @@ func TestToolOutputJSONOwnsValidation(t *testing.T) {
 		t.Fatalf("round-trip Text = %q, %v", text, ok)
 	}
 
-	invalid := toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Kind(chat.PartToolCall)}}}
-	if _, err := jsonv2.Marshal(invalid); !errors.Is(err, toolcontract.ErrInvalidOutput) {
+	invalid := tool.Output{Content: []content.Block{{Kind: content.Kind(chat.PartToolCall)}}}
+	if _, err := jsonv2.Marshal(invalid); !errors.Is(err, tool.ErrInvalidOutput) {
 		t.Fatalf("Marshal error = %v, want ErrInvalidToolOutput", err)
 	}
 
 	decoded = original
 	malformed := []byte(`{"content":[{"kind":"tool_call","tool_call":{"id":"call","name":"tool"}}]}`)
-	if err := jsonv2.Unmarshal(malformed, &decoded); !errors.Is(err, toolcontract.ErrInvalidOutput) {
+	if err := jsonv2.Unmarshal(malformed, &decoded); !errors.Is(err, tool.ErrInvalidOutput) {
 		t.Fatalf("Unmarshal error = %v, want ErrInvalidToolOutput", err)
 	}
 	if text, ok := decoded.Text(); !ok || text != `{"ok":true}` {
@@ -188,7 +188,7 @@ func TestToolOutputJSONOwnsValidation(t *testing.T) {
 func TestToolOutputPreservesEmptyJSONValues(t *testing.T) {
 	for _, raw := range []string{`null`, `""`, `{}`, `[]`, `false`, `0`} {
 		t.Run(raw, func(t *testing.T) {
-			output, err := toolcontract.NewJSONOutput(json.RawMessage(raw))
+			output, err := tool.NewJSONOutput(json.RawMessage(raw))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -196,7 +196,7 @@ func TestToolOutputPreservesEmptyJSONValues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var restored toolcontract.Output
+			var restored tool.Output
 			if err := jsonv2.Unmarshal(data, &restored); err != nil {
 				t.Fatal(err)
 			}
@@ -208,8 +208,8 @@ func TestToolOutputPreservesEmptyJSONValues(t *testing.T) {
 }
 
 func TestToolResultMarkedOutputCarriesTheErrorFlagInBand(t *testing.T) {
-	text := toolcontract.NewTextOutput("file not found")
-	structured, err := toolcontract.NewJSONOutput(json.RawMessage(`{"code":404}`))
+	text := tool.NewTextOutput("file not found")
+	structured, err := tool.NewJSONOutput(json.RawMessage(`{"code":404}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestToolResultMarkedOutputCarriesTheErrorFlagInBand(t *testing.T) {
 			}
 		})
 	}
-	media := chat.ToolResult{IsError: true, Output: toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Text, Text: "see image"}}}}
+	media := chat.ToolResult{IsError: true, Output: tool.Output{Content: []content.Block{{Kind: content.Text, Text: "see image"}}}}
 	if marked := media.MarkedOutput(); marked.Content[0].Text != "error: " || media.Output.Content[0].Text != "see image" {
 		t.Fatal("marking mutated the result or lost the marker")
 	}

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -24,16 +24,16 @@ type Dialect struct {
 	APIKeyScheme     APIKeyScheme
 	SupportsSampling bool
 	// NativeJSONSchema sends a JSON Schema as output_config.format. Without it
-	// such an output format fails with [corechat.ErrUnsupportedOutputFormat].
+	// such an output format fails with [chat.ErrUnsupportedOutputFormat].
 	NativeJSONSchema    bool
 	NativeToolDiscovery bool
 	// PrepareRequest adds the provider's fields to the map. It reads the
 	// request, whose options already include the defaults, and changes only the
 	// map.
-	PrepareRequest func(*corechat.Request, map[string]any) error
+	PrepareRequest func(*chat.Request, map[string]any) error
 }
 
-func (d Dialect) validateOptions(options corechat.Options) error {
+func (d Dialect) validateOptions(options chat.Options) error {
 	if options.FrequencyPenalty != nil {
 		return errors.New("anthropic: options.frequency_penalty is not supported")
 	}
@@ -52,7 +52,7 @@ func (d Dialect) validateOptions(options corechat.Options) error {
 			return fmt.Errorf("anthropic: options.%s is not supported by %s Messages", sampling.name, d.Provider)
 		}
 	}
-	if err := mapProtocolOutputFormat(options.OutputFormat, d, &anthropicsdk.MessageNewParams{}); err != nil {
+	if err := mapProtocolOutputFormat(options.OutputFormat, d, &sdkanthropic.MessageNewParams{}); err != nil {
 		return err
 	}
 	fields, err := d.nativeFields(options.Extensions)

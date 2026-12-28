@@ -10,7 +10,7 @@ import (
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 type echoInput struct {
@@ -45,7 +45,7 @@ func run(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	if registerErr := scopemcp.Register(server, binding); registerErr != nil {
+	if registerErr := mcp.Register(server, binding); registerErr != nil {
 		return fmt.Errorf("register echo tool: %w", registerErr)
 	}
 

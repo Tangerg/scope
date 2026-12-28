@@ -6,7 +6,7 @@ import (
 
 	"github.com/samber/lo"
 
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/eval"
 	"github.com/Tangerg/scope/eval/trajectory"
 )
@@ -14,7 +14,7 @@ import (
 func TestChangedLimitMetricIsAnotherObservation(t *testing.T) {
 	recorded := coveredInteraction(t)
 	zero := uint64(0)
-	run := func(limits trajectory.Limits) eval.ExperimentReport {
+	evaluate := func(limits trajectory.Limits) eval.ExperimentReport {
 		t.Helper()
 		dataset, datasetErr := eval.NewDataset("trajectory-fixture", eval.Case[trajectory.Trajectory]{ID: "case", Subject: recorded})
 		if datasetErr != nil {
@@ -24,7 +24,7 @@ func TestChangedLimitMetricIsAnotherObservation(t *testing.T) {
 			ID: "trajectory",
 			Evaluator: eval.EvaluatorFunc[trajectory.Trajectory](func(ctx context.Context, actual trajectory.Trajectory) (eval.Report, error) {
 				return trajectory.Evaluator{}.Evaluate(ctx, trajectory.Sample{
-					Actual: actual, Expected: trajectory.Expectation{Status: agentrun.StatusCompleted, Limits: limits},
+					Actual: actual, Expected: trajectory.Expectation{Status: run.StatusCompleted, Limits: limits},
 				})
 			}),
 		}))}})
@@ -41,12 +41,12 @@ func TestChangedLimitMetricIsAnotherObservation(t *testing.T) {
 		}
 		return report
 	}
-	steps := run(trajectory.Limits{CommittedSteps: &zero})
-	same, err := steps.Compare(run(trajectory.Limits{CommittedSteps: &zero}))
+	steps := evaluate(trajectory.Limits{CommittedSteps: &zero})
+	same, err := steps.Compare(evaluate(trajectory.Limits{CommittedSteps: &zero}))
 	if err != nil || len(same.Metrics) != 1 || same.Metrics[0].DecisionDelta != (eval.DecisionDelta{Matched: 1}) {
 		t.Fatalf("same limit comparison = %+v, %v", same, err)
 	}
-	other, err := steps.Compare(run(trajectory.Limits{PreparedEffects: &zero}))
+	other, err := steps.Compare(evaluate(trajectory.Limits{PreparedEffects: &zero}))
 	if err != nil || len(other.Metrics) != 2 ||
 		other.Metrics[0].DecisionDelta != (eval.DecisionDelta{BaselineOnly: 1}) ||
 		other.Metrics[1].DecisionDelta != (eval.DecisionDelta{CandidateOnly: 1}) {

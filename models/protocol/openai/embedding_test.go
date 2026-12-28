@@ -10,17 +10,17 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-func newEmbeddingModel(t *testing.T, baseURL, modelID string) *openai.EmbeddingModel {
+func newEmbeddingModel(t *testing.T, baseURL, modelID string) *openaiprotocol.EmbeddingModel {
 	t.Helper()
 	opts := embedding.Options{Model: modelID}
 	err := opts.Validate()
 	if err != nil {
 		t.Fatalf("NewOptions: %v", err)
 	}
-	m, err := openai.NewEmbeddingModel(t.Context(), openai.EmbeddingModelConfig{
+	m, err := openaiprotocol.NewEmbeddingModel(t.Context(), openaiprotocol.EmbeddingModelConfig{
 		Provider:       "openai",
 		APIKey:         "test-key",
 		DefaultOptions: opts,
@@ -85,7 +85,7 @@ func TestEmbeddingDimensionsValidateEffectiveRequest(t *testing.T) {
 				}
 			})
 			defer server.Close()
-			config := openai.EmbeddingModelConfig{Provider: "test", APIKey: "test", BaseURL: server.URL, DefaultOptions: embedding.Options{Model: "test-model"}}
+			config := openaiprotocol.EmbeddingModelConfig{Provider: "test", APIKey: "test", BaseURL: server.URL, DefaultOptions: embedding.Options{Model: "test-model"}}
 			request, err := embedding.NewRequest([]string{"text"})
 			if err != nil {
 				t.Fatal(err)
@@ -95,7 +95,7 @@ func TestEmbeddingDimensionsValidateEffectiveRequest(t *testing.T) {
 			} else {
 				request.Options.Dimensions = &dimension
 			}
-			model, err := openai.NewEmbeddingModel(t.Context(), config)
+			model, err := openaiprotocol.NewEmbeddingModel(t.Context(), config)
 			if err != nil {
 				t.Fatal(err)
 			}

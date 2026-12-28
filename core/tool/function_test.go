@@ -11,7 +11,7 @@ import (
 	"testing"
 	"weak"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -267,7 +267,7 @@ func TestFuncRejectsInvalidTextOutput(t *testing.T) {
 					if output.Content != nil {
 						t.Fatalf("empty text published content: %#v", output)
 					}
-				} else if len(output.Content) != 1 || output.Content[0].Kind != corecontent.Text || output.Content[0].Text != text {
+				} else if len(output.Content) != 1 || output.Content[0].Kind != content.Text || output.Content[0].Text != text {
 					t.Fatalf("text changed: %#v", output)
 				}
 			}
@@ -303,7 +303,7 @@ func TestFuncPreservesCompletedOutputOnCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	output, callErr := call(t, ctx, function, `{}`)
-	if callErr != nil || len(output.Content) != 1 || output.Content[0].Kind != corecontent.Text || output.Content[0].Text != "written" || output.Details != nil {
+	if callErr != nil || len(output.Content) != 1 || output.Content[0].Kind != content.Text || output.Content[0].Text != "written" || output.Details != nil {
 		t.Fatalf("completed outcome discarded: output=%#v error=%v", output, callErr)
 	}
 }

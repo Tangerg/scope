@@ -13,7 +13,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 func TestAuthorizationOutcomeSurvivesMCPBoundary(t *testing.T) {
@@ -47,10 +47,10 @@ func TestAuthorizationOutcomeSurvivesMCPBoundary(t *testing.T) {
 			binding, err := tool.Bind(tool.Wrap(executable, guard.Call))
 			require.NoError(t, err)
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "authorization"}, nil)
-			require.NoError(t, scopemcp.Register(server, binding))
+			require.NoError(t, mcp.Register(server, binding))
 			session, cleanup := connectServer(t, t.Context(), server)
 			defer cleanup()
-			remote, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+			remote, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 			require.NoError(t, err)
 			require.Len(t, remote, 1)
 			_, err = invokeTestTool(t.Context(), remote[0], `{}`)
@@ -82,7 +82,7 @@ func TestInvalidFailureCannotBecomeRemoteDefiniteOutcome(t *testing.T) {
 		})
 		require.NoError(t, err)
 		session, cleanup := connectPair(t, t.Context(), executable)
-		remote, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+		remote, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 		require.NoError(t, err)
 		require.Len(t, remote, 1)
 		_, err = invokeTestTool(t.Context(), remote[0], `{}`)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	otelchat "github.com/Tangerg/scope/otel/chat"
 )
 
@@ -13,11 +13,11 @@ func ExampleMiddleware_Call() {
 	if err != nil {
 		panic(err)
 	}
-	model := middleware.Call(corechat.ModelFunc(func(context.Context, *corechat.Request) (*corechat.Response, error) {
-		message := corechat.NewAssistantMessage(corechat.NewTextPart("instrumented"))
-		return corechat.NewResponse(&message, corechat.FinishReasonStop, nil)
+	model := middleware.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		message := chat.NewAssistantMessage(chat.NewTextPart("instrumented"))
+		return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 	}))
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		panic(err)
 	}

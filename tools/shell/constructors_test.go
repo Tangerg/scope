@@ -3,7 +3,7 @@ package shell
 import (
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func mustLocalExecutor(t testing.TB, config LocalExecutorConfig) *LocalExecutor {
@@ -15,11 +15,11 @@ func mustLocalExecutor(t testing.TB, config LocalExecutorConfig) *LocalExecutor 
 	return executor
 }
 
-func mustTool(t testing.TB, executor Executor) toolcontract.Tool {
+func mustTool(t testing.TB, executor Executor) tool.Tool {
 	t.Helper()
-	tool, err := NewTool(Config{Executor: executor})
+	shellTool, err := NewTool(Config{Executor: executor})
 	if err != nil {
 		t.Fatalf("NewTool: %v", err)
 	}
-	return tool
+	return shellTool
 }

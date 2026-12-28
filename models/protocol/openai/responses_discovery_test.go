@@ -17,7 +17,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
@@ -228,8 +228,8 @@ func TestResponsesReplaysASearchAfterItsToolsChanged(t *testing.T) {
 	archive := chat.NewToolCallPart(chat.ToolCall{ID: "call_1", Name: "archive", Arguments: "{}"})
 	archived := chat.NewToolMessage(chat.ToolResult{ID: "call_1", Name: "archive", Output: tool.NewTextOutput("archived")})
 	hosted := []chat.Message{chat.NewAssistantMessage(
-		chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: openai.Provider, Kind: chat.ToolDiscoveryCall, Wire: []byte(hostedSearch)}),
-		chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: openai.Provider, Kind: chat.ToolDiscoveryOutput, Wire: []byte(found), ToolDiscoveryResult: loaded}),
+		chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: openaiprotocol.Provider, Kind: chat.ToolDiscoveryCall, Wire: []byte(hostedSearch)}),
+		chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{Provider: openaiprotocol.Provider, Kind: chat.ToolDiscoveryOutput, Wire: []byte(found), ToolDiscoveryResult: loaded}),
 		archive,
 	), archived}
 	client := []chat.Message{

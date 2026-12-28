@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -26,7 +26,7 @@ type confirmedToolCall struct {
 	Output tool.Output
 }
 
-func requestKey(request agentrun.EffectRequest) tool.IdempotencyKey {
+func requestKey(request run.EffectRequest) tool.IdempotencyKey {
 	invocation, err := interaction.ToolInvocationFromRequest(request)
 	if err != nil {
 		return ""
@@ -110,8 +110,8 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := agentrun.NewMemoryStore()
-	runtime, err := agentrun.New(ctx, agentrun.Config{Store: store, Build: contextBuild})
+	store := run.NewMemoryStore()
+	runtime, err := run.New(ctx, run.Config{Store: store, Build: contextBuild})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{ID: agentrun.StartID{Scope: "test", Key: rand.Text()}, Input: contextInput()})
+	root, err := runtime.Start(ctx, program, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: contextInput()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,13 +135,13 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("confirmed tool result missing", ctx.Err())
 	}
-	awaitRecoveryState(t, ctx, runtime, root.ID(), "the confirmed tool outcome to become unknown", func(view agentrun.TreeInspection) bool {
+	awaitRecoveryState(t, ctx, runtime, root.ID(), "the confirmed tool outcome to become unknown", func(view run.TreeInspection) bool {
 		process, ok := view.Process(root.ID())
 		if !ok {
 			return false
 		}
 		for _, pending := range process.PendingEffects {
-			if requestKey(pending.Request) == receipt.Key && pending.Outcome.Status() == agentrun.SettlementStatusUnknown {
+			if requestKey(pending.Request) == receipt.Key && pending.Outcome.Status() == run.SettlementStatusUnknown {
 				return true
 			}
 		}
@@ -159,7 +159,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var retained agentrun.Log
+	var retained run.Log
 	if decodeErr := jsonv2.Unmarshal(encoded, &retained, jsonv2.RejectUnknownMembers(true)); decodeErr != nil {
 		t.Fatal(decodeErr)
 	}
@@ -174,7 +174,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if closeErr := runtime.Close(ctx); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	replacement, err := agentrun.New(ctx, agentrun.Config{Store: store, Build: contextBuild})
+	replacement, err := run.New(ctx, run.Config{Store: store, Build: contextBuild})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	}
 }
 
-func awaitRecoveryState(t *testing.T, ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID, phase string, ready func(agentrun.TreeInspection) bool) {
+func awaitRecoveryState(t *testing.T, ctx context.Context, runtime *run.Runtime, root run.ProcessID, phase string, ready func(run.TreeInspection) bool) {
 	t.Helper()
 	for view, err := range runtime.Watch(ctx, root) {
 		if err != nil {

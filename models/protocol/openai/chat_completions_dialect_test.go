@@ -8,13 +8,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 type textReasoningDialectCase struct {
 	name            string
-	dialect         scopeopenai.DialectConfig
+	dialect         openaiprotocol.DialectConfig
 	responseField   string
 	wantReplayField string
 	withToolCall    bool
@@ -23,10 +23,12 @@ type textReasoningDialectCase struct {
 func TestChatCompletionsOwnsDialectPolicy(t *testing.T) {
 	for _, change := range []struct {
 		name   string
-		mutate func(*float64, []scopeopenai.ChatOption)
+		mutate func(*float64, []openaiprotocol.ChatOption)
 	}{
-		{"temperature limit", func(limit *float64, _ []scopeopenai.ChatOption) { *limit = 0.1 }},
-		{"ignored option", func(_ *float64, ignored []scopeopenai.ChatOption) { ignored[0] = scopeopenai.ChatOptionTemperature }},
+		{"temperature limit", func(limit *float64, _ []openaiprotocol.ChatOption) { *limit = 0.1 }},
+		{"ignored option", func(_ *float64, ignored []openaiprotocol.ChatOption) {
+			ignored[0] = openaiprotocol.ChatOptionTemperature
+		}},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -44,12 +46,12 @@ func TestChatCompletionsOwnsDialectPolicy(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			limit := 1.0
-			ignored := []scopeopenai.ChatOption{scopeopenai.ChatOptionFrequencyPenalty}
-			dialect := scopeopenai.DialectConfig{Provider: "test", TokenLimitField: scopeopenai.TokenLimitMaxTokens, MaxTemperature: &limit, IgnoredOptions: ignored}
-			var models [2]*scopeopenai.ChatCompletions
+			ignored := []openaiprotocol.ChatOption{openaiprotocol.ChatOptionFrequencyPenalty}
+			dialect := openaiprotocol.DialectConfig{Provider: "test", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, MaxTemperature: &limit, IgnoredOptions: ignored}
+			var models [2]*openaiprotocol.ChatCompletions
 			for index := range models {
-				model, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{
-					APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "model"},
+				model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
+					APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"},
 				}, dialect)
 				if err != nil {
 					t.Fatal(err)
@@ -57,7 +59,7 @@ func TestChatCompletionsOwnsDialectPolicy(t *testing.T) {
 				models[index] = model
 			}
 			change.mutate(&limit, ignored)
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}, Options: corechat.Options{Temperature: new(0.5)}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}, Options: chat.Options{Temperature: new(0.5)}}
 			for index, model := range models {
 				response, err := model.Call(t.Context(), request)
 				if err != nil || response.Text() != "ok" {
@@ -70,11 +72,11 @@ func TestChatCompletionsOwnsDialectPolicy(t *testing.T) {
 
 func TestTextReasoningDialects(t *testing.T) {
 	tests := []textReasoningDialectCase{
-		{name: "reasoning_content output only", dialect: newTextReasoningDialect(t, scopeopenai.TextReasoningConfig{Fields: []scopeopenai.TextReasoningField{scopeopenai.TextReasoningContent}, Replay: scopeopenai.TextReasoningReplayNever}), responseField: "reasoning_content"},
-		{name: "reasoning_content full replay", dialect: newTextReasoningDialect(t, scopeopenai.TextReasoningConfig{Fields: []scopeopenai.TextReasoningField{scopeopenai.TextReasoningContent}, Replay: scopeopenai.TextReasoningReplayAlways}), responseField: "reasoning_content", wantReplayField: "reasoning_content"},
-		{name: "reasoning_content tool replay", dialect: newTextReasoningDialect(t, scopeopenai.TextReasoningConfig{Fields: []scopeopenai.TextReasoningField{scopeopenai.TextReasoningContent}, Replay: scopeopenai.TextReasoningReplayWithToolCalls}), responseField: "reasoning_content", wantReplayField: "reasoning_content", withToolCall: true},
-		{name: "reasoning output only", dialect: newTextReasoningDialect(t, scopeopenai.TextReasoningConfig{Fields: []scopeopenai.TextReasoningField{scopeopenai.TextReasoning}, Replay: scopeopenai.TextReasoningReplayNever}), responseField: "reasoning"},
-		{name: "reasoning full replay", dialect: newTextReasoningDialect(t, scopeopenai.TextReasoningConfig{Fields: []scopeopenai.TextReasoningField{scopeopenai.TextReasoning}, Replay: scopeopenai.TextReasoningReplayAlways}), responseField: "reasoning", wantReplayField: "reasoning"},
+		{name: "reasoning_content output only", dialect: newTextReasoningDialect(t, openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayNever}), responseField: "reasoning_content"},
+		{name: "reasoning_content full replay", dialect: newTextReasoningDialect(t, openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayAlways}), responseField: "reasoning_content", wantReplayField: "reasoning_content"},
+		{name: "reasoning_content tool replay", dialect: newTextReasoningDialect(t, openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayWithToolCalls}), responseField: "reasoning_content", wantReplayField: "reasoning_content", withToolCall: true},
+		{name: "reasoning output only", dialect: newTextReasoningDialect(t, openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoning}, Replay: openaiprotocol.TextReasoningReplayNever}), responseField: "reasoning"},
+		{name: "reasoning full replay", dialect: newTextReasoningDialect(t, openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoning}, Replay: openaiprotocol.TextReasoningReplayAlways}), responseField: "reasoning", wantReplayField: "reasoning"},
 	}
 
 	for _, test := range tests {
@@ -92,30 +94,30 @@ func testTextReasoningDialect(t *testing.T, test textReasoningDialectCase) {
 	server := newTextReasoningServer(t, test.responseField, &requestBody)
 	t.Cleanup(server.Close)
 
-	adapter, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{
+	adapter, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 		APIKey:         "test-key",
-		DefaultOptions: corechat.Options{Model: "provider-model"},
+		DefaultOptions: chat.Options{Model: "provider-model"},
 		BaseURL:        server.URL,
 	}, test.dialect)
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	field := scopeopenai.TextReasoningContent
+	field := openaiprotocol.TextReasoningContent
 	if test.responseField == "reasoning" {
-		field = scopeopenai.TextReasoning
+		field = openaiprotocol.TextReasoning
 	}
-	priorReasoning, err := scopeopenai.NewTextReasoningPart("test", field, "prior reasoning")
+	priorReasoning, err := openaiprotocol.NewTextReasoningPart("test", field, "prior reasoning")
 	if err != nil {
 		t.Fatalf("NewTextReasoningPart: %v", err)
 	}
-	assistantParts := []corechat.Part{priorReasoning, corechat.NewTextPart("prior answer")}
+	assistantParts := []chat.Part{priorReasoning, chat.NewTextPart("prior answer")}
 	if test.withToolCall {
-		assistantParts = append(assistantParts, corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "lookup", Arguments: `{}`}))
+		assistantParts = append(assistantParts, chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "lookup", Arguments: `{}`}))
 	}
-	response, err := adapter.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("first")),
-		corechat.NewAssistantMessage(assistantParts...),
-		corechat.NewUserMessage(corechat.NewTextPart("second")),
+	response, err := adapter.Call(t.Context(), &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("first")),
+		chat.NewAssistantMessage(assistantParts...),
+		chat.NewUserMessage(chat.NewTextPart("second")),
 	}})
 	if err != nil {
 		t.Fatalf("Call: %v", err)
@@ -123,7 +125,7 @@ func testTextReasoningDialect(t *testing.T, test textReasoningDialectCase) {
 
 	assertTextReasoningReplay(t, requestBody.Messages[1], test.wantReplayField)
 	parts := response.Message.Parts
-	if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "fresh reasoning" || parts[1].Text != "answer" {
+	if len(parts) != 2 || parts[0].Kind != chat.PartReasoning || parts[0].Text != "fresh reasoning" || parts[1].Text != "answer" {
 		t.Fatalf("response parts = %#v", parts)
 	}
 }
@@ -168,16 +170,16 @@ func assertTextReasoningReplay(t *testing.T, assistant map[string]any, wantField
 func TestChatTokenLimitFieldMatchesProtocol(t *testing.T) {
 	tests := []struct {
 		name      string
-		construct func(context.Context, scopeopenai.ChatModelConfig) (*scopeopenai.ChatCompletions, error)
+		construct func(context.Context, openaiprotocol.ChatModelConfig) (*openaiprotocol.ChatCompletions, error)
 		wantField string
 	}{
-		{name: "native", construct: func(ctx context.Context, config scopeopenai.ChatModelConfig) (*scopeopenai.ChatCompletions, error) {
-			return scopeopenai.NewChatCompletions(ctx, config, testChatDialect())
+		{name: "native", construct: func(ctx context.Context, config openaiprotocol.ChatModelConfig) (*openaiprotocol.ChatCompletions, error) {
+			return openaiprotocol.NewChatCompletions(ctx, config, testChatDialect())
 		}, wantField: "max_completion_tokens"},
 		{
 			name: "compatible",
-			construct: func(ctx context.Context, config scopeopenai.ChatModelConfig) (*scopeopenai.ChatCompletions, error) {
-				return scopeopenai.NewChatCompletions(ctx, config, scopeopenai.DialectConfig{Provider: "test", TokenLimitField: scopeopenai.TokenLimitMaxTokens})
+			construct: func(ctx context.Context, config openaiprotocol.ChatModelConfig) (*openaiprotocol.ChatCompletions, error) {
+				return openaiprotocol.NewChatCompletions(ctx, config, openaiprotocol.DialectConfig{Provider: "test", TokenLimitField: openaiprotocol.TokenLimitMaxTokens})
 			},
 			wantField: "max_tokens",
 		},
@@ -198,9 +200,9 @@ func TestChatTokenLimitFieldMatchesProtocol(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			maxTokens := int64(321)
-			adapter, err := test.construct(t.Context(), scopeopenai.ChatModelConfig{
+			adapter, err := test.construct(t.Context(), openaiprotocol.ChatModelConfig{
 				APIKey: "test-key",
-				DefaultOptions: corechat.Options{
+				DefaultOptions: chat.Options{
 					Model:           "model",
 					MaxOutputTokens: &maxTokens,
 				},
@@ -209,8 +211,8 @@ func TestChatTokenLimitFieldMatchesProtocol(t *testing.T) {
 			if err != nil {
 				t.Fatalf("construct: %v", err)
 			}
-			if _, err := adapter.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
-				corechat.NewUserMessage(corechat.NewTextPart("hello")),
+			if _, err := adapter.Call(t.Context(), &chat.Request{Messages: []chat.Message{
+				chat.NewUserMessage(chat.NewTextPart("hello")),
 			}}); err != nil {
 				t.Fatalf("Call: %v", err)
 			}
@@ -229,18 +231,18 @@ func TestChatTokenLimitFieldMatchesProtocol(t *testing.T) {
 }
 
 func TestDialectRequiresAnExplicitTokenLimitField(t *testing.T) {
-	dialect := scopeopenai.DialectConfig{Provider: "test"}
+	dialect := openaiprotocol.DialectConfig{Provider: "test"}
 	if err := dialect.Validate(); err == nil {
 		t.Fatal("Dialect.Validate accepted an implicit token limit field")
 	}
-	if scopeopenai.TokenLimitField("").Valid() {
+	if openaiprotocol.TokenLimitField("").Valid() {
 		t.Fatal("zero TokenLimitField is valid")
 	}
 }
 
-func newTextReasoningDialect(t *testing.T, config scopeopenai.TextReasoningConfig) scopeopenai.DialectConfig {
+func newTextReasoningDialect(t *testing.T, config openaiprotocol.TextReasoningConfig) openaiprotocol.DialectConfig {
 	t.Helper()
-	dialect := scopeopenai.DialectConfig{Provider: "test", TokenLimitField: scopeopenai.TokenLimitMaxTokens, Reasoning: config}
+	dialect := openaiprotocol.DialectConfig{Provider: "test", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: config}
 	if err := dialect.Validate(); err != nil {
 		t.Fatal(err)
 	}

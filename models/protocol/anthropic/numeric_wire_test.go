@@ -11,8 +11,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	"github.com/Tangerg/scope/core/tool"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 type numericTransport struct {
@@ -35,14 +35,14 @@ func (n *numericTransport) RoundTrip(request *http.Request) (*http.Response, err
 
 func TestToolSchemaAndRestoredArgumentsKeepExactNumbers(t *testing.T) {
 	boundary := &numericTransport{}
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test", HTTPClient: &http.Client{Transport: boundary}, BaseURL: "https://provider.example.test", DefaultOptions: chat.Options{Model: "test"}}, testMessagesDialect())
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test", HTTPClient: &http.Client{Transport: boundary}, BaseURL: "https://provider.example.test", DefaultOptions: chat.Options{Model: "test"}}, testMessagesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
 	messages := []chat.Message{
 		chat.NewUserMessage(chat.NewTextPart("lookup")),
 		chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: "lookup", Arguments: `{"id":9007199254740993,"ratio":12345678901234567890.0123456789}`})),
-		chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "lookup", Output: toolcontract.NewTextOutput("found")}),
+		chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "lookup", Output: tool.NewTextOutput("found")}),
 	}
 	stored, err := jsonv2.Marshal(messages)
 	if err != nil {
@@ -57,13 +57,13 @@ func TestToolSchemaAndRestoredArgumentsKeepExactNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	const schema = `{"type":"object","properties":{"id":{"type":"integer","const":9007199254740993}},"required":["id"],"additionalProperties":false}`
-	request.Tools = []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}
+	request.Tools = []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}
 	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "answer", Schema: json.RawMessage(schema)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Options.OutputFormat = &format
-	if setErr := request.Options.Extensions.Set(anthropic.RequestExtensionKey, map[string]any{"future": map[string]any{"number": json.Number("9007199254740993")}}); setErr != nil {
+	if setErr := request.Options.Extensions.Set(anthropicprotocol.RequestExtensionKey, map[string]any{"future": map[string]any{"number": json.Number("9007199254740993")}}); setErr != nil {
 		t.Fatal(setErr)
 	}
 	_, err = model.Call(t.Context(), request)

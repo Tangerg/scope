@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestChatToolResultEnvelopeHasOneStatusOwner(t *testing.T) {
@@ -41,14 +41,14 @@ func TestChatToolResultEnvelopeHasOneStatusOwner(t *testing.T) {
 						captured <- body.Contents[2].Parts[0].FunctionResponse.Response
 						nativeChatChunks(`{"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"done"}]},"finishReason":"STOP"}]}`)(writer, request)
 					})
-					output := toolcontract.NewTextOutput(payload)
+					output := tool.NewTextOutput(payload)
 					if structured {
-						output = toolcontract.Output{Details: json.RawMessage(payload)}
+						output = tool.Output{Details: json.RawMessage(payload)}
 					}
-					request := &corechat.Request{Messages: []corechat.Message{
-						corechat.NewUserMessage(corechat.NewTextPart("inspect")),
-						corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "inspect", Arguments: `{}`})),
-						corechat.NewToolMessage(corechat.ToolResult{ID: "call-1", Name: "inspect", Output: output, IsError: isError}),
+					request := &chat.Request{Messages: []chat.Message{
+						chat.NewUserMessage(chat.NewTextPart("inspect")),
+						chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "inspect", Arguments: `{}`})),
+						chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "inspect", Output: output, IsError: isError}),
 					}}
 					if _, err := model.Call(t.Context(), request); err != nil {
 						t.Fatal(err)

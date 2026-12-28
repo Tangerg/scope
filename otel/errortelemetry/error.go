@@ -8,7 +8,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -80,11 +80,11 @@ func Record(span trace.Span, classification attribute.KeyValue, options ...trace
 
 // EmitGenAIException emits the event gen_ai.client.operation.exception without
 // the text of the error, even if ctx is canceled.
-func EmitGenAIException(ctx context.Context, logger log.Logger, classification attribute.KeyValue, occurredAt time.Time) {
-	var record log.Record
+func EmitGenAIException(ctx context.Context, logger otellog.Logger, classification attribute.KeyValue, occurredAt time.Time) {
+	var record otellog.Record
 	record.SetEventName(genAIExceptionEvent)
 	record.SetTimestamp(occurredAt)
-	record.SetSeverity(log.SeverityWarn)
+	record.SetSeverity(otellog.SeverityWarn)
 	record.SetSeverityText(exceptionSeverityWarning)
 	record.AddAttributes(semconv.ExceptionType(classification.Value.AsString()))
 	logger.Emit(context.WithoutCancel(ctx), record)

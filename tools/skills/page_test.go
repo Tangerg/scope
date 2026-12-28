@@ -9,11 +9,11 @@ import (
 	"testing/fstest"
 	"unicode/utf8"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	skillsrc "github.com/Tangerg/scope/skills"
+	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/skills"
 )
 
-func pagingTools(t *testing.T, files fstest.MapFS, config Config) map[string]toolcontract.Tool {
+func pagingTools(t *testing.T, files fstest.MapFS, config Config) map[string]tool.Tool {
 	t.Helper()
 	source := directoryRepository(t, files)
 	return toolsForSource(t, source, config)
@@ -163,12 +163,12 @@ func TestSkillPageFailuresAreExplicit(t *testing.T) {
 		cause      error
 	}{
 		{"list_skills", `{}`, ErrOutputLimit},
-		{"read_skill_resource", `{"name":"guide","path":"ref.txt"}`, skillsrc.ErrContentTooLarge},
-		{"read_skill_resource", `{"name":"guide","path":"binary"}`, skillsrc.ErrInvalidSkill},
+		{"read_skill_resource", `{"name":"guide","path":"ref.txt"}`, skills.ErrContentTooLarge},
+		{"read_skill_resource", `{"name":"guide","path":"binary"}`, skills.ErrInvalidSkill},
 		{"load_skill", `{"name":"guide","cursor":{"offset":1,"snapshot":"` + strings.Repeat("a", 64) + `"}}`, ErrInvalidCursor},
 	} {
 		_, err := invokeTestTool(t.Context(), tools[test.name], test.args)
-		failure, ok := toolcontract.ClassifyFailure(err)
+		failure, ok := tool.ClassifyFailure(err)
 		if !ok || !errors.Is(failure.Cause(), test.cause) {
 			t.Fatalf("%s: %v", test.name, err)
 		}

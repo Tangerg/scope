@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestNativeToolCallRequiresArgumentsAndIdentityEvidence(t *testing.T) {
@@ -17,7 +17,7 @@ func TestNativeToolCallRequiresArgumentsAndIdentityEvidence(t *testing.T) {
 			}
 			_, err := newProtocolResponseMapper().mapDelta("test", response)
 			if function != `{"index":0,"name":"lookup","arguments":{}}` {
-				if !errors.Is(err, corechat.ErrInvalidResponse) {
+				if !errors.Is(err, chat.ErrInvalidResponse) {
 					t.Fatal(err)
 				}
 				return

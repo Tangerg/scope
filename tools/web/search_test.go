@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type fakeSearcher struct {
@@ -38,9 +38,9 @@ func TestSearchTool_Call_HappyPath(t *testing.T) {
 			{Title: "Cats", URL: "https://example.com/cats", Snippet: "purr"},
 		},
 	}
-	tool := mustSearchTool(t, searcher)
+	searchTool := mustSearchTool(t, searcher)
 
-	output, err := invokeTestTool(t.Context(), tool, `{"query":"kittens","max_results":3,"recency":"week"}`)
+	output, err := invokeTestTool(t.Context(), searchTool, `{"query":"kittens","max_results":3,"recency":"week"}`)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -83,11 +83,11 @@ func TestSearchResponseOwnsQueryAndResultLimit(t *testing.T) {
 	if _, err = NewSearchResponse(prepared, results); !errors.Is(err, ErrInvalidSearchResponse) {
 		t.Fatalf("excess results accepted: %v", err)
 	}
-	tool, err := NewSearchTool(&fakeSearcher{results: results})
+	searchTool, err := NewSearchTool(&fakeSearcher{results: results})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = invokeTestTool(t.Context(), tool, `{"query":"scope","max_results":1}`); !errors.Is(settledCause(err), ErrInvalidSearchResponse) {
+	if _, err = invokeTestTool(t.Context(), searchTool, `{"query":"scope","max_results":1}`); !errors.Is(settledCause(err), ErrInvalidSearchResponse) {
 		t.Fatalf("tool accepted excess results: %v", err)
 	}
 	prepared.MaxResults = 0
@@ -98,13 +98,13 @@ func TestSearchResponseOwnsQueryAndResultLimit(t *testing.T) {
 
 func TestSearchTool_Call_EmptyQuery(t *testing.T) {
 	searcher := &fakeSearcher{}
-	tool := mustSearchTool(t, searcher)
-	if _, err := invokeTestTool(t.Context(), tool, `{"query":""}`); err == nil {
+	searchTool := mustSearchTool(t, searcher)
+	if _, err := invokeTestTool(t.Context(), searchTool, `{"query":""}`); err == nil {
 		t.Fatal("Call empty query: want schema admission error")
 	}
-	_, err := invokeTestTool(t.Context(), tool, `{"query":"   "}`)
-	rejection, public := toolcontract.ClassifyInputRejection(err)
-	if !public || !errors.Is(err, toolcontract.ErrInvalidInvocation) || !errors.Is(rejection.Cause(), ErrEmptyQuery) {
+	_, err := invokeTestTool(t.Context(), searchTool, `{"query":"   "}`)
+	rejection, public := tool.ClassifyInputRejection(err)
+	if !public || !errors.Is(err, tool.ErrInvalidInvocation) || !errors.Is(rejection.Cause(), ErrEmptyQuery) {
 		t.Fatalf("Call blank query: err = %v, want admission rejection wrapping ErrEmptyQuery", err)
 	}
 	if searcher.last != nil {
@@ -114,7 +114,7 @@ func TestSearchTool_Call_EmptyQuery(t *testing.T) {
 
 func TestSearchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 	searcher := &fakeSearcher{}
-	tool := mustSearchTool(t, searcher)
+	searchTool := mustSearchTool(t, searcher)
 	for _, arguments := range []string{
 		`{"query":"runtime","limit":3}`,
 		`{"query":"runtime","max_results":21}`,
@@ -122,7 +122,7 @@ func TestSearchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 		`{bad json`,
 	} {
 		searcher.last = nil
-		if _, err := invokeTestTool(t.Context(), tool, arguments); err == nil {
+		if _, err := invokeTestTool(t.Context(), searchTool, arguments); err == nil {
 			t.Errorf("Call(%s): want contract error", arguments)
 		}
 		if searcher.last != nil {
@@ -133,11 +133,11 @@ func TestSearchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 
 func TestSearchTool_Call_DomainsMutuallyExclusive(t *testing.T) {
 	searcher := &fakeSearcher{}
-	tool := mustSearchTool(t, searcher)
-	_, err := invokeTestTool(t.Context(), tool,
+	searchTool := mustSearchTool(t, searcher)
+	_, err := invokeTestTool(t.Context(), searchTool,
 		`{"query":"x","allowed_domains":["a.com"],"blocked_domains":["b.com"]}`)
-	rejection, public := toolcontract.ClassifyInputRejection(err)
-	if !public || !errors.Is(err, toolcontract.ErrInvalidInvocation) || !errors.Is(rejection.Cause(), ErrDomainsBothSides) {
+	rejection, public := tool.ClassifyInputRejection(err)
+	if !public || !errors.Is(err, tool.ErrInvalidInvocation) || !errors.Is(rejection.Cause(), ErrDomainsBothSides) {
 		t.Fatalf("err = %v, want admission rejection wrapping ErrDomainsBothSides", err)
 	}
 	if searcher.last != nil {
@@ -151,11 +151,11 @@ func TestSearchToolRejectsInvalidProviderResponse(t *testing.T) {
 		{{URL: "not-a-url"}},
 		{{URL: "http://:80/page"}},
 	} {
-		tool, err := NewSearchTool(&fakeSearcher{results: results})
+		searchTool, err := NewSearchTool(&fakeSearcher{results: results})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := invokeTestTool(t.Context(), tool, `{"query":"query"}`); err == nil {
+		if _, err := invokeTestTool(t.Context(), searchTool, `{"query":"query"}`); err == nil {
 			t.Fatalf("provider results %#v were accepted", results)
 		}
 	}
@@ -225,7 +225,7 @@ func TestSearchRequestPrepareNormalizesDomains(t *testing.T) {
 	}
 	for _, domain := range []string{"", "https://example.com", "example.com:443", "*.example.com", "bad..example"} {
 		err := (&SearchRequest{Query: "scope", AllowedDomains: []string{domain}}).Validate()
-		rejection, public := toolcontract.ClassifyInputRejection(err)
+		rejection, public := tool.ClassifyInputRejection(err)
 		if !public || !errors.Is(rejection.Cause(), ErrInvalidDomain) {
 			t.Fatalf("domain %q error = %v, want ErrInvalidDomain", domain, err)
 		}
@@ -243,8 +243,8 @@ func TestSearchRecency_Validate(t *testing.T) {
 
 func TestSearchTool_Call_DomainsForwarded(t *testing.T) {
 	searcher := &fakeSearcher{}
-	tool := mustSearchTool(t, searcher)
-	if _, err := invokeTestTool(t.Context(), tool,
+	searchTool := mustSearchTool(t, searcher)
+	if _, err := invokeTestTool(t.Context(), searchTool,
 		`{"query":"x","allowed_domains":["github.com","stackoverflow.com"]}`); err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -253,11 +253,11 @@ func TestSearchTool_Call_DomainsForwarded(t *testing.T) {
 	}
 }
 
-func mustSearchTool(t *testing.T, port Searcher) toolcontract.Tool {
+func mustSearchTool(t *testing.T, port Searcher) tool.Tool {
 	t.Helper()
-	tool, err := NewSearchTool(port)
+	searchTool, err := NewSearchTool(port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tool
+	return searchTool
 }

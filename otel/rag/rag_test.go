@@ -14,17 +14,17 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/document"
-	ragotel "github.com/Tangerg/scope/otel/rag"
-	corerag "github.com/Tangerg/scope/rag"
+	otelrag "github.com/Tangerg/scope/otel/rag"
+	"github.com/Tangerg/scope/rag"
 )
 
 type testRetriever struct {
-	candidates corerag.Candidates
+	candidates rag.Candidates
 	err        error
 	observed   bool
 }
 
-func (t *testRetriever) Retrieve(ctx context.Context, _ corerag.Query) (corerag.Candidates, error) {
+func (t *testRetriever) Retrieve(ctx context.Context, _ rag.Query) (rag.Candidates, error) {
 	t.observed = trace.SpanFromContext(ctx).SpanContext().IsValid()
 	return t.candidates, t.err
 }
@@ -34,7 +34,7 @@ type telemetryRig struct {
 	reader *sdkmetric.ManualReader
 }
 
-func newRig(t *testing.T) (ragotel.Middleware, *telemetryRig) {
+func newRig(t *testing.T) (otelrag.Middleware, *telemetryRig) {
 	t.Helper()
 	spans := tracetest.NewSpanRecorder()
 	traces := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(spans))
@@ -44,7 +44,7 @@ func newRig(t *testing.T) (ragotel.Middleware, *telemetryRig) {
 		_ = traces.Shutdown(context.Background())
 		_ = meters.Shutdown(context.Background())
 	})
-	middleware, err := ragotel.NewMiddleware(ragotel.MiddlewareConfig{
+	middleware, err := otelrag.NewMiddleware(otelrag.MiddlewareConfig{
 		TracerProvider: traces, MeterProvider: meters,
 	})
 	if err != nil {
@@ -59,9 +59,9 @@ func TestMiddlewareObservesExactRetrievalBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inner := &testRetriever{candidates: corerag.Candidates{{Document: doc, Score: 0.9}}}
+	inner := &testRetriever{candidates: rag.Candidates{{Document: doc, Score: 0.9}}}
 	wrapped := middleware.Retrieve(inner)
-	query, err := corerag.NewQuery("sensitive query")
+	query, err := rag.NewQuery("sensitive query")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestMiddlewareClassifiesWrappedCancellationWithoutChangingError(t *testing.
 	middleware, rig := newRig(t)
 	want := fmt.Errorf("retrieval stopped: %w", context.Canceled)
 	wrapped := middleware.Retrieve(&testRetriever{err: want})
-	query, _ := corerag.NewQuery("query")
+	query, _ := rag.NewQuery("query")
 	if _, gotErr := wrapped.Retrieve(t.Context(), query); !errors.Is(gotErr, context.Canceled) {
 		t.Fatalf("Retrieve error = %v", gotErr)
 	}
@@ -109,7 +109,7 @@ func TestMiddlewarePreservesRetrieverCancellationPolicy(t *testing.T) {
 	want := fmt.Errorf("retrieval canceled before dispatch: %w", context.Canceled)
 	inner := &testRetriever{err: want}
 	wrapped := middleware.Retrieve(inner)
-	query, err := corerag.NewQuery("query")
+	query, err := rag.NewQuery("query")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,17 +125,17 @@ func TestMiddlewarePreservesRetrieverCancellationPolicy(t *testing.T) {
 }
 
 func TestMiddlewareRejectsInvalidConstructionAndRetrievers(t *testing.T) {
-	var zero ragotel.Middleware
-	query, err := corerag.NewQuery("question")
+	var zero otelrag.Middleware
+	query, err := rag.NewQuery("question")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := zero.Retrieve(&testRetriever{}).Retrieve(t.Context(), query); !errors.Is(err, ragotel.ErrInvalidConfig) {
+	if _, err := zero.Retrieve(&testRetriever{}).Retrieve(t.Context(), query); !errors.Is(err, otelrag.ErrInvalidConfig) {
 		t.Fatalf("zero middleware retrieved: %v", err)
 	}
 	middleware, _ := newRig(t)
 	var typedNil *testRetriever
-	for _, candidate := range []corerag.Retriever{nil, typedNil} {
+	for _, candidate := range []rag.Retriever{nil, typedNil} {
 		if wrapped := middleware.Retrieve(candidate); wrapped != nil {
 			t.Fatalf("Retrieve(%T) decorated a nil retriever", candidate)
 		}

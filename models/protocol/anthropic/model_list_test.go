@@ -14,7 +14,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/httpguard"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 func TestListModelsUsesTheBoundProvider(t *testing.T) {
@@ -40,7 +40,7 @@ func TestListModelsUsesTheBoundProvider(t *testing.T) {
 		_, _ = io.WriteString(writer, `{"data":[{"id":"model-b"},{"id":"model-a"},{"id":"model-b"}],"has_more":false}`)
 	}))
 	defer server.Close()
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey: "test-key", BaseURL: server.URL + "/proxy/prefix", HTTPClient: server.Client(),
 		Headers: http.Header{"X-Provider-Binding": {"first", "second"}},
 	}, testMessagesDialect(),
@@ -87,7 +87,7 @@ func TestListModelsRejectsIncompleteOrMalformedResponses(t *testing.T) {
 				_, _ = io.WriteString(writer, body)
 			}))
 			defer server.Close()
-			model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
+			model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ func TestListModelsEnforcesBudgets(t *testing.T) {
 		_, _ = io.WriteString(writer, body)
 	}))
 	defer server.Close()
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestListModelsPreservesHTTPFailuresWithoutRetry(t *testing.T) {
 				_, _ = io.WriteString(writer, `{"error":{"type":"upstream_error","message":"unavailable"}}`)
 			}))
 			defer server.Close()
-			model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
+			model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,7 +167,7 @@ func TestListModelsPreservesHTTPFailuresWithoutRetry(t *testing.T) {
 
 func TestListModelsCancellationReachesHTTP(t *testing.T) {
 	server, lifecycle := modeltest.NewBlockingServer(t, nil)
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestListModelsAcceptsEmptyCompleteList(t *testing.T) {
 		_, _ = io.Copy(writer, strings.NewReader(`{"data":[],"has_more":false}`))
 	}))
 	defer server.Close()
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", BaseURL: server.URL, HTTPClient: server.Client()}, testMessagesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestListModelsOwnsResponseCloseAndPreservesFailure(t *testing.T) {
 	closeErr := errors.New("response close failed")
 	body := &modelListClosingBody{Reader: strings.NewReader(`{"data":[],"has_more":false}`), closeErr: closeErr}
 	client := &http.Client{Transport: modelListTransport{body: body}}
-	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", HTTPClient: client}, testMessagesDialect())
+	model, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{APIKey: "test-key", HTTPClient: client}, testMessagesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}

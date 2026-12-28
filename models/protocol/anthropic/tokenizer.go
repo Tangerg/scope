@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/Tangerg/scope/core/tokenizer"
 )
@@ -21,10 +21,10 @@ type TextCounter struct {
 // CountText returns the input tokens of a request whose only message is text
 // from the user.
 func (t *TextCounter) CountText(ctx context.Context, text string) (int, error) {
-	tokens, err := t.api.countTokens(ctx, anthropicsdk.MessageCountTokensParams{
-		Model: anthropicsdk.Model(t.model),
-		Messages: []anthropicsdk.MessageParam{
-			anthropicsdk.NewUserMessage(anthropicsdk.NewTextBlock(text)),
+	tokens, err := t.api.countTokens(ctx, sdkanthropic.MessageCountTokensParams{
+		Model: sdkanthropic.Model(t.model),
+		Messages: []sdkanthropic.MessageParam{
+			sdkanthropic.NewUserMessage(sdkanthropic.NewTextBlock(text)),
 		},
 	})
 	if err != nil {

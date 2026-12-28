@@ -11,7 +11,7 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/tools/internal/toolfunc"
 )
@@ -147,13 +147,13 @@ type GrepResponse struct {
 	SkippedFiles []string `json:"skipped_files,omitempty"`
 }
 
-func NewGrepTool(executor Grepper) (toolcontract.Tool, error) {
+func NewGrepTool(executor Grepper) (tool.Tool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
 	typed, err := toolfunc.NewConcurrent(
-		toolcontract.FuncConfig{
-			Effect: toolcontract.EffectSafe,
+		tool.FuncConfig{
+			Effect: tool.EffectSafe,
 			Name:   grepToolName,
 			Description: fmt.Sprintf("Search file contents with a regular expression in RE2 syntax. Binary files never match. Use this instead of running grep or rg through shell. "+
 				"Set output_mode=files_with_matches when only file paths are needed; use count for per-file match counts. "+

@@ -6,7 +6,7 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/internal/toolfunc"
 )
 
@@ -28,13 +28,13 @@ type ReadResponse struct {
 	Truncated  bool   `json:"truncated,omitzero"`
 }
 
-func NewReadTool(executor Reader) (toolcontract.Tool, error) {
+func NewReadTool(executor Reader) (tool.Tool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
 	typed, err := toolfunc.NewConcurrent(
-		toolcontract.FuncConfig{
-			Effect: toolcontract.EffectSafe,
+		tool.FuncConfig{
+			Effect: tool.EffectSafe,
 			Name:   readToolName,
 			Description: "Read a text file from the filesystem. Returns the requested line range with the total line count and a truncation flag. " +
 				"By default returns the admitted file up to the backend's input, line, and output bounds; pass start_line and max_lines to page by 1-based line number. " +

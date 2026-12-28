@@ -6,7 +6,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/speech"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestSpeechModel_Call_Mock(t *testing.T) {
@@ -20,7 +20,7 @@ func TestSpeechModel_Call_Mock(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts.Voice = "alloy"
-	m, err := openai.NewSpeechModel(t.Context(), openai.SpeechModelConfig{
+	m, err := openaiprotocol.NewSpeechModel(t.Context(), openaiprotocol.SpeechModelConfig{
 		Provider:       "openai",
 		APIKey:         "test-key",
 		DefaultOptions: opts,
@@ -39,7 +39,7 @@ func TestSpeechModel_Call_Mock(t *testing.T) {
 		t.Fatal("nil output")
 	}
 
-	limited, err := openai.NewSpeechModel(t.Context(), openai.SpeechModelConfig{
+	limited, err := openaiprotocol.NewSpeechModel(t.Context(), openaiprotocol.SpeechModelConfig{
 		Provider:         "openai",
 		APIKey:           "test-key",
 		DefaultOptions:   opts,
@@ -56,7 +56,7 @@ func TestSpeechModel_Call_Mock(t *testing.T) {
 
 func TestSpeechModelConfigRejectsNegativeResponseLimit(t *testing.T) {
 	opts := speech.Options{Model: "tts-1"}
-	_, err := openai.NewSpeechModel(t.Context(), openai.SpeechModelConfig{
+	_, err := openaiprotocol.NewSpeechModel(t.Context(), openaiprotocol.SpeechModelConfig{
 		Provider: "openai", APIKey: "test-key", DefaultOptions: opts, MaxResponseBytes: -1,
 	})
 	if err == nil {

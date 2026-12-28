@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	pgvec "github.com/pgvector/pgvector-go"
+	sdkpgvector "github.com/pgvector/pgvector-go"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -167,7 +167,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	return response, nil
 }
 
-func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstore.SearchOptions, queryVector pgvec.Vector) (*vectorstore.SearchResponse, error) {
+func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstore.SearchOptions, queryVector sdkpgvector.Vector) (*vectorstore.SearchResponse, error) {
 	statement := fmt.Sprintf("SELECT id,content,%s,embedding %s $1 AS distance FROM %s ORDER BY distance,id LIMIT $2", s.metadataColumn, s.distanceMetric.Operator(), s.fullTable)
 	rows, err := transaction.Query(ctx, statement, queryVector, options.ResultLimit())
 	if err != nil {

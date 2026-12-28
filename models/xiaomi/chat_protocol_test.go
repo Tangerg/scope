@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 	"github.com/Tangerg/scope/models/xiaomi"
 )
 
@@ -43,7 +43,7 @@ func TestChatUsesMiMoThinkingAndToolReasoningContract(t *testing.T) {
 	model, err := xiaomi.NewChatCompletions(t.Context(), xiaomi.ChatCompletionsConfig{
 		APIKey:  "test-key",
 		BaseURL: server.URL,
-		DefaultOptions: corechat.Options{
+		DefaultOptions: chat.Options{
 			Model:           xiaomi.ModelV26Pro,
 			MaxOutputTokens: &maxTokens,
 		},
@@ -51,18 +51,18 @@ func TestChatUsesMiMoThinkingAndToolReasoningContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	toolReasoning, err := openai.NewTextReasoningPart("xiaomi", openai.TextReasoningContent, "tool thinking")
+	toolReasoning, err := openaiprotocol.NewTextReasoningPart("xiaomi", openaiprotocol.TextReasoningContent, "tool thinking")
 	if err != nil {
 		t.Fatalf("NewTextReasoningPart: %v", err)
 	}
-	request := &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("look up")),
-		corechat.NewAssistantMessage(
+	request := &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("look up")),
+		chat.NewAssistantMessage(
 			toolReasoning,
-			corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "lookup", Arguments: `{}`}),
+			chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "lookup", Arguments: `{}`}),
 		),
-		corechat.NewToolMessage(corechat.ToolResult{
-			ID: "call-1", Name: "lookup", Output: toolcontract.NewTextOutput("found"),
+		chat.NewToolMessage(chat.ToolResult{
+			ID: "call-1", Name: "lookup", Output: tool.NewTextOutput("found"),
 		}),
 	}}
 	if setExtensionErr := request.Options.Extensions.Set(xiaomi.RequestExtensionKey, xiaomi.ChatRequestOptions{Thinking: xiaomi.ThinkingEnabled}); setExtensionErr != nil {
@@ -87,7 +87,7 @@ func TestChatUsesMiMoThinkingAndToolReasoningContract(t *testing.T) {
 		t.Fatalf("assistant history = %#v", messages[1])
 	}
 	parts := response.Message.Parts
-	if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "thinking" {
+	if len(parts) != 2 || parts[0].Kind != chat.PartReasoning || parts[0].Text != "thinking" {
 		t.Fatalf("response parts = %#v", parts)
 	}
 }

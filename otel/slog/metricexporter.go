@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	stdslog "log/slog"
+	"log/slog"
 	"sync/atomic"
 
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -16,13 +16,13 @@ var errNilResourceMetrics = errors.New("otel/slog: resource metrics must not be 
 // MetricExporter writes each metric as one slog record that sums up its data
 // points. It uses the default temporality and aggregation of the SDK.
 type MetricExporter struct {
-	logger   *stdslog.Logger
+	logger   *slog.Logger
 	shutdown atomic.Bool
 }
 
-func NewMetricExporter(logger *stdslog.Logger) *MetricExporter {
+func NewMetricExporter(logger *slog.Logger) *MetricExporter {
 	if logger == nil {
-		logger = stdslog.Default()
+		logger = slog.Default()
 	}
 	return &MetricExporter{logger: logger}
 }
@@ -58,15 +58,15 @@ func (m *MetricExporter) Export(ctx context.Context, rm *metricdata.ResourceMetr
 			if err != nil {
 				return fmt.Errorf("otel/slog: export metric %q: %w", metric.Name, err)
 			}
-			attrs := []stdslog.Attr{
-				stdslog.String(metricNameKey, metric.Name),
-				stdslog.String(scopeKey, sm.Scope.Name),
+			attrs := []slog.Attr{
+				slog.String(metricNameKey, metric.Name),
+				slog.String(scopeKey, sm.Scope.Name),
 			}
 			if metric.Unit != "" {
-				attrs = append(attrs, stdslog.String(metricUnitKey, metric.Unit))
+				attrs = append(attrs, slog.String(metricUnitKey, metric.Unit))
 			}
-			attrs = append(attrs, stdslog.String(metricValueKey, value))
-			m.logger.LogAttrs(ctx, stdslog.LevelInfo, "metric", attrs...)
+			attrs = append(attrs, slog.String(metricValueKey, value))
+			m.logger.LogAttrs(ctx, slog.LevelInfo, "metric", attrs...)
 		}
 	}
 	return nil

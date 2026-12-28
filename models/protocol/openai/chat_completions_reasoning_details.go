@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -78,7 +78,7 @@ type reasoningDetailsCodec struct {
 	config   ReasoningDetailsConfig
 }
 
-func (r reasoningDetailsCodec) PrepareRequest(source *corechat.Request, target *openaisdk.ChatCompletionNewParams) error {
+func (r reasoningDetailsCodec) PrepareRequest(source *chat.Request, target *sdkopenai.ChatCompletionNewParams) error {
 	wireIndex := 0
 	for messageIndex := range source.Messages {
 		message := source.Messages[messageIndex]
@@ -93,8 +93,8 @@ func (r reasoningDetailsCodec) PrepareRequest(source *corechat.Request, target *
 	return nil
 }
 
-func (r reasoningDetailsCodec) prepareMessage(messageIndex, wireIndex int, message corechat.Message, target *openaisdk.ChatCompletionNewParams) error {
-	if message.Role != corechat.RoleAssistant {
+func (r reasoningDetailsCodec) prepareMessage(messageIndex, wireIndex int, message chat.Message, target *sdkopenai.ChatCompletionNewParams) error {
+	if message.Role != chat.RoleAssistant {
 		return nil
 	}
 	if wireIndex >= len(target.Messages) || target.Messages[wireIndex].OfAssistant == nil {
@@ -117,7 +117,7 @@ func (r reasoningDetailsCodec) prepareMessage(messageIndex, wireIndex int, messa
 	return nil
 }
 
-func (r reasoningDetailsCodec) ReasoningDeltas(source openaisdk.ChatCompletionChunkChoiceDelta, sequence uint64) ([]reasoningDelta, error) {
+func (r reasoningDetailsCodec) ReasoningDeltas(source sdkopenai.ChatCompletionChunkChoiceDelta, sequence uint64) ([]reasoningDelta, error) {
 	fields := source.JSON.ExtraFields
 	detailsField, hasDetails := fields[r.config.DetailsField]
 	if hasDetails && present(detailsField) {
@@ -136,7 +136,7 @@ func (r reasoningDetailsCodec) decodeDetails(raw []byte, sequence uint64) ([]rea
 		if err != nil {
 			return nil, err
 		}
-		return []reasoningDelta{{block: emptyReasoningDetailsBlock, part: corechat.NewReasoningPart("", state)}}, nil
+		return []reasoningDelta{{block: emptyReasoningDetailsBlock, part: chat.NewReasoningPart("", state)}}, nil
 	}
 	deltas := make([]reasoningDelta, 0, len(details))
 	for index := range details {
@@ -192,7 +192,7 @@ func (r reasoningDetailsCodec) decodeDetail(raw json.RawMessage, index int, sequ
 	if err != nil {
 		return reasoningDelta{}, err
 	}
-	return reasoningDelta{block: string(block), part: corechat.NewReasoningPart(text, frame)}, nil
+	return reasoningDelta{block: string(block), part: chat.NewReasoningPart(text, frame)}, nil
 }
 
 func (r reasoningDetailsCodec) encodeFrame(raw json.RawMessage) ([]byte, error) {
@@ -209,11 +209,11 @@ func (r reasoningDetailsCodec) encodeFrame(raw json.RawMessage) ([]byte, error) 
 	return frame, nil
 }
 
-func (r reasoningDetailsCodec) mapHistory(parts []corechat.Part) ([]json.RawMessage, string, error) {
+func (r reasoningDetailsCodec) mapHistory(parts []chat.Part) ([]json.RawMessage, string, error) {
 	var frames []json.RawMessage
 	var plain strings.Builder
 	for partIndex, part := range parts {
-		if part.Kind != corechat.PartReasoning {
+		if part.Kind != chat.PartReasoning {
 			continue
 		}
 		if len(part.ReasoningState) == 0 {
@@ -245,7 +245,7 @@ func (r reasoningDetailsCodec) mapHistory(parts []corechat.Part) ([]json.RawMess
 	return details, plain.String(), nil
 }
 
-func (r reasoningDetailsCodec) plainReasoning(part corechat.Part) (string, error) {
+func (r reasoningDetailsCodec) plainReasoning(part chat.Part) (string, error) {
 	field, owned, err := textReasoningFieldFor(part, r.provider)
 	if err != nil || !owned {
 		return "", err
@@ -256,7 +256,7 @@ func (r reasoningDetailsCodec) plainReasoning(part corechat.Part) (string, error
 	return part.Text, nil
 }
 
-func (r reasoningDetailsCodec) historyFrame(part corechat.Part) (json.RawMessage, bool, error) {
+func (r reasoningDetailsCodec) historyFrame(part chat.Part) (json.RawMessage, bool, error) {
 	decoded, framed, ownProvider, err := r.decodeFrames(part.ReasoningState)
 	if err != nil {
 		return nil, false, fmt.Errorf("reasoning signature: %w", err)

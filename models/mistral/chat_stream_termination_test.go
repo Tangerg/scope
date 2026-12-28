@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/mistral"
 )
 
@@ -37,7 +37,7 @@ func TestStreamRejectsStreamWithoutFinishReason(t *testing.T) {
 			if len(deltas) != 1 {
 				t.Fatalf("deltas = %d, want the one chunk that did arrive", len(deltas))
 			}
-			if !errors.Is(err, corechat.ErrInvalidResponse) {
+			if !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream() error = %v, want ErrInvalidResponse", err)
 			}
 		})
@@ -58,8 +58,8 @@ func TestStreamAcceptsStreamWithFinishReason(t *testing.T) {
 	if len(deltas) != 2 {
 		t.Fatalf("deltas = %d, want 2", len(deltas))
 	}
-	if deltas[1].FinishReason != corechat.FinishReasonStop {
-		t.Fatalf("terminal FinishReason = %q, want %q", deltas[1].FinishReason, corechat.FinishReasonStop)
+	if deltas[1].FinishReason != chat.FinishReasonStop {
+		t.Fatalf("terminal FinishReason = %q, want %q", deltas[1].FinishReason, chat.FinishReasonStop)
 	}
 }
 
@@ -73,8 +73,8 @@ func TestStreamMapsModelLengthAsTruncation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stream() error = %v, want nil", err)
 	}
-	if deltas[0].FinishReason != corechat.FinishReasonLength {
-		t.Fatalf("FinishReason = %q, want %q", deltas[0].FinishReason, corechat.FinishReasonLength)
+	if deltas[0].FinishReason != chat.FinishReasonLength {
+		t.Fatalf("FinishReason = %q, want %q", deltas[0].FinishReason, chat.FinishReasonLength)
 	}
 }
 
@@ -93,7 +93,7 @@ func TestStreamPublishesFinishOnLastDeltaAfterTailUsage(t *testing.T) {
 			if len(deltas) != 3 {
 				t.Fatalf("deltas = %d, want 3", len(deltas))
 			}
-			var accumulator corechat.ResponseAccumulator
+			var accumulator chat.ResponseAccumulator
 			for index, delta := range deltas {
 				if index < len(deltas)-1 && delta.FinishReason != "" {
 					t.Fatalf("delta %d published completion before tail usage", index)
@@ -106,9 +106,9 @@ func TestStreamPublishesFinishOnLastDeltaAfterTailUsage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := corechat.FinishReasonStop
+			want := chat.FinishReasonStop
 			if reason == "error" {
-				want = corechat.FinishReasonOther
+				want = chat.FinishReasonOther
 			}
 			if native := response.Metadata.NativeFinishReason; native != reason {
 				t.Fatalf("terminal native reason = %q, want %q", native, reason)
@@ -146,7 +146,7 @@ func TestStreamDoesNotPublishCompletionBeforeATailFailure(t *testing.T) {
 	}
 }
 
-func collectMistralStream(t *testing.T, chunks []string) ([]*corechat.ResponseDelta, error) {
+func collectMistralStream(t *testing.T, chunks []string) ([]*chat.ResponseDelta, error) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "text/event-stream")
@@ -159,16 +159,16 @@ func collectMistralStream(t *testing.T, chunks []string) ([]*corechat.ResponseDe
 	model, err := mistral.NewChat(t.Context(), mistral.ChatConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: "mistral-small-latest"},
+		DefaultOptions: chat.Options{Model: "mistral-small-latest"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
+	request := &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
 	}
 
-	var deltas []*corechat.ResponseDelta
+	var deltas []*chat.ResponseDelta
 	var streamErr error
 	for delta, err := range model.Stream(t.Context(), request) {
 		if err != nil {

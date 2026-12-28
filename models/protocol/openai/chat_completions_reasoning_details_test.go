@@ -10,18 +10,18 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestReasoningDetailsConfigValidate(t *testing.T) {
-	valid := openai.ReasoningDetailsConfig{
-		TextField:    openai.TextReasoning,
+	valid := openaiprotocol.ReasoningDetailsConfig{
+		TextField:    openaiprotocol.TextReasoning,
 		DetailsField: "reasoning_details",
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
-	if err := (openai.ReasoningDetailsConfig{}).Validate(); err == nil {
+	if err := (openaiprotocol.ReasoningDetailsConfig{}).Validate(); err == nil {
 		t.Fatal("zero ReasoningDetailsConfig.Validate() error = nil")
 	}
 	for _, field := range []string{"role", "content", "tool_calls", "function_call", "name", "refusal", "audio", "reasoning", " reasoning_details"} {
@@ -54,10 +54,10 @@ func TestReasoningDetailsReplayUsesCoreText(t *testing.T) {
 				fmt.Fprintf(writer, "data: {\"id\":\"chat-1\",\"model\":\"model\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"content\":\"answer\",\"reasoning_details\":[{\"type\":%q,%q:\"original reasoning\",\"id\":\"detail-1\",\"index\":0,\"signature\":\"signature\",\"vendor_field\":7}]}}]}\n\ndata: [DONE]\n\n", test.kind, test.field)
 			}))
 			t.Cleanup(server.Close)
-			dialect := openai.DialectConfig{Provider: "provider", TokenLimitField: openai.TokenLimitMaxTokens, Reasoning: openai.ReasoningDetailsConfig{
-				TextField: openai.TextReasoning, DetailsField: "reasoning_details",
+			dialect := openaiprotocol.DialectConfig{Provider: "provider", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: openaiprotocol.ReasoningDetailsConfig{
+				TextField: openaiprotocol.TextReasoning, DetailsField: "reasoning_details",
 			}}
-			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 				APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"},
 			}, dialect)
 			if err != nil {
@@ -99,10 +99,10 @@ func TestReasoningDetailsRejectInvalidNativeState(t *testing.T) {
 		t.Error("invalid reasoning state reached the provider")
 	}))
 	t.Cleanup(server.Close)
-	dialect := openai.DialectConfig{Provider: "provider", TokenLimitField: openai.TokenLimitMaxTokens, Reasoning: openai.ReasoningDetailsConfig{
-		TextField: openai.TextReasoning, DetailsField: "reasoning_details",
+	dialect := openaiprotocol.DialectConfig{Provider: "provider", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: openaiprotocol.ReasoningDetailsConfig{
+		TextField: openaiprotocol.TextReasoning, DetailsField: "reasoning_details",
 	}}
-	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"},
 	}, dialect)
 	if err != nil {
@@ -156,10 +156,10 @@ func testAnonymousReasoningBoundaries(t *testing.T, identity string) {
 		fmt.Fprint(writer, "data: {\"id\":\"chat-1\",\"model\":\"model\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(server.Close)
-	dialect := openai.DialectConfig{Provider: "provider", TokenLimitField: openai.TokenLimitMaxTokens, Reasoning: openai.ReasoningDetailsConfig{
-		TextField: openai.TextReasoning, DetailsField: "reasoning_details",
+	dialect := openaiprotocol.DialectConfig{Provider: "provider", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: openaiprotocol.ReasoningDetailsConfig{
+		TextField: openaiprotocol.TextReasoning, DetailsField: "reasoning_details",
 	}}
-	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"},
 	}, dialect)
 	if err != nil {

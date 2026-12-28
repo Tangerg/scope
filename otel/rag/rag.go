@@ -13,7 +13,7 @@ import (
 
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/instrument"
-	corerag "github.com/Tangerg/scope/rag"
+	"github.com/Tangerg/scope/rag"
 )
 
 const (
@@ -57,26 +57,26 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	}, nil
 }
 
-func (m Middleware) Retrieve(next corerag.Retriever) corerag.Retriever {
+func (m Middleware) Retrieve(next rag.Retriever) rag.Retriever {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if lo.IsNil(m.tracer) || lo.IsNil(m.duration) {
 		err := fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
-		return corerag.RetrieverFunc(func(context.Context, corerag.Query) (corerag.Candidates, error) { return nil, err })
+		return rag.RetrieverFunc(func(context.Context, rag.Query) (rag.Candidates, error) { return nil, err })
 	}
 	return &instrumentedRetriever{middleware: m, next: next}
 }
 
 type instrumentedRetriever struct {
 	middleware Middleware
-	next       corerag.Retriever
+	next       rag.Retriever
 }
 
 func (i *instrumentedRetriever) Retrieve(
 	ctx context.Context,
-	query corerag.Query,
-) (candidates corerag.Candidates, err error) {
+	query rag.Query,
+) (candidates rag.Candidates, err error) {
 	metricAttributes := []attribute.KeyValue{
 		attribute.String(operationAttributeName, retrieveOperation),
 	}
@@ -89,4 +89,4 @@ func (i *instrumentedRetriever) Retrieve(
 	return candidates, err
 }
 
-var _ corerag.Retriever = (*instrumentedRetriever)(nil)
+var _ rag.Retriever = (*instrumentedRetriever)(nil)

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -34,7 +34,7 @@ var (
 
 type Store struct {
 	client         Client
-	scanNodes      func(context.Context, func(context.Context, *goredis.Client) error) error
+	scanNodes      func(context.Context, func(context.Context, *sdkredis.Client) error) error
 	indexName      string
 	schema         nativeSchema
 	space          vectorstore.SpaceID
@@ -132,7 +132,7 @@ func (s *Store) hashRecords(records []vectorstore.Record) ([]string, []hashRecor
 	return ids, rows, nil
 }
 
-func acknowledgeReplacements(commands []goredis.Cmder, ids []string, err error) (vectorstore.WriteOutcome, error) {
+func acknowledgeReplacements(commands []sdkredis.Cmder, ids []string, err error) (vectorstore.WriteOutcome, error) {
 	var outcome vectorstore.WriteOutcome
 	if len(commands) != len(ids) {
 		err = errors.Join(err, errors.New("redis: incomplete pipeline reply"))
@@ -140,7 +140,7 @@ func acknowledgeReplacements(commands []goredis.Cmder, ids []string, err error) 
 	for i, id := range ids {
 		confirmed := false
 		if i < len(commands) {
-			if c, ok := commands[i].(*goredis.Cmd); ok && c != nil {
+			if c, ok := commands[i].(*sdkredis.Cmd); ok && c != nil {
 				n, replyErr := c.Int64()
 				confirmed = replyErr == nil && n == 1
 				err = errors.Join(err, replyErr)
@@ -311,7 +311,7 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 			return errors.New("redis: explicit deletion omitted acknowledgments")
 		}
 		for _, command := range commands {
-			ack, ok := command.(*goredis.IntCmd)
+			ack, ok := command.(*sdkredis.IntCmd)
 			if !ok || ack.Val() < 0 || ack.Val() > 1 {
 				return errors.New("redis: explicit deletion returned an invalid acknowledgment")
 			}

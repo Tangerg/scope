@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/a2a/managed"
@@ -127,7 +127,7 @@ type principalKey struct{}
 func server(t *testing.T, r *run.Runtime, p run.Program[run.Payload, run.Payload]) *httptest.Server {
 	t.Helper()
 	s := httptest.NewUnstartedServer(nil)
-	handler, err := managed.NewHTTPHandler(managed.Config{Runtime: r, Program: p, Service: "test", Card: &sdk.AgentCard{Name: "test", DefaultOutputModes: []string{"text/plain"}, SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("http://"+s.Listener.Addr().String()+"/rpc", sdk.TransportProtocolJSONRPC)}, Capabilities: sdk.AgentCapabilities{Streaming: true}},
+	handler, err := managed.NewHTTPHandler(managed.Config{Runtime: r, Program: p, Service: "test", Card: &sdka2a.AgentCard{Name: "test", DefaultOutputModes: []string{"text/plain"}, SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("http://"+s.Listener.Addr().String()+"/rpc", sdka2a.TransportProtocolJSONRPC)}, Capabilities: sdka2a.AgentCapabilities{Streaming: true}},
 		Authority: func(ctx context.Context, _ string) (string, error) {
 			v, _ := ctx.Value(principalKey{}).(string)
 			return v, nil
@@ -159,7 +159,7 @@ func rpc(t *testing.T, s *httptest.Server, scope, method string, params any) env
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(sdk.SvcParamVersion, string(sdk.Version))
+	req.Header.Set(sdka2a.SvcParamVersion, string(sdka2a.Version))
 	req.Header.Set("X-Test-Principal", scope)
 	resp, err := s.Client().Do(req)
 	if err != nil {
@@ -177,14 +177,14 @@ func message(id, text string) map[string]any {
 	return map[string]any{"messageId": id, "role": "ROLE_USER", "parts": []any{map[string]string{"text": text}}}
 }
 
-func send(t *testing.T, s *httptest.Server, m map[string]any, now bool) *sdk.Task {
+func send(t *testing.T, s *httptest.Server, m map[string]any, now bool) *sdka2a.Task {
 	t.Helper()
 	e := rpc(t, s, "alice", "SendMessage", map[string]any{"message": m, "configuration": map[string]bool{"returnImmediately": now}})
 	if len(e.Error) > 0 {
 		t.Fatal(string(e.Error))
 	}
 	var result struct {
-		Task *sdk.Task `json:"task"`
+		Task *sdka2a.Task `json:"task"`
 	}
 	if err := jsonv2.Unmarshal(e.Result, &result); err != nil || result.Task == nil {
 		t.Fatal(string(e.Result), err)
@@ -192,13 +192,13 @@ func send(t *testing.T, s *httptest.Server, m map[string]any, now bool) *sdk.Tas
 	return result.Task
 }
 
-func read(t *testing.T, s *httptest.Server, method string, id sdk.TaskID) *sdk.Task {
+func read(t *testing.T, s *httptest.Server, method string, id sdka2a.TaskID) *sdka2a.Task {
 	t.Helper()
 	e := rpc(t, s, "alice", method, map[string]any{"id": id})
 	if len(e.Error) > 0 {
 		t.Fatal(string(e.Error))
 	}
-	var task sdk.Task
+	var task sdka2a.Task
 	if err := jsonv2.Unmarshal(e.Result, &task); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	primary := server(t, owner, p)
 	replica := server(t, reader, p)
 	initial := send(t, primary, message("first", "ask"), false)
-	if initial.Status.State != sdk.TaskStateInputRequired || initial.Status.Message == nil {
+	if initial.Status.State != sdka2a.TaskStateInputRequired || initial.Status.Message == nil {
 		t.Fatalf("expected pending child/parent wait: %+v", initial)
 	}
 	var pending []struct {
@@ -237,7 +237,7 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if same.ID != initial.ID || same.ContextID != initial.ContextID || same.Status.State != sdk.TaskStateInputRequired {
+	if same.ID != initial.ID || same.ContextID != initial.ContextID || same.Status.State != sdka2a.TaskStateInputRequired {
 		t.Fatal("another host reads a different task")
 	}
 	if same.Status.Message == nil || same.Status.Message.ID != initial.Status.Message.ID {
@@ -270,11 +270,11 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 		t.Fatalf("reading or answering elsewhere took the task over: epoch %d, %v", view.Epoch, inspectErr)
 	}
 	done := send(t, primary, reply, false)
-	if done.Status.State != sdk.TaskStateCompleted || len(done.Artifacts) != 1 || done.Artifacts[0].Parts[0].Text() != "Ada" {
+	if done.Status.State != sdka2a.TaskStateCompleted || len(done.Artifacts) != 1 || done.Artifacts[0].Parts[0].Text() != "Ada" {
 		t.Fatal(done)
 	}
 	replay := send(t, replica, reply, false)
-	if replay.Status.State != sdk.TaskStateCompleted || replay.Artifacts[0].ID != done.Artifacts[0].ID {
+	if replay.Status.State != sdka2a.TaskStateCompleted || replay.Artifacts[0].ID != done.Artifacts[0].ID {
 		t.Fatal("historical reply did not reconcile")
 	}
 	reply["parts"] = []any{map[string]any{"text": "Mallory"}}
@@ -317,11 +317,11 @@ func TestWireAnswerNamesAWaitOfItsOwnTask(t *testing.T) {
 			t.Errorf("%s: refused with %d (%v), want %d", tc.name, refusal.Code, err, tc.code)
 		}
 	}
-	if still := read(t, s, "GetTask", other.ID); still.Status.State != sdk.TaskStateInputRequired {
+	if still := read(t, s, "GetTask", other.ID); still.Status.State != sdka2a.TaskStateInputRequired {
 		t.Fatalf("an answer to one task reached another: %+v", still.Status)
 	}
 	reply["metadata"] = map[string]any{a2a.WaitMetadataKey: asked.Status.Message.Metadata[a2a.WaitMetadataKey]}
-	if done := send(t, s, reply, false); done.Status.State != sdk.TaskStateCompleted {
+	if done := send(t, s, reply, false); done.Status.State != sdka2a.TaskStateCompleted {
 		t.Fatalf("the wait its question names was refused: %+v", done.Status)
 	}
 	if err := rt.Close(t.Context()); err != nil {
@@ -344,7 +344,7 @@ func TestWireCancellationIsAnIntentUntilExternalCallReturns(t *testing.T) {
 		t.Fatal("dispatch did not start")
 	}
 	cancel := read(t, s, "CancelTask", started.ID)
-	if cancel.Status.State == sdk.TaskStateCanceled {
+	if cancel.Status.State == sdka2a.TaskStateCanceled {
 		t.Fatal("accepted cancellation fabricated a stopped external operation")
 	}
 	close(d.release)
@@ -353,7 +353,7 @@ func TestWireCancellationIsAnIntentUntilExternalCallReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	actual := read(t, s, "GetTask", started.ID)
-	if actual.Status.State != sdk.TaskStateCanceled || d.calls.Load() != 1 {
+	if actual.Status.State != sdka2a.TaskStateCanceled || d.calls.Load() != 1 {
 		t.Fatal(actual, d.calls.Load())
 	}
 	if err = rt.Close(t.Context()); err != nil {
@@ -379,7 +379,7 @@ func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 			t.Fatal(e)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(sdk.SvcParamVersion, string(sdk.Version))
+		req.Header.Set(sdka2a.SvcParamVersion, string(sdka2a.Version))
 		req.Header.Set("Accept", "text/event-stream")
 		req.Header.Set("X-Test-Principal", "alice")
 		res, e := s.Client().Do(req)
@@ -405,7 +405,7 @@ func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 	}
 	first, frames := open("SendStreamingMessage", map[string]any{"message": message("stream", "slow")})
 	var start struct {
-		Task *sdk.Task `json:"task"`
+		Task *sdka2a.Task `json:"task"`
 	}
 	if err = jsonv2.Unmarshal(next(frames), &start); err != nil || start.Task == nil {
 		t.Fatal(start, err)
@@ -415,7 +415,7 @@ func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 	sub, frames := open("SubscribeToTask", map[string]any{"id": start.Task.ID})
 	defer sub.Body.Close()
 	var resumed struct {
-		Task *sdk.Task `json:"task"`
+		Task *sdka2a.Task `json:"task"`
 	}
 	if err = jsonv2.Unmarshal(next(frames), &resumed); err != nil || resumed.Task == nil || resumed.Task.ID != start.Task.ID {
 		t.Fatal(resumed, err)
@@ -425,8 +425,8 @@ func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 	for !completed {
 		raw := next(frames)
 		var e struct {
-			Artifact *sdk.TaskArtifactUpdateEvent `json:"artifactUpdate"`
-			Status   *sdk.TaskStatusUpdateEvent   `json:"statusUpdate"`
+			Artifact *sdka2a.TaskArtifactUpdateEvent `json:"artifactUpdate"`
+			Status   *sdka2a.TaskStatusUpdateEvent   `json:"statusUpdate"`
 		}
 		if err = jsonv2.Unmarshal(raw, &e); err != nil {
 			t.Fatal(err)
@@ -435,7 +435,7 @@ func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 			artifact = e.Artifact.TaskID == start.Task.ID && e.Artifact.Artifact.ID == "result"
 		}
 		if e.Status != nil {
-			completed = e.Status.Status.State == sdk.TaskStateCompleted
+			completed = e.Status.Status.State == sdka2a.TaskStateCompleted
 		}
 	}
 	if !artifact || d.calls.Load() != 1 {
@@ -465,7 +465,7 @@ func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 	if len(late.Result) != 0 || failure.Code != -32004 || failure.Message == "" {
 		t.Fatalf("terminal subscription produced a task or the wrong error: %+v", late)
 	}
-	if got := read(t, s, "GetTask", start.Task.ID); got.Status.State != sdk.TaskStateCompleted {
+	if got := read(t, s, "GetTask", start.Task.ID); got.Status.State != sdka2a.TaskStateCompleted {
 		t.Fatalf("GET could not render completed task: %v", got)
 	}
 	if err = rt.Close(t.Context()); err != nil {
@@ -491,7 +491,7 @@ func TestRejectedMediaPrecedesDurableAdmission(t *testing.T) {
 		t.Fatal("unavailable output mode was admitted")
 	}
 	task := send(t, s, message("mime", "different input"), false)
-	if task.Status.State != sdk.TaskStateCompleted {
+	if task.Status.State != sdka2a.TaskStateCompleted {
 		t.Fatal(task)
 	}
 	if err = rt.Close(t.Context()); err != nil {
@@ -626,7 +626,7 @@ func TestRequestBodiesAreBoundedBeforeDecoding(t *testing.T) {
 	})
 	handler, err := managed.NewHTTPHandler(managed.Config{
 		Runtime: rt, Program: program(t, rt.Build(), &dispatch{}), Service: "test", MaxRequestBytes: limit,
-		Card:      &sdk.AgentCard{Name: "test", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("https://agent.example/rpc", sdk.TransportProtocolJSONRPC)}},
+		Card:      &sdka2a.AgentCard{Name: "test", SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("https://agent.example/rpc", sdka2a.TransportProtocolJSONRPC)}},
 		Authority: func(context.Context, string) (string, error) { return "public", nil },
 	})
 	if err != nil {
@@ -642,7 +642,7 @@ func TestRequestBodiesAreBoundedBeforeDecoding(t *testing.T) {
 		body := strings.Repeat(" ", test.size-len(request)) + request
 		req := httptest.NewRequest(http.MethodPost, "/rpc", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(sdk.SvcParamVersion, string(sdk.Version))
+		req.Header.Set(sdka2a.SvcParamVersion, string(sdka2a.Version))
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, req)
 		if wire := resp.Body.String(); !strings.Contains(wire, test.code) {

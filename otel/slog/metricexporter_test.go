@@ -3,7 +3,7 @@ package slog_test
 import (
 	"context"
 	"errors"
-	stdslog "log/slog"
+	"log/slog"
 	"reflect"
 	"testing"
 
@@ -12,12 +12,12 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/Tangerg/scope/otel/slog"
+	otelslog "github.com/Tangerg/scope/otel/slog"
 )
 
 func TestMetricExporter_WritesOneRecordPerMetric(t *testing.T) {
 	cap := &captureHandler{}
-	logger := stdslog.New(cap)
+	logger := slog.New(cap)
 
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
@@ -34,7 +34,7 @@ func TestMetricExporter_WritesOneRecordPerMetric(t *testing.T) {
 		t.Fatalf("collect: %v", err)
 	}
 
-	exp := slog.NewMetricExporter(logger)
+	exp := otelslog.NewMetricExporter(logger)
 	if err := exp.Export(t.Context(), &rm); err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestMetricExporter_WritesOneRecordPerMetric(t *testing.T) {
 		if r.Message != "metric" {
 			continue
 		}
-		r.Attrs(func(a stdslog.Attr) bool {
+		r.Attrs(func(a slog.Attr) bool {
 			if a.Key == "metric" && a.Value.String() == "runs.started" {
 				found = true
 			}
@@ -57,7 +57,7 @@ func TestMetricExporter_WritesOneRecordPerMetric(t *testing.T) {
 }
 
 func TestMetricExporterLifecycle(t *testing.T) {
-	exporter := slog.NewMetricExporter(stdslog.New(&captureHandler{}))
+	exporter := otelslog.NewMetricExporter(slog.New(&captureHandler{}))
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -115,7 +115,7 @@ func TestMetricExporterPreservesExponentialHistogramMeasurements(t *testing.T) {
 	if err := reader.Collect(t.Context(), &collected); err != nil {
 		t.Fatal(err)
 	}
-	if err := slog.NewMetricExporter(stdslog.New(handler)).Export(t.Context(), &collected); err != nil {
+	if err := otelslog.NewMetricExporter(slog.New(handler)).Export(t.Context(), &collected); err != nil {
 		t.Fatal(err)
 	}
 	records := handler.Records()
@@ -136,7 +136,7 @@ func TestMetricExporterRejectsMissingAggregation(t *testing.T) {
 	metrics := metricdata.ResourceMetrics{ScopeMetrics: []metricdata.ScopeMetrics{{
 		Metrics: []metricdata.Metrics{{Name: "missing"}},
 	}}}
-	if err := slog.NewMetricExporter(stdslog.New(handler)).Export(t.Context(), &metrics); err == nil {
+	if err := otelslog.NewMetricExporter(slog.New(handler)).Export(t.Context(), &metrics); err == nil {
 		t.Fatal("missing aggregation was acknowledged")
 	}
 	if len(handler.Records()) != 0 {

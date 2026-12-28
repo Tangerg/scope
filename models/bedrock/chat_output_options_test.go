@@ -9,11 +9,11 @@ import (
 	"reflect"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestChatSendsTheOutputOptions(t *testing.T) {
-	format, err := corechat.NewJSONSchemaOutputFormat(corechat.JSONSchemaConfig{
+	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
 		Name: "answer", Description: "The answer.", Schema: json.RawMessage(`{"type":"object"}`),
 	})
 	if err != nil {
@@ -22,13 +22,13 @@ func TestChatSendsTheOutputOptions(t *testing.T) {
 	const textFormat = `"textFormat":{"type":"json_schema","structure":{"jsonSchema":{"name":"answer","description":"The answer.","schema":"{\"type\":\"object\"}"}}}`
 	for _, test := range []struct {
 		name    string
-		options corechat.Options
+		options chat.Options
 		want    string
 	}{
 		{name: "neither", want: `null`},
-		{name: "effort", options: corechat.Options{ReasoningEffort: "max"}, want: `{"effort":"max"}`},
-		{name: "schema", options: corechat.Options{OutputFormat: &format}, want: `{` + textFormat + `}`},
-		{name: "both", options: corechat.Options{ReasoningEffort: "low", OutputFormat: &format}, want: `{"effort":"low",` + textFormat + `}`},
+		{name: "effort", options: chat.Options{ReasoningEffort: "max"}, want: `{"effort":"max"}`},
+		{name: "schema", options: chat.Options{OutputFormat: &format}, want: `{` + textFormat + `}`},
+		{name: "both", options: chat.Options{ReasoningEffort: "low", OutputFormat: &format}, want: `{"effort":"low",` + textFormat + `}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			captured := make(chan any, 1)
@@ -62,13 +62,13 @@ func TestChatSendsTheOutputOptions(t *testing.T) {
 }
 
 func TestChatRefusesJSONOutputWithoutASchema(t *testing.T) {
-	format, err := corechat.NewOutputFormat(corechat.OutputFormatJSON)
+	format, err := chat.NewOutputFormat(chat.OutputFormatJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := newBedrockBehaviorRequest(t)
 	request.Options.OutputFormat = &format
-	if _, err := newBedrockBehaviorChat(t, "http://127.0.0.1:1").Call(t.Context(), request); !errors.Is(err, corechat.ErrUnsupportedOutputFormat) {
+	if _, err := newBedrockBehaviorChat(t, "http://127.0.0.1:1").Call(t.Context(), request); !errors.Is(err, chat.ErrUnsupportedOutputFormat) {
 		t.Fatalf("Call = %v, want ErrUnsupportedOutputFormat", err)
 	}
 }

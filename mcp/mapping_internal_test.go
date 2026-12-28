@@ -10,16 +10,16 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const pngMIME = "image/png"
 
-func mediaPart(t *testing.T, part corecontent.Block) *media.Media {
+func mediaPart(t *testing.T, part content.Block) *media.Media {
 	t.Helper()
-	if part.Kind != corecontent.Media || part.Media == nil {
+	if part.Kind != content.Media || part.Media == nil {
 		t.Fatalf("part = %#v, want media", part)
 	}
 	return part.Media
@@ -29,13 +29,13 @@ func TestMapRemoteContentCoversEveryProtocolShape(t *testing.T) {
 	cases := map[string]struct {
 		content sdkmcp.Content
 		include bool
-		assert  func(t *testing.T, part corecontent.Block)
+		assert  func(t *testing.T, part content.Block)
 	}{
 		"text": {
 			content: &sdkmcp.TextContent{Text: "hello"},
 			include: true,
-			assert: func(t *testing.T, part corecontent.Block) {
-				if part.Kind != corecontent.Text || part.Text != "hello" {
+			assert: func(t *testing.T, part content.Block) {
+				if part.Kind != content.Text || part.Text != "hello" {
 					t.Fatalf("part = %#v", part)
 				}
 			},
@@ -46,7 +46,7 @@ func TestMapRemoteContentCoversEveryProtocolShape(t *testing.T) {
 		"image": {
 			content: &sdkmcp.ImageContent{MIMEType: pngMIME, Data: []byte("\x89PNG")},
 			include: true,
-			assert: func(t *testing.T, part corecontent.Block) {
+			assert: func(t *testing.T, part content.Block) {
 				if mediaPart(t, part).MIME != pngMIME {
 					t.Fatalf("image MIME = %q", part.Media.MIME)
 				}
@@ -55,7 +55,7 @@ func TestMapRemoteContentCoversEveryProtocolShape(t *testing.T) {
 		"audio": {
 			content: &sdkmcp.AudioContent{MIMEType: "audio/mpeg", Data: []byte("\xFF\xFB")},
 			include: true,
-			assert: func(t *testing.T, part corecontent.Block) {
+			assert: func(t *testing.T, part content.Block) {
 				if mediaPart(t, part).MIME != "audio/mpeg" {
 					t.Fatalf("audio MIME = %q", part.Media.MIME)
 				}
@@ -64,7 +64,7 @@ func TestMapRemoteContentCoversEveryProtocolShape(t *testing.T) {
 		"resource link": {
 			content: &sdkmcp.ResourceLink{MIMEType: pngMIME, URI: "https://example.com/a.png", Name: "diagram"},
 			include: true,
-			assert: func(t *testing.T, part corecontent.Block) {
+			assert: func(t *testing.T, part content.Block) {
 				linked := mediaPart(t, part)
 				if linked.Name != "diagram" {
 					t.Fatalf("resource link name = %q", linked.Name)
@@ -78,7 +78,7 @@ func TestMapRemoteContentCoversEveryProtocolShape(t *testing.T) {
 		"embedded text resource": {
 			content: &sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{URI: "file:///inline", Text: "inline"}},
 			include: true,
-			assert: func(t *testing.T, part corecontent.Block) {
+			assert: func(t *testing.T, part content.Block) {
 				if part.Text != "inline" {
 					t.Fatalf("embedded text = %q", part.Text)
 				}
@@ -90,7 +90,7 @@ func TestMapRemoteContentCoversEveryProtocolShape(t *testing.T) {
 				Blob: []byte("\x89PNG"),
 			}},
 			include: true,
-			assert: func(t *testing.T, part corecontent.Block) {
+			assert: func(t *testing.T, part content.Block) {
 				if mediaPart(t, part).MIME != pngMIME {
 					t.Fatalf("embedded blob MIME = %q", part.Media.MIME)
 				}
@@ -115,7 +115,7 @@ func TestMapRemoteContentCoversEveryProtocolShape(t *testing.T) {
 
 func TestMapServerContentRejectsAnInvalidProtocolEnvelope(t *testing.T) {
 	for _, raw := range []string{`{}`, `{"type":"unknown"}`, `{"type":"resource_link"}`, `{"type":"text","resource":{"uri":"file:///source"}}`} {
-		part := corecontent.Block{Kind: corecontent.Text, Text: "body"}
+		part := content.Block{Kind: content.Text, Text: "body"}
 		if err := part.Metadata.Set(ContentMetadataKey, json.RawMessage(raw)); err != nil {
 			t.Fatal(err)
 		}
@@ -126,18 +126,18 @@ func TestMapServerContentRejectsAnInvalidProtocolEnvelope(t *testing.T) {
 }
 
 func TestMapRemoteContentRejectsUnusableResources(t *testing.T) {
-	for _, content := range []sdkmcp.Content{
+	for _, remote := range []sdkmcp.Content{
 		&sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{}},
 		&sdkmcp.EmbeddedResource{},
 		&sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{MIMEType: "not a mime", URI: "https://example.com/a"}},
 		&sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{Text: "text", Blob: []byte("blob")}},
 	} {
-		if _, _, err := mapRemoteContent(content); err == nil {
-			t.Fatalf("unusable resource was admitted: %#v", content)
+		if _, _, err := mapRemoteContent(remote); err == nil {
+			t.Fatalf("unusable resource was admitted: %#v", remote)
 		}
 	}
 	part, include, err := mapRemoteContent(&sdkmcp.ResourceLink{URI: "https://example.com/a"})
-	if err != nil || !include || part.Kind != corecontent.Media || part.Media.MIME != "" {
+	if err != nil || !include || part.Kind != content.Media || part.Media.MIME != "" {
 		t.Fatalf("resource without MIME = %#v, %v, %v", part, include, err)
 	}
 }
@@ -161,13 +161,13 @@ func TestMapServerToolOutputCoversEveryPartKind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	output := toolcontract.Output{
-		Content: []corecontent.Block{
-			{Kind: corecontent.Text, Text: "summary"},
-			{Kind: corecontent.Media, Media: image},
-			{Kind: corecontent.Media, Media: audio},
-			{Kind: corecontent.Media, Media: opaque},
-			{Kind: corecontent.Media, Media: linked},
+	output := tool.Output{
+		Content: []content.Block{
+			{Kind: content.Text, Text: "summary"},
+			{Kind: content.Media, Media: image},
+			{Kind: content.Media, Media: audio},
+			{Kind: content.Media, Media: opaque},
+			{Kind: content.Media, Media: linked},
 		},
 		Details: []byte(`{"score":1}`),
 	}
@@ -201,10 +201,10 @@ func TestMapServerToolOutputCoversEveryPartKind(t *testing.T) {
 }
 
 func TestMapServerToolOutputRejectsUnusableOutput(t *testing.T) {
-	if _, err := EncodeToolResult(toolcontract.Output{Details: []byte(`{`)}); err == nil {
+	if _, err := EncodeToolResult(tool.Output{Details: []byte(`{`)}); err == nil {
 		t.Fatal("invalid details were accepted")
 	}
-	unsupported := toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Kind("reasoning")}}}
+	unsupported := tool.Output{Content: []content.Block{{Kind: content.Kind("reasoning")}}}
 	if _, err := EncodeToolResult(unsupported); err == nil {
 		t.Fatal("an unsupported part kind was accepted")
 	}
@@ -219,7 +219,7 @@ func TestMapServerToolOutputPreservesStructuredJSON(t *testing.T) {
 		`null`,
 	} {
 		t.Run(details, func(t *testing.T) {
-			output, err := toolcontract.NewJSONOutput(json.RawMessage(details))
+			output, err := tool.NewJSONOutput(json.RawMessage(details))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -241,7 +241,7 @@ func TestMapServerToolOutputPreservesStructuredJSON(t *testing.T) {
 			}
 		})
 	}
-	empty, err := EncodeToolResult(toolcontract.Output{})
+	empty, err := EncodeToolResult(tool.Output{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,10 +259,10 @@ func TestMapServerToolOutputPreservesStructuredJSON(t *testing.T) {
 }
 
 func TestMapServerContentRejectsAnUnusableMediaSource(t *testing.T) {
-	if _, err := mapServerContent(corecontent.Block{Kind: corecontent.Media, Media: &media.Media{MIME: "not a mime"}}); err == nil {
+	if _, err := mapServerContent(content.Block{Kind: content.Media, Media: &media.Media{MIME: "not a mime"}}); err == nil {
 		t.Fatal("an unparsable MIME type was accepted")
 	}
-	if _, err := mapServerContent(corecontent.Block{Kind: corecontent.Media, Media: &media.Media{MIME: pngMIME}}); err == nil {
+	if _, err := mapServerContent(content.Block{Kind: content.Media, Media: &media.Media{MIME: pngMIME}}); err == nil {
 		t.Fatal("an unset media source was accepted")
 	}
 }
@@ -272,8 +272,8 @@ func TestMapServerContentRejectsMediaReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if content, err := mapServerContent(corecontent.Block{Kind: corecontent.Media, Media: reference}); !errors.Is(err, ErrMediaReference) || content != nil {
-		t.Fatalf("reference media = %#v, %v; want ErrMediaReference", content, err)
+	if mapped, err := mapServerContent(content.Block{Kind: content.Media, Media: reference}); !errors.Is(err, ErrMediaReference) || mapped != nil {
+		t.Fatalf("reference media = %#v, %v; want ErrMediaReference", mapped, err)
 	}
 }
 
@@ -292,13 +292,13 @@ func TestMapServerContentEscapesInlineResourceNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	opaque.Name = "quarterly report#1?.pdf"
-	content, err := mapServerContent(corecontent.Block{Kind: corecontent.Media, Media: opaque})
+	mapped, err := mapServerContent(content.Block{Kind: content.Media, Media: opaque})
 	if err != nil {
 		t.Fatal(err)
 	}
-	embedded, ok := content.(*sdkmcp.EmbeddedResource)
+	embedded, ok := mapped.(*sdkmcp.EmbeddedResource)
 	if !ok {
-		t.Fatalf("content = %T, want EmbeddedResource", content)
+		t.Fatalf("content = %T, want EmbeddedResource", mapped)
 	}
 	const want = "scope://tool-output/quarterly%20report%231%3F.pdf"
 	if embedded.Resource.URI != want {
@@ -330,15 +330,15 @@ func TestMapServerContentOmitsUnknownMIME(t *testing.T) {
 		{media: linked, envelope: `{"type":"resource_link"}`, want: `{"type":"resource_link","uri":"https://example.com/a.png","name":""}`},
 		{media: blob, envelope: `{"type":"resource","resource":{"uri":"file:///a.png"}}`, want: `{"type":"resource","resource":{"uri":"file:///a.png","blob":"iVBORw=="}}`},
 	} {
-		part := corecontent.Block{Kind: corecontent.Media, Media: test.media}
+		part := content.Block{Kind: content.Media, Media: test.media}
 		if err := part.Metadata.Set(ContentMetadataKey, json.RawMessage(test.envelope)); err != nil {
 			t.Fatal(err)
 		}
-		content, err := mapServerContent(part)
+		mapped, err := mapServerContent(part)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := jsonv2.Marshal(content)
+		got, err := jsonv2.Marshal(mapped)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -350,13 +350,13 @@ func TestMapServerContentOmitsUnknownMIME(t *testing.T) {
 
 func TestMapRemoteContentRejectsAMisplacedCoreName(t *testing.T) {
 	meta := sdkmcp.Meta{coreContentMetadataKey: json.RawMessage(`{"name":"x"}`)}
-	for _, content := range []sdkmcp.Content{
+	for _, remote := range []sdkmcp.Content{
 		&sdkmcp.TextContent{Text: "body", Meta: meta},
 		&sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{URI: "file:///a", Text: "body"}, Meta: meta},
 		&sdkmcp.ResourceLink{URI: "https://example.com/a.png", Name: "a", MIMEType: pngMIME, Meta: meta},
 	} {
-		if _, _, err := mapRemoteContent(content); err == nil {
-			t.Fatalf("accepted a Core name on %T", content)
+		if _, _, err := mapRemoteContent(remote); err == nil {
+			t.Fatalf("accepted a Core name on %T", remote)
 		}
 	}
 	part, _, err := mapRemoteContent(&sdkmcp.ImageContent{MIMEType: pngMIME, Data: []byte("\x89PNG"), Meta: meta})

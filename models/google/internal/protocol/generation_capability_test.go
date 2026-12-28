@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/speech"
@@ -30,7 +30,7 @@ func TestChatRejectsNativeBodyOverridesBeforeIO(t *testing.T) {
 					calls.Add(1)
 					writer.WriteHeader(http.StatusBadRequest)
 				})
-				request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 				if err := request.Options.Extensions.Set(provider+"/request", json.RawMessage(`{"httpOptions":{"extraBody":`+body+`}}`)); err != nil {
 					t.Fatal(err)
 				}

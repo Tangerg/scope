@@ -12,7 +12,7 @@ import (
 	"github.com/openai/openai-go/v4/packages/param"
 	"github.com/openai/openai-go/v4/responses"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -237,7 +237,7 @@ type responsesReasoningReplay struct {
 	texts  map[responsesReasoningSegment]string
 }
 
-func (r *responsesReasoningReplay) add(part corechat.Part, states []responsesReasoningState) error {
+func (r *responsesReasoningReplay) add(part chat.Part, states []responsesReasoningState) error {
 	var segment *responsesReasoningSegment
 	for _, state := range states {
 		id, err := state.itemID()

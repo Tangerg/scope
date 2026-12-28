@@ -6,18 +6,18 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/internal/toolfunc"
 )
 
 const webSearchToolName = "web_search"
 
-func NewSearchTool(searcher Searcher) (toolcontract.Tool, error) {
+func NewSearchTool(searcher Searcher) (tool.Tool, error) {
 	if lo.IsNil(searcher) {
 		return nil, ErrMissingSearcher
 	}
 	typed, err := toolfunc.NewConcurrent(
-		toolcontract.FuncConfig{Effect: toolcontract.EffectSafe, Name: webSearchToolName, Description: webSearchDescription},
+		tool.FuncConfig{Effect: tool.EffectSafe, Name: webSearchToolName, Description: webSearchDescription},
 		func(ctx context.Context, request SearchRequest) (*SearchResponse, error) {
 			return invokePort(ctx, &request, "search", searcher.Search, NewSearchResponse)
 		},

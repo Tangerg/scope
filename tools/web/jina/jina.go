@@ -13,7 +13,7 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 	"github.com/Tangerg/scope/tools/web"
@@ -153,15 +153,15 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("jina: prepare search request: %w", err)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	if len(prepared.BlockedDomains) > 0 {
 		cause := fmt.Errorf("jina: %w: blocked_domains", web.ErrUnsupportedFilter)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	if prepared.Recency != "" {
 		cause := fmt.Errorf("jina: %w: recency", web.ErrUnsupportedFilter)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	search := newSearchRequest(prepared)
 	httpRequest := c.searchHTTP.R().SetContext(ctx).SetQueryParamsFromValues(search.params())
@@ -176,12 +176,12 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("jina: prepare fetch request: %w", err)
-		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	respondWith, supported := contentRespondWith(prepared.Format)
 	if !supported {
 		cause := fmt.Errorf("jina: %w: %s", web.ErrUnsupportedFormat, prepared.Format)
-		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	httpRequest := c.fetchHTTP.R().SetContext(ctx).
 		SetHeader(respondWithHeader, respondWith).

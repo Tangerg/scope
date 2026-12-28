@@ -3,17 +3,17 @@ package fs
 import (
 	"errors"
 	"fmt"
-	iofs "io/fs"
+	"io/fs"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 var correctableLookups = []struct {
 	target error
 	reason string
 }{
-	{iofs.ErrNotExist, "no such file or directory"},
-	{iofs.ErrPermission, "permission denied"},
+	{fs.ErrNotExist, "no such file or directory"},
+	{fs.ErrPermission, "permission denied"},
 	{ErrPathOutsideRoot, "path is outside the workspace root"},
 	{ErrBinaryFile, "file appears to be binary; only text files are supported"},
 	{ErrFileTooLarge, "file exceeds the read size limit"},
@@ -30,8 +30,8 @@ func lookupError(operation, path string, cause error) error {
 	if path != "" {
 		reason += ": " + path
 	}
-	failure, err := toolcontract.NewFailure(toolcontract.FailureConfig{
-		Kind: toolcontract.FailureKindFailed, Cause: cause, Output: toolcontract.NewTextOutput(reason),
+	failure, err := tool.NewFailure(tool.FailureConfig{
+		Kind: tool.FailureKindFailed, Cause: cause, Output: tool.NewTextOutput(reason),
 	})
 	if err != nil {
 		return errors.Join(cause, err)

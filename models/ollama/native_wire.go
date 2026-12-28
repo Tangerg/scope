@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 )
 
 type nativeJSONObject struct {
@@ -59,7 +59,7 @@ func (n *nativeRole) UnmarshalJSON(data []byte) error {
 		*n = role
 		return nil
 	default:
-		return fmt.Errorf("%w: ollama: unsupported message role %q", corechat.ErrInvalidResponse, value)
+		return fmt.Errorf("%w: ollama: unsupported message role %q", chat.ErrInvalidResponse, value)
 	}
 }
 
@@ -150,20 +150,20 @@ func (n *nativeChatResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (n nativeChatResponse) metadata(resolvedModel string) (*corechat.ResponseMetadata, error) {
-	metadata := &corechat.ResponseMetadata{
+func (n nativeChatResponse) metadata(resolvedModel string) (*chat.ResponseMetadata, error) {
+	responseMeta := &chat.ResponseMetadata{
 		Model: resolvedModel,
 	}
 	if n.PromptEvalCount != nil && n.EvalCount != nil {
-		metadata.Usage = &corechat.Usage{InputTokens: int64(*n.PromptEvalCount), OutputTokens: int64(*n.EvalCount)}
+		responseMeta.Usage = &chat.Usage{InputTokens: int64(*n.PromptEvalCount), OutputTokens: int64(*n.EvalCount)}
 	}
-	if err := metadata.Extra.Set(ResponseExtensionKey, n.raw); err != nil {
+	if err := responseMeta.Extra.Set(ResponseExtensionKey, n.raw); err != nil {
 		return nil, fmt.Errorf("ollama: preserve native response: %w", err)
 	}
 	if !n.CreatedAt.IsZero() {
-		metadata.CreatedAt = n.CreatedAt.UTC()
+		responseMeta.CreatedAt = n.CreatedAt.UTC()
 	}
-	return metadata, nil
+	return responseMeta, nil
 }
 
 type nativeEmbedRequest struct {
@@ -180,9 +180,9 @@ type embedOptions struct {
 }
 
 type nativeEmbedResponse struct {
-	Model           string                            `json:"model"`
-	Embeddings      []corevector.Coordinates[float64] `json:"embeddings"`
-	TotalDuration   *int64                            `json:"total_duration,omitzero"`
-	LoadDuration    *int64                            `json:"load_duration,omitzero"`
-	PromptEvalCount *int64                            `json:"prompt_eval_count,omitzero"`
+	Model           string                        `json:"model"`
+	Embeddings      []vector.Coordinates[float64] `json:"embeddings"`
+	TotalDuration   *int64                        `json:"total_duration,omitzero"`
+	LoadDuration    *int64                        `json:"load_duration,omitzero"`
+	PromptEvalCount *int64                        `json:"prompt_eval_count,omitzero"`
 }

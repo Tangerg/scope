@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	native "github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	sdkneo4j "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
@@ -47,7 +47,7 @@ func TestDocumentPropertiesPreserveCoreMetadata(t *testing.T) {
 	}
 }
 
-type nilDriver struct{ native.Driver }
+type nilDriver struct{ sdkneo4j.Driver }
 
 func TestConfigDefaultsAndValidation(t *testing.T) {
 	valid := StoreConfig{Driver: &testDriver{}, Space: fixtureSpace, Dimensions: 2}
@@ -88,8 +88,8 @@ func TestConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
-func recordWith(columns map[string]any) *native.Record {
-	record := &native.Record{}
+func recordWith(columns map[string]any) *sdkneo4j.Record {
+	record := &sdkneo4j.Record{}
 	for name, value := range columns {
 		record.Keys = append(record.Keys, name)
 		record.Values = append(record.Values, value)
@@ -115,16 +115,16 @@ func TestDecodeRejectsMalformedNodes(t *testing.T) {
 
 type testDriver struct {
 	session *testSession
-	config  native.SessionConfig
+	config  sdkneo4j.SessionConfig
 }
 
-func (t *testDriver) NewSession(_ context.Context, config native.SessionConfig) native.Session {
+func (t *testDriver) NewSession(_ context.Context, config sdkneo4j.SessionConfig) sdkneo4j.Session {
 	t.config = config
 	return t.session
 }
 
 type testSession struct {
-	native.Session
+	sdkneo4j.Session
 	transaction testTransaction
 	commitErr   error
 	closeErr    error
@@ -132,7 +132,7 @@ type testSession struct {
 	closed      bool
 }
 
-func (t *testSession) ExecuteRead(ctx context.Context, work native.ManagedTransactionWork, _ ...func(*native.TransactionConfig)) (any, error) {
+func (t *testSession) ExecuteRead(ctx context.Context, work sdkneo4j.ManagedTransactionWork, _ ...func(*sdkneo4j.TransactionConfig)) (any, error) {
 	if t.workErr != nil {
 		return nil, t.workErr
 	}
@@ -143,7 +143,7 @@ func (t *testSession) ExecuteRead(ctx context.Context, work native.ManagedTransa
 	return value, t.commitErr
 }
 
-func (t *testSession) ExecuteWrite(ctx context.Context, work native.ManagedTransactionWork, _ ...func(*native.TransactionConfig)) (any, error) {
+func (t *testSession) ExecuteWrite(ctx context.Context, work sdkneo4j.ManagedTransactionWork, _ ...func(*sdkneo4j.TransactionConfig)) (any, error) {
 	return t.ExecuteRead(ctx, work)
 }
 
@@ -158,20 +158,20 @@ type statement struct {
 }
 
 type testTransaction struct {
-	native.ManagedTransaction
-	answer     func(statement) []*native.Record
+	sdkneo4j.ManagedTransaction
+	answer     func(statement) []*sdkneo4j.Record
 	statements []statement
 }
 
-func (t *testTransaction) Run(_ context.Context, text string, params map[string]any) (native.Result, error) {
+func (t *testTransaction) Run(_ context.Context, text string, params map[string]any) (sdkneo4j.Result, error) {
 	run := statement{text: text, params: params}
 	t.statements = append(t.statements, run)
 	return &testResult{records: t.answer(run)}, nil
 }
 
 type testResult struct {
-	native.Result
-	records []*native.Record
+	sdkneo4j.Result
+	records []*sdkneo4j.Record
 	next    int
 }
 
@@ -180,7 +180,7 @@ func (t *testResult) Next(context.Context) bool {
 	return t.next <= len(t.records)
 }
 
-func (t *testResult) Record() *native.Record { return t.records[t.next-1] }
+func (t *testResult) Record() *sdkneo4j.Record { return t.records[t.next-1] }
 
 func (t *testResult) Err() error { return nil }
 
@@ -195,11 +195,11 @@ func fixtureStore(session *testSession) *Store {
 
 func TestQueryScoresNodesInTheScanningStatement(t *testing.T) {
 	session := &testSession{}
-	session.transaction.answer = func(run statement) []*native.Record {
+	session.transaction.answer = func(run statement) []*sdkneo4j.Record {
 		if !strings.HasPrefix(run.text, "MATCH") {
-			return []*native.Record{recordWith(map[string]any{"score": 1.0})}
+			return []*sdkneo4j.Record{recordWith(map[string]any{"score": 1.0})}
 		}
-		var records []*native.Record
+		var records []*sdkneo4j.Record
 		for _, node := range []struct {
 			id, tag string
 			score   float64
@@ -224,11 +224,11 @@ func TestQueryScoresNodesInTheScanningStatement(t *testing.T) {
 
 func TestQueryRejectsANodeWithoutAScore(t *testing.T) {
 	session := &testSession{}
-	session.transaction.answer = func(run statement) []*native.Record {
+	session.transaction.answer = func(run statement) []*sdkneo4j.Record {
 		if !strings.HasPrefix(run.text, "MATCH") {
-			return []*native.Record{recordWith(map[string]any{"score": 1.0})}
+			return []*sdkneo4j.Record{recordWith(map[string]any{"score": 1.0})}
 		}
-		return []*native.Record{recordWith(map[string]any{"id": "x", "metadata": `{}`, "text": "text", "score": nil})}
+		return []*sdkneo4j.Record{recordWith(map[string]any{"id": "x", "metadata": `{}`, "text": "text", "score": nil})}
 	}
 	response, err := fixtureStore(session).QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}}, fixtureBudget)
 	if response != nil || err == nil {
@@ -249,8 +249,8 @@ func TestUpsertReportsOnlyACommitAsUnconfirmed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			session := &testSession{commitErr: test.commitErr}
-			session.transaction.answer = func(statement) []*native.Record {
-				return []*native.Record{recordWith(map[string]any{"score": test.score})}
+			session.transaction.answer = func(statement) []*sdkneo4j.Record {
+				return []*sdkneo4j.Record{recordWith(map[string]any{"score": test.score})}
 			}
 			batch := &vectorstore.Batch{Space: fixtureSpace, Records: []vectorstore.Record{{Document: &document.Document{ID: "x", Text: "text"}, Values: []float64{1, 0}}}}
 			err := fixtureStore(session).Upsert(t.Context(), batch)
@@ -270,13 +270,13 @@ func TestUpsertReportsOnlyACommitAsUnconfirmed(t *testing.T) {
 
 func TestTransactionReturnsCloseAndCancellationErrors(t *testing.T) {
 	closeFailure, workFailure := errors.New("close failure"), errors.New("work failure")
-	for _, mode := range []native.AccessMode{native.AccessModeRead, native.AccessModeWrite} {
+	for _, mode := range []sdkneo4j.AccessMode{sdkneo4j.AccessModeRead, sdkneo4j.AccessModeWrite} {
 		session := &testSession{closeErr: closeFailure, workErr: workFailure}
 		driver := &testDriver{session: session}
 		store := &Store{driver: driver, database: "isolated"}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		value, err := store.transact(ctx, mode, func(native.ManagedTransaction) (any, error) { t.Fatal("work called"); return nil, nil })
+		value, err := store.transact(ctx, mode, func(sdkneo4j.ManagedTransaction) (any, error) { t.Fatal("work called"); return nil, nil })
 		if value != nil || !errors.Is(err, closeFailure) || !errors.Is(err, workFailure) || !errors.Is(err, context.Canceled) || !session.closed {
 			t.Fatalf("value=%v err=%v closed=%v", value, err, session.closed)
 		}
@@ -286,7 +286,7 @@ func TestTransactionReturnsCloseAndCancellationErrors(t *testing.T) {
 	}
 	session := &testSession{}
 	store := &Store{driver: &testDriver{session: session}}
-	value, err := store.transact(t.Context(), native.AccessModeRead, func(native.ManagedTransaction) (any, error) { return "result", nil })
+	value, err := store.transact(t.Context(), sdkneo4j.AccessModeRead, func(sdkneo4j.ManagedTransaction) (any, error) { return "result", nil })
 	if err != nil || value != "result" || !session.closed {
 		t.Fatalf("value=%v err=%v", value, err)
 	}

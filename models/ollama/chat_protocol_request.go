@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 	protocolGeneratedToolPrefix = "ollama/generated/"
 )
 
-func mapProtocolRequest(defaults corechat.Options, req *corechat.Request) (*nativeChatRequest, error) {
+func mapProtocolRequest(defaults chat.Options, req *chat.Request) (*nativeChatRequest, error) {
 	req, err := req.Resolve(defaults)
 	if err != nil {
 		return nil, fmt.Errorf("ollama: request: %w", err)
@@ -47,7 +47,7 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request) (*nati
 	return apiReq, nil
 }
 
-func mapProtocolOptions(options corechat.Options) (*nativeChatRequest, error) {
+func mapProtocolOptions(options chat.Options) (*nativeChatRequest, error) {
 	format, err := mapProtocolOutputFormat(options.OutputFormat)
 	if err != nil {
 		return nil, err
@@ -78,40 +78,40 @@ func mapProtocolOptions(options corechat.Options) (*nativeChatRequest, error) {
 	return &nativeChatRequest{Model: options.Model, Stream: true, Format: format, chatOptions: native}, nil
 }
 
-func mapProtocolOutputFormat(format *corechat.OutputFormat) (json.RawMessage, error) {
-	if format == nil || format.Type == corechat.OutputFormatText {
+func mapProtocolOutputFormat(format *chat.OutputFormat) (json.RawMessage, error) {
+	if format == nil || format.Type == chat.OutputFormatText {
 		return nil, nil
 	}
 	switch format.Type {
-	case corechat.OutputFormatJSON:
+	case chat.OutputFormatJSON:
 		return json.RawMessage(`"json"`), nil
-	case corechat.OutputFormatJSONSchema:
+	case chat.OutputFormatJSONSchema:
 		return format.SchemaAs[json.RawMessage]()
 	default:
 		return nil, fmt.Errorf("ollama: unsupported output format %q", format.Type)
 	}
 }
 
-func mapProtocolMessages(messages []corechat.Message) ([]nativeMessage, error) {
+func mapProtocolMessages(messages []chat.Message) ([]nativeMessage, error) {
 	mapped := make([]nativeMessage, 0, len(messages))
 	for i := range messages {
 		message := messages[i]
 		switch message.Role {
-		case corechat.RoleSystem:
+		case chat.RoleSystem:
 			mapped = append(mapped, nativeMessage{Role: nativeRoleSystem, Content: message.Text()})
-		case corechat.RoleUser:
+		case chat.RoleUser:
 			user, err := mapProtocolUserMessage(message)
 			if err != nil {
 				return nil, fmt.Errorf("ollama: messages[%d]: %w", i, err)
 			}
 			mapped = append(mapped, user)
-		case corechat.RoleAssistant:
+		case chat.RoleAssistant:
 			assistant, err := mapProtocolAssistantMessage(message)
 			if err != nil {
 				return nil, fmt.Errorf("ollama: messages[%d]: %w", i, err)
 			}
 			mapped = append(mapped, assistant)
-		case corechat.RoleTool:
+		case chat.RoleTool:
 			for j := range message.Parts {
 				result := message.Parts[j].ToolResult
 				content, ok := result.MarkedOutput().Text()
@@ -132,15 +132,15 @@ func mapProtocolMessages(messages []corechat.Message) ([]nativeMessage, error) {
 	return mapped, nil
 }
 
-func mapProtocolUserMessage(message corechat.Message) (nativeMessage, error) {
+func mapProtocolUserMessage(message chat.Message) (nativeMessage, error) {
 	mapped := nativeMessage{Role: nativeRoleUser}
 	var text strings.Builder
 	for i := range message.Parts {
 		part := message.Parts[i]
 		switch part.Kind {
-		case corechat.PartText:
+		case chat.PartText:
 			text.WriteString(part.Text)
-		case corechat.PartMedia:
+		case chat.PartMedia:
 			image, err := mapProtocolImage(part.Media)
 			if err != nil {
 				return nativeMessage{}, fmt.Errorf("parts[%d]: %w", i, err)
@@ -168,7 +168,7 @@ func mapProtocolImage(value *media.Media) (nativeImageData, error) {
 	return nativeImageData(data), nil
 }
 
-func mapProtocolAssistantMessage(message corechat.Message) (nativeMessage, error) {
+func mapProtocolAssistantMessage(message chat.Message) (nativeMessage, error) {
 	if len(message.Parts) == 0 {
 		return nativeMessage{}, errors.New("assistant metadata has no replayable Ollama content")
 	}
@@ -177,14 +177,14 @@ func mapProtocolAssistantMessage(message corechat.Message) (nativeMessage, error
 	for i := range message.Parts {
 		part := message.Parts[i]
 		switch part.Kind {
-		case corechat.PartText, corechat.PartRefusal:
+		case chat.PartText, chat.PartRefusal:
 			text.WriteString(part.Text)
-		case corechat.PartReasoning:
+		case chat.PartReasoning:
 			if len(part.ReasoningState) > 0 {
 				return nativeMessage{}, fmt.Errorf("parts[%d]: reasoning signature is unsupported", i)
 			}
 			reasoning.WriteString(part.Text)
-		case corechat.PartToolCall:
+		case chat.PartToolCall:
 			arguments, err := mapProtocolToolArguments([]byte(part.ToolCall.Request().Input()))
 			if err != nil {
 				return nativeMessage{}, fmt.Errorf("parts[%d].tool_call.arguments: %w", i, err)
@@ -197,7 +197,7 @@ func mapProtocolAssistantMessage(message corechat.Message) (nativeMessage, error
 					Arguments: arguments,
 				},
 			})
-		case corechat.PartMedia:
+		case chat.PartMedia:
 			return nativeMessage{}, fmt.Errorf("parts[%d]: assistant media is unsupported", i)
 		default:
 			return nativeMessage{}, fmt.Errorf("parts[%d]: unsupported assistant part %q", i, part.Kind)
@@ -223,7 +223,7 @@ func mapProtocolToolArguments(arguments []byte) (nativeJSONObject, error) {
 	return mapped, nil
 }
 
-func mapProtocolTools(definitions []toolcontract.Definition) (nativeTools, error) {
+func mapProtocolTools(definitions []tool.Definition) (nativeTools, error) {
 	if len(definitions) == 0 {
 		return nil, nil
 	}

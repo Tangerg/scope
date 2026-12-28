@@ -3,28 +3,28 @@ package mcp_test
 import (
 	"context"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
-func prepareTestTool(executable toolcontract.Tool, arguments string) (toolcontract.Binding, toolcontract.Invocation, error) {
-	binding, err := toolcontract.Bind(executable)
+func prepareTestTool(executable tool.Tool, arguments string) (tool.Binding, tool.Invocation, error) {
+	binding, err := tool.Bind(executable)
 	if err != nil {
-		return toolcontract.Binding{}, toolcontract.Invocation{}, err
+		return tool.Binding{}, tool.Invocation{}, err
 	}
-	invocation, err := binding.Contract().Prepare(toolcontract.Request{Name: binding.Contract().Definition().Name, Arguments: arguments}, toolcontract.Admission{})
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: binding.Contract().Definition().Name, Arguments: arguments}, tool.Admission{})
 	return binding, invocation, err
 }
 
-func invokeTestTool(ctx context.Context, executable toolcontract.Tool, arguments string) (toolcontract.Output, error) {
+func invokeTestTool(ctx context.Context, executable tool.Tool, arguments string) (tool.Output, error) {
 	binding, invocation, err := prepareTestTool(executable, arguments)
 	if err != nil {
-		return toolcontract.Output{}, err
+		return tool.Output{}, err
 	}
 	result, err := binding.Call(ctx, invocation)
 	return result.Output, err
 }
 
-func testOutputText(output toolcontract.Output) string {
+func testOutputText(output tool.Output) string {
 	text, _ := output.Text()
 	return text
 }

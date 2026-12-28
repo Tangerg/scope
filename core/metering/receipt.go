@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/chat"
-	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -115,7 +115,7 @@ func GenerationReceipt(call string, response *chat.Response) Receipt {
 	return r
 }
 
-func DecisionCall(binding string, response *coredecision.Response) Receipt {
+func DecisionCall(binding string, response *decision.Response) Receipt {
 	r := Receipt{Source: Decision}
 	var id string
 	if response != nil && response.Metadata != nil {

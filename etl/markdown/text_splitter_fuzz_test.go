@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/etl"
-	markdownsplitter "github.com/Tangerg/scope/etl/markdown"
+	"github.com/Tangerg/scope/etl/markdown"
 )
 
 const (
@@ -30,7 +30,7 @@ func FuzzSplitterText(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, source string, encodedLimit uint8) {
 		maxTokens := int(encodedLimit%fuzzMarkdownTokenLimitRange) + 1
-		splitter, err := markdownsplitter.NewTextSplitter(markdownsplitter.TextSplitterConfig{
+		splitter, err := markdown.NewTextSplitter(markdown.TextSplitterConfig{
 			Tokenizer:         runeTokenizer{},
 			MaxTokensPerChunk: maxTokens,
 			MaxChunks:         fuzzMarkdownChunkLimit,
@@ -40,7 +40,7 @@ func FuzzSplitterText(f *testing.F) {
 		}
 
 		chunks, err := splitter.SplitText(t.Context(), source)
-		if errors.Is(err, markdownsplitter.ErrSemanticUnitTooLarge) ||
+		if errors.Is(err, markdown.ErrSemanticUnitTooLarge) ||
 			errors.Is(err, etl.ErrChunkLimitExceeded) ||
 			errors.Is(err, etl.ErrInvalidTextEncoding) {
 			return

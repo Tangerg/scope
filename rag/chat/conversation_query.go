@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/rag"
 )
 
@@ -12,10 +12,10 @@ import (
 // It is immutable, and its zero value is invalid.
 type ConversationQuery struct {
 	query   rag.Query
-	history []corechat.Message
+	history []chat.Message
 }
 
-func NewConversationQuery(query rag.Query, history []corechat.Message) (ConversationQuery, error) {
+func NewConversationQuery(query rag.Query, history []chat.Message) (ConversationQuery, error) {
 	if err := query.Validate(); err != nil {
 		return ConversationQuery{}, err
 	}
@@ -27,17 +27,17 @@ func NewConversationQuery(query rag.Query, history []corechat.Message) (Conversa
 	return ConversationQuery{query: query, history: cloneHistory(history)}, nil
 }
 
-func (c ConversationQuery) Query() rag.Query            { return c.query }
-func (c ConversationQuery) History() []corechat.Message { return cloneHistory(c.history) }
+func (c ConversationQuery) Query() rag.Query        { return c.query }
+func (c ConversationQuery) History() []chat.Message { return cloneHistory(c.history) }
 
 // Validate returns an error only for the zero value.
 func (c ConversationQuery) Validate() error { return c.query.Validate() }
 
-func cloneHistory(history []corechat.Message) []corechat.Message {
+func cloneHistory(history []chat.Message) []chat.Message {
 	if history == nil {
 		return nil
 	}
-	clone := make([]corechat.Message, len(history))
+	clone := make([]chat.Message, len(history))
 	for index := range history {
 		clone[index] = history[index].Clone()
 	}

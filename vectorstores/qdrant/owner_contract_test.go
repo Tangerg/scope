@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -65,7 +65,7 @@ func TestNativeMetadataConditionRetainsConcurrentUpdate(t *testing.T) {
 }
 
 func TestSearchRanksEveryNativeMetric(t *testing.T) {
-	for _, metric := range []qdrantclient.Distance{qdrantclient.Distance_Cosine, qdrantclient.Distance_Dot, qdrantclient.Distance_Euclid, qdrantclient.Distance_Manhattan} {
+	for _, metric := range []sdkqdrant.Distance{sdkqdrant.Distance_Cosine, sdkqdrant.Distance_Dot, sdkqdrant.Distance_Euclid, sdkqdrant.Distance_Manhattan} {
 		t.Run(metric.String(), func(t *testing.T) {
 			var docs []*document.Document
 			for i := range 257 {
@@ -79,15 +79,15 @@ func TestSearchRanksEveryNativeMetric(t *testing.T) {
 			store.schema.metric, fixture.metric = metric, metric
 			for _, doc := range docs {
 				fixture.scores[doc.ID] = 40
-				if metric == qdrantclient.Distance_Cosine {
+				if metric == sdkqdrant.Distance_Cosine {
 					fixture.scores[doc.ID] = .4
 				}
 			}
 			fixture.scores[docs[len(docs)-1].ID] = 50
-			if metric == qdrantclient.Distance_Cosine {
+			if metric == sdkqdrant.Distance_Cosine {
 				fixture.scores[docs[len(docs)-1].ID] = .5
 			}
-			if metric == qdrantclient.Distance_Euclid || metric == qdrantclient.Distance_Manhattan {
+			if metric == sdkqdrant.Distance_Euclid || metric == sdkqdrant.Distance_Manhattan {
 				fixture.scores[docs[len(docs)-1].ID] = 0
 			}
 			response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.EQ("value", "a")}})
@@ -99,13 +99,13 @@ func TestSearchRanksEveryNativeMetric(t *testing.T) {
 }
 
 func TestReturnedRecordsAreValidated(t *testing.T) {
-	for name, mutate := range map[string]func(*qdrantclient.PointStruct){
-		"missing content": func(point *qdrantclient.PointStruct) { delete(point.Payload, contentField) },
-		"wrong metadata type": func(point *qdrantclient.PointStruct) {
-			point.Payload[metadataField] = &qdrantclient.Value{Kind: &qdrantclient.Value_IntegerValue{IntegerValue: 1}}
+	for name, mutate := range map[string]func(*sdkqdrant.PointStruct){
+		"missing content": func(point *sdkqdrant.PointStruct) { delete(point.Payload, contentField) },
+		"wrong metadata type": func(point *sdkqdrant.PointStruct) {
+			point.Payload[metadataField] = &sdkqdrant.Value{Kind: &sdkqdrant.Value_IntegerValue{IntegerValue: 1}}
 		},
-		"invalid metadata": func(point *qdrantclient.PointStruct) {
-			point.Payload[metadataField] = &qdrantclient.Value{Kind: &qdrantclient.Value_StringValue{StringValue: `{"x":1,"x":2}`}}
+		"invalid metadata": func(point *sdkqdrant.PointStruct) {
+			point.Payload[metadataField] = &sdkqdrant.Value{Kind: &sdkqdrant.Value_StringValue{StringValue: `{"x":1,"x":2}`}}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -124,13 +124,13 @@ func TestNativeQueryFailuresNeverReturnPartialSuccess(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			store, fixture := qdrantFilterStore(t, []*document.Document{{ID: "1", Text: "text"}})
 			if failure == "negative distance" {
-				store.schema.metric = qdrantclient.Distance_Euclid
+				store.schema.metric = sdkqdrant.Distance_Euclid
 				fixture.metric = store.schema.metric
 			}
-			fixture.queryHook = func(*qdrantclient.QueryPoints) (*qdrantclient.QueryResponse, error) {
+			fixture.queryHook = func(*sdkqdrant.QueryPoints) (*sdkqdrant.QueryResponse, error) {
 				point := fixture.points[0]
-				hit := &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: 0}
-				page := &qdrantclient.QueryResponse{Result: []*qdrantclient.ScoredPoint{hit}}
+				hit := &sdkqdrant.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: 0}
+				page := &sdkqdrant.QueryResponse{Result: []*sdkqdrant.ScoredPoint{hit}}
 				switch failure {
 				case "nonfinite score":
 					hit.Score = float32(math.NaN())

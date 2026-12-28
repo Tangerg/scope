@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	nativesense "github.com/typesense/typesense-go/v3/typesense"
+	sdktypesense "github.com/typesense/typesense-go/v3/typesense"
 	"github.com/typesense/typesense-go/v3/typesense/api"
 
 	"github.com/Tangerg/scope/core/document"
@@ -290,7 +290,7 @@ func TestResponseBoundaryOwnsBudgetClosureAndErrors(t *testing.T) {
 				}
 			}
 			if fault == "http" {
-				var nativeErr *nativesense.HTTPError
+				var nativeErr *sdktypesense.HTTPError
 				if !errors.As(err, &nativeErr) || nativeErr.Status != 503 {
 					t.Fatalf("lost native status: %v", err)
 				}

@@ -7,7 +7,7 @@ import (
 
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
@@ -17,7 +17,7 @@ import (
 )
 
 type Client struct {
-	Logger   log.Logger
+	Logger   otellog.Logger
 	Provider string
 	Tracer   trace.Tracer
 	Meter    metric.Meter
@@ -30,7 +30,7 @@ type ClientConfig struct {
 	Provider            string
 	TracerProvider      trace.TracerProvider
 	MeterProvider       metric.MeterProvider
-	LoggerProvider      log.LoggerProvider
+	LoggerProvider      otellog.LoggerProvider
 	ClassifyError       func(error) attribute.KeyValue
 }
 

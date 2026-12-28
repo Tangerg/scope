@@ -11,12 +11,12 @@ import (
 	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/rag"
-	decisionrag "github.com/Tangerg/scope/rag/decision"
+	ragdecision "github.com/Tangerg/scope/rag/decision"
 	ragrerank "github.com/Tangerg/scope/rag/rerank"
 )
 
 func returnPolicySearch(retrieve rag.Retriever) (rag.Retriever, error) {
-	filter, err := decisionrag.NewFilter(decisionrag.FilterConfig{Model: decision.ModelFunc(appliesToReturns), Threshold: 0.5})
+	filter, err := ragdecision.NewFilter(ragdecision.FilterConfig{Model: decision.ModelFunc(appliesToReturns), Threshold: 0.5})
 	if err != nil {
 		return nil, err
 	}

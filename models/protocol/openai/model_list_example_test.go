@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Tangerg/scope/httpguard"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func ExampleResponses_ListModels() {
@@ -26,7 +26,7 @@ func ExampleResponses_ListModels() {
 		_, _ = io.WriteString(writer, `{"error":{"message":"slow down","type":"rate_limit_error"}}`)
 	}))
 	defer server.Close()
-	model, err := openai.NewResponses(context.Background(), openai.ChatModelConfig{
+	model, err := openaiprotocol.NewResponses(context.Background(), openaiprotocol.ChatModelConfig{
 		APIKey: "test-key", BaseURL: server.URL + "/v1", HTTPClient: server.Client(),
 	}, testResponsesDialect(),
 	)

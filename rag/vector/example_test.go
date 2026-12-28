@@ -6,22 +6,22 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
-	corevs "github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/rag"
-	ragvectorstore "github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 type filterPrinter struct{}
 
-func (filterPrinter) Query(_ context.Context, request *corevs.Query) (*corevs.SearchResponse, error) {
+func (filterPrinter) Query(_ context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	fmt.Println(request.Options.Filter)
-	return &corevs.SearchResponse{}, nil
+	return &vectorstore.SearchResponse{}, nil
 }
 
 func ExampleRetrieverConfig_filterFunc() {
 	tenant := "acme"
-	retriever, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+	retriever, err := ragvector.NewRetriever(ragvector.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: filterPrinter{},
 		FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) {
 			return filter.EQ("tenant", tenant), nil
@@ -40,18 +40,18 @@ func ExampleRetrieverConfig_filterFunc() {
 	// Output: tenant == 'acme'
 }
 
-func (filterPrinter) Space() corevs.SpaceID { return demoSpace }
+func (filterPrinter) Space() vectorstore.SpaceID { return demoSpace }
 
-func (filterPrinter) CheckOptions(corevs.SearchOptions) error { return nil }
+func (filterPrinter) CheckOptions(vectorstore.SearchOptions) error { return nil }
 
-const demoSpace corevs.SpaceID = "example-v1"
+const demoSpace vectorstore.SpaceID = "example-v1"
 
-func demoEncoder() *ragvectorstore.Encoder {
+func demoEncoder() *ragvector.Encoder {
 	model := embedding.ModelFunc(func(_ context.Context, request *embedding.Request) (*embedding.Response, error) {
 		return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{1, 0}}}, nil)
 	})
 	binding := embeddingclient.Config{Model: model}
-	encoder, err := ragvectorstore.NewEncoder(ragvectorstore.EncoderConfig{Space: demoSpace, Documents: binding, Queries: binding})
+	encoder, err := ragvector.NewEncoder(ragvector.EncoderConfig{Space: demoSpace, Documents: binding, Queries: binding})
 	if err != nil {
 		panic(err)
 	}

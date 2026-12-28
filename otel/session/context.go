@@ -7,15 +7,15 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/otel/errortelemetry"
-	coresession "github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session"
 )
 
 type contextStore struct {
 	middleware Middleware
-	next       coresession.ContextStore
+	next       session.ContextStore
 }
 
-func (c contextStore) View(ctx context.Context, id coresession.ConversationID) (view coresession.ContextView, err error) {
+func (c contextStore) View(ctx context.Context, id session.ConversationID) (view session.ContextView, err error) {
 	ctx, observation, err := c.middleware.start(ctx, operationView, id)
 	if err != nil {
 		return view, err
@@ -28,7 +28,7 @@ func (c contextStore) View(ctx context.Context, id coresession.ConversationID) (
 	return view, err
 }
 
-func (c contextStore) Compact(ctx context.Context, id coresession.ConversationID, expected coresession.ViewRevision, summary coresession.Summary) (err error) {
+func (c contextStore) Compact(ctx context.Context, id session.ConversationID, expected session.ViewRevision, summary session.Summary) (err error) {
 	ctx, observation, err := c.middleware.start(ctx, operationCompact, id)
 	if err != nil {
 		return err
@@ -46,10 +46,10 @@ func (c contextStore) Compact(ctx context.Context, id coresession.ConversationID
 
 type rangeReader struct {
 	middleware Middleware
-	next       coresession.RangeReader
+	next       session.RangeReader
 }
 
-func (r rangeReader) ReadRange(ctx context.Context, id coresession.ConversationID, query coresession.Range) (page coresession.Page, err error) {
+func (r rangeReader) ReadRange(ctx context.Context, id session.ConversationID, query session.Range) (page session.Page, err error) {
 	ctx, observation, err := r.middleware.start(ctx, operationRange, id)
 	if err != nil {
 		return page, err
@@ -63,7 +63,7 @@ func (r rangeReader) ReadRange(ctx context.Context, id coresession.ConversationI
 }
 
 type RecallSearcher interface {
-	Search(context.Context, coresession.RecallQuery) (coresession.RecallResult, error)
+	Search(context.Context, session.RecallQuery) (session.RecallResult, error)
 }
 
 type recallSearcher struct {
@@ -71,7 +71,7 @@ type recallSearcher struct {
 	next       RecallSearcher
 }
 
-func (r recallSearcher) Search(ctx context.Context, query coresession.RecallQuery) (result coresession.RecallResult, err error) {
+func (r recallSearcher) Search(ctx context.Context, query session.RecallQuery) (result session.RecallResult, err error) {
 	ctx, observation, err := r.middleware.start(ctx, operationRecall, "")
 	if err != nil {
 		return result, err

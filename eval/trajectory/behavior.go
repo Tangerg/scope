@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/eval"
 )
 
@@ -106,8 +106,8 @@ type behaviorTool struct {
 }
 
 type behaviorToolResult struct {
-	Output  toolcontract.Output `json:"output"`
-	IsError bool                `json:"is_error,omitzero"`
+	Output  tool.Output `json:"output"`
+	IsError bool        `json:"is_error,omitzero"`
 }
 
 func behaviorToolOf(call interaction.ToolCall, path string) behaviorTool {
@@ -219,7 +219,7 @@ func (b *behaviorProjection) sortRecords() {
 }
 
 func canonicalArguments(arguments string) (json.RawMessage, error) {
-	value := jsontext.Value(toolcontract.Request{Arguments: arguments}.Input())
+	value := jsontext.Value(tool.Request{Arguments: arguments}.Input())
 	if err := value.Format(jsontext.ReorderRawObjects(true)); err != nil {
 		return nil, err
 	}

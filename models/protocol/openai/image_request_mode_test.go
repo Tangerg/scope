@@ -7,7 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestImageRequestOwnsUnaryResponseMode(t *testing.T) {
@@ -25,7 +25,7 @@ func TestImageRequestOwnsUnaryResponseMode(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if setErr := request.Options.Extensions.Set(openai.ImageRequestExtensionKey, openai.RequestFields{field: test.value}); setErr != nil {
+				if setErr := request.Options.Extensions.Set(openaiprotocol.ImageRequestExtensionKey, openaiprotocol.RequestFields{field: test.value}); setErr != nil {
 					t.Fatal(setErr)
 				}
 				response, err := model.Call(t.Context(), request)

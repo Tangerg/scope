@@ -8,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 )
 
@@ -18,29 +18,29 @@ const (
 	firstChoiceIndex        = 0
 )
 
-func mapMistralContentChunk(raw json.RawMessage) (corechat.Part, bool, error) {
+func mapMistralContentChunk(raw json.RawMessage) (chat.Part, bool, error) {
 	var discriminator struct {
 		Type contentType `json:"type"`
 	}
 	if err := jsonv2.Unmarshal(raw, &discriminator); err != nil {
-		return corechat.Part{}, false, err
+		return chat.Part{}, false, err
 	}
 	switch discriminator.Type {
 	case contentTypeText:
 		var chunk textChunk
 		if err := jsonv2.Unmarshal(raw, &chunk); err != nil {
-			return corechat.Part{}, false, err
+			return chat.Part{}, false, err
 		}
-		return corechat.NewTextPart(chunk.Text), chunk.Text != "", nil
+		return chat.NewTextPart(chunk.Text), chunk.Text != "", nil
 	case contentTypeImageURL:
 		part, err := mapMistralImageChunk(raw)
 		return part, err == nil, err
 	default:
-		return corechat.Part{}, false, fmt.Errorf("unsupported content type %q", discriminator.Type)
+		return chat.Part{}, false, fmt.Errorf("unsupported content type %q", discriminator.Type)
 	}
 }
 
-func mapMistralReferenceChunk(raw json.RawMessage) ([]corecontent.Citation, bool, error) {
+func mapMistralReferenceChunk(raw json.RawMessage) ([]content.Citation, bool, error) {
 	var chunk struct {
 		Type         contentType       `json:"type"`
 		ReferenceIDs []json.RawMessage `json:"reference_ids"`
@@ -51,14 +51,14 @@ func mapMistralReferenceChunk(raw json.RawMessage) ([]corecontent.Citation, bool
 	if chunk.Type != contentTypeReference && chunk.Type != contentTypeToolReference {
 		return nil, false, nil
 	}
-	citations := make([]corecontent.Citation, 0, len(chunk.ReferenceIDs))
+	citations := make([]content.Citation, 0, len(chunk.ReferenceIDs))
 	for index := range chunk.ReferenceIDs {
 		reference, err := mistralReferenceID(chunk.ReferenceIDs[index])
 		if err != nil {
 			return nil, true, fmt.Errorf("reference_ids[%d]: %w", index, err)
 		}
-		citations = append(citations, corecontent.Citation{
-			Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: reference},
+		citations = append(citations, content.Citation{
+			Source: content.CitationSource{Kind: content.CitationSourceReference, Value: reference},
 		})
 	}
 	return citations, true, nil
@@ -80,16 +80,16 @@ func mistralReferenceID(raw json.RawMessage) (string, error) {
 	return number.String(), nil
 }
 
-func mapMistralImageChunk(raw json.RawMessage) (corechat.Part, error) {
+func mapMistralImageChunk(raw json.RawMessage) (chat.Part, error) {
 	var chunk imageURLChunk
 	if err := jsonv2.Unmarshal(raw, &chunk); err != nil {
-		return corechat.Part{}, err
+		return chat.Part{}, err
 	}
 	image, err := media.NewURI("image/*", string(chunk.ImageURL))
 	if err != nil {
-		return corechat.Part{}, err
+		return chat.Part{}, err
 	}
-	return corechat.NewMediaPart(image), nil
+	return chat.NewMediaPart(image), nil
 }
 
 func mistralToolArguments(raw json.RawMessage) (string, error) {

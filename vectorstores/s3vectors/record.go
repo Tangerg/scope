@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	s3vdoc "github.com/aws/aws-sdk-go-v2/service/s3vectors/document"
+	sdkdocument "github.com/aws/aws-sdk-go-v2/service/s3vectors/document"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
@@ -23,7 +23,7 @@ func validateKey(id string) error {
 	return nil
 }
 
-func encodeDocument(doc *document.Document, maxMetadataBytes int) (s3vdoc.Interface, error) {
+func encodeDocument(doc *document.Document, maxMetadataBytes int) (sdkdocument.Interface, error) {
 	if err := validateKey(doc.ID); err != nil {
 		return nil, err
 	}
@@ -31,7 +31,7 @@ func encodeDocument(doc *document.Document, maxMetadataBytes int) (s3vdoc.Interf
 	if err != nil {
 		return nil, err
 	}
-	wire := s3vdoc.NewLazyDocument(map[string]string{contentMetaKey: doc.Text, metadataMetaKey: string(encoded)})
+	wire := sdkdocument.NewLazyDocument(map[string]string{contentMetaKey: doc.Text, metadataMetaKey: string(encoded)})
 	full, err := wire.MarshalSmithyDocument()
 	if err != nil {
 		return nil, err
@@ -48,7 +48,7 @@ type storedRecord struct {
 	Metadata *string `document:"scope_metadata"`
 }
 
-func readRecord(key *string, metadata s3vdoc.Interface) (storedRecord, error) {
+func readRecord(key *string, metadata sdkdocument.Interface) (storedRecord, error) {
 	if key == nil || lo.IsNil(metadata) {
 		return storedRecord{}, errors.New("s3vectors: native vector is missing its key or metadata")
 	}

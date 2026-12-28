@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	nativeDocument "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/document"
+	sdkdocument "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/document"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
 
 	"github.com/Tangerg/scope/core/metadata"
@@ -205,7 +205,7 @@ func TestRequestOwnsRerankingAndRetrievalCounts(t *testing.T) {
 	config := fixture.config()
 	config.Limit = 7
 	config.Mode = types.SearchTypeHybrid
-	config.RerankingModelConfiguration = &types.VectorSearchBedrockRerankingModelConfiguration{ModelArn: aws.String("arn:reranker"), AdditionalModelRequestFields: map[string]nativeDocument.Interface{"temperature": nativeDocument.NewLazyDocument(.2)}}
+	config.RerankingModelConfiguration = &types.VectorSearchBedrockRerankingModelConfiguration{ModelArn: aws.String("arn:reranker"), AdditionalModelRequestFields: map[string]sdkdocument.Interface{"temperature": sdkdocument.NewLazyDocument(.2)}}
 	config.RerankingMetadataConfiguration = &types.MetadataConfigurationForReranking{SelectionMode: types.RerankingMetadataSelectionModeSelective, SelectiveModeConfiguration: &types.RerankingMetadataSelectiveModeConfigurationMemberFieldsToInclude{Value: []types.FieldForReranking{{FieldName: aws.String("title")}}}}
 	config.ImplicitFilterConfiguration = &types.ImplicitFilterConfiguration{ModelArn: aws.String("arn:implicit"), MetadataAttributes: []types.MetadataAttributeSchema{{Key: aws.String("tenant"), Type: types.AttributeTypeString, Description: aws.String("tenant name")}}}
 	store, err := New(t.Context(), config)
@@ -213,7 +213,7 @@ func TestRequestOwnsRerankingAndRetrievalCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	*config.RerankingModelConfiguration.ModelArn = "changed"
-	config.RerankingModelConfiguration.AdditionalModelRequestFields["temperature"] = nativeDocument.NewLazyDocument(99)
+	config.RerankingModelConfiguration.AdditionalModelRequestFields["temperature"] = sdkdocument.NewLazyDocument(99)
 	config.RerankingMetadataConfiguration.SelectiveModeConfiguration.(*types.RerankingMetadataSelectiveModeConfigurationMemberFieldsToInclude).Value[0].FieldName = aws.String("changed")
 	*config.ImplicitFilterConfiguration.ModelArn = "changed"
 	*config.ImplicitFilterConfiguration.MetadataAttributes[0].Key = "changed"

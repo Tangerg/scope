@@ -7,22 +7,22 @@ import (
 	"strings"
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	skillsrc "github.com/Tangerg/scope/skills"
+	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/skills"
 )
 
 type failingSource struct{ cause error }
 
-func (f failingSource) List(context.Context) ([]skillsrc.Summary, error) { return nil, f.cause }
+func (f failingSource) List(context.Context) ([]skills.Summary, error) { return nil, f.cause }
 
-func (f failingSource) Load(context.Context, string) (*skillsrc.Skill, error) { return nil, f.cause }
+func (f failingSource) Load(context.Context, string) (*skills.Skill, error) { return nil, f.cause }
 
 func (f failingSource) OpenResource(context.Context, string, string) (fs.File, error) {
 	return nil, f.cause
 }
 
 func TestCursorCannotContinueBeyondItsExactSnapshot(t *testing.T) {
-	set := &toolSet{source: newToolFS(t), maxOutputBytes: DefaultMaxOutputBytes, maxResourceBytes: skillsrc.DefaultMaxResourceBytes}
+	set := &toolSet{source: newToolFS(t), maxOutputBytes: DefaultMaxOutputBytes, maxResourceBytes: skills.DefaultMaxResourceBytes}
 	for _, cursor := range []*Cursor{
 		{Offset: 0, Snapshot: strings.Repeat("a", 64)},
 		{Offset: 1, Snapshot: "short"},
@@ -40,7 +40,7 @@ func TestCursorCannotContinueBeyondItsExactSnapshot(t *testing.T) {
 
 func assertCursorFailure(t *testing.T, err error) {
 	t.Helper()
-	failure, definite := toolcontract.ClassifyFailure(err)
+	failure, definite := tool.ClassifyFailure(err)
 	if !definite || !errors.Is(failure.Cause(), ErrInvalidCursor) {
 		t.Fatalf("cursor failure = %v", err)
 	}
@@ -52,7 +52,7 @@ func TestInvalidLimitsCannotConstructTools(t *testing.T) {
 		{MaxResourceBytes: -1},
 		{MaxResourceBytes: maximumMaxOutputBytes + 1},
 	} {
-		if built, err := NewTools(newToolFS(t), config); built != nil || !errors.Is(err, skillsrc.ErrInvalidLimit) {
+		if built, err := NewTools(newToolFS(t), config); built != nil || !errors.Is(err, skills.ErrInvalidLimit) {
 			t.Fatalf("NewTools(%+v) = %v, %v", config, built, err)
 		}
 	}

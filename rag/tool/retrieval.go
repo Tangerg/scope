@@ -7,7 +7,7 @@ import (
 
 	"github.com/samber/lo"
 
-	coretool "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/rag"
 )
 
@@ -27,12 +27,12 @@ type RetrievalOutput struct {
 
 // NewRetrieval returns a tool that takes a query and returns the retrieved
 // candidates.
-func NewRetrieval(config RetrievalConfig) (coretool.Func[RetrievalRequest, RetrievalOutput], error) {
+func NewRetrieval(config RetrievalConfig) (tool.Func[RetrievalRequest, RetrievalOutput], error) {
 	if lo.IsNil(config.Retriever) {
-		return coretool.Func[RetrievalRequest, RetrievalOutput]{}, rag.ErrNilRetriever
+		return tool.Func[RetrievalRequest, RetrievalOutput]{}, rag.ErrNilRetriever
 	}
-	return coretool.NewFunc(
-		coretool.FuncConfig{Name: config.Name, Description: config.Description, Effect: coretool.EffectSafe},
+	return tool.NewFunc(
+		tool.FuncConfig{Name: config.Name, Description: config.Description, Effect: tool.EffectSafe},
 		func(ctx context.Context, input RetrievalRequest) (RetrievalOutput, error) {
 			query, err := rag.NewQuery(input.Query)
 			if err != nil {
@@ -57,5 +57,5 @@ func NewRetrieval(config RetrievalConfig) (coretool.Func[RetrievalRequest, Retri
 }
 
 func inputFailure(cause error) error {
-	return coretool.FailureFromCause(coretool.FailureKindFailed, cause)
+	return tool.FailureFromCause(tool.FailureKindFailed, cause)
 }

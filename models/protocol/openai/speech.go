@@ -6,7 +6,7 @@ import (
 	"iter"
 	"net/http"
 
-	"github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/packages/param"
 
 	"github.com/Tangerg/scope/core/invocation"
@@ -79,7 +79,7 @@ const (
 	speechFieldStreamFormat   = "stream_format"
 )
 
-func (s *SpeechModel) buildAPITTSRequest(req *speech.Request) (*openai.AudioSpeechNewParams, error) {
+func (s *SpeechModel) buildAPITTSRequest(req *speech.Request) (*sdkopenai.AudioSpeechNewParams, error) {
 	req, err := req.Resolve(s.defaultOptions)
 	if err != nil {
 		return nil, err
@@ -92,26 +92,26 @@ func (s *SpeechModel) buildAPITTSRequest(req *speech.Request) (*openai.AudioSpee
 	return params, nil
 }
 
-func mapSpeechOptions(provider string, effectiveOptions speech.Options) (*openai.AudioSpeechNewParams, error) {
+func mapSpeechOptions(provider string, effectiveOptions speech.Options) (*sdkopenai.AudioSpeechNewParams, error) {
 	fields, err := decodeRequestFields(effectiveOptions.Extensions, provider+SpeechRequestExtensionSuffix, speechFieldModel, speechFieldInput, speechFieldVoice, speechFieldSpeed, speechFieldResponseFormat, speechFieldStreamFormat)
 	if err != nil {
 		return nil, err
 	}
-	params := &openai.AudioSpeechNewParams{}
+	params := &sdkopenai.AudioSpeechNewParams{}
 	params.SetExtraFields(fields)
 
 	params.Model = effectiveOptions.Model
 	if effectiveOptions.Voice != "" {
-		params.Voice = openai.AudioSpeechNewParamsVoiceUnion{OfString: param.NewOpt(effectiveOptions.Voice)}
+		params.Voice = sdkopenai.AudioSpeechNewParamsVoiceUnion{OfString: param.NewOpt(effectiveOptions.Voice)}
 	}
 	// OpenAI itself refuses a speed outside its range of 0.25 to 4.0.
 	if effectiveOptions.Speed != 0 {
-		params.Speed = openai.Float(effectiveOptions.Speed)
+		params.Speed = sdkopenai.Float(effectiveOptions.Speed)
 	}
 	if effectiveOptions.OutputFormat != "" {
-		params.ResponseFormat = openai.AudioSpeechNewParamsResponseFormat(effectiveOptions.OutputFormat)
+		params.ResponseFormat = sdkopenai.AudioSpeechNewParamsResponseFormat(effectiveOptions.OutputFormat)
 	}
-	params.StreamFormat = openai.AudioSpeechNewParamsStreamFormatAudio
+	params.StreamFormat = sdkopenai.AudioSpeechNewParamsStreamFormatAudio
 
 	return params, nil
 }

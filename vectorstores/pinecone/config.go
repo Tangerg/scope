@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"github.com/samber/lo"
 	"google.golang.org/grpc"
 
@@ -27,8 +27,8 @@ const (
 
 // APIClient is implemented by the client of the Pinecone SDK.
 type APIClient interface {
-	DescribeIndex(context.Context, string) (*pineconesdk.Index, error)
-	Index(pineconesdk.NewIndexConnParams, ...grpc.DialOption) (*pineconesdk.IndexConnection, error)
+	DescribeIndex(context.Context, string) (*sdkpinecone.Index, error)
+	Index(sdkpinecone.NewIndexConnParams, ...grpc.DialOption) (*sdkpinecone.IndexConnection, error)
 }
 
 type StoreConfig struct {

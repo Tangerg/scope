@@ -13,12 +13,12 @@ import (
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 type searchInput struct {
@@ -46,12 +46,12 @@ const (
 )
 
 func main() {
-	if err := run(context.Background()); err != nil {
+	if err := runExample(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context) (err error) {
+func runExample(ctx context.Context) (err error) {
 	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
 	server, err := buildMCPServer()
 	if err != nil {
@@ -82,7 +82,7 @@ func run(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	runtime, err := agentrun.New(ctx, agentrun.Config{Store: agentrun.NewMemoryStore(), Build: briefingBuild})
+	runtime, err := run.New(ctx, run.Config{Store: run.NewMemoryStore(), Build: briefingBuild})
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func fetchSystemPrompt(ctx context.Context, session *sdkmcp.ClientSession, topic
 	if err != nil {
 		return "", fmt.Errorf("get MCP prompt %q: %w", researchPromptName, err)
 	}
-	messages, err := scopemcp.PromptMessagesToChat(promptResult.Messages)
+	messages, err := mcp.PromptMessagesToChat(promptResult.Messages)
 	if err != nil {
 		return "", fmt.Errorf("convert MCP prompt messages: %w", err)
 	}
@@ -132,17 +132,17 @@ type briefingConfig struct {
 	Query       string
 }
 
-func newBriefingProgram(ctx context.Context, build agentrun.Build, config briefingConfig) (agentrun.Program[interaction.Input, interaction.Output], error) {
-	available := scopemcp.DiscoverTools(ctx,
-		[]scopemcp.ToolSource{{Name: researchToolSource, Session: config.Session}},
-		scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
+func newBriefingProgram(ctx context.Context, build run.Build, config briefingConfig) (run.Program[interaction.Input, interaction.Output], error) {
+	available := mcp.DiscoverTools(ctx,
+		[]mcp.ToolSource{{Name: researchToolSource, Session: config.Session}},
+		mcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 			return sdkmcp.Meta{requestMetaKey: json.RawMessage(`"mcp-agent"`)}
 		}},
 	)
 	var selected []tool.Tool
 	for candidate, err := range available {
 		if err != nil {
-			return agentrun.Program[interaction.Input, interaction.Output]{}, fmt.Errorf("discover MCP tools: %w", err)
+			return run.Program[interaction.Input, interaction.Output]{}, fmt.Errorf("discover MCP tools: %w", err)
 		}
 		source, remote := candidate.Identity()
 		if source == researchToolSource && remote == researchToolName {
@@ -150,41 +150,41 @@ func newBriefingProgram(ctx context.Context, build agentrun.Build, config briefi
 		}
 	}
 	if len(selected) != 1 || config.Query == "" {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, errors.New("briefing requires the selected search tool and an explicit query")
+		return run.Program[interaction.Input, interaction.Output]{}, errors.New("briefing requires the selected search tool and an explicit query")
 	}
 	permit := config.AllowSearch
 	guard, err := tool.NewGuard(tool.GuardConfig{
 		Authorizer: tool.AuthorizerFunc(func(context.Context, tool.Authorization) (bool, error) { return permit, nil }),
 	})
 	if err != nil {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, err
+		return run.Program[interaction.Input, interaction.Output]{}, err
 	}
 	toolSet, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: tool.Wrap(selected[0], guard.Call)}}})
 	if err != nil {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, fmt.Errorf("create MCP tool set: %w", err)
+		return run.Program[interaction.Input, interaction.Output]{}, fmt.Errorf("create MCP tool set: %w", err)
 	}
 	chatClient, err := chatclient.New(&stubModel{query: config.Query})
 	if err != nil {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, err
+		return run.Program[interaction.Input, interaction.Output]{}, err
 	}
 	return interaction.Compile(build, interaction.Config{
 		Name: "example.mcp_briefing", Description: "Ask the model for a topic brief using a remote MCP search tool.",
 		Model:         interaction.CallModel(chatClient),
-		MaxModelCalls: agentrun.NewQuota(briefingModelCallLimit), Tools: toolSet,
+		MaxModelCalls: run.NewQuota(briefingModelCallLimit), Tools: toolSet,
 	})
 }
 
 func runBriefing(
 	ctx context.Context,
-	runtime *agentrun.Runtime,
-	program agentrun.Program[interaction.Input, interaction.Output],
+	runtime *run.Runtime,
+	program run.Program[interaction.Input, interaction.Output],
 	systemPrompt, topic string,
 ) (briefOutput, error) {
 	input, err := briefingInput(systemPrompt, topic)
 	if err != nil {
 		return briefOutput{}, err
 	}
-	handle, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{ID: agentrun.StartID{Scope: "mcp", Key: rand.Text()}, Input: input})
+	handle, err := runtime.Start(ctx, program, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "mcp", Key: rand.Text()}, Input: input})
 	if err != nil {
 		return briefOutput{}, err
 	}
@@ -207,7 +207,7 @@ func briefingInput(systemPrompt, topic string) (interaction.Input, error) {
 	}, Options: chat.Options{OutputFormat: &outputFormat}}, nil
 }
 
-func decodeBriefing(result agentrun.Result[interaction.Output]) (briefOutput, error) {
+func decodeBriefing(result run.Result[interaction.Output]) (briefOutput, error) {
 	output, err := result.Output()
 	if err != nil {
 		return briefOutput{}, fmt.Errorf("MCP briefing: %w", err)

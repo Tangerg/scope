@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -18,13 +18,13 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-func sdkUpsertConnection(t *testing.T, namespace string, observe func(proto.Message)) *pineconesdk.IndexConnection {
+func sdkUpsertConnection(t *testing.T, namespace string, observe func(proto.Message)) *sdkpinecone.IndexConnection {
 	t.Helper()
-	client, err := pineconesdk.NewClient(pineconesdk.NewClientParams{ApiKey: "fixture-key"})
+	client, err := sdkpinecone.NewClient(sdkpinecone.NewClientParams{ApiKey: "fixture-key"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection, err := client.Index(pineconesdk.NewIndexConnParams{Host: "http://pinecone.invalid", Namespace: namespace},
+	connection, err := client.Index(sdkpinecone.NewIndexConnParams{Host: "http://pinecone.invalid", Namespace: namespace},
 		grpc.WithUnaryInterceptor(func(_ context.Context, _ string, request, response any, _ *grpc.ClientConn, _ grpc.UnaryInvoker, _ ...grpc.CallOption) error {
 			message := request.(proto.Message)
 			observe(message)
@@ -106,7 +106,7 @@ func TestDenseVectorWireSizeMatchesSDK(t *testing.T) {
 					t.Fatalf("measured=%d, SDK=%d, error=%v", measured, proto.Size(native), err)
 				}
 			})
-			if _, err := connection.UpsertVectors(t.Context(), []*pineconesdk.Vector{point}); err != nil {
+			if _, err := connection.UpsertVectors(t.Context(), []*sdkpinecone.Vector{point}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -121,7 +121,7 @@ func TestByteLimitedUpsertPreservesWriteAcknowledgments(t *testing.T) {
 		ids[index] = fmt.Sprintf("doc-%04d", index)
 		docs[index] = &document.Document{ID: ids[index], Text: strings.Repeat("x", 4096)}
 	}
-	native.upsert = func(points []*pineconesdk.Vector) (uint32, error) {
+	native.upsert = func(points []*sdkpinecone.Vector) (uint32, error) {
 		if len(native.upserts) == 2 {
 			return 1, nil
 		}

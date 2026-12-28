@@ -14,7 +14,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"github.com/Tangerg/scope/core/document"
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/etl"
 	"github.com/Tangerg/scope/etl/internal/origin"
 )
@@ -35,7 +35,7 @@ type ReaderConfig struct {
 	// PreserveWhitespace keeps white space as written. Otherwise each run of it
 	// becomes one space.
 	PreserveWhitespace bool
-	Metadata           coremetadata.Map
+	Metadata           metadata.Map
 	SourceBudget       etl.SourceBudget
 }
 
@@ -44,7 +44,7 @@ type Reader struct {
 	selector        string
 	matcher         goquery.Matcher
 	stripWhitespace bool
-	extraMetadata   coremetadata.Map
+	extraMetadata   metadata.Map
 }
 
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
@@ -193,7 +193,7 @@ func textBoundaryElement(name atom.Atom) bool {
 	}
 }
 
-func (r *Reader) pageMetadata(doc *goquery.Document) (coremetadata.Map, error) {
+func (r *Reader) pageMetadata(doc *goquery.Document) (metadata.Map, error) {
 	title := strings.TrimSpace(doc.Find("head > title").First().Text())
 	var description, canonical string
 	doc.Find(`head > meta[name="description"]`).Each(func(_ int, s *goquery.Selection) {
@@ -213,7 +213,7 @@ func (r *Reader) pageMetadata(doc *goquery.Document) (coremetadata.Map, error) {
 	} {
 		if field.value != "" {
 			if err := facts.Set(field.key, field.value); err != nil {
-				return coremetadata.Map{}, err
+				return metadata.Map{}, err
 			}
 		}
 	}

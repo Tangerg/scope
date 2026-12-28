@@ -10,7 +10,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
-	coreeval "github.com/Tangerg/scope/eval"
+	"github.com/Tangerg/scope/eval"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/instrument"
 )
@@ -66,21 +66,21 @@ func NewMiddleware[T any](config MiddlewareConfig) (Middleware[T], error) {
 
 // Evaluate returns next with instrumentation and the same ID. The ID becomes an
 // attribute of metrics, so it must not depend on the case.
-func (m Middleware[T]) Evaluate(next coreeval.Assessment[T]) coreeval.Assessment[T] {
-	assessment, err := coreeval.NewAssessment(coreeval.AssessmentConfig[T]{ID: next.ID(), Evaluator: m.observe(next)})
+func (m Middleware[T]) Evaluate(next eval.Assessment[T]) eval.Assessment[T] {
+	assessment, err := eval.NewAssessment(eval.AssessmentConfig[T]{ID: next.ID(), Evaluator: m.observe(next)})
 	if err != nil {
 		return next
 	}
 	return assessment
 }
 
-func (m Middleware[T]) observe(next coreeval.Assessment[T]) coreeval.Evaluator[T] {
+func (m Middleware[T]) observe(next eval.Assessment[T]) eval.Evaluator[T] {
 	if lo.IsNil(m.tracer) || lo.IsNil(m.duration) {
 		err := fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
-		return coreeval.EvaluatorFunc[T](func(context.Context, T) (coreeval.Report, error) { return coreeval.Report{}, err })
+		return eval.EvaluatorFunc[T](func(context.Context, T) (eval.Report, error) { return eval.Report{}, err })
 	}
 	identity := attribute.String(assessmentIDAttribute, string(next.ID()))
-	return coreeval.EvaluatorFunc[T](func(ctx context.Context, subject T) (report coreeval.Report, err error) {
+	return eval.EvaluatorFunc[T](func(ctx context.Context, subject T) (report eval.Report, err error) {
 		operation := attribute.String(operationAttribute, operationEvaluate)
 		spanCtx, measurement := instrument.StartMeasurement(ctx, m.tracer, spanName, trace.SpanKindInternal, operation, identity)
 		defer errortelemetry.Finish(&err, func(observedError error) {
@@ -93,13 +93,13 @@ func (m Middleware[T]) observe(next coreeval.Assessment[T]) coreeval.Evaluator[T
 		})
 		report, err = next.Evaluate(spanCtx, subject)
 		if err != nil {
-			return coreeval.Report{}, err
+			return eval.Report{}, err
 		}
 		return report, nil
 	})
 }
 
-func reportAttributes(report coreeval.Report) []attribute.KeyValue {
+func reportAttributes(report eval.Report) []attribute.KeyValue {
 	attributes := metricIdentityAttributes(report.Metric)
 	if report.Decision != nil {
 		attributes = append(attributes,
@@ -116,7 +116,7 @@ func reportAttributes(report coreeval.Report) []attribute.KeyValue {
 	return attributes
 }
 
-func metricIdentityAttributes(metricValue coreeval.Metric) []attribute.KeyValue {
+func metricIdentityAttributes(metricValue eval.Metric) []attribute.KeyValue {
 	attributes := make([]attribute.KeyValue, 0, 2)
 	if metricValue.Namespace() != "" {
 		attributes = append(attributes, attribute.String(metricNamespaceAttribute, metricValue.Namespace()))
@@ -129,7 +129,7 @@ func metricIdentityAttributes(metricValue coreeval.Metric) []attribute.KeyValue 
 
 func errorTypeAttribute(err error) attribute.KeyValue {
 	return errortelemetry.Classify(err,
-		errortelemetry.Class{Err: coreeval.ErrInvalidEvaluatorConfig, Type: errorTypeInvalidEvaluatorConfig},
-		errortelemetry.Class{Err: coreeval.ErrInvalidReport, Type: errorTypeInvalidReport},
+		errortelemetry.Class{Err: eval.ErrInvalidEvaluatorConfig, Type: errorTypeInvalidEvaluatorConfig},
+		errortelemetry.Class{Err: eval.ErrInvalidReport, Type: errorTypeInvalidReport},
 	)
 }

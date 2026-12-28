@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/etl"
 	"github.com/Tangerg/scope/etl/markdown"
 )
@@ -15,7 +15,7 @@ type pointerReader struct{}
 
 func (*pointerReader) Read([]byte) (int, error) { return 0, io.EOF }
 
-func metadataValue[T any](t *testing.T, values coremetadata.Map, key string) (T, bool) {
+func metadataValue[T any](t *testing.T, values metadata.Map, key string) (T, bool) {
 	t.Helper()
 	value, ok, err := values.Decode[T](key)
 	if err != nil {

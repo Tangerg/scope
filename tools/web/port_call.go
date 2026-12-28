@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func invokePort[Q, P, R any](
@@ -17,7 +17,7 @@ func invokePort[Q, P, R any](
 	var zero R
 	prepared, err := request.Prepare()
 	if err != nil {
-		return zero, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, err)
+		return zero, tool.FailureFromCause(tool.FailureKindFailed, err)
 	}
 	payload, err := perform(ctx, prepared)
 	if err != nil {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metadata"
 )
 
 func mustParse(t *testing.T, source string) Predicate {
@@ -18,16 +18,16 @@ func mustParse(t *testing.T, source string) Predicate {
 }
 
 func matchFacts(predicate Predicate, values map[string]any) (bool, error) {
-	facts, err := coremetadata.FromValues(values)
+	facts, err := metadata.FromValues(values)
 	if err != nil {
 		return false, err
 	}
 	return Match(predicate, facts)
 }
 
-func mustMatch(t *testing.T, predicate Predicate, metadata map[string]any) bool {
+func mustMatch(t *testing.T, predicate Predicate, values map[string]any) bool {
 	t.Helper()
-	matched, err := matchFacts(predicate, metadata)
+	matched, err := matchFacts(predicate, values)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func mustMatch(t *testing.T, predicate Predicate, metadata map[string]any) bool 
 }
 
 func TestEvaluatorOperatorSemantics(t *testing.T) {
-	metadata := map[string]any{
+	values := map[string]any{
 		"category": "tech",
 		"year":     int64(2020),
 		"ratio":    0.5,
@@ -98,7 +98,7 @@ func TestEvaluatorOperatorSemantics(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			if got := mustMatch(t, mustParse(t, testCase.source), metadata); got != testCase.want {
+			if got := mustMatch(t, mustParse(t, testCase.source), values); got != testCase.want {
 				t.Fatalf("%s = %t, want %t", testCase.source, got, testCase.want)
 			}
 		})
@@ -106,7 +106,7 @@ func TestEvaluatorOperatorSemantics(t *testing.T) {
 }
 
 func TestEvaluatorReportsMalformedPredicates(t *testing.T) {
-	metadata := map[string]any{
+	values := map[string]any{
 		"category": "tech",
 		"year":     int64(2020),
 		"tags":     []any{"go"},
@@ -127,7 +127,7 @@ func TestEvaluatorReportsMalformedPredicates(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := matchFacts(testCase.predicate, metadata)
+			_, err := matchFacts(testCase.predicate, values)
 			if err == nil {
 				t.Fatal("malformed predicate evaluated without error")
 			}
@@ -179,14 +179,14 @@ func TestEvaluatorAcceptsEveryGoNumericWidth(t *testing.T) {
 	}
 	for name, value := range widths {
 		t.Run(name, func(t *testing.T) {
-			metadata := map[string]any{"n": value}
-			if !mustMatch(t, mustParse(t, `n == 5`), metadata) {
+			values := map[string]any{"n": value}
+			if !mustMatch(t, mustParse(t, `n == 5`), values) {
 				t.Error("integer comparison did not match")
 			}
-			if !mustMatch(t, mustParse(t, `n > 4.5`), metadata) {
+			if !mustMatch(t, mustParse(t, `n > 4.5`), values) {
 				t.Error("mixed float comparison did not match")
 			}
-			if !mustMatch(t, mustParse(t, `n < 5.5`), metadata) {
+			if !mustMatch(t, mustParse(t, `n < 5.5`), values) {
 				t.Error("mixed float comparison did not order correctly")
 			}
 		})
@@ -209,11 +209,11 @@ func TestEvaluatorRejectsNumericStringCoercion(t *testing.T) {
 }
 
 func TestEvaluatorArrayIndexBounds(t *testing.T) {
-	metadata := map[string]any{"list": []any{int64(1), int64(2)}}
-	if !mustMatch(t, EQ(Index("list", 1), 2), metadata) {
+	values := map[string]any{"list": []any{int64(1), int64(2)}}
+	if !mustMatch(t, EQ(Index("list", 1), 2), values) {
 		t.Fatal("integer index did not address the array")
 	}
-	if !mustMatch(t, IsNull(Index("list", 5)), metadata) {
+	if !mustMatch(t, IsNull(Index("list", 5)), values) {
 		t.Fatal("out-of-range index was not treated as absent")
 	}
 	for name, index := range map[string]float64{
@@ -222,7 +222,7 @@ func TestEvaluatorArrayIndexBounds(t *testing.T) {
 		"too large":  1 << 63,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := matchFacts(EQ(Index("list", index), 2), metadata); err == nil {
+			if _, err := matchFacts(EQ(Index("list", index), 2), values); err == nil {
 				t.Fatalf("index %v was accepted", index)
 			}
 		})
@@ -230,7 +230,7 @@ func TestEvaluatorArrayIndexBounds(t *testing.T) {
 }
 
 func TestEvaluatorSegmentKindMismatchReadsAbsent(t *testing.T) {
-	metadata := map[string]any{
+	values := map[string]any{
 		"list":   []any{"zero", map[string]any{"name": "Alice"}},
 		"object": map[string]any{"0": "zero"},
 		"scalar": "zero",
@@ -251,7 +251,7 @@ func TestEvaluatorSegmentKindMismatchReadsAbsent(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			if got := mustMatch(t, mustParse(t, testCase.source), metadata); got != testCase.want {
+			if got := mustMatch(t, mustParse(t, testCase.source), values); got != testCase.want {
 				t.Fatalf("%s = %t, want %t", testCase.source, got, testCase.want)
 			}
 		})
@@ -307,14 +307,14 @@ func TestLikeMatchPatterns(t *testing.T) {
 }
 
 func TestEvaluatorInRequiresAList(t *testing.T) {
-	metadata := map[string]any{"category": "tech"}
-	if !mustMatch(t, In("category", []string{"tech", "news"}), metadata) {
+	values := map[string]any{"category": "tech"}
+	if !mustMatch(t, In("category", []string{"tech", "news"}), values) {
 		t.Fatal("IN did not match a listed value")
 	}
-	if mustMatch(t, In("category", []string{"news"}), metadata) {
+	if mustMatch(t, In("category", []string{"news"}), values) {
 		t.Fatal("IN matched an unlisted value")
 	}
-	if mustMatch(t, In("missing", []string{"tech"}), metadata) {
+	if mustMatch(t, In("missing", []string{"tech"}), values) {
 		t.Fatal("IN matched an absent field")
 	}
 }

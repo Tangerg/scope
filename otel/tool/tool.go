@@ -13,7 +13,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
-	coretool "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/genaimetric"
 	"github.com/Tangerg/scope/otel/internal/instrument"
@@ -58,21 +58,21 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	}, nil
 }
 
-func (m Middleware) Call(next coretool.Caller) coretool.Caller {
+func (m Middleware) Call(next tool.Caller) tool.Caller {
 	return &instrumentedCaller{middleware: m, next: next}
 }
 
 type instrumentedCaller struct {
 	middleware Middleware
-	next       coretool.Caller
+	next       tool.Caller
 }
 
-func (i *instrumentedCaller) Call(ctx context.Context, invocation coretool.Invocation) (result coretool.Result, err error) {
+func (i *instrumentedCaller) Call(ctx context.Context, invocation tool.Invocation) (result tool.Result, err error) {
 	if lo.IsNil(i.middleware.tracer) || lo.IsNil(i.middleware.duration) {
-		return coretool.Result{}, ErrInvalidConfig
+		return tool.Result{}, ErrInvalidConfig
 	}
 	if lo.IsNil(i.next) {
-		return coretool.Result{}, ErrInvalidTool
+		return tool.Result{}, ErrInvalidTool
 	}
 	name := invocation.Definition().Name
 	operation := semconv.GenAIOperationNameExecuteTool
@@ -88,4 +88,4 @@ func (i *instrumentedCaller) Call(ctx context.Context, invocation coretool.Invoc
 	return i.next.Call(ctx, invocation)
 }
 
-var _ coretool.Caller = (*instrumentedCaller)(nil)
+var _ tool.Caller = (*instrumentedCaller)(nil)

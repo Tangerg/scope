@@ -11,13 +11,13 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/a2aproject/a2a-go/v2/a2aclient/agentcard"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
 )
 
 // ToolConcurrencyPolicy is the policy of a
 // [github.com/Tangerg/scope/agent/interaction.ConcurrentTool].
-type ToolConcurrencyPolicy func(toolcontract.Invocation) (key string, concurrent bool)
+type ToolConcurrencyPolicy func(tool.Invocation) (key string, concurrent bool)
 
 // Endpoint is a remote agent. Requests go to the origin of CardURL only, unless
 // AllowedRPCOrigins adds others.
@@ -53,7 +53,7 @@ type Endpoint struct {
 
 	// Effect states what replaying a call does. That a call repeats its message
 	// ID or task ID does not make it idempotent.
-	Effect toolcontract.Effect
+	Effect tool.Effect
 }
 
 const (

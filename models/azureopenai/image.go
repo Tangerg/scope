@@ -4,10 +4,10 @@ import (
 	"context"
 
 	"github.com/Tangerg/scope/core/image"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-const ImageRequestExtensionKey = Provider + openai.ImageRequestExtensionSuffix
+const ImageRequestExtensionKey = Provider + openaiprotocol.ImageRequestExtensionSuffix
 
 type ImageModelConfig struct {
 	Config
@@ -23,12 +23,12 @@ func (i ImageModelConfig) Validate() error {
 	return err
 }
 
-func NewImageModel(ctx context.Context, config ImageModelConfig) (*openai.ImageModel, error) {
+func NewImageModel(ctx context.Context, config ImageModelConfig) (*openaiprotocol.ImageModel, error) {
 	endpoint, err := config.resolve()
 	if err != nil {
 		return nil, err
 	}
-	return openai.NewImageModel(ctx, openai.ImageModelConfig{
+	return openaiprotocol.NewImageModel(ctx, openaiprotocol.ImageModelConfig{
 		Provider:       Provider,
 		APIKey:         endpoint.apiKey,
 		DefaultOptions: config.DefaultOptions,

@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/moonshot"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestAnthropicChatConstructorValidatesCredential(t *testing.T) {
@@ -42,7 +42,7 @@ func TestChatUsesCurrentKimiWireContract(t *testing.T) {
 	model, err := moonshot.NewChatCompletions(t.Context(), moonshot.ChatCompletionsConfig{
 		APIKey:  "test-key",
 		BaseURL: server.URL,
-		DefaultOptions: corechat.Options{
+		DefaultOptions: chat.Options{
 			Model:           moonshot.ModelK3,
 			MaxOutputTokens: &maxTokens,
 		},
@@ -50,14 +50,14 @@ func TestChatUsesCurrentKimiWireContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	previousThinking, err := openai.NewTextReasoningPart("moonshot", openai.TextReasoningContent, "previous thinking")
+	previousThinking, err := openaiprotocol.NewTextReasoningPart("moonshot", openaiprotocol.TextReasoningContent, "previous thinking")
 	if err != nil {
 		t.Fatalf("NewTextReasoningPart: %v", err)
 	}
-	request := &corechat.Request{Messages: []corechat.Message{
-		corechat.NewUserMessage(corechat.NewTextPart("continue")),
-		corechat.NewAssistantMessage(previousThinking, corechat.NewTextPart("previous answer")),
-		corechat.NewUserMessage(corechat.NewTextPart("again")),
+	request := &chat.Request{Messages: []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("continue")),
+		chat.NewAssistantMessage(previousThinking, chat.NewTextPart("previous answer")),
+		chat.NewUserMessage(chat.NewTextPart("again")),
 	}}
 	request.Options.ReasoningEffort = "xhigh"
 	response, err := model.Call(t.Context(), request)
@@ -78,7 +78,7 @@ func TestChatUsesCurrentKimiWireContract(t *testing.T) {
 		t.Fatalf("assistant history = %#v", messages[1])
 	}
 	parts := response.Message.Parts
-	if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "thinking" || parts[1].Text != "answer" {
+	if len(parts) != 2 || parts[0].Kind != chat.PartReasoning || parts[0].Text != "thinking" || parts[1].Text != "answer" {
 		t.Fatalf("response parts = %#v", parts)
 	}
 }

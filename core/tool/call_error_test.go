@@ -9,14 +9,14 @@ import (
 	"reflect"
 	"testing"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestCallErrorPreservesEvidenceWithoutEstablishingFailure(t *testing.T) {
 	cause := fmt.Errorf("lost acknowledgement: %w", context.DeadlineExceeded)
 	evidence := tool.Output{
-		Content: []corecontent.Block{{Kind: corecontent.Text, Text: "write acknowledged"}},
+		Content: []content.Block{{Kind: content.Text, Text: "write acknowledged"}},
 		Details: json.RawMessage(`{"written":["first"]}`),
 	}
 	want := evidence.Clone()

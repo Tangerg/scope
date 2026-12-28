@@ -13,10 +13,10 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/google/internal/protocol"
 	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
@@ -31,14 +31,14 @@ func TestChat_CoreConformance(t *testing.T) {
 	})
 }
 
-func newProtocolChatModel(t *testing.T) (corechat.Model, corechat.Streamer) {
+func newProtocolChatModel(t *testing.T) (chat.Model, chat.Streamer) {
 	t.Helper()
 	server := newProtocolChatServer(t)
 	t.Cleanup(server.Close)
 	adapter, err := protocol.NewChat(t.Context(), protocol.ChatConfig{
 		Provider:       "google",
 		Client:         protocol.ClientConfig{APIKey: "test-key", BaseURL: server.URL},
-		DefaultOptions: corechat.Options{Model: "default-must-be-overridden"},
+		DefaultOptions: chat.Options{Model: "default-must-be-overridden"},
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
@@ -46,27 +46,27 @@ func newProtocolChatModel(t *testing.T) (corechat.Model, corechat.Streamer) {
 	return adapter, adapter
 }
 
-func assertProtocolChatCall(t *testing.T, response *corechat.Response) {
+func assertProtocolChatCall(t *testing.T, response *chat.Response) {
 	t.Helper()
 	assertProtocolChatAggregated(t, response)
 }
 
-func assertProtocolChatStream(t *testing.T, responses []*corechat.ResponseDelta) {
+func assertProtocolChatStream(t *testing.T, responses []*chat.ResponseDelta) {
 	t.Helper()
 	var text, reasoning strings.Builder
 	var signature []byte
 	var toolID string
-	var finalUsage *corechat.Usage
+	var finalUsage *chat.Usage
 	for _, response := range responses {
 		finalUsage = response.Metadata.Usage
 		for _, part := range response.Parts {
 			switch part.Kind {
-			case corechat.PartDeltaText:
+			case chat.PartDeltaText:
 				text.WriteString(part.Text)
-			case corechat.PartDeltaReasoning:
+			case chat.PartDeltaReasoning:
 				reasoning.WriteString(part.Text)
 				signature = append(signature, part.ReasoningState...)
-			case corechat.PartDeltaToolCall:
+			case chat.PartDeltaToolCall:
 				toolID = part.ToolCall.ID
 			}
 		}
@@ -82,12 +82,12 @@ func assertProtocolChatStream(t *testing.T, responses []*corechat.ResponseDelta)
 	}
 }
 
-func assertProtocolChatAggregated(t *testing.T, response *corechat.Response) {
+func assertProtocolChatAggregated(t *testing.T, response *chat.Response) {
 	t.Helper()
 	if response.Metadata.ID != "response-stream" || response.Metadata.Model != "gemini-3-pro-001" {
 		t.Fatalf("aggregated response = %#v", response)
 	}
-	if response.Message == nil || len(response.Message.Parts) != 3 || response.FinishReason != corechat.FinishReasonToolCalls {
+	if response.Message == nil || len(response.Message.Parts) != 3 || response.FinishReason != chat.FinishReasonToolCalls {
 		t.Fatalf("aggregated response = %#v", response)
 	}
 	call := response.Message.Parts[2].ToolCall
@@ -105,21 +105,21 @@ func TestChatRejectsMultipleProviderCandidates(t *testing.T) {
 	t.Cleanup(server.Close)
 	model, err := protocol.NewChat(t.Context(), protocol.ChatConfig{
 		Provider: "google", Client: protocol.ClientConfig{APIKey: "test-key", BaseURL: server.URL},
-		DefaultOptions: corechat.Options{Model: "gemini-3-pro"},
+		DefaultOptions: chat.Options{Model: "gemini-3-pro"},
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	if _, err := model.Call(t.Context(), request); !errors.Is(err, corechat.ErrInvalidResponse) || !strings.Contains(err.Error(), "2 candidates") {
+	if _, err := model.Call(t.Context(), request); !errors.Is(err, chat.ErrInvalidResponse) || !strings.Contains(err.Error(), "2 candidates") {
 		t.Fatalf("Call error = %v; want multiple-candidate rejection", err)
 	}
 }
 
-func newProtocolChatRequest(t *testing.T) *corechat.Request {
+func newProtocolChatRequest(t *testing.T) *chat.Request {
 	t.Helper()
 	image, err := media.NewURI("image/png", "gs://bucket/image.png")
 	if err != nil {
@@ -129,16 +129,16 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 	if err != nil {
 		t.Fatalf("NewBytes: %v", err)
 	}
-	request, err := corechat.NewRequest(
-		corechat.NewSystemMessage("Answer with evidence."),
-		corechat.NewUserMessage(corechat.NewTextPart("Analyze both inputs."), corechat.NewMediaPart(image), corechat.NewMediaPart(audio)),
-		corechat.NewAssistantMessage(
-			corechat.NewReasoningPart("use the calculator", []byte("sig-google")),
-			corechat.NewTextPart("Calculating."),
-			corechat.NewToolCallPart(corechat.ToolCall{ID: "google/0/2", Name: "calculate", Arguments: `{"x":2}`}),
+	request, err := chat.NewRequest(
+		chat.NewSystemMessage("Answer with evidence."),
+		chat.NewUserMessage(chat.NewTextPart("Analyze both inputs."), chat.NewMediaPart(image), chat.NewMediaPart(audio)),
+		chat.NewAssistantMessage(
+			chat.NewReasoningPart("use the calculator", []byte("sig-google")),
+			chat.NewTextPart("Calculating."),
+			chat.NewToolCallPart(chat.ToolCall{ID: "google/0/2", Name: "calculate", Arguments: `{"x":2}`}),
 		),
-		corechat.NewToolMessage(corechat.ToolResult{
-			ID: "google/0/2", Name: "calculate", Output: toolcontract.NewTextOutput(`{"value":4}`),
+		chat.NewToolMessage(chat.ToolResult{
+			ID: "google/0/2", Name: "calculate", Output: tool.NewTextOutput(`{"value":4}`),
 		}),
 	)
 	if err != nil {
@@ -151,7 +151,7 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 	temperature := 0.4
 	topK := int64(32)
 	topP := 0.9
-	request.Options = corechat.Options{
+	request.Options = chat.Options{
 		Model:           "gemini-3-pro",
 		MaxOutputTokens: &maxTokens,
 		Stop:            []string{"STOP"},
@@ -159,7 +159,7 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 		TopK:            &topK,
 		TopP:            &topP,
 	}
-	request.Tools = []toolcontract.Definition{{
+	request.Tools = []tool.Definition{{
 		Name:        "calculate",
 		Description: "Run a calculation",
 		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"x":{"type":"number"}}}`)),

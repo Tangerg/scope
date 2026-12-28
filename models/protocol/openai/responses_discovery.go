@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"slices"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/packages/param"
 	"github.com/openai/openai-go/v4/responses"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -35,15 +35,15 @@ type discoveryOffer struct {
 type discoveryWireName struct{ namespace, name string }
 
 type responsesDiscovery struct {
-	mode    corechat.ToolDiscoveryMode
+	mode    chat.ToolDiscoveryMode
 	offers  map[string]discoveryOffer
 	active  map[string]bool
-	groups  []corechat.ToolGroup
+	groups  []chat.ToolGroup
 	pending map[string]bool
 	names   map[discoveryWireName]string
 }
 
-func newResponsesDiscovery(request *corechat.Request, provider string) (*responsesDiscovery, error) {
+func newResponsesDiscovery(request *chat.Request, provider string) (*responsesDiscovery, error) {
 	if request.Discovery == nil {
 		return nil, nil
 	}
@@ -74,19 +74,19 @@ func newResponsesDiscovery(request *corechat.Request, provider string) (*respons
 	return catalog, nil
 }
 
-func (r *responsesDiscovery) tools(request *corechat.Request) ([]responses.ToolUnionParam, error) {
+func (r *responsesDiscovery) tools(request *chat.Request) ([]responses.ToolUnionParam, error) {
 	if r == nil {
 		return mapResponsesTools(request.Tools)
 	}
-	if r.mode == corechat.ToolDiscoveryClient {
-		eager := slices.DeleteFunc(slices.Clone(request.Tools), func(definition tool.Definition) bool { return definition.Name == corechat.ToolSearchName })
-		search := r.offers[corechat.ToolSearchName].definition
+	if r.mode == chat.ToolDiscoveryClient {
+		eager := slices.DeleteFunc(slices.Clone(request.Tools), func(definition tool.Definition) bool { return definition.Name == chat.ToolSearchName })
+		search := r.offers[chat.ToolSearchName].definition
 		tools, err := r.projectTools(eager)
 		if err != nil {
 			return nil, err
 		}
 		return append(tools, responses.ToolUnionParam{OfToolSearch: &responses.ToolSearchToolParam{
-			Execution: responsesSearchClient, Description: openaisdk.String(search.Description), Parameters: search.InputSchema.JSON(),
+			Execution: responsesSearchClient, Description: sdkopenai.String(search.Description), Parameters: search.InputSchema.JSON(),
 		}}), nil
 	}
 	tools, err := r.projectTools(slices.Concat(request.Tools, request.Discovery.Deferred))
@@ -107,7 +107,7 @@ func (r *responsesDiscovery) projectTools(definitions []tool.Definition) ([]resp
 		function := value.OfFunction
 		offer := r.offers[function.Name]
 		if offer.deferred {
-			function.DeferLoading = openaisdk.Bool(true)
+			function.DeferLoading = sdkopenai.Bool(true)
 		}
 		if offer.namespace == "" {
 			tools = append(tools, value)
@@ -136,13 +136,13 @@ func (r *responsesDiscovery) projectTools(definitions []tool.Definition) ([]resp
 func (r *responsesDiscovery) callName(wireName, namespace string) (string, error) {
 	if r == nil {
 		if namespace != "" {
-			return "", fmt.Errorf("%w: namespaced function call requires tool discovery", corechat.ErrInvalidResponse)
+			return "", fmt.Errorf("%w: namespaced function call requires tool discovery", chat.ErrInvalidResponse)
 		}
 		return wireName, nil
 	}
 	name, found := r.names[discoveryWireName{namespace, wireName}]
-	if !found || !r.active[name] || name == corechat.ToolSearchName && r.mode == corechat.ToolDiscoveryClient {
-		return "", fmt.Errorf("%w: function %q is unavailable in namespace %q", corechat.ErrInvalidResponse, wireName, namespace)
+	if !found || !r.active[name] || name == chat.ToolSearchName && r.mode == chat.ToolDiscoveryClient {
+		return "", fmt.Errorf("%w: function %q is unavailable in namespace %q", chat.ErrInvalidResponse, wireName, namespace)
 	}
 	return name, nil
 }
@@ -161,7 +161,7 @@ func (r *responsesDiscovery) load(names []string) []tool.Definition {
 	return definitions
 }
 
-func (r *responsesDiscovery) replay(item *corechat.ToolDiscoveryItem) (responses.ResponseInputItemUnionParam, error) {
+func (r *responsesDiscovery) replay(item *chat.ToolDiscoveryItem) (responses.ResponseInputItemUnionParam, error) {
 	definitions := r.load(item.Loaded)
 	if len(definitions) == len(item.Loaded) {
 		return param.Override[responses.ResponseInputItemUnionParam](item.Wire), nil
@@ -190,28 +190,28 @@ type discoveryWireTool struct {
 	Tools      []discoveryWireTool `json:"tools"`
 }
 
-func (r *responsesDiscovery) item(raw jsontext.Value) (*corechat.ToolDiscoveryItem, error) {
+func (r *responsesDiscovery) item(raw jsontext.Value) (*chat.ToolDiscoveryItem, error) {
 	var wire discoveryWireItem
 	if err := jsonv2.Unmarshal(raw, &wire); err != nil {
-		return nil, fmt.Errorf("%w: decode tool search item: %w", corechat.ErrInvalidResponse, err)
+		return nil, fmt.Errorf("%w: decode tool search item: %w", chat.ErrInvalidResponse, err)
 	}
-	if r == nil || r.mode != corechat.ToolDiscoveryHosted || wire.Execution != responsesSearchServer {
+	if r == nil || r.mode != chat.ToolDiscoveryHosted || wire.Execution != responsesSearchServer {
 		return nil, fmt.Errorf("%w: Responses tool search execution %q", errors.ErrUnsupported, wire.Execution)
 	}
 	if wire.Status != "completed" {
-		return nil, fmt.Errorf("%w: tool search item must be complete", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: tool search item must be complete", chat.ErrInvalidResponse)
 	}
-	item := &corechat.ToolDiscoveryItem{Provider: Provider, Wire: json.RawMessage(raw.Clone())}
+	item := &chat.ToolDiscoveryItem{Provider: Provider, Wire: json.RawMessage(raw.Clone())}
 	switch wire.Type {
 	case responsesSearchCall:
-		item.Kind = corechat.ToolDiscoveryCall
+		item.Kind = chat.ToolDiscoveryCall
 		if wire.Arguments.Kind() != jsontext.KindBeginObject || wire.Tools != nil {
-			return nil, fmt.Errorf("%w: hosted tool search call requires object arguments", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: hosted tool search call requires object arguments", chat.ErrInvalidResponse)
 		}
 	case responsesSearchOutput:
-		item.Kind = corechat.ToolDiscoveryOutput
+		item.Kind = chat.ToolDiscoveryOutput
 		if wire.Tools == nil {
-			return nil, fmt.Errorf("%w: hosted tool search output requires a tool array", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: hosted tool search output requires a tool array", chat.ErrInvalidResponse)
 		}
 		for _, candidate := range wire.Tools {
 			switch candidate.Type {
@@ -223,7 +223,7 @@ func (r *responsesDiscovery) item(raw jsontext.Value) (*corechat.ToolDiscoveryIt
 				item.Loaded = append(item.Loaded, name)
 			case "namespace":
 				if candidate.Name == "" || len(candidate.Tools) == 0 {
-					return nil, fmt.Errorf("%w: tool search output contains an empty namespace", corechat.ErrInvalidResponse)
+					return nil, fmt.Errorf("%w: tool search output contains an empty namespace", chat.ErrInvalidResponse)
 				}
 				for _, member := range candidate.Tools {
 					name, err := r.admitDefinition(member, candidate.Name)
@@ -246,43 +246,43 @@ func (r *responsesDiscovery) item(raw jsontext.Value) (*corechat.ToolDiscoveryIt
 	return item, nil
 }
 
-func (r *responsesDiscovery) clientSearchDelta(raw jsontext.Value) (corechat.PartDelta, error) {
+func (r *responsesDiscovery) clientSearchDelta(raw jsontext.Value) (chat.PartDelta, error) {
 	var wire discoveryWireItem
 	if err := jsonv2.Unmarshal(raw, &wire); err != nil {
-		return corechat.PartDelta{}, fmt.Errorf("%w: decode client search call: %w", corechat.ErrInvalidResponse, err)
+		return chat.PartDelta{}, fmt.Errorf("%w: decode client search call: %w", chat.ErrInvalidResponse, err)
 	}
 	if wire.Type != responsesSearchCall || wire.Execution != responsesSearchClient || wire.Status != "completed" || wire.CallID == "" || wire.Arguments.Kind() != jsontext.KindBeginObject || wire.Tools != nil {
-		return corechat.PartDelta{}, fmt.Errorf("%w: invalid client search call", corechat.ErrInvalidResponse)
+		return chat.PartDelta{}, fmt.Errorf("%w: invalid client search call", chat.ErrInvalidResponse)
 	}
-	delta := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: wire.CallID, Name: corechat.ToolSearchName, Arguments: string(wire.Arguments)})
+	delta := chat.NewToolCallDelta(chat.ToolCallDelta{ID: wire.CallID, Name: chat.ToolSearchName, Arguments: string(wire.Arguments)})
 	if wire.ID != "" {
 		if err := delta.Metadata.Set(responsesSearchItemIDKey, wire.ID); err != nil {
-			return corechat.PartDelta{}, err
+			return chat.PartDelta{}, err
 		}
 	}
 	return delta, nil
 }
 
-func (r *responsesDiscovery) clientCall(part corechat.Part) (responses.ResponseInputItemUnionParam, error) {
+func (r *responsesDiscovery) clientCall(part chat.Part) (responses.ResponseInputItemUnionParam, error) {
 	call := part.ToolCall
 	if r.pending[call.ID] || jsontext.Value(call.Arguments).Kind() != jsontext.KindBeginObject || !jsontext.Value(call.Arguments).IsValid() {
-		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: invalid client search replay", corechat.ErrInvalidRequest)
+		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: invalid client search replay", chat.ErrInvalidRequest)
 	}
 	item := responses.ResponseInputItemToolSearchCallParam{
-		CallID: openaisdk.String(call.ID), Arguments: json.RawMessage(call.Arguments), Status: "completed", Execution: responsesSearchClient,
+		CallID: sdkopenai.String(call.ID), Arguments: json.RawMessage(call.Arguments), Status: "completed", Execution: responsesSearchClient,
 	}
 	if id, found, err := part.Metadata.Decode[string](responsesSearchItemIDKey); err != nil {
 		return responses.ResponseInputItemUnionParam{}, err
 	} else if found {
-		item.ID = openaisdk.String(id)
+		item.ID = sdkopenai.String(id)
 	}
 	r.pending[call.ID] = true
 	return responses.ResponseInputItemUnionParam{OfToolSearchCall: &item}, nil
 }
 
-func (r *responsesDiscovery) clientResult(result corechat.ToolResult) (responses.ResponseInputItemUnionParam, error) {
+func (r *responsesDiscovery) clientResult(result chat.ToolResult) (responses.ResponseInputItemUnionParam, error) {
 	if !r.pending[result.ID] || result.Discovery == nil && !result.IsError {
-		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: unpaired or incomplete client search result", corechat.ErrInvalidRequest)
+		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: unpaired or incomplete client search result", chat.ErrInvalidRequest)
 	}
 	delete(r.pending, result.ID)
 	output := searchOutput{Execution: responsesSearchClient, CallID: &result.ID, Status: "completed"}
@@ -322,7 +322,7 @@ func (r *responsesDiscovery) admitDefinition(candidate discoveryWireTool, namesp
 	name, found := r.names[discoveryWireName{namespace, candidate.Name}]
 	offer := r.offers[name]
 	if candidate.Type != "function" || !found || !offer.deferred || !equalDiscoveryJSON(candidate.Parameters, offer.definition.InputSchema.JSON()) {
-		return "", fmt.Errorf("%w: discovered function %q does not match the bound catalog", corechat.ErrInvalidResponse, candidate.Name)
+		return "", fmt.Errorf("%w: discovered function %q does not match the bound catalog", chat.ErrInvalidResponse, candidate.Name)
 	}
 	return name, nil
 }

@@ -10,13 +10,13 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/chat"
-	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/decision/chatmodel"
 	"github.com/Tangerg/scope/core/metering"
 )
 
 type Sample struct {
-	Request coredecision.Request
+	Request decision.Request
 	Label   bool
 }
 
@@ -52,9 +52,9 @@ type Comparison struct {
 }
 
 type Config struct {
-	Model     coredecision.Model
+	Model     decision.Model
 	Baseline  chat.Model
-	Threshold coredecision.Probability
+	Threshold decision.Probability
 	Bins      int
 }
 
@@ -99,7 +99,7 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 		callErr = decisionUsage.RecordDecision("", response, callErr)
 		decisionProbability := result.Decision.observe(sample, config.Threshold, response, callErr)
 		chatRequest := sample.Request
-		chatRequest.Options = coredecision.Options{}
+		chatRequest.Options = decision.Options{}
 		generated, baselineErr := baseline.Call(ctx, chatRequest)
 		chatProbability := result.Chat.observe(sample, config.Threshold, generated, baselineErr)
 		if decisionProbability != nil && chatProbability != nil {
@@ -115,7 +115,7 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 	return result, ctx.Err()
 }
 
-func (c *Calibration) observe(sample Sample, threshold coredecision.Probability, response *coredecision.Response, callErr error) *coredecision.Probability {
+func (c *Calibration) observe(sample Sample, threshold decision.Probability, response *decision.Response, callErr error) *decision.Probability {
 	if callErr != nil || response.ValidateFor(sample.Request) != nil {
 		c.Failed++
 		return nil
@@ -137,7 +137,7 @@ func (c Calibration) Correct() int {
 	return c.TruePositives + c.TrueNegatives
 }
 
-func (c *Calibration) add(probability, threshold coredecision.Probability, label bool) {
+func (c *Calibration) add(probability, threshold decision.Probability, label bool) {
 	positive := probability >= threshold
 	switch {
 	case positive && label:
@@ -164,7 +164,7 @@ func (c *Calibration) add(probability, threshold coredecision.Probability, label
 	bin.ObservedFrequency += (observed - bin.ObservedFrequency) / float64(bin.Count)
 }
 
-func loss(probability coredecision.Probability, label bool) float64 {
+func loss(probability decision.Probability, label bool) float64 {
 	p := float64(probability)
 	if label {
 		p = 1 - p

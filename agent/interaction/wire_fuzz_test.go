@@ -7,7 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func FuzzOutputJSON(f *testing.F) {
@@ -20,8 +20,8 @@ func FuzzOutputJSON(f *testing.F) {
 		{
 			ModelCalls: 1,
 			DirectToolResults: []chat.ToolResult{
-				{ID: "first", Name: "direct", Output: toolcontract.NewTextOutput("done")},
-				{ID: "last", Name: "direct", Output: toolcontract.Output{Details: json.RawMessage(`{"id":9007199254740993}`)}},
+				{ID: "first", Name: "direct", Output: tool.NewTextOutput("done")},
+				{ID: "last", Name: "direct", Output: tool.Output{Details: json.RawMessage(`{"id":9007199254740993}`)}},
 			},
 		},
 	} {

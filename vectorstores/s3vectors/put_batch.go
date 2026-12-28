@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awss3 "github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors/schemas"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
 	"github.com/aws/smithy-go"
@@ -17,12 +17,12 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-type putBatchPlan []*awss3.PutVectorsInput
+type putBatchPlan []*sdks3vectors.PutVectorsInput
 
 func newPutBatchPlan(ctx context.Context, bucket, index string, records []types.PutInputVector) (putBatchPlan, error) {
 	var plan putBatchPlan
 	for group := range slices.Chunk(records, MaxVectorsPerWrite) {
-		request := &awss3.PutVectorsInput{VectorBucketName: aws.String(bucket), IndexName: aws.String(index), Vectors: group}
+		request := &sdks3vectors.PutVectorsInput{VectorBucketName: aws.String(bucket), IndexName: aws.String(index), Vectors: group}
 		if err := plan.admit(ctx, request); err != nil {
 			return nil, err
 		}
@@ -30,7 +30,7 @@ func newPutBatchPlan(ctx context.Context, bucket, index string, records []types.
 	return plan, nil
 }
 
-func (p *putBatchPlan) admit(ctx context.Context, input *awss3.PutVectorsInput) error {
+func (p *putBatchPlan) admit(ctx context.Context, input *sdks3vectors.PutVectorsInput) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

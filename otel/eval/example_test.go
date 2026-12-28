@@ -6,7 +6,7 @@ import (
 
 	"github.com/samber/lo"
 
-	coreeval "github.com/Tangerg/scope/eval"
+	"github.com/Tangerg/scope/eval"
 	oteleval "github.com/Tangerg/scope/otel/eval"
 )
 
@@ -15,22 +15,22 @@ func ExampleMiddleware_Evaluate() {
 	if err != nil {
 		panic(err)
 	}
-	metric, err := coreeval.NewMetric(coreeval.MetricConfig{Namespace: "text", Name: "correctness"})
+	metric, err := eval.NewMetric(eval.MetricConfig{Namespace: "text", Name: "correctness"})
 	if err != nil {
 		panic(err)
 	}
-	score, err := coreeval.NewScore(0.9)
+	score, err := eval.NewScore(0.9)
 	if err != nil {
 		panic(err)
 	}
-	report := coreeval.Report{
+	report := eval.Report{
 		Metric:   metric,
-		Decision: &coreeval.Decision{Policy: coreeval.Policy{Name: "correctness"}, Verdict: coreeval.VerdictPass},
+		Decision: &eval.Decision{Policy: eval.Policy{Name: "correctness"}, Verdict: eval.VerdictPass},
 		Score:    &score,
 	}
-	assessment := middleware.Evaluate(lo.Must(coreeval.NewAssessment(coreeval.AssessmentConfig[string]{
+	assessment := middleware.Evaluate(lo.Must(eval.NewAssessment(eval.AssessmentConfig[string]{
 		ID: "correctness",
-		Evaluator: coreeval.EvaluatorFunc[string](func(context.Context, string) (coreeval.Report, error) {
+		Evaluator: eval.EvaluatorFunc[string](func(context.Context, string) (eval.Report, error) {
 			return report, nil
 		}),
 	})))
@@ -38,7 +38,7 @@ func ExampleMiddleware_Evaluate() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(got.Decision.Verdict == coreeval.VerdictPass)
+	fmt.Println(got.Decision.Verdict == eval.VerdictPass)
 	// Output:
 	// true
 }

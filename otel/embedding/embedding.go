@@ -9,13 +9,13 @@ import (
 
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
 	"go.opentelemetry.io/otel/trace"
 
-	coreembedding "github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/genaimetric"
 	"github.com/Tangerg/scope/otel/internal/instrument"
@@ -36,7 +36,7 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	LoggerProvider log.LoggerProvider
+	LoggerProvider otellog.LoggerProvider
 }
 
 type Middleware struct {
@@ -60,15 +60,15 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client, tokens: tokens}, nil
 }
 
-func (m Middleware) Call(next coreembedding.Model) coreembedding.Model {
+func (m Middleware) Call(next embedding.Model) embedding.Model {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if !m.client.Ready() || lo.IsNil(m.tokens.Inst()) {
 		err := fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
-		return coreembedding.ModelFunc(func(context.Context, *coreembedding.Request) (*coreembedding.Response, error) { return nil, err })
+		return embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) { return nil, err })
 	}
-	return coreembedding.ModelFunc(func(ctx context.Context, request *coreembedding.Request) (response *coreembedding.Response, err error) {
+	return embedding.ModelFunc(func(ctx context.Context, request *embedding.Request) (response *embedding.Response, err error) {
 		spanCtx, operation := m.client.StartOperation(ctx, genaiconv.OperationNameEmbeddings, requestModel(request), requestAttributes(request)...)
 		defer errortelemetry.Finish(&err, func(observedError error) {
 			m.finish(spanCtx, operation, response, observedError)
@@ -78,14 +78,14 @@ func (m Middleware) Call(next coreembedding.Model) coreembedding.Model {
 	})
 }
 
-func requestModel(request *coreembedding.Request) string {
+func requestModel(request *embedding.Request) string {
 	if request == nil {
 		return ""
 	}
 	return request.Options.Model
 }
 
-func requestAttributes(request *coreembedding.Request) []attribute.KeyValue {
+func requestAttributes(request *embedding.Request) []attribute.KeyValue {
 	if request == nil {
 		return nil
 	}
@@ -96,7 +96,7 @@ func requestAttributes(request *coreembedding.Request) []attribute.KeyValue {
 	return append(attributes, instrument.InputCountKey.Int(len(request.Texts)))
 }
 
-func (m Middleware) finish(ctx context.Context, operation *instrument.Operation, response *coreembedding.Response, err error) {
+func (m Middleware) finish(ctx context.Context, operation *instrument.Operation, response *embedding.Response, err error) {
 	if response != nil && response.Metadata != nil {
 		operation.ObserveResponseModel(response.Metadata.Model)
 		if usage := response.Metadata.Usage; usage != nil {
@@ -108,8 +108,8 @@ func (m Middleware) finish(ctx context.Context, operation *instrument.Operation,
 
 func errorTypeAttribute(err error) attribute.KeyValue {
 	return errortelemetry.Classify(err,
-		errortelemetry.Class{Err: coreembedding.ErrInvalidRequest, Type: errorTypeInvalidRequest},
-		errortelemetry.Class{Err: coreembedding.ErrInvalidOptions, Type: errorTypeInvalidOptions},
-		errortelemetry.Class{Err: coreembedding.ErrInvalidResponse, Type: errorTypeInvalidResponse},
+		errortelemetry.Class{Err: embedding.ErrInvalidRequest, Type: errorTypeInvalidRequest},
+		errortelemetry.Class{Err: embedding.ErrInvalidOptions, Type: errorTypeInvalidOptions},
+		errortelemetry.Class{Err: embedding.ErrInvalidResponse, Type: errorTypeInvalidResponse},
 	)
 }

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 )
 
 func TestCitationSourceURIIdentity(t *testing.T) {
@@ -18,12 +18,12 @@ func TestCitationSourceURIIdentity(t *testing.T) {
 		"custom:/evidence",
 	} {
 		t.Run(value, func(t *testing.T) {
-			citation := corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: value}}
+			citation := content.Citation{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: value}}
 			if err := citation.Validate(); err != nil {
 				t.Fatal(err)
 			}
 			part := chat.NewTextPart("evidence")
-			part.Citations = []corecontent.Citation{citation}
+			part.Citations = []content.Citation{citation}
 			if err := part.Validate(); err != nil {
 				t.Fatal(err)
 			}
@@ -50,8 +50,8 @@ func TestCitationSourceURIIdentity(t *testing.T) {
 		"urn:a\u00a0b", "urn:\xff",
 	} {
 		t.Run(value, func(t *testing.T) {
-			source := corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: value}
-			if err := source.Validate(); !errors.Is(err, corecontent.ErrInvalidCitation) {
+			source := content.CitationSource{Kind: content.CitationSourceURI, Value: value}
+			if err := source.Validate(); !errors.Is(err, content.ErrInvalidCitation) {
 				t.Fatalf("Validate() = %v; want ErrInvalidCitation", err)
 			}
 		})

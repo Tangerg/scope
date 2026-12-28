@@ -11,19 +11,19 @@ import (
 	"os"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 )
 
 func main() {
-	if err := run(context.Background(), os.Stdout); err != nil {
+	if err := runExample(context.Background(), os.Stdout); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, output io.Writer) (err error) {
+func runExample(ctx context.Context, output io.Writer) (err error) {
 	directClient, err := chatclient.New(echoModel{prefix: "direct"})
 	if err != nil {
 		return err
@@ -36,20 +36,20 @@ func run(ctx context.Context, output io.Writer) (err error) {
 		return err
 	}
 
-	runtime, err := agentrun.New(ctx, agentrun.Config{Store: agentrun.NewMemoryStore(), Build: "direct-managed-example"})
+	runtime, err := run.New(ctx, run.Config{Store: run.NewMemoryStore(), Build: "direct-managed-example"})
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx))) }()
 	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.managed_echo", Description: "Return one deterministic echo.",
-		Model: interaction.CallModel(echoModel{prefix: "managed"}), MaxModelCalls: agentrun.NewQuota(1),
+		Model: interaction.CallModel(echoModel{prefix: "managed"}), MaxModelCalls: run.NewQuota(1),
 	})
 	if err != nil {
 		return err
 	}
-	process, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{
-		ID: agentrun.StartID{Scope: "example", Key: rand.Text()}, Input: interaction.Input{Messages: request.Messages},
+	process, err := runtime.Start(ctx, program, run.StartRequest[interaction.Input]{
+		ID: run.StartID{Scope: "example", Key: rand.Text()}, Input: interaction.Input{Messages: request.Messages},
 	})
 	if err != nil {
 		return err

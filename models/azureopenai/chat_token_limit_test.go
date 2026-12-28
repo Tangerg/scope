@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/azureopenai"
 )
 
@@ -34,14 +34,14 @@ func TestChatSendsTheDocumentedTokenLimitField(t *testing.T) {
 			APIKey:  "test-key",
 			BaseURL: server.URL + "/openai/v1/",
 		},
-		DefaultOptions: corechat.Options{Model: "gpt-5"},
+		DefaultOptions: chat.Options{Model: "gpt-5"},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	if _, err := model.Call(t.Context(), &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
-		Options:  corechat.Options{MaxOutputTokens: &limit},
+	if _, err := model.Call(t.Context(), &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))},
+		Options:  chat.Options{MaxOutputTokens: &limit},
 	}); err != nil {
 		t.Fatalf("Call: %v", err)
 	}

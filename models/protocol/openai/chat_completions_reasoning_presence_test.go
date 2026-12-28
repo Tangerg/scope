@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestReasoningDetailsPreserveArrayPresence(t *testing.T) {
@@ -53,13 +53,13 @@ func TestReasoningDetailsPreserveArrayPresence(t *testing.T) {
 				fmt.Fprint(writer, "data: {\"id\":\"chat-1\",\"model\":\"model\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\n")
 			}))
 			t.Cleanup(server.Close)
-			config := openai.ChatModelConfig{
+			config := openaiprotocol.ChatModelConfig{
 				APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"},
 			}
-			dialect := openai.DialectConfig{Provider: "provider", TokenLimitField: openai.TokenLimitMaxTokens, Reasoning: openai.ReasoningDetailsConfig{
-				TextField: openai.TextReasoning, DetailsField: "reasoning_details", ReplayPlainText: true,
+			dialect := openaiprotocol.DialectConfig{Provider: "provider", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: openaiprotocol.ReasoningDetailsConfig{
+				TextField: openaiprotocol.TextReasoning, DetailsField: "reasoning_details", ReplayPlainText: true,
 			}}
-			model, err := openai.NewChatCompletions(t.Context(), config, dialect)
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), config, dialect)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,10 +81,10 @@ func TestReasoningDetailsPreserveArrayPresence(t *testing.T) {
 				t.Fatal(decodeErr)
 			}
 			if test.replayProvider != "" {
-				dialect = openai.DialectConfig{Provider: test.replayProvider, TokenLimitField: openai.TokenLimitMaxTokens, Reasoning: openai.ReasoningDetailsConfig{
-					TextField: openai.TextReasoning, DetailsField: "reasoning_details", ReplayPlainText: true,
+				dialect = openaiprotocol.DialectConfig{Provider: test.replayProvider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: openaiprotocol.ReasoningDetailsConfig{
+					TextField: openaiprotocol.TextReasoning, DetailsField: "reasoning_details", ReplayPlainText: true,
 				}}
-				model, err = openai.NewChatCompletions(t.Context(), config, dialect)
+				model, err = openaiprotocol.NewChatCompletions(t.Context(), config, dialect)
 				if err != nil {
 					t.Fatal(err)
 				}

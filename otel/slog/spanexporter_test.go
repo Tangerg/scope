@@ -3,7 +3,7 @@ package slog_test
 import (
 	"context"
 	"errors"
-	stdslog "log/slog"
+	"log/slog"
 	"sync"
 	"testing"
 
@@ -12,38 +12,38 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/Tangerg/scope/otel/slog"
+	otelslog "github.com/Tangerg/scope/otel/slog"
 )
 
 type captureHandler struct {
 	mu      sync.Mutex
-	records []stdslog.Record
+	records []slog.Record
 }
 
-func (c *captureHandler) Enabled(context.Context, stdslog.Level) bool { return true }
+func (c *captureHandler) Enabled(context.Context, slog.Level) bool { return true }
 
-func (c *captureHandler) Handle(_ context.Context, r stdslog.Record) error {
+func (c *captureHandler) Handle(_ context.Context, r slog.Record) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.records = append(c.records, r.Clone())
 	return nil
 }
 
-func (c *captureHandler) WithAttrs([]stdslog.Attr) stdslog.Handler { return c }
-func (c *captureHandler) WithGroup(string) stdslog.Handler         { return c }
+func (c *captureHandler) WithAttrs([]slog.Attr) slog.Handler { return c }
+func (c *captureHandler) WithGroup(string) slog.Handler      { return c }
 
-func (c *captureHandler) Records() []stdslog.Record {
+func (c *captureHandler) Records() []slog.Record {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := make([]stdslog.Record, len(c.records))
+	out := make([]slog.Record, len(c.records))
 	copy(out, c.records)
 	return out
 }
 
-func attrMap(r stdslog.Record) map[string]any {
+func attrMap(r slog.Record) map[string]any {
 	m := make(map[string]any, r.NumAttrs())
-	r.Attrs(func(a stdslog.Attr) bool {
-		if a.Value.Kind() == stdslog.KindGroup {
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Value.Kind() == slog.KindGroup {
 			group := make(map[string]any)
 			for _, attr := range a.Value.Group() {
 				group[attr.Key] = attr.Value.Any()
@@ -63,8 +63,8 @@ func newTestProvider(exporter sdktrace.SpanExporter) *sdktrace.TracerProvider {
 
 func TestExporter_SuccessSpan(t *testing.T) {
 	handler := &captureHandler{}
-	logger := stdslog.New(handler)
-	exp := slog.NewSpanExporter(logger)
+	logger := slog.New(handler)
+	exp := otelslog.NewSpanExporter(logger)
 
 	tp := newTestProvider(exp)
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
@@ -84,7 +84,7 @@ func TestExporter_SuccessSpan(t *testing.T) {
 	}
 
 	r := records[0]
-	if r.Level != stdslog.LevelInfo {
+	if r.Level != slog.LevelInfo {
 		t.Errorf("want Info level, got %v", r.Level)
 	}
 	if r.Message != "span" {
@@ -121,7 +121,7 @@ func TestExporter_SuccessSpan(t *testing.T) {
 
 func TestExporter_ErrorSpan(t *testing.T) {
 	handler := &captureHandler{}
-	exp := slog.NewSpanExporter(stdslog.New(handler))
+	exp := otelslog.NewSpanExporter(slog.New(handler))
 
 	tp := newTestProvider(exp)
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
@@ -136,7 +136,7 @@ func TestExporter_ErrorSpan(t *testing.T) {
 		t.Fatalf("want 1 record, got %d", len(records))
 	}
 	r := records[0]
-	if r.Level != stdslog.LevelError {
+	if r.Level != slog.LevelError {
 		t.Errorf("want Error level, got %v", r.Level)
 	}
 	if r.Message != "span (error): boom" {
@@ -146,7 +146,7 @@ func TestExporter_ErrorSpan(t *testing.T) {
 
 func TestExporter_ChildSpan_RecordsParent(t *testing.T) {
 	handler := &captureHandler{}
-	exp := slog.NewSpanExporter(stdslog.New(handler))
+	exp := otelslog.NewSpanExporter(slog.New(handler))
 
 	tp := newTestProvider(exp)
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
@@ -178,7 +178,7 @@ func TestExporter_ChildSpan_RecordsParent(t *testing.T) {
 
 func TestExporter_NilLogger_UsesDefault(t *testing.T) {
 
-	exp := slog.NewSpanExporter(nil)
+	exp := otelslog.NewSpanExporter(nil)
 
 	tp := newTestProvider(exp)
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
@@ -189,7 +189,7 @@ func TestExporter_NilLogger_UsesDefault(t *testing.T) {
 
 func TestSpanExporterLifecycle(t *testing.T) {
 	capture := &captureHandler{}
-	exporter := slog.NewSpanExporter(stdslog.New(capture))
+	exporter := otelslog.NewSpanExporter(slog.New(capture))
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 

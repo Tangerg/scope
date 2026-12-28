@@ -9,7 +9,7 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/google/internal/protocol"
 )
 
@@ -27,9 +27,9 @@ func TestChat_RejectsGenerationAfterNativeFinish(t *testing.T) {
 		} {
 			t.Run(provider+"/"+tc.name, func(t *testing.T) {
 				adapter := newTerminalChat(t, provider, tc.tail)
-				request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 				response, err := adapter.Call(t.Context(), request)
-				if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+				if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 					t.Errorf("Call: response = %#v, error = %v; want invalid response", response, err)
 				}
 				var streamErr error
@@ -42,7 +42,7 @@ func TestChat_RejectsGenerationAfterNativeFinish(t *testing.T) {
 						t.Error("Stream published a successful terminal delta")
 					}
 				}
-				if !errors.Is(streamErr, corechat.ErrInvalidResponse) {
+				if !errors.Is(streamErr, chat.ErrInvalidResponse) {
 					t.Errorf("Stream: error = %v; want invalid response", streamErr)
 				}
 			})
@@ -58,13 +58,13 @@ func TestChat_PreservesMetadataAfterNativeFinish(t *testing.T) {
 				citationField = "citations"
 			}
 			adapter := newTerminalChat(t, provider, fmt.Sprintf(`{"candidates":[{"index":0,"finishReason":"FINISH_REASON_UNSPECIFIED","finishMessage":"complete","citationMetadata":{"%s":[{"uri":"https://example.com/source","title":"Source"}]}}]}`, citationField))
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, err := adapter.Call(t.Context(), request)
 			if err != nil {
 				t.Fatal(err)
 			}
 			checkTerminalChatResponse(t, provider, response)
-			var accumulator corechat.ResponseAccumulator
+			var accumulator chat.ResponseAccumulator
 			for delta, err := range adapter.Stream(t.Context(), request) {
 				if err != nil {
 					t.Fatal(err)
@@ -104,7 +104,7 @@ func newTerminalChat(t *testing.T, provider, tail string) *protocol.Chat {
 	}
 	adapter, err := protocol.NewChat(t.Context(), protocol.ChatConfig{
 		Provider: provider, Client: client,
-		DefaultOptions: corechat.Options{Model: "gemini-3-pro"},
+		DefaultOptions: chat.Options{Model: "gemini-3-pro"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -112,12 +112,12 @@ func newTerminalChat(t *testing.T, provider, tail string) *protocol.Chat {
 	return adapter
 }
 
-func checkTerminalChatResponse(t *testing.T, provider string, response *corechat.Response) {
+func checkTerminalChatResponse(t *testing.T, provider string, response *chat.Response) {
 	t.Helper()
 	if response.Metadata.Model != "gemini-3-pro-001" {
 		t.Errorf("model = %q, want reported model version", response.Metadata.Model)
 	}
-	if response.FinishReason != corechat.FinishReasonStop {
+	if response.FinishReason != chat.FinishReasonStop {
 		t.Errorf("finish = %s, want stop", response.FinishReason)
 	}
 	parts := response.Message.Parts

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	sdk "github.com/Tangerg/go-sdk/mcp"
+	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
@@ -17,7 +17,7 @@ func TestEmbeddedResourceValidatesProvenanceAtBothBoundaries(t *testing.T) {
 	for _, uri := range []string{"relative/path", "not a uri", "file:///bad path", "custom://valid/resource"} {
 		for _, mimeType := range []string{"text/plain", "not a mime", ""} {
 			for _, blob := range []bool{false, true} {
-				resource := &sdk.ResourceContents{URI: uri, MIMEType: mimeType, Text: "source"}
+				resource := &sdkmcp.ResourceContents{URI: uri, MIMEType: mimeType, Text: "source"}
 				part := content.Block{Kind: content.Text, Text: "source"}
 				textMIME := mimeType
 				if blob {
@@ -26,7 +26,7 @@ func TestEmbeddedResourceValidatesProvenanceAtBothBoundaries(t *testing.T) {
 					textMIME = ""
 				}
 				valid := uri == "custom://valid/resource" && mimeType != "not a mime"
-				messages, err := mcp.PromptMessagesToChat([]*sdk.PromptMessage{{Role: "user", Content: &sdk.EmbeddedResource{Resource: resource}}})
+				messages, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: &sdkmcp.EmbeddedResource{Resource: resource}}})
 				if (err == nil) != valid {
 					t.Fatalf("import uri=%q MIME=%q blob=%t: %v", uri, mimeType, blob, err)
 				}
@@ -48,12 +48,12 @@ func TestEmbeddedResourceValidatesProvenanceAtBothBoundaries(t *testing.T) {
 }
 
 func TestCoreMIMEChangeSurvivesMCPProjection(t *testing.T) {
-	for name, source := range map[string]sdk.Content{
-		"link":     &sdk.ResourceLink{URI: "https://example.com/asset", Name: "asset"},
-		"embedded": &sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///asset", Blob: []byte{1}}},
+	for name, source := range map[string]sdkmcp.Content{
+		"link":     &sdkmcp.ResourceLink{URI: "https://example.com/asset", Name: "asset"},
+		"embedded": &sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{URI: "file:///asset", Blob: []byte{1}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			messages, err := mcp.PromptMessagesToChat([]*sdk.PromptMessage{{Role: "user", Content: source}})
+			messages, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: source}})
 			if err != nil || len(messages) != 1 {
 				t.Fatalf("initial decode: %+v %v", messages, err)
 			}
@@ -70,7 +70,7 @@ func TestCoreMIMEChangeSurvivesMCPProjection(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				back, err := mcp.PromptMessagesToChat([]*sdk.PromptMessage{{Role: "user", Content: out.Content[0]}})
+				back, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: out.Content[0]}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -83,19 +83,19 @@ func TestCoreMIMEChangeSurvivesMCPProjection(t *testing.T) {
 }
 
 func TestImageAndAudioContentRequireDeclaredMIME(t *testing.T) {
-	for _, source := range []sdk.Content{
-		&sdk.ImageContent{Data: []byte{1}},
-		&sdk.AudioContent{Data: []byte{1}},
+	for _, source := range []sdkmcp.Content{
+		&sdkmcp.ImageContent{Data: []byte{1}},
+		&sdkmcp.AudioContent{Data: []byte{1}},
 	} {
-		if _, err := mcp.PromptMessagesToChat([]*sdk.PromptMessage{{Role: "user", Content: source}}); !errors.Is(err, media.ErrInvalidMIME) {
+		if _, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: source}}); !errors.Is(err, media.ErrInvalidMIME) {
 			t.Fatalf("undeclared %T MIME was accepted: %v", source, err)
 		}
 	}
-	for _, source := range []sdk.Content{
-		&sdk.ImageContent{MIMEType: "image/png", Data: []byte{1}},
-		&sdk.AudioContent{MIMEType: "audio/wav", Data: []byte{1}},
+	for _, source := range []sdkmcp.Content{
+		&sdkmcp.ImageContent{MIMEType: "image/png", Data: []byte{1}},
+		&sdkmcp.AudioContent{MIMEType: "audio/wav", Data: []byte{1}},
 	} {
-		messages, err := mcp.PromptMessagesToChat([]*sdk.PromptMessage{{Role: "user", Content: source}})
+		messages, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: source}})
 		if err != nil {
 			t.Fatal(err)
 		}

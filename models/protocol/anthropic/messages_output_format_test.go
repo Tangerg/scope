@@ -6,19 +6,19 @@ import (
 	"errors"
 	"testing"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestProtocolOutputFormatUsesNativeSchemaOrRejects(t *testing.T) {
-	schema, err := corechat.NewJSONSchemaOutputFormat(corechat.JSONSchemaConfig{
+	schema, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
 		Name: "answer", Schema: json.RawMessage(`{"type":"object","additionalProperties":false}`),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	params := anthropicsdk.MessageNewParams{}
+	params := sdkanthropic.MessageNewParams{}
 	if mapProtocolOutputFormatErr := mapProtocolOutputFormat(&schema, Dialect{NativeJSONSchema: true}, &params); mapProtocolOutputFormatErr != nil {
 		t.Fatal(mapProtocolOutputFormatErr)
 	}
@@ -26,17 +26,17 @@ func TestProtocolOutputFormatUsesNativeSchemaOrRejects(t *testing.T) {
 		t.Fatalf("native schema mapping = %#v", params)
 	}
 
-	jsonFormat, err := corechat.NewOutputFormat(corechat.OutputFormatJSON)
+	jsonFormat, err := chat.NewOutputFormat(chat.OutputFormatJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
-	params = anthropicsdk.MessageNewParams{}
-	if err := mapProtocolOutputFormat(&jsonFormat, Dialect{NativeJSONSchema: true}, &params); !errors.Is(err, corechat.ErrUnsupportedOutputFormat) {
+	params = sdkanthropic.MessageNewParams{}
+	if err := mapProtocolOutputFormat(&jsonFormat, Dialect{NativeJSONSchema: true}, &params); !errors.Is(err, chat.ErrUnsupportedOutputFormat) {
 		t.Fatalf("unconstrained JSON error = %v", err)
 	}
 
-	params = anthropicsdk.MessageNewParams{}
-	if err := mapProtocolOutputFormat(&schema, Dialect{}, &params); !errors.Is(err, corechat.ErrUnsupportedOutputFormat) {
+	params = sdkanthropic.MessageNewParams{}
+	if err := mapProtocolOutputFormat(&schema, Dialect{}, &params); !errors.Is(err, chat.ErrUnsupportedOutputFormat) {
 		t.Fatalf("unsupported schema error = %v", err)
 	}
 }
@@ -82,7 +82,7 @@ func TestProtocolRequestMapsCoreReasoningEffort(t *testing.T) {
 	request := validNativeRequest(t)
 	request.Options.ReasoningEffort = "none"
 	projection, err := mapProtocolRequest(
-		corechat.Options{Model: "claude-opus-4-6"},
+		chat.Options{Model: "claude-opus-4-6"},
 		request,
 		Dialect{Provider: "anthropic"},
 	)

@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"net/url"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/httpguard"
 )
@@ -78,7 +78,7 @@ func readChat(body io.Reader, fn func(nativeChatResponse) error) (failure, err e
 		}
 		var frame nativeChatResponse
 		if err := jsonv2.Unmarshal(raw, &frame); err != nil {
-			return nil, fmt.Errorf("%w: ollama: decode native chat stream: %w", corechat.ErrInvalidResponse, err)
+			return nil, fmt.Errorf("%w: ollama: decode native chat stream: %w", chat.ErrInvalidResponse, err)
 		}
 		if frame.Error != "" {
 			return fmt.Errorf("ollama: %s", frame.Error), nil

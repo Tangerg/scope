@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
@@ -24,7 +24,7 @@ type RequestOptions struct {
 	UserID      string `json:"user_id,omitempty"`
 }
 
-func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest) error {
+func prepareRequest(request *chat.Request, target *openaiprotocol.CompatibleRequest) error {
 	options, _, err := request.Options.Extensions.Decode[RequestOptions](RequestExtensionKey)
 	if err != nil {
 		return err
@@ -50,7 +50,7 @@ func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest)
 	return nil
 }
 
-func rejectReplacedOptions(options corechat.Options) error {
+func rejectReplacedOptions(options chat.Options) error {
 	switch options.ReasoningEffort {
 	case "none":
 		return nil

@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-func newImageModel(t *testing.T, baseURL, modelID string) *openai.ImageModel {
+func newImageModel(t *testing.T, baseURL, modelID string) *openaiprotocol.ImageModel {
 	t.Helper()
 	opts := image.Options{Model: modelID}
 	err := opts.Validate()
 	if err != nil {
 		t.Fatalf("NewOptions: %v", err)
 	}
-	m, err := openai.NewImageModel(t.Context(), openai.ImageModelConfig{
+	m, err := openaiprotocol.NewImageModel(t.Context(), openaiprotocol.ImageModelConfig{
 		Provider:       "openai",
 		APIKey:         "test-key",
 		DefaultOptions: opts,
@@ -33,10 +33,10 @@ func newImageModel(t *testing.T, baseURL, modelID string) *openai.ImageModel {
 }
 
 func TestImageModel_Call_Mock(t *testing.T) {
-	resp := openaisdk.ImagesResponse{
+	resp := sdkopenai.ImagesResponse{
 		Created:      1700000000,
-		OutputFormat: openaisdk.ImagesResponseOutputFormatPNG,
-		Data: []openaisdk.Image{
+		OutputFormat: sdkopenai.ImagesResponseOutputFormatPNG,
+		Data: []sdkopenai.Image{
 			{URL: "https://example.com/img1.png", B64JSON: ""},
 			{URL: "https://example.com/img2.png", B64JSON: ""},
 		},

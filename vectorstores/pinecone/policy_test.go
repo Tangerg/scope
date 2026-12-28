@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -20,12 +20,12 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
-func declaredIndex() *pineconesdk.Index {
-	return &pineconesdk.Index{Tags: new(pineconesdk.IndexTags{SpaceTag: string(fixtureSpace)}), Name: "documents", Host: "native.fixture", Schema: &pineconesdk.IndexSchema{Fields: map[string]pineconesdk.IndexSchemaField{vectorField: {DenseVector: &pineconesdk.DenseVectorField{Dimension: 2, Metric: pineconesdk.IndexMetricCosine}}}}, Status: &pineconesdk.IndexStatus{Ready: true}, Deployment: &pineconesdk.IndexDeployment{Managed: &pineconesdk.ManagedDeployment{Cloud: pineconesdk.CloudAWS, Region: "us-east-1"}}}
+func declaredIndex() *sdkpinecone.Index {
+	return &sdkpinecone.Index{Tags: new(sdkpinecone.IndexTags{SpaceTag: string(fixtureSpace)}), Name: "documents", Host: "native.fixture", Schema: &sdkpinecone.IndexSchema{Fields: map[string]sdkpinecone.IndexSchemaField{vectorField: {DenseVector: &sdkpinecone.DenseVectorField{Dimension: 2, Metric: sdkpinecone.IndexMetricCosine}}}}, Status: &sdkpinecone.IndexStatus{Ready: true}, Deployment: &sdkpinecone.IndexDeployment{Managed: &sdkpinecone.ManagedDeployment{Cloud: sdkpinecone.CloudAWS, Region: "us-east-1"}}}
 }
 
 func TestNativePolicyHasNoConfiguredCompetitorOrDefault(t *testing.T) {
-	for _, metric := range []pineconesdk.IndexMetric{pineconesdk.IndexMetricCosine, pineconesdk.IndexMetricDotproduct, pineconesdk.IndexMetricEuclidean} {
+	for _, metric := range []sdkpinecone.IndexMetric{sdkpinecone.IndexMetricCosine, sdkpinecone.IndexMetricDotproduct, sdkpinecone.IndexMetricEuclidean} {
 		index := declaredIndex()
 		index.Schema.Fields[vectorField].DenseVector.Metric = metric
 		var schema nativeSchema
@@ -37,30 +37,30 @@ func TestNativePolicyHasNoConfiguredCompetitorOrDefault(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, mutate := range map[string]func(*pineconesdk.Index){
-		"wrong name":          func(index *pineconesdk.Index) { index.Name = "other" },
-		"missing host":        func(index *pineconesdk.Index) { index.Host = "" },
-		"invalid host":        func(index *pineconesdk.Index) { index.Host = "http://:1234" },
-		"empty query":         func(index *pineconesdk.Index) { index.Host = "https://native.fixture?" },
-		"empty fragment":      func(index *pineconesdk.Index) { index.Host = "https://native.fixture#" },
-		"credentials":         func(index *pineconesdk.Index) { index.Host = "https://user@native.fixture" },
-		"host path":           func(index *pineconesdk.Index) { index.Host = "native.fixture/path" },
-		"host query":          func(index *pineconesdk.Index) { index.Host = "https://native.fixture?scope=a" },
-		"non-HTTP host":       func(index *pineconesdk.Index) { index.Host = "ftp://native.fixture" },
-		"missing schema":      func(index *pineconesdk.Index) { index.Schema = nil },
-		"zero dimension":      func(index *pineconesdk.Index) { index.Schema.Fields[vectorField].DenseVector.Dimension = 0 },
-		"too many dimensions": func(index *pineconesdk.Index) { index.Schema.Fields[vectorField].DenseVector.Dimension = 20001 },
-		"unknown metric":      func(index *pineconesdk.Index) { index.Schema.Fields[vectorField].DenseVector.Metric = "unknown" },
-		"missing vector":      func(index *pineconesdk.Index) { delete(index.Schema.Fields, vectorField) },
-		"sparse type": func(index *pineconesdk.Index) {
-			index.Schema.Fields[vectorField] = pineconesdk.IndexSchemaField{SparseVector: &pineconesdk.SparseVectorField{}}
+	for name, mutate := range map[string]func(*sdkpinecone.Index){
+		"wrong name":          func(index *sdkpinecone.Index) { index.Name = "other" },
+		"missing host":        func(index *sdkpinecone.Index) { index.Host = "" },
+		"invalid host":        func(index *sdkpinecone.Index) { index.Host = "http://:1234" },
+		"empty query":         func(index *sdkpinecone.Index) { index.Host = "https://native.fixture?" },
+		"empty fragment":      func(index *sdkpinecone.Index) { index.Host = "https://native.fixture#" },
+		"credentials":         func(index *sdkpinecone.Index) { index.Host = "https://user@native.fixture" },
+		"host path":           func(index *sdkpinecone.Index) { index.Host = "native.fixture/path" },
+		"host query":          func(index *sdkpinecone.Index) { index.Host = "https://native.fixture?scope=a" },
+		"non-HTTP host":       func(index *sdkpinecone.Index) { index.Host = "ftp://native.fixture" },
+		"missing schema":      func(index *sdkpinecone.Index) { index.Schema = nil },
+		"zero dimension":      func(index *sdkpinecone.Index) { index.Schema.Fields[vectorField].DenseVector.Dimension = 0 },
+		"too many dimensions": func(index *sdkpinecone.Index) { index.Schema.Fields[vectorField].DenseVector.Dimension = 20001 },
+		"unknown metric":      func(index *sdkpinecone.Index) { index.Schema.Fields[vectorField].DenseVector.Metric = "unknown" },
+		"missing vector":      func(index *sdkpinecone.Index) { delete(index.Schema.Fields, vectorField) },
+		"sparse type": func(index *sdkpinecone.Index) {
+			index.Schema.Fields[vectorField] = sdkpinecone.IndexSchemaField{SparseVector: &sdkpinecone.SparseVectorField{}}
 		},
-		"missing status":     func(index *pineconesdk.Index) { index.Status = nil },
-		"not ready":          func(index *pineconesdk.Index) { index.Status.Ready = false },
-		"missing deployment": func(index *pineconesdk.Index) { index.Deployment = nil },
-		"pod index": func(index *pineconesdk.Index) {
+		"missing status":     func(index *sdkpinecone.Index) { index.Status = nil },
+		"not ready":          func(index *sdkpinecone.Index) { index.Status.Ready = false },
+		"missing deployment": func(index *sdkpinecone.Index) { index.Deployment = nil },
+		"pod index": func(index *sdkpinecone.Index) {
 			index.Deployment.Managed = nil
-			index.Deployment.Pod = &pineconesdk.PodDeployment{}
+			index.Deployment.Pod = &sdkpinecone.PodDeployment{}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -80,39 +80,39 @@ func TestNativePolicyHasNoConfiguredCompetitorOrDefault(t *testing.T) {
 
 func TestNativeScoresDelegateOnlyNormalizationToCore(t *testing.T) {
 	for _, sample := range []struct {
-		metric pineconesdk.IndexMetric
+		metric sdkpinecone.IndexMetric
 		raw    float64
 		want   vectorstore.Score
 	}{
-		{pineconesdk.IndexMetricCosine, 0, vectorstore.ScoreFromCosineSimilarity(0)},
-		{pineconesdk.IndexMetricDotproduct, 10, vectorstore.ScoreFromInnerProduct(10)},
-		{pineconesdk.IndexMetricEuclidean, 4, vectorstore.ScoreFromDistance(4)},
+		{sdkpinecone.IndexMetricCosine, 0, vectorstore.ScoreFromCosineSimilarity(0)},
+		{sdkpinecone.IndexMetricDotproduct, 10, vectorstore.ScoreFromInnerProduct(10)},
+		{sdkpinecone.IndexMetricEuclidean, 4, vectorstore.ScoreFromDistance(4)},
 	} {
 		if score := (nativeSchema{metric: sample.metric}).score(sample.raw); score != sample.want {
 			t.Fatalf("score=%v, want %v", score, sample.want)
 		}
 	}
 	for _, raw := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		if err := (nativeSchema{metric: pineconesdk.IndexMetricCosine}).score(raw).Validate(); err == nil {
+		if err := (nativeSchema{metric: sdkpinecone.IndexMetricCosine}).score(raw).Validate(); err == nil {
 			t.Fatal("nonfinite native score mapped to a valid score")
 		}
 	}
-	if err := (nativeSchema{metric: pineconesdk.IndexMetricEuclidean}).score(-1).Validate(); err == nil {
+	if err := (nativeSchema{metric: sdkpinecone.IndexMetricEuclidean}).score(-1).Validate(); err == nil {
 		t.Fatal("negative native distance mapped to a valid score")
 	}
 }
 
 type observedClient struct {
-	client     *pineconesdk.Client
-	connection *pineconesdk.IndexConnection
+	client     *sdkpinecone.Client
+	connection *sdkpinecone.IndexConnection
 	openErr    error
 }
 
-func (o *observedClient) DescribeIndex(ctx context.Context, name string) (*pineconesdk.Index, error) {
+func (o *observedClient) DescribeIndex(ctx context.Context, name string) (*sdkpinecone.Index, error) {
 	return o.client.DescribeIndex(ctx, name)
 }
 
-func (o *observedClient) Index(params pineconesdk.NewIndexConnParams, options ...grpc.DialOption) (*pineconesdk.IndexConnection, error) {
+func (o *observedClient) Index(params sdkpinecone.NewIndexConnParams, options ...grpc.DialOption) (*sdkpinecone.IndexConnection, error) {
 	if o.openErr != nil {
 		return nil, o.openErr
 	}
@@ -164,7 +164,7 @@ func TestConstructionUsesNativeSDKPolicyAndOwnsOnlyOpenedConnection(t *testing.T
 				_, _ = w.Write(payload)
 			}))
 			defer httpServer.Close()
-			client, err := pineconesdk.NewClient(pineconesdk.NewClientParams{ApiKey: "fixture", Host: httpServer.URL, RestClient: httpServer.Client()})
+			client, err := sdkpinecone.NewClient(sdkpinecone.NewClientParams{ApiKey: "fixture", Host: httpServer.URL, RestClient: httpServer.Client()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -187,7 +187,7 @@ func TestConstructionUsesNativeSDKPolicyAndOwnsOnlyOpenedConnection(t *testing.T
 				t.Fatalf("failure invented a usable store: %v, %v", store, err)
 			}
 			if observed.connection != nil {
-				if _, err = observed.connection.ListVectors(t.Context(), &pineconesdk.ListVectorsRequest{}); err == nil {
+				if _, err = observed.connection.ListVectors(t.Context(), &sdkpinecone.ListVectorsRequest{}); err == nil {
 					t.Fatal("opened connection remained live after close or constructor failure")
 				}
 			}
@@ -201,7 +201,7 @@ func TestConstructionUsesNativeSDKPolicyAndOwnsOnlyOpenedConnection(t *testing.T
 func TestConstructionReportsControlFailuresAndConfigErrors(t *testing.T) {
 	for _, code := range []int{401, 403, 404, 500} {
 		httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
-		client, err := pineconesdk.NewClient(pineconesdk.NewClientParams{ApiKey: "fixture", Host: httpServer.URL, RestClient: httpServer.Client()})
+		client, err := sdkpinecone.NewClient(sdkpinecone.NewClientParams{ApiKey: "fixture", Host: httpServer.URL, RestClient: httpServer.Client()})
 		if err != nil {
 			t.Fatal(err)
 		}

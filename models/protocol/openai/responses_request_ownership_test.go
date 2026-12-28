@@ -9,7 +9,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestResponsesInstructionsBelongToCoreMessages(t *testing.T) {
@@ -18,14 +18,14 @@ func TestResponsesInstructionsBelongToCoreMessages(t *testing.T) {
 			for _, dialect := range []bool{false, true} {
 				calls := 0
 				server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
-				config := openai.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}
-				binding := openai.ResponsesDialect{Provider: "openai"}
+				config := openaiprotocol.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}
+				binding := openaiprotocol.ResponsesDialect{Provider: "openai"}
 				if dialect {
-					binding.PrepareRequest = func(_ *chat.Request, target *openai.CompatibleResponsesRequest) error {
+					binding.PrepareRequest = func(_ *chat.Request, target *openaiprotocol.CompatibleResponsesRequest) error {
 						return target.SetExtraField("instructions", native)
 					}
 				}
-				model, err := openai.NewResponses(t.Context(), config, binding)
+				model, err := openaiprotocol.NewResponses(t.Context(), config, binding)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -34,7 +34,7 @@ func TestResponsesInstructionsBelongToCoreMessages(t *testing.T) {
 					request.Messages = append([]chat.Message{chat.NewSystemMessage("guidance")}, request.Messages...)
 				}
 				if !dialect {
-					if err := request.Options.Extensions.Set(openai.ResponsesRequestExtensionKey, map[string]any{"instructions": native}); err != nil {
+					if err := request.Options.Extensions.Set(openaiprotocol.ResponsesRequestExtensionKey, map[string]any{"instructions": native}); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -70,7 +70,7 @@ func TestResponsesProjectsSystemGuidanceAndNativeControls(t *testing.T) {
 	defer server.Close()
 	model := newResponsesModel(t, server.URL, "model")
 	request := &chat.Request{Messages: []chat.Message{chat.NewSystemMessage("guidance"), chat.NewUserMessage(chat.NewTextPart("question"))}}
-	if err := request.Options.Extensions.Set(openai.ResponsesRequestExtensionKey, map[string]any{"service_tier": "flex"}); err != nil {
+	if err := request.Options.Extensions.Set(openaiprotocol.ResponsesRequestExtensionKey, map[string]any{"service_tier": "flex"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := model.Call(t.Context(), request); err != nil {

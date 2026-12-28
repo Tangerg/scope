@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/internal/ptr"
-	corejsonschema "github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -37,10 +37,10 @@ func (OutputFormatType) JSONSchemaEnum() []string { return formatTypes.Values() 
 // OutputFormatJSONSchema has a name, a description, and a schema. The schema
 // document is a JSON object even when the output is a scalar.
 type OutputFormat struct {
-	Type        OutputFormatType      `json:"type"`
-	Name        string                `json:"name,omitempty" jsonschema:"minLength=1"`
-	Description string                `json:"description,omitempty"`
-	Schema      corejsonschema.Schema `json:"schema,omitzero"`
+	Type        OutputFormatType  `json:"type"`
+	Name        string            `json:"name,omitempty" jsonschema:"minLength=1"`
+	Description string            `json:"description,omitempty"`
+	Schema      jsonschema.Schema `json:"schema,omitzero"`
 }
 
 func NewOutputFormat(formatType OutputFormatType) (OutputFormat, error) {
@@ -58,7 +58,7 @@ type JSONSchemaConfig struct {
 }
 
 func NewJSONSchemaOutputFormat(config JSONSchemaConfig) (OutputFormat, error) {
-	schema, err := corejsonschema.Parse(config.Schema)
+	schema, err := jsonschema.Parse(config.Schema)
 	if err != nil {
 		return OutputFormat{}, fmt.Errorf("%w: json_schema schema: %w", ErrInvalidOutputFormat, err)
 	}
@@ -102,8 +102,8 @@ func (o *OutputFormat) SchemaAs[T any]() (T, error) {
 	return schema, nil
 }
 
-func (OutputFormat) JSONSchemaConstraints() corejsonschema.Constraints {
-	return corejsonschema.Constraints{Union: &corejsonschema.TaggedUnion{Discriminator: "type", Variants: []corejsonschema.Variant{
+func (OutputFormat) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "type", Variants: []jsonschema.Variant{
 		{Value: string(OutputFormatText)},
 		{Value: string(OutputFormatJSON)},
 		{Value: string(OutputFormatJSONSchema), Required: []string{"name", "schema"}, Optional: []string{"description"}},

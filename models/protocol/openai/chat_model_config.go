@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"net/http"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 // ChatModelConfig configures [ChatCompletions] or [Responses]. A nil MaxRetries
 // selects the default of the SDK, and zero sends every request once.
 type ChatModelConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	Headers        http.Header

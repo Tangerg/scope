@@ -11,8 +11,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/tool"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 type numericTransport struct {
@@ -39,14 +39,14 @@ func TestOpenJSONNumbersRemainExactOnTheWire(t *testing.T) {
 		t.Run(map[bool]string{false: "request", true: "defaults"}[defaults], func(t *testing.T) {
 			boundary := &numericTransport{}
 			options := chat.Options{Model: "test"}
-			if err := options.Extensions.Set(openai.RequestExtensionKey, map[string]any{"seed": int64(9007199254740993), "future": map[string]any{"number": json.Number("12345678901234567890.0123456789")}}); err != nil {
+			if err := options.Extensions.Set(openaiprotocol.RequestExtensionKey, map[string]any{"seed": int64(9007199254740993), "future": map[string]any{"number": json.Number("12345678901234567890.0123456789")}}); err != nil {
 				t.Fatal(err)
 			}
-			config := openai.ChatModelConfig{APIKey: "test", HTTPClient: &http.Client{Transport: boundary}, BaseURL: "https://provider.example.test"}
+			config := openaiprotocol.ChatModelConfig{APIKey: "test", HTTPClient: &http.Client{Transport: boundary}, BaseURL: "https://provider.example.test"}
 			if defaults {
 				config.DefaultOptions = options
 			}
-			model, err := openai.NewChatCompletions(t.Context(), config, testChatDialect())
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), config, testChatDialect())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -57,7 +57,7 @@ func TestOpenJSONNumbersRemainExactOnTheWire(t *testing.T) {
 			if !defaults {
 				request.Options = options
 			}
-			request.Tools = []toolcontract.Definition{{Name: "identify", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}
+			request.Tools = []tool.Definition{{Name: "identify", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}
 			format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "answer", Schema: json.RawMessage(schema)})
 			if err != nil {
 				t.Fatal(err)
@@ -83,7 +83,7 @@ func TestOpenJSONNumbersRemainExactOnTheWire(t *testing.T) {
 
 func TestResponsesGenerationAndCountingKeepExactSchemas(t *testing.T) {
 	boundary := new(numericTransport)
-	model, err := openai.NewResponses(t.Context(), openai.ChatModelConfig{APIKey: "test", HTTPClient: &http.Client{Transport: boundary}, BaseURL: "https://provider.example.test", DefaultOptions: chat.Options{Model: "test"}}, testResponsesDialect())
+	model, err := openaiprotocol.NewResponses(t.Context(), openaiprotocol.ChatModelConfig{APIKey: "test", HTTPClient: &http.Client{Transport: boundary}, BaseURL: "https://provider.example.test", DefaultOptions: chat.Options{Model: "test"}}, testResponsesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestResponsesGenerationAndCountingKeepExactSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	const schema = `{"type":"object","properties":{"id":{"type":"integer","const":9007199254740993}},"required":["id"],"additionalProperties":false}`
-	request.Tools = []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}
+	request.Tools = []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}
 	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "answer", Schema: json.RawMessage(schema)})
 	if err != nil {
 		t.Fatal(err)

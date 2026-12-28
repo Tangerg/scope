@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 )
 
@@ -45,7 +45,7 @@ func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 			if lastErr == nil {
 				t.Fatal("Stream yielded no error, want the unreported tool call refused")
 			}
-			if !errors.Is(lastErr, corechat.ErrInvalidResponse) {
+			if !errors.Is(lastErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream error = %v, want ErrInvalidResponse", lastErr)
 			}
 			if !strings.Contains(lastErr.Error(), "tool call 0") {
@@ -63,7 +63,7 @@ func TestStreamAcceptsAToolCallIdentifiedAfterItsArguments(t *testing.T) {
 		`{"index":0,"id":"call-1","type":"function","function":{"name":"search","arguments":"\"scope\"}"}}`,
 	})
 
-	var terminal *corechat.ResponseDelta
+	var terminal *chat.ResponseDelta
 	for delta, err := range model.Stream(t.Context(), newToolStreamRequest()) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
@@ -72,7 +72,7 @@ func TestStreamAcceptsAToolCallIdentifiedAfterItsArguments(t *testing.T) {
 			terminal = delta
 		}
 	}
-	if terminal == nil || terminal.FinishReason != corechat.FinishReasonToolCalls {
+	if terminal == nil || terminal.FinishReason != chat.FinishReasonToolCalls {
 		t.Fatalf("terminal delta = %+v, want a tool_calls finish", terminal)
 	}
 }
@@ -99,7 +99,7 @@ func TestStreamRejectsCompetingToolIdentities(t *testing.T) {
 					t.Fatal("completed a stream with competing tool identities")
 				}
 			}
-			if !errors.Is(lastErr, corechat.ErrInvalidResponse) {
+			if !errors.Is(lastErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream error = %v, want ErrInvalidResponse", lastErr)
 			}
 		})
@@ -111,7 +111,7 @@ func TestStreamAcceptsRepeatedToolIdentity(t *testing.T) {
 		`{"index":0,"id":"call-1","function":{"name":"search","arguments":"{\"q\":"}}`,
 		`{"index":0,"id":"call-1","function":{"name":"search","arguments":"\"scope\"}"}}`,
 	})
-	var accumulated corechat.ResponseAccumulator
+	var accumulated chat.ResponseAccumulator
 	for delta, err := range model.Stream(t.Context(), newToolStreamRequest()) {
 		if err != nil {
 			t.Fatal(err)
@@ -146,14 +146,14 @@ func TestStreamAdmitsOnlyFunctionToolCalls(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			model := newToolStreamModel(t, test.calls)
-			response, err := corechat.Collect(model.Stream(t.Context(), newToolStreamRequest()))
+			response, err := chat.Collect(model.Stream(t.Context(), newToolStreamRequest()))
 			if test.valid {
-				if err != nil || response == nil || response.FinishReason != corechat.FinishReasonToolCalls {
+				if err != nil || response == nil || response.FinishReason != chat.FinishReasonToolCalls {
 					t.Fatalf("tool call = %+v, %v", response, err)
 				}
 				return
 			}
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
 				t.Fatalf("unsupported tool type = %+v, %v", response, err)
 			}
 			for delta, err := range model.Stream(t.Context(), newToolStreamRequest()) {
@@ -168,13 +168,13 @@ func TestStreamAdmitsOnlyFunctionToolCalls(t *testing.T) {
 	}
 }
 
-func newToolStreamRequest() *corechat.Request {
-	return &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("search for scope"))},
+func newToolStreamRequest() *chat.Request {
+	return &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("search for scope"))},
 	}
 }
 
-func newToolStreamModel(t *testing.T, toolCalls []string) corechat.Streamer {
+func newToolStreamModel(t *testing.T, toolCalls []string) chat.Streamer {
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {

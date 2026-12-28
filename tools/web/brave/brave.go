@@ -12,7 +12,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 	"github.com/Tangerg/scope/tools/web"
@@ -112,11 +112,11 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("brave: prepare search request: %w", err)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return nil, tool.FailureFromCause(tool.FailureKindFailed, cause)
 	}
 	native, err := newSearchRequest(prepared)
 	if err != nil {
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, err)
+		return nil, tool.FailureFromCause(tool.FailureKindFailed, err)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetQueryParams(native.params())
 	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodGet, searchPath, web.ErrInvalidSearchResponse)

@@ -7,13 +7,13 @@ import (
 	"iter"
 	"net/http"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 type ResponsesConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	MaxRetries     *int
@@ -29,30 +29,30 @@ func (r ResponsesConfig) Validate() error {
 	return nil
 }
 
-func (r ResponsesConfig) protocol() openai.ChatModelConfig {
-	return openai.ChatModelConfig{APIKey: r.APIKey, DefaultOptions: r.DefaultOptions, BaseURL: cmp.Or(r.BaseURL, BaseURL), HTTPClient: r.HTTPClient, MaxRetries: r.MaxRetries}
+func (r ResponsesConfig) protocol() openaiprotocol.ChatModelConfig {
+	return openaiprotocol.ChatModelConfig{APIKey: r.APIKey, DefaultOptions: r.DefaultOptions, BaseURL: cmp.Or(r.BaseURL, BaseURL), HTTPClient: r.HTTPClient, MaxRetries: r.MaxRetries}
 }
 
-type Responses struct{ protocol *openai.Responses }
+type Responses struct{ protocol *openaiprotocol.Responses }
 
 var (
-	_ corechat.Model    = (*Responses)(nil)
-	_ corechat.Streamer = (*Responses)(nil)
+	_ chat.Model    = (*Responses)(nil)
+	_ chat.Streamer = (*Responses)(nil)
 )
 
 func NewResponses(ctx context.Context, config ResponsesConfig) (*Responses, error) {
-	protocol, err := openai.NewResponses(ctx, config.protocol(), openai.ResponsesDialect{Provider: Provider, PrepareRequest: prepareRequest, DisableRawRequestExtension: true, PreserveStreamEvents: true})
+	protocol, err := openaiprotocol.NewResponses(ctx, config.protocol(), openaiprotocol.ResponsesDialect{Provider: Provider, PrepareRequest: prepareRequest, DisableRawRequestExtension: true, PreserveStreamEvents: true})
 	if err != nil {
 		return nil, err
 	}
 	return &Responses{protocol: protocol}, nil
 }
 
-func (r *Responses) Call(ctx context.Context, request *corechat.Request) (*corechat.Response, error) {
+func (r *Responses) Call(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 	return r.protocol.Call(ctx, request)
 }
 
-func (r *Responses) Stream(ctx context.Context, request *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
+func (r *Responses) Stream(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 	return r.protocol.Stream(ctx, request)
 }
 

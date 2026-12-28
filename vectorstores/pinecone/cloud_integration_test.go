@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
@@ -22,7 +22,7 @@ func TestCloudNativeConditionalDeleteRetainsChangedMetadata(t *testing.T) {
 	if key == "" || name == "" {
 		t.Fatal("current Pinecone cloud key and ready 2-dimensional serverless index are required")
 	}
-	client, err := pineconesdk.NewClient(pineconesdk.NewClientParams{ApiKey: key})
+	client, err := sdkpinecone.NewClient(sdkpinecone.NewClientParams{ApiKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestCloudNativeConditionalDeleteRetainsChangedMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	native := store.index.(*pineconesdk.IndexConnection)
+	native := store.index.(*sdkpinecone.IndexConnection)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -53,7 +53,7 @@ func TestCloudNativeConditionalDeleteRetainsChangedMetadata(t *testing.T) {
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			page, queryErr := native.QueryByVectorValues(visible, &pineconesdk.QueryByVectorValuesRequest{Vector: []float32{1, 0}, TopK: 2, MetadataFilter: mustNativeFilter(t, filter.EQ("value", "b")), IncludeMetadata: true})
+			page, queryErr := native.QueryByVectorValues(visible, &sdkpinecone.QueryByVectorValuesRequest{Vector: []float32{1, 0}, TopK: 2, MetadataFilter: mustNativeFilter(t, filter.EQ("value", "b")), IncludeMetadata: true})
 			if queryErr != nil {
 				return queryErr
 			}
@@ -75,7 +75,7 @@ func TestCloudNativeConditionalDeleteRetainsChangedMetadata(t *testing.T) {
 	waitForCloudRecords(t, native, map[string]string{"changed": `{"value":"b"}`})
 }
 
-func waitForCloudRecords(t *testing.T, native *pineconesdk.IndexConnection, expected map[string]string) {
+func waitForCloudRecords(t *testing.T, native *sdkpinecone.IndexConnection, expected map[string]string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -104,7 +104,7 @@ func waitForCloudRecords(t *testing.T, native *pineconesdk.IndexConnection, expe
 	}
 }
 
-func mustNativeFilter(t *testing.T, p filter.Predicate) *pineconesdk.MetadataFilter {
+func mustNativeFilter(t *testing.T, p filter.Predicate) *sdkpinecone.MetadataFilter {
 	t.Helper()
 	f, err := nativeFilter(p)
 	if err != nil {

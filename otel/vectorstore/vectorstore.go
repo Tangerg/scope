@@ -16,7 +16,7 @@ import (
 
 	"github.com/samber/lo"
 
-	corevectorstore "github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/instrument"
@@ -113,28 +113,28 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	}, nil
 }
 
-func (m Middleware) Upsert(next corevectorstore.Upserter) corevectorstore.Upserter {
+func (m Middleware) Upsert(next vectorstore.Upserter) vectorstore.Upserter {
 	if lo.IsNil(next) {
 		return nil
 	}
 	return upserter{middleware: m, next: next}
 }
 
-func (m Middleware) Query(next corevectorstore.Querier) corevectorstore.Querier {
+func (m Middleware) Query(next vectorstore.Querier) vectorstore.Querier {
 	if lo.IsNil(next) {
 		return nil
 	}
 	return querier{middleware: m, next: next}
 }
 
-func (m Middleware) DeleteIDs(next corevectorstore.IDDeleter) corevectorstore.IDDeleter {
+func (m Middleware) DeleteIDs(next vectorstore.IDDeleter) vectorstore.IDDeleter {
 	if lo.IsNil(next) {
 		return nil
 	}
 	return idDeleter{middleware: m, next: next}
 }
 
-func (m Middleware) DeleteWhere(next corevectorstore.FilterDeleter) corevectorstore.FilterDeleter {
+func (m Middleware) DeleteWhere(next vectorstore.FilterDeleter) vectorstore.FilterDeleter {
 	if lo.IsNil(next) {
 		return nil
 	}
@@ -201,10 +201,10 @@ func (v vectorStoreObservation) recordReturnedRows(count int) {
 
 type upserter struct {
 	middleware Middleware
-	next       corevectorstore.Upserter
+	next       vectorstore.Upserter
 }
 
-func (u upserter) Upsert(ctx context.Context, request *corevectorstore.Batch) (err error) {
+func (u upserter) Upsert(ctx context.Context, request *vectorstore.Batch) (err error) {
 	var extra []attribute.KeyValue
 	if request != nil && len(request.Records) > 1 {
 		extra = append(extra, semconv.DBOperationBatchSizeKey.Int(len(request.Records)))
@@ -219,10 +219,10 @@ func (u upserter) Upsert(ctx context.Context, request *corevectorstore.Batch) (e
 
 type querier struct {
 	middleware Middleware
-	next       corevectorstore.Querier
+	next       vectorstore.Querier
 }
 
-func (q querier) Query(ctx context.Context, request *corevectorstore.Query) (response *corevectorstore.SearchResponse, err error) {
+func (q querier) Query(ctx context.Context, request *vectorstore.Query) (response *vectorstore.SearchResponse, err error) {
 	var topK int
 	var minScore float64
 	if request != nil {
@@ -247,7 +247,7 @@ func (q querier) Query(ctx context.Context, request *corevectorstore.Query) (res
 
 type idDeleter struct {
 	middleware Middleware
-	next       corevectorstore.IDDeleter
+	next       vectorstore.IDDeleter
 }
 
 func (i idDeleter) DeleteIDs(ctx context.Context, ids []string) (err error) {
@@ -265,7 +265,7 @@ func (i idDeleter) DeleteIDs(ctx context.Context, ids []string) (err error) {
 
 type filterDeleter struct {
 	middleware Middleware
-	next       corevectorstore.FilterDeleter
+	next       vectorstore.FilterDeleter
 }
 
 func (f filterDeleter) DeleteWhere(ctx context.Context, predicate filter.Predicate) (err error) {

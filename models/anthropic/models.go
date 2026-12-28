@@ -5,7 +5,7 @@ import (
 	"context"
 	"net/http"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
@@ -21,7 +21,7 @@ const (
 
 type MessagesConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	MaxRetries     *int
@@ -45,7 +45,7 @@ func NewMessages(ctx context.Context, config MessagesConfig) (*anthropicprotocol
 
 type ChatCompletionsConfig struct {
 	APIKey         string
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 	MaxRetries     *int
@@ -57,7 +57,7 @@ func (c ChatCompletionsConfig) protocol() openaiprotocol.ChatModelConfig {
 	return openaiprotocol.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURLOpenAI), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries}
 }
 
-func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {
+func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*chat.StreamModel, error) {
 	maximumTemperature := 1.0
 	protocol, err := openaiprotocol.NewChatCompletions(ctx,
 		config.protocol(),
@@ -71,13 +71,13 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 				openaiprotocol.ChatOptionReasoningEffort,
 			},
 			MaxTemperature: &maximumTemperature,
-			NativeOutputFormat: func(format corechat.OutputFormatType) bool {
-				return format == corechat.OutputFormatJSONSchema
+			NativeOutputFormat: func(format chat.OutputFormatType) bool {
+				return format == chat.OutputFormatJSONSchema
 			},
 		},
 	)
 	if err != nil {
 		return nil, err
 	}
-	return corechat.NewStreamModel(protocol)
+	return chat.NewStreamModel(protocol)
 }

@@ -5,7 +5,7 @@ import (
 
 	"github.com/Tangerg/scope/core/tool"
 
-	"github.com/Tangerg/scope/tools/fs"
+	toolfs "github.com/Tangerg/scope/tools/fs"
 	"github.com/Tangerg/scope/tools/httpreq"
 	"github.com/Tangerg/scope/tools/shell"
 	"github.com/Tangerg/scope/tools/web"
@@ -18,11 +18,11 @@ func TestRequestAdmissionRejectsInvalidInput(t *testing.T) {
 		valid    string
 		invalid  string
 	}{
-		{"write", admission[fs.WriteRequest](t), `{"path":"file.txt","content":"text"}`, `{"path":"changed.txt","content":"binary\u0000text"}`},
-		{"edit", admission[fs.EditRequest](t), `{"path":"file.txt","old_string":"old","new_string":"new"}`, `{"path":"changed.txt","old_string":"same","new_string":"same"}`},
-		{"patch", admission[fs.ApplyPatchRequest](t), `{"patch":"diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1,1 +1,1 @@\n-old\n+new\n"}`, `{"patch":"not a diff"}`},
-		{"glob", admission[fs.GlobRequest](t), `{"pattern":"**/*.go"}`, `{"pattern":"["}`},
-		{"grep", admission[fs.GrepRequest](t), `{"pattern":"Scope"}`, `{"pattern":"Scope","output_mode":"unknown"}`},
+		{"write", admission[toolfs.WriteRequest](t), `{"path":"file.txt","content":"text"}`, `{"path":"changed.txt","content":"binary\u0000text"}`},
+		{"edit", admission[toolfs.EditRequest](t), `{"path":"file.txt","old_string":"old","new_string":"new"}`, `{"path":"changed.txt","old_string":"same","new_string":"same"}`},
+		{"patch", admission[toolfs.ApplyPatchRequest](t), `{"patch":"diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1,1 +1,1 @@\n-old\n+new\n"}`, `{"patch":"not a diff"}`},
+		{"glob", admission[toolfs.GlobRequest](t), `{"pattern":"**/*.go"}`, `{"pattern":"["}`},
+		{"grep", admission[toolfs.GrepRequest](t), `{"pattern":"Scope"}`, `{"pattern":"Scope","output_mode":"unknown"}`},
 		{"shell", admission[shell.Request](t), `{"command":"true"}`, `{"command":" "}`},
 		{"shell negative timeout", admission[shell.Request](t), `{"command":"true"}`, `{"command":"true","timeout_ms":-1}`},
 		{"shell excessive timeout", admission[shell.Request](t), `{"command":"true"}`, `{"command":"true","timeout_ms":9223372036854775807}`},

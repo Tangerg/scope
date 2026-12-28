@@ -6,7 +6,7 @@ import (
 
 	"time"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -17,7 +17,7 @@ import (
 func ExampleNewStore() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	client, err := pineconesdk.NewClient(pineconesdk.NewClientParams{ApiKey: os.Getenv("PINECONE_API_KEY")})
+	client, err := sdkpinecone.NewClient(sdkpinecone.NewClientParams{ApiKey: os.Getenv("PINECONE_API_KEY")})
 	if err != nil {
 		panic(err)
 	}

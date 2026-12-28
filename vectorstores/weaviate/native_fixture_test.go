@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	sdk "github.com/weaviate/weaviate-go-client/v6"
+	sdkweaviate "github.com/weaviate/weaviate-go-client/v6"
 
 	"github.com/weaviate/weaviate-go-client/v6/collections"
 	"github.com/weaviate/weaviate-go-client/v6/collections/vectorindex"
@@ -275,7 +275,7 @@ func newNativeStore(t *testing.T, n *nativeFixture) *Store {
 	return s
 }
 
-func testAdmin(t *testing.T, origin *url.URL, grpcPort string) *sdk.Client {
+func testAdmin(t *testing.T, origin *url.URL, grpcPort string) *sdkweaviate.Client {
 	t.Helper()
 	port := origin.Port()
 	if port == "" {
@@ -285,7 +285,7 @@ func testAdmin(t *testing.T, origin *url.URL, grpcPort string) *sdk.Client {
 			port = "80"
 		}
 	}
-	c, err := sdk.NewClient(t.Context(), sdk.WithHost(origin.Hostname()), sdk.WithScheme(origin.Scheme), sdk.WithHTTPPort(port), sdk.WithGRPCPort(grpcPort))
+	c, err := sdkweaviate.NewClient(t.Context(), sdkweaviate.WithHost(origin.Hostname()), sdkweaviate.WithScheme(origin.Scheme), sdkweaviate.WithHTTPPort(port), sdkweaviate.WithGRPCPort(grpcPort))
 	if err != nil {
 		t.Fatal(err)
 	}

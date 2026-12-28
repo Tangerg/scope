@@ -7,15 +7,15 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/moderation"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func moderate(t *testing.T, result string) (*moderation.Response, error) {
 	t.Helper()
 	server := modeltest.JSONServer(http.StatusOK, `{"results":[`+result+`]}`)
 	t.Cleanup(server.Close)
-	model, err := openai.NewModerationModel(t.Context(), openai.ModerationModelConfig{
-		Provider: openai.Provider, APIKey: "test", BaseURL: server.URL,
+	model, err := openaiprotocol.NewModerationModel(t.Context(), openaiprotocol.ModerationModelConfig{
+		Provider: openaiprotocol.Provider, APIKey: "test", BaseURL: server.URL,
 		DefaultOptions: moderation.Options{Model: "omni-moderation-latest"},
 	})
 	if err != nil {

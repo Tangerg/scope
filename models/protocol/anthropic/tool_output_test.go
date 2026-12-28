@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolResultPreservesTextImageAndDocumentContent(t *testing.T) {
@@ -21,10 +21,10 @@ func TestToolResultPreservesTextImageAndDocumentContent(t *testing.T) {
 	}
 	document.Name = "evidence.pdf"
 	mapper := protocolMessageMapper{}
-	mapped, err := mapper.mapToolResult(corechat.ToolResult{
+	mapped, err := mapper.mapToolResult(chat.ToolResult{
 		ID: "call", Name: "inspect", IsError: true,
-		Output: toolcontract.Output{Content: []corecontent.Block{
-			{Kind: corecontent.Text, Text: "failed"}, {Kind: corecontent.Media, Media: image}, {Kind: corecontent.Media, Media: document},
+		Output: tool.Output{Content: []content.Block{
+			{Kind: content.Text, Text: "failed"}, {Kind: content.Media, Media: image}, {Kind: content.Media, Media: document},
 		}},
 	})
 	if err != nil {
@@ -43,8 +43,8 @@ func TestToolResultRejectsUnsupportedMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	mapper := protocolMessageMapper{}
-	_, err = mapper.mapToolResult(corechat.ToolResult{
-		ID: "call", Name: "listen", Output: toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: audio}}},
+	_, err = mapper.mapToolResult(chat.ToolResult{
+		ID: "call", Name: "listen", Output: tool.Output{Content: []content.Block{{Kind: content.Media, Media: audio}}},
 	})
 	if err == nil {
 		t.Fatal("tool result accepted unsupported audio")
@@ -53,7 +53,7 @@ func TestToolResultRejectsUnsupportedMedia(t *testing.T) {
 
 func TestToolCallWithBlankArgumentsReplaysAsTheEmptyObject(t *testing.T) {
 	for _, arguments := range []string{"", " \n\t"} {
-		block := mapProtocolToolCall(corechat.ToolCall{ID: "call-1", Name: "lookup", Arguments: arguments})
+		block := mapProtocolToolCall(chat.ToolCall{ID: "call-1", Name: "lookup", Arguments: arguments})
 		if input, ok := block.OfToolUse.Input.(json.RawMessage); !ok || string(input) != "{}" {
 			t.Fatalf("arguments %q replayed as %#v", arguments, block.OfToolUse.Input)
 		}

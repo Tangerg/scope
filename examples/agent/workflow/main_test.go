@@ -8,7 +8,7 @@ import (
 
 func TestRun(t *testing.T) {
 	var output bytes.Buffer
-	if err := run(context.Background(), &output); err != nil {
+	if err := runExample(context.Background(), &output); err != nil {
 		t.Fatal(err)
 	}
 	const want = "request: ship managed workflow\nreviews: clarity=ready, safety=ready\nstages: 2\nprocesses: 4\n"

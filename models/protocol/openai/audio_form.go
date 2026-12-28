@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
@@ -58,7 +58,7 @@ func newAudioForm(options transcription.Options, key string, coreFields ...metad
 		return nil, fmt.Errorf("openai: extension %q: %w", key, err)
 	}
 	switch format := fields[audioFieldResponseFormat]; format {
-	case string(openaisdk.AudioResponseFormatText), string(openaisdk.AudioResponseFormatSRT), string(openaisdk.AudioResponseFormatVTT):
+	case string(sdkopenai.AudioResponseFormatText), string(sdkopenai.AudioResponseFormatSRT), string(sdkopenai.AudioResponseFormatVTT):
 		return nil, fmt.Errorf("openai: extension %q: the response format %q is plain text; only JSON can be decoded", key, format)
 	}
 	form := &audioForm{}

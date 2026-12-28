@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
@@ -37,14 +37,14 @@ const uppercaseName = "example.uppercase"
 const compositionName = "example.composition"
 
 func main() {
-	if err := run(context.Background(), os.Stdout); err != nil {
+	if err := runExample(context.Background(), os.Stdout); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, output io.Writer) (err error) {
-	runtime, err := agentrun.New(ctx, agentrun.Config{Build: "example-composition", Store: agentrun.NewMemoryStore()})
+func runExample(ctx context.Context, output io.Writer) (err error) {
+	runtime, err := run.New(ctx, run.Config{Build: "example-composition", Store: run.NewMemoryStore()})
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 		return err
 	}
 
-	embeddedHandle, err := runtime.Start(ctx, localProgram, agentrun.StartRequest[textInput]{ID: agentrun.StartID{Scope: "example", Key: "embedded"}, Input: textInput{Text: "embedded"}})
+	embeddedHandle, err := runtime.Start(ctx, localProgram, run.StartRequest[textInput]{ID: run.StartID{Scope: "example", Key: "embedded"}, Input: textInput{Text: "embedded"}})
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 		return err
 	}
 
-	compositionHandle, err := runtime.Start(ctx, compositionProgram, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "example", Key: "composition"}, Input: compositionInput{Prompt: "composition"}})
+	compositionHandle, err := runtime.Start(ctx, compositionProgram, run.StartRequest[compositionInput]{ID: run.StartID{Scope: "example", Key: "composition"}, Input: compositionInput{Prompt: "composition"}})
 	if err != nil {
 		return err
 	}
@@ -103,12 +103,12 @@ type textOutput struct {
 	Text string `json:"text"`
 }
 
-func newUppercaseProgram(build agentrun.Build) (agentrun.Program[textInput, textOutput], error) {
+func newUppercaseProgram(build run.Build) (run.Program[textInput, textOutput], error) {
 	stage, err := workflow.Transform("uppercase", func(input textInput) (textOutput, error) {
 		return textOutput{Text: strings.ToUpper(input.Text)}, nil
 	})
 	if err != nil {
-		return agentrun.Program[textInput, textOutput]{}, err
+		return run.Program[textInput, textOutput]{}, err
 	}
 	return workflow.Compile[textInput, textOutput](build, workflow.Config{
 		Name: uppercaseName, Description: "Return input text in uppercase.",
@@ -116,12 +116,12 @@ func newUppercaseProgram(build agentrun.Build) (agentrun.Program[textInput, text
 	})
 }
 
-func newModelProgram(build agentrun.Build) (agentrun.Program[interaction.Input, interaction.Output], error) {
+func newModelProgram(build run.Build) (run.Program[interaction.Input, interaction.Output], error) {
 	client, err := chatclient.New(compositionModel{})
 	if err != nil {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, err
+		return run.Program[interaction.Input, interaction.Output]{}, err
 	}
-	return interaction.Compile(build, interaction.Config{Name: "example.composition_model", Description: "Return one deterministic composition response.", MaxModelCalls: agentrun.NewQuota(compositionMaxModelCalls), Model: interaction.CallModel(client)})
+	return interaction.Compile(build, interaction.Config{Name: "example.composition_model", Description: "Return one deterministic composition response.", MaxModelCalls: run.NewQuota(compositionMaxModelCalls), Model: interaction.CallModel(client)})
 }
 
 type compositionInput struct {
@@ -133,14 +133,14 @@ type compositionOutput struct {
 	Model string `json:"model"`
 }
 
-func newCompositionProgram(build agentrun.Build, local agentrun.Program[textInput, textOutput], model agentrun.Program[interaction.Input, interaction.Output]) (agentrun.Program[compositionInput, compositionOutput], error) {
-	var zero agentrun.Program[compositionInput, compositionOutput]
+func newCompositionProgram(build run.Build, local run.Program[textInput, textOutput], model run.Program[interaction.Input, interaction.Output]) (run.Program[compositionInput, compositionOutput], error) {
+	var zero run.Program[compositionInput, compositionOutput]
 	if !local.Valid() || !model.Valid() {
-		return zero, agentrun.ErrInvalidProgram
+		return zero, run.ErrInvalidProgram
 	}
-	leafBudget := agentrun.Budget{
-		Steps: agentrun.NewQuota(compositionChildBudgetSteps), Effects: agentrun.NewQuota(compositionChildBudgetEffects),
-		Messages: agentrun.NewQuota(compositionChildBudgetMessages),
+	leafBudget := run.Budget{
+		Steps: run.NewQuota(compositionChildBudgetSteps), Effects: run.NewQuota(compositionChildBudgetEffects),
+		Messages: run.NewQuota(compositionChildBudgetMessages),
 	}
 	localBranch, err := workflow.Adapt(build, workflow.AdaptConfig{
 		Name: "example.composition.local", Description: "Adapt a pure Program to the composition's input and text output.",
@@ -164,13 +164,13 @@ func newCompositionProgram(build agentrun.Build, local agentrun.Program[textInpu
 	if err != nil {
 		return zero, err
 	}
-	branchBudget := agentrun.Budget{
-		Steps: agentrun.NewQuota(compositionBranchBudgetSteps), Effects: agentrun.NewQuota(compositionBranchBudgetEffects),
-		Messages: agentrun.NewQuota(compositionBranchBudgetMessages),
+	branchBudget := run.Budget{
+		Steps: run.NewQuota(compositionBranchBudgetSteps), Effects: run.NewQuota(compositionBranchBudgetEffects),
+		Messages: run.NewQuota(compositionBranchBudgetMessages),
 	}
 	branches := []workflow.Branch{
-		compositionLocalIndex: {ID: "local", Child: agentrun.ChildBinding{Program: localBranch.Erase(), Budget: branchBudget}},
-		compositionModelIndex: {ID: "model", Child: agentrun.ChildBinding{Program: modelBranch.Erase(), Budget: branchBudget}},
+		compositionLocalIndex: {ID: "local", Child: run.ChildBinding{Program: localBranch.Erase(), Budget: branchBudget}},
+		compositionModelIndex: {ID: "model", Child: run.ChildBinding{Program: modelBranch.Erase(), Budget: branchBudget}},
 	}
 	fork, err := workflow.Fork(workflow.ForkConfig[compositionInput, string, compositionOutput]{
 		ID: "compose", MaxConcurrency: uint32(len(branches)), Branches: branches,

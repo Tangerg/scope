@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/session"
 )
@@ -19,12 +19,12 @@ type pagedScanner struct {
 	failAt  int
 }
 
-func (p *pagedScanner) Scan(ctx context.Context, cursor uint64, _ string, _ int64) *goredis.ScanCmd {
+func (p *pagedScanner) Scan(ctx context.Context, cursor uint64, _ string, _ int64) *sdkredis.ScanCmd {
 	p.cursors = append(p.cursors, cursor)
 	index := p.calls
 	p.calls++
 
-	command := goredis.NewScanCmd(ctx, nil)
+	command := sdkredis.NewScanCmd(ctx, nil)
 	if p.failAt > 0 && p.calls == p.failAt {
 		command.SetErr(errors.New("scan failed"))
 		return command
@@ -112,7 +112,7 @@ func TestSortedIsNeverNil(t *testing.T) {
 }
 
 func TestStoreRejectsImplicitKeyspaceEnumeration(t *testing.T) {
-	ring := goredis.NewRing(&goredis.RingOptions{Addrs: map[string]string{}})
+	ring := sdkredis.NewRing(&sdkredis.RingOptions{Addrs: map[string]string{}})
 	t.Cleanup(func() { _ = ring.Close() })
 	if _, err := NewStore(t.Context(), StoreConfig{Client: ring}); err == nil {
 		t.Fatal("an SDK client alone must not imply complete keyspace coverage")
@@ -121,19 +121,19 @@ func TestStoreRejectsImplicitKeyspaceEnumeration(t *testing.T) {
 
 type scanHook struct{ scanner keyScanner }
 
-func (s scanHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+func (s scanHook) DialHook(next sdkredis.DialHook) sdkredis.DialHook { return next }
 
-func (s scanHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+func (s scanHook) ProcessPipelineHook(next sdkredis.ProcessPipelineHook) sdkredis.ProcessPipelineHook {
 	return next
 }
 
-func (s scanHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
-	return func(ctx context.Context, command goredis.Cmder) error {
+func (s scanHook) ProcessHook(next sdkredis.ProcessHook) sdkredis.ProcessHook {
+	return func(ctx context.Context, command sdkredis.Cmder) error {
 		if command.Name() == "eval" && command.Args()[len(command.Args())-1] == operationVisible {
-			command.(*goredis.Cmd).SetVal(scriptAccepted)
+			command.(*sdkredis.Cmd).SetVal(scriptAccepted)
 			return nil
 		}
-		scan, ok := command.(*goredis.ScanCmd)
+		scan, ok := command.(*sdkredis.ScanCmd)
 		if !ok {
 			return next(ctx, command)
 		}
@@ -188,9 +188,9 @@ func TestConversationsRequireLedgerVisibility(t *testing.T) {
 	}
 }
 
-func scannedClient(t *testing.T, scanner keyScanner) *goredis.Client {
+func scannedClient(t *testing.T, scanner keyScanner) *sdkredis.Client {
 	t.Helper()
-	client := goredis.NewClient(&goredis.Options{
+	client := sdkredis.NewClient(&sdkredis.Options{
 		Dialer: func(context.Context, string, string) (net.Conn, error) {
 			return nil, errors.New("unexpected network access")
 		},
@@ -200,8 +200,8 @@ func scannedClient(t *testing.T, scanner keyScanner) *goredis.Client {
 	return client
 }
 
-func singleNode(client *goredis.Client) func(context.Context, func(context.Context, *goredis.Client) error) error {
-	return func(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
+func singleNode(client *sdkredis.Client) func(context.Context, func(context.Context, *sdkredis.Client) error) error {
+	return func(ctx context.Context, visit func(context.Context, *sdkredis.Client) error) error {
 		return visit(ctx, client)
 	}
 }
@@ -228,18 +228,18 @@ func TestConversationsScansTheConfiguredKeyspace(t *testing.T) {
 	}
 }
 
-type decoratedCluster struct{ *goredis.ClusterClient }
+type decoratedCluster struct{ *sdkredis.ClusterClient }
 
 func TestDecoratedClusterKeepsCompleteEnumeration(t *testing.T) {
-	client := goredis.NewClusterClient(&goredis.ClusterOptions{
-		ClusterSlots: func(context.Context) ([]goredis.ClusterSlot, error) {
-			return []goredis.ClusterSlot{
-				{Start: 0, End: 8191, Nodes: []goredis.ClusterNode{{Addr: "alpha:6379"}}},
-				{Start: 8192, End: 16383, Nodes: []goredis.ClusterNode{{Addr: "beta:6379"}}},
+	client := sdkredis.NewClusterClient(&sdkredis.ClusterOptions{
+		ClusterSlots: func(context.Context) ([]sdkredis.ClusterSlot, error) {
+			return []sdkredis.ClusterSlot{
+				{Start: 0, End: 8191, Nodes: []sdkredis.ClusterNode{{Addr: "alpha:6379"}}},
+				{Start: 8192, End: 16383, Nodes: []sdkredis.ClusterNode{{Addr: "beta:6379"}}},
 			}, nil
 		},
-		NewClient: func(options *goredis.Options) *goredis.Client {
-			node := goredis.NewClient(options)
+		NewClient: func(options *sdkredis.Options) *sdkredis.Client {
+			node := sdkredis.NewClient(options)
 			node.AddHook(scanHook{scanner: &pagedScanner{pages: [][]string{{(conversationKeyspace{prefix: DefaultKeyPrefix}).messages(session.ConversationID(options.Addr))}}}})
 			return node
 		},
@@ -261,7 +261,7 @@ func TestConversationsRejectsPartialKeyspaceOnFailure(t *testing.T) {
 	cause := errors.New("second node unavailable")
 	store, err := NewStore(t.Context(), StoreConfig{
 		Client: client,
-		ScanNodes: func(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
+		ScanNodes: func(ctx context.Context, visit func(context.Context, *sdkredis.Client) error) error {
 			if err := visit(ctx, client); err != nil {
 				return err
 			}

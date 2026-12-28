@@ -11,12 +11,12 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	"github.com/Tangerg/scope/core/tool"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 func TestChat_CoreConformance(t *testing.T) {
@@ -29,13 +29,13 @@ func TestChat_CoreConformance(t *testing.T) {
 	})
 }
 
-func newProtocolChatModel(t *testing.T) (corechat.Model, corechat.Streamer) {
+func newProtocolChatModel(t *testing.T) (chat.Model, chat.Streamer) {
 	t.Helper()
 	server := newProtocolChatServer(t)
 	t.Cleanup(server.Close)
-	adapter, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	adapter, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey:         "test-key",
-		DefaultOptions: corechat.Options{Model: "default-must-be-overridden"},
+		DefaultOptions: chat.Options{Model: "default-must-be-overridden"},
 		BaseURL:        server.URL,
 	}, testMessagesDialect(),
 	)
@@ -45,34 +45,34 @@ func newProtocolChatModel(t *testing.T) (corechat.Model, corechat.Streamer) {
 	return adapter, adapter
 }
 
-func assertProtocolChatCall(t *testing.T, response *corechat.Response) {
+func assertProtocolChatCall(t *testing.T, response *chat.Response) {
 	t.Helper()
 	assertProtocolChatAggregated(t, response)
 }
 
-func assertProtocolChatStream(t *testing.T, responses []*corechat.ResponseDelta) {
+func assertProtocolChatStream(t *testing.T, responses []*chat.ResponseDelta) {
 	t.Helper()
 	var text, reasoning, signature strings.Builder
 	var toolIDs []string
-	var citations []corecontent.Citation
+	var citations []content.Citation
 	var sawRedacted bool
-	var finalUsage *corechat.Usage
+	var finalUsage *chat.Usage
 	for _, response := range responses {
 		finalUsage = response.Metadata.Usage
 		for _, part := range response.Parts {
 			switch part.Kind {
-			case corechat.PartDeltaText:
+			case chat.PartDeltaText:
 				text.WriteString(part.Text)
-			case corechat.PartDeltaReasoning:
+			case chat.PartDeltaReasoning:
 				if part.Text == "" && string(part.ReasoningState) == "opaque-stream" {
 					sawRedacted = true
 					continue
 				}
 				reasoning.WriteString(part.Text)
 				signature.Write(part.ReasoningState)
-			case corechat.PartDeltaToolCall:
+			case chat.PartDeltaToolCall:
 				toolIDs = append(toolIDs, part.ToolCall.ID)
-			case corechat.PartDeltaCitation:
+			case chat.PartDeltaCitation:
 				citations = append(citations, *part.Citation)
 			}
 		}
@@ -99,12 +99,12 @@ func assertProtocolChatStream(t *testing.T, responses []*corechat.ResponseDelta)
 	}
 }
 
-func assertProtocolChatAggregated(t *testing.T, response *corechat.Response) {
+func assertProtocolChatAggregated(t *testing.T, response *chat.Response) {
 	t.Helper()
 	if response.Metadata.ID != "msg-stream" || response.Metadata.Model != "claude-opus-4-6" {
 		t.Fatalf("aggregated response = %#v", response)
 	}
-	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != corechat.FinishReasonToolCalls {
+	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != chat.FinishReasonToolCalls {
 		t.Fatalf("aggregated response = %#v", response)
 	}
 	reasoning := response.Message.Parts[0]
@@ -119,7 +119,7 @@ func assertProtocolChatAggregated(t *testing.T, response *corechat.Response) {
 	}
 }
 
-func newProtocolChatRequest(t *testing.T) *corechat.Request {
+func newProtocolChatRequest(t *testing.T) *chat.Request {
 	t.Helper()
 	image, err := media.NewURI("image/jpeg", "https://example.com/image.jpg")
 	if err != nil {
@@ -131,44 +131,44 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 	}
 	pdf.Name = "paper.pdf"
 
-	thinking, err := anthropic.NewThinkingPart("need a lookup", []byte("sig-anthropic"))
+	thinking, err := anthropicprotocol.NewThinkingPart("need a lookup", []byte("sig-anthropic"))
 	if err != nil {
 		t.Fatalf("NewThinkingPart: %v", err)
 	}
-	redacted, err := anthropic.NewRedactedThinkingPart([]byte("prior-opaque-block"))
+	redacted, err := anthropicprotocol.NewRedactedThinkingPart([]byte("prior-opaque-block"))
 	if err != nil {
 		t.Fatalf("NewRedactedThinkingPart: %v", err)
 	}
-	assistant := corechat.NewAssistantMessage(
+	assistant := chat.NewAssistantMessage(
 		redacted,
 		thinking,
-		corechat.NewTextPart("I need one fact."),
-		corechat.NewToolCallPart(corechat.ToolCall{ID: "toolu-1", Name: "lookup", Arguments: `{"id":7}`}),
+		chat.NewTextPart("I need one fact."),
+		chat.NewToolCallPart(chat.ToolCall{ID: "toolu-1", Name: "lookup", Arguments: `{"id":7}`}),
 	)
 
-	request, err := corechat.NewRequest(
-		corechat.NewSystemMessage("Follow policy."),
-		corechat.NewUserMessage(corechat.NewTextPart("Read the image and PDF."), corechat.NewMediaPart(image), corechat.NewMediaPart(pdf)),
+	request, err := chat.NewRequest(
+		chat.NewSystemMessage("Follow policy."),
+		chat.NewUserMessage(chat.NewTextPart("Read the image and PDF."), chat.NewMediaPart(image), chat.NewMediaPart(pdf)),
 		assistant,
-		corechat.NewToolMessage(corechat.ToolResult{
-			ID: "toolu-1", Name: "lookup", Output: toolcontract.NewTextOutput("not found"), IsError: true,
+		chat.NewToolMessage(chat.ToolResult{
+			ID: "toolu-1", Name: "lookup", Output: tool.NewTextOutput("not found"), IsError: true,
 		}),
 	)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
 	maxTokens := int64(2048)
-	request.Options = corechat.Options{
+	request.Options = chat.Options{
 		Model:           "claude-opus-4-6",
 		MaxOutputTokens: &maxTokens,
 		Stop:            []string{"END"},
 	}
-	request.Tools = []toolcontract.Definition{{
+	request.Tools = []tool.Definition{{
 		Name:        "lookup",
 		Description: "Look up a record",
 		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}}}`)),
 	}}
-	if err := request.Options.Extensions.Set(anthropic.RequestExtensionKey, map[string]any{
+	if err := request.Options.Extensions.Set(anthropicprotocol.RequestExtensionKey, map[string]any{
 		"thinking":      map[string]any{"type": "enabled", "budget_tokens": 1024},
 		"cache_control": map[string]any{"type": "ephemeral"},
 	}); err != nil {

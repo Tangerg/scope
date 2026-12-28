@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/web"
 )
 
@@ -64,8 +64,8 @@ func TestSearch(t *testing.T) {
 		{Query: "scope", Recency: web.RecencyDay},
 	} {
 		_, err := client.Search(t.Context(), request)
-		failure, definite := toolcontract.ClassifyFailure(err)
-		if !definite || failure.Kind() != toolcontract.FailureKindFailed || !errors.Is(failure.Cause(), web.ErrUnsupportedFilter) {
+		failure, definite := tool.ClassifyFailure(err)
+		if !definite || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), web.ErrUnsupportedFilter) {
 			t.Fatalf("Search(%+v) error = %v, want ErrUnsupportedFilter", request, err)
 		}
 	}

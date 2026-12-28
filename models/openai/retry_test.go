@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/openai"
 )
@@ -16,15 +16,15 @@ const overloadedMessage = "fixture overloaded"
 
 type generationBinding struct {
 	path      string
-	construct func(t *testing.T, baseURL string, maxRetries *int) corechat.Model
+	construct func(t *testing.T, baseURL string, maxRetries *int) chat.Model
 }
 
 var generationBindings = map[string]generationBinding{
-	"responses": {path: "/v1/responses", construct: func(t *testing.T, baseURL string, maxRetries *int) corechat.Model {
+	"responses": {path: "/v1/responses", construct: func(t *testing.T, baseURL string, maxRetries *int) chat.Model {
 		model, err := openai.NewResponses(t.Context(), openai.ChatModelConfig{
 			APIKey:         "fixture-key",
 			BaseURL:        baseURL,
-			DefaultOptions: corechat.Options{Model: "fixture-model"},
+			DefaultOptions: chat.Options{Model: "fixture-model"},
 			MaxRetries:     maxRetries,
 		})
 		if err != nil {
@@ -32,11 +32,11 @@ var generationBindings = map[string]generationBinding{
 		}
 		return model
 	}},
-	"chat completions": {path: "/v1/chat/completions", construct: func(t *testing.T, baseURL string, maxRetries *int) corechat.Model {
+	"chat completions": {path: "/v1/chat/completions", construct: func(t *testing.T, baseURL string, maxRetries *int) chat.Model {
 		model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
 			APIKey:         "fixture-key",
 			BaseURL:        baseURL,
-			DefaultOptions: corechat.Options{Model: "fixture-model"},
+			DefaultOptions: chat.Options{Model: "fixture-model"},
 			MaxRetries:     maxRetries,
 		})
 		if err != nil {
@@ -61,7 +61,7 @@ func callOverloaded(t *testing.T, binding generationBinding, maxRetries *int) (i
 	}))
 	defer server.Close()
 	model := binding.construct(t, server.URL+"/v1", maxRetries)
-	_, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}})
+	_, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 	return posts.Load(), err
 }
 

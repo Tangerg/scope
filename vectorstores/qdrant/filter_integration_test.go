@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -31,7 +31,7 @@ func (i integrationBatcher) Batch(_ context.Context, docs []*document.Document) 
 	return [][]*document.Document{docs}, nil
 }
 
-func liveStore(t *testing.T, metric qdrantclient.Distance) (*Store, *qdrantclient.Client, string) {
+func liveStore(t *testing.T, metric sdkqdrant.Distance) (*Store, *sdkqdrant.Client, string) {
 	t.Helper()
 	address := os.Getenv("SCOPE_QDRANT_ADDR")
 	if address == "" {
@@ -45,7 +45,7 @@ func liveStore(t *testing.T, metric qdrantclient.Distance) (*Store, *qdrantclien
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := qdrantclient.NewClient(&qdrantclient.Config{Host: host, Port: port, APIKey: os.Getenv("SCOPE_QDRANT_API_KEY"), UseTLS: os.Getenv("SCOPE_QDRANT_TLS") == "true"})
+	client, err := sdkqdrant.NewClient(&sdkqdrant.Config{Host: host, Port: port, APIKey: os.Getenv("SCOPE_QDRANT_API_KEY"), UseTLS: os.Getenv("SCOPE_QDRANT_TLS") == "true"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func liveStore(t *testing.T, metric qdrantclient.Distance) (*Store, *qdrantclien
 		}
 	})
 	name := "scope_native_" + rand.Text()
-	if err = client.CreateCollection(t.Context(), &qdrantclient.CreateCollection{CollectionName: name, Metadata: map[string]*qdrantclient.Value{SpaceMetadataKey: qdrantclient.NewValueString(string(fixtureSpace))}, VectorsConfig: qdrantclient.NewVectorsConfig(&qdrantclient.VectorParams{Size: 2, Distance: metric})}); err != nil {
+	if err = client.CreateCollection(t.Context(), &sdkqdrant.CreateCollection{CollectionName: name, Metadata: map[string]*sdkqdrant.Value{SpaceMetadataKey: sdkqdrant.NewValueString(string(fixtureSpace))}, VectorsConfig: sdkqdrant.NewVectorsConfig(&sdkqdrant.VectorParams{Size: 2, Distance: metric})}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -73,7 +73,7 @@ func liveStore(t *testing.T, metric qdrantclient.Distance) (*Store, *qdrantclien
 }
 
 func TestLiveFilterConformance(t *testing.T) {
-	for _, metric := range []qdrantclient.Distance{qdrantclient.Distance_Cosine, qdrantclient.Distance_Dot, qdrantclient.Distance_Euclid, qdrantclient.Distance_Manhattan} {
+	for _, metric := range []sdkqdrant.Distance{sdkqdrant.Distance_Cosine, sdkqdrant.Distance_Dot, sdkqdrant.Distance_Euclid, sdkqdrant.Distance_Manhattan} {
 		t.Run(metric.String(), func(t *testing.T) {
 			store, _, _ := liveStore(t, metric)
 			var previous []string
@@ -111,7 +111,7 @@ func TestLiveFilterConformance(t *testing.T) {
 }
 
 func TestLiveExactMetadataAndRawNativeScores(t *testing.T) {
-	for _, metric := range []qdrantclient.Distance{qdrantclient.Distance_Cosine, qdrantclient.Distance_Dot, qdrantclient.Distance_Euclid, qdrantclient.Distance_Manhattan} {
+	for _, metric := range []sdkqdrant.Distance{sdkqdrant.Distance_Cosine, sdkqdrant.Distance_Dot, sdkqdrant.Distance_Euclid, sdkqdrant.Distance_Manhattan} {
 		t.Run(metric.String(), func(t *testing.T) {
 			store, client, name := liveStore(t, metric)
 			docs := []*document.Document{{ID: "0", Text: "nil🙂"}, {ID: "18446744073709551615", Text: "empty", Metadata: metadata.NewMap()}, {ID: "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4", Text: "exact", Metadata: modeltest.Metadata(t, map[string]any{"huge": json.RawMessage(`1e1000`), "integer": json.Number("9007199254740993"), "nested": json.RawMessage(`{"items":[null,true,{}]}`)})}}
@@ -133,7 +133,7 @@ func TestLiveExactMetadataAndRawNativeScores(t *testing.T) {
 					t.Fatalf("native metadata changed: %#v", hit.Document)
 				}
 			}
-			hits, err := client.Query(t.Context(), &qdrantclient.QueryPoints{CollectionName: name, Query: qdrantclient.NewQueryDense([]float32{1, 0}), Limit: new(uint64(3)), WithPayload: qdrantclient.NewWithPayload(true), WithVectors: qdrantclient.NewWithVectors(true)})
+			hits, err := client.Query(t.Context(), &sdkqdrant.QueryPoints{CollectionName: name, Query: sdkqdrant.NewQueryDense([]float32{1, 0}), Limit: new(uint64(3)), WithPayload: sdkqdrant.NewWithPayload(true), WithVectors: sdkqdrant.NewWithVectors(true)})
 			if err != nil || len(hits) != 3 {
 				t.Fatalf("raw query=%v error=%v", hits, err)
 			}
@@ -159,11 +159,11 @@ func TestLiveExactMetadataAndRawNativeScores(t *testing.T) {
 
 type changedNativeClient struct {
 	APIClient
-	native *qdrantclient.Client
+	native *sdkqdrant.Client
 	name   string
 }
 
-func (c *changedNativeClient) Delete(ctx context.Context, request *qdrantclient.DeletePoints) (*qdrantclient.UpdateResult, error) {
+func (c *changedNativeClient) Delete(ctx context.Context, request *sdkqdrant.DeletePoints) (*sdkqdrant.UpdateResult, error) {
 	facts, err := metadata.FromValues(map[string]string{"value": "b"})
 	if err != nil {
 		return nil, err
@@ -172,7 +172,7 @@ func (c *changedNativeClient) Delete(ctx context.Context, request *qdrantclient.
 	if err != nil {
 		return nil, err
 	}
-	changed, err := c.native.SetPayload(ctx, &qdrantclient.SetPayloadPoints{CollectionName: c.name, Wait: new(true), PointsSelector: qdrantclient.NewPointsSelector(qdrantclient.NewIDNum(1)), Payload: record.Payload})
+	changed, err := c.native.SetPayload(ctx, &sdkqdrant.SetPayloadPoints{CollectionName: c.name, Wait: new(true), PointsSelector: sdkqdrant.NewPointsSelector(sdkqdrant.NewIDNum(1)), Payload: record.Payload})
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +183,7 @@ func (c *changedNativeClient) Delete(ctx context.Context, request *qdrantclient.
 }
 
 func TestLiveConditionalDeletionRetainsMetadataUpdateAndRejectsCorruption(t *testing.T) {
-	store, client, name := liveStore(t, qdrantclient.Distance_Cosine)
+	store, client, name := liveStore(t, sdkqdrant.Distance_Cosine)
 	facts, err := metadata.FromValues(map[string]any{"value": "a"})
 	if err != nil {
 		t.Fatal(err)
@@ -195,11 +195,11 @@ func TestLiveConditionalDeletionRetainsMetadataUpdateAndRejectsCorruption(t *tes
 	if err = store.DeleteWhere(t.Context(), filter.EQ("value", "a")); err != nil {
 		t.Fatal(err)
 	}
-	hits, err := client.Get(t.Context(), &qdrantclient.GetPoints{CollectionName: name, Ids: []*qdrantclient.PointId{qdrantclient.NewIDNum(1), qdrantclient.NewIDNum(2)}, WithPayload: qdrantclient.NewWithPayload(true)})
+	hits, err := client.Get(t.Context(), &sdkqdrant.GetPoints{CollectionName: name, Ids: []*sdkqdrant.PointId{sdkqdrant.NewIDNum(1), sdkqdrant.NewIDNum(2)}, WithPayload: sdkqdrant.NewWithPayload(true)})
 	if err != nil || len(hits) != 1 || hits[0].Id.GetNum() != 1 || hits[0].Payload[metadataField].GetStringValue() != `{"value":"b"}` {
 		t.Fatalf("native deletion lost changed fact: %v, %v", hits, err)
 	}
-	updated, err := client.SetPayload(t.Context(), &qdrantclient.SetPayloadPoints{CollectionName: name, Wait: new(true), PointsSelector: qdrantclient.NewPointsSelector(qdrantclient.NewIDNum(1)), Payload: map[string]*qdrantclient.Value{"legacy": {Kind: &qdrantclient.Value_StringValue{StringValue: "extra"}}}})
+	updated, err := client.SetPayload(t.Context(), &sdkqdrant.SetPayloadPoints{CollectionName: name, Wait: new(true), PointsSelector: sdkqdrant.NewPointsSelector(sdkqdrant.NewIDNum(1)), Payload: map[string]*sdkqdrant.Value{"legacy": {Kind: &sdkqdrant.Value_StringValue{StringValue: "extra"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,9 +216,9 @@ func TestLiveConditionalDeletionRetainsMetadataUpdateAndRejectsCorruption(t *tes
 }
 
 func TestLiveDotRanksUnnormalizedVectors(t *testing.T) {
-	store, client, name := liveStore(t, qdrantclient.Distance_Dot)
+	store, client, name := liveStore(t, sdkqdrant.Distance_Dot)
 	var docs []*document.Document
-	var points []*qdrantclient.PointStruct
+	var points []*sdkqdrant.PointStruct
 	for i := range 257 {
 		facts, err := metadata.FromValues(map[string]any{"value": "a", "unique": i})
 		if err != nil {
@@ -230,13 +230,13 @@ func TestLiveDotRanksUnnormalizedVectors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		point.Vectors = qdrantclient.NewVectorsDense([]float32{float32(i + 40), 0})
+		point.Vectors = sdkqdrant.NewVectorsDense([]float32{float32(i + 40), 0})
 		points = append(points, point)
 	}
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
-	applied, err := client.Upsert(t.Context(), &qdrantclient.UpsertPoints{CollectionName: name, Wait: new(true), Points: points})
+	applied, err := client.Upsert(t.Context(), &sdkqdrant.UpsertPoints{CollectionName: name, Wait: new(true), Points: points})
 	if err != nil {
 		t.Fatal(err)
 	}

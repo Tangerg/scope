@@ -12,11 +12,11 @@ import (
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 func TestResourceLinkWirePreservesRequiredNameAndOptionalFields(t *testing.T) {
@@ -26,13 +26,13 @@ func TestResourceLinkWirePreservesRequiredNameAndOptionalFields(t *testing.T) {
 			require.NoError(t, err)
 			linked.Name = name
 			var values metadata.Map
-			require.NoError(t, values.Set(scopemcp.ContentMetadataKey, json.RawMessage(`{
+			require.NoError(t, values.Set(mcp.ContentMetadataKey, json.RawMessage(`{
 				"type":"resource_link","title":"A report","description":"Evidence","size":0,
 				"icons":[{"src":"https://example.com/icon.png"}],
 				"annotations":{"audience":["assistant"],"priority":0.75,"lastModified":"2026-09-27T00:00:00Z"},
 				"_meta":{"record":9007199254740993}
 			}`)))
-			output := tool.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: linked, Metadata: values}}}
+			output := tool.Output{Content: []content.Block{{Kind: content.Media, Media: linked, Metadata: values}}}
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "resource-link"}, nil)
 			require.NoError(t, registerTestTools(server, contentOutputTool{output: output}))
 			transport := httptest.NewServer(sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, &sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
@@ -73,9 +73,9 @@ func TestResourceLinkWirePreservesRequiredNameAndOptionalFields(t *testing.T) {
 func TestResourceLinkCanBeMappedBeforeTransportEncoding(t *testing.T) {
 	linked, err := media.NewURI("application/pdf", "https://example.com/report.pdf")
 	require.NoError(t, err)
-	encoded, err := scopemcp.EncodeToolResult(tool.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: linked}}})
+	encoded, err := mcp.EncodeToolResult(tool.Output{Content: []content.Block{{Kind: content.Media, Media: linked}}})
 	require.NoError(t, err)
-	converted, err := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: encoded.Content[0]}})
+	converted, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: encoded.Content[0]}})
 	require.NoError(t, err)
 	require.Len(t, converted, 1)
 	require.Equal(t, linked, converted[0].Parts[0].Media)

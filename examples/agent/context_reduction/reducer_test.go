@@ -11,10 +11,10 @@ import (
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -23,11 +23,11 @@ func duplicateRequest() *chat.Request {
 	for _, id := range []string{"first", "second", "third"} {
 		messages = append(messages,
 			chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: id, Name: "read_report", Arguments: `{"index":0}`})),
-			chat.NewToolMessage(chat.ToolResult{ID: id, Name: "read_report", Output: toolcontract.NewTextOutput(strings.Repeat("evidence ", 256))}),
+			chat.NewToolMessage(chat.ToolResult{ID: id, Name: "read_report", Output: tool.NewTextOutput(strings.Repeat("evidence ", 256))}),
 		)
 	}
 	return &chat.Request{Messages: messages,
-		Tools:      []toolcontract.Definition{{Name: "read_report", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
+		Tools:      []tool.Definition{{Name: "read_report", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto}, Options: chat.Options{MaxOutputTokens: new(int64(128))},
 	}
 }
@@ -47,7 +47,7 @@ func TestDuplicateOutputReductionPreservesEvidenceAndPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, index := range []int{5, 7} {
-		expected.Messages[index].Parts[0].ToolResult.Output = toolcontract.NewTextOutput(string(encoded))
+		expected.Messages[index].Parts[0].ToolResult.Output = tool.NewTextOutput(string(encoded))
 	}
 	if !reflect.DeepEqual(messages, expected.Messages) {
 		t.Fatal("reduction changed more than duplicate output bodies")
@@ -80,16 +80,16 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 		}},
 		{"error", func(r *chat.Request) { r.Messages[5].Parts[0].ToolResult.IsError = true }},
 		{"media", func(r *chat.Request) {
-			r.Messages[5].Parts[0].ToolResult.Output.Content = []corecontent.Block{{Kind: corecontent.Media, Media: attachment}}
+			r.Messages[5].Parts[0].ToolResult.Output.Content = []content.Block{{Kind: content.Media, Media: attachment}}
 		}},
 		{"structured output", func(r *chat.Request) {
 			r.Messages[5].Parts[0].ToolResult.Output.Details = json.RawMessage(`{"source":"a"}`)
 		}},
 		{"multipart output", func(r *chat.Request) {
-			r.Messages[5].Parts[0].ToolResult.Output.Content = append(r.Messages[5].Parts[0].ToolResult.Output.Content, corecontent.Block{Kind: corecontent.Text, Text: "another part"})
+			r.Messages[5].Parts[0].ToolResult.Output.Content = append(r.Messages[5].Parts[0].ToolResult.Output.Content, content.Block{Kind: content.Text, Text: "another part"})
 		}},
 		{"citation", func(r *chat.Request) {
-			r.Messages[5].Parts[0].ToolResult.Output.Content[0].Citations = []corecontent.Citation{{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "source:a"}}}
+			r.Messages[5].Parts[0].ToolResult.Output.Content[0].Citations = []content.Citation{{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "source:a"}}}
 		}},
 		{"content metadata", func(r *chat.Request) {
 			r.Messages[5].Parts[0].ToolResult.Output.Content[0].Metadata = modeltest.Metadata(t, map[string]bool{"native": true})
@@ -106,7 +106,7 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 
 		{"small output", func(r *chat.Request) {
 			for _, index := range []int{3, 5} {
-				r.Messages[index].Parts[0].ToolResult.Output = toolcontract.NewTextOutput("short")
+				r.Messages[index].Parts[0].ToolResult.Output = tool.NewTextOutput("short")
 			}
 		}},
 		{"ambiguous identity", func(r *chat.Request) {
@@ -120,7 +120,7 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 			id := strings.Repeat("\\", 450)
 			r.Messages[2].Parts[0].ToolCall.ID, r.Messages[3].Parts[0].ToolResult.ID = id, id
 			for _, index := range []int{3, 5} {
-				r.Messages[index].Parts[0].ToolResult.Output = toolcontract.NewTextOutput(strings.Repeat("x", minimumDuplicateBytes))
+				r.Messages[index].Parts[0].ToolResult.Output = tool.NewTextOutput(strings.Repeat("x", minimumDuplicateBytes))
 			}
 		}},
 	} {

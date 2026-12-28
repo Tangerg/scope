@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -17,8 +17,8 @@ var ErrInvalidOutput = errors.New("tool: invalid output")
 // Output is what a tool returns. A model reads Content, or the JSON of Details
 // when Content is empty.
 type Output struct {
-	Content []corecontent.Block `json:"content,omitempty"`
-	Details json.RawMessage     `json:"details,omitzero"`
+	Content []content.Block `json:"content,omitempty"`
+	Details json.RawMessage `json:"details,omitzero"`
 }
 
 // NewTextOutput returns the zero Output for an empty text.
@@ -26,7 +26,7 @@ func NewTextOutput(text string) Output {
 	if text == "" {
 		return Output{}
 	}
-	return Output{Content: []corecontent.Block{{Kind: corecontent.Text, Text: text}}}
+	return Output{Content: []content.Block{{Kind: content.Text, Text: text}}}
 }
 
 // NewJSONOutput keeps the encoding of value, one RFC 7493 document, unchanged.
@@ -44,7 +44,7 @@ func NewJSONOutput(value json.RawMessage) (Output, error) {
 func (o Output) Clone() Output {
 	clone := Output{Details: bytes.Clone(o.Details)}
 	if o.Content != nil {
-		clone.Content = make([]corecontent.Block, len(o.Content))
+		clone.Content = make([]content.Block, len(o.Content))
 		for index := range o.Content {
 			clone.Content[index] = o.Content[index].Clone()
 		}
@@ -84,7 +84,7 @@ func (o Output) Text() (string, bool) {
 	}
 	projected := make([]string, 0, len(o.Content))
 	for index := range o.Content {
-		if o.Content[index].Kind != corecontent.Text {
+		if o.Content[index].Kind != content.Text {
 			return "", false
 		}
 		projected = append(projected, o.Content[index].Text)

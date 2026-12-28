@@ -9,12 +9,12 @@ import (
 
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
 	"go.opentelemetry.io/otel/trace"
 
-	coremoderation "github.com/Tangerg/scope/core/moderation"
+	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/instrument"
 )
@@ -35,7 +35,7 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	LoggerProvider log.LoggerProvider
+	LoggerProvider otellog.LoggerProvider
 }
 
 // Middleware instruments moderation models. It does not record the names of
@@ -56,15 +56,15 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client}, nil
 }
 
-func (m Middleware) Call(next coremoderation.Model) coremoderation.Model {
+func (m Middleware) Call(next moderation.Model) moderation.Model {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if !m.client.Ready() {
 		err := fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
-		return coremoderation.ModelFunc(func(context.Context, *coremoderation.Request) (*coremoderation.Response, error) { return nil, err })
+		return moderation.ModelFunc(func(context.Context, *moderation.Request) (*moderation.Response, error) { return nil, err })
 	}
-	return coremoderation.ModelFunc(func(ctx context.Context, request *coremoderation.Request) (response *coremoderation.Response, err error) {
+	return moderation.ModelFunc(func(ctx context.Context, request *moderation.Request) (response *moderation.Response, err error) {
 		spanCtx, operation := m.client.StartOperation(ctx, operationName, requestModel(request), requestAttributes(request)...)
 		defer errortelemetry.Finish(&err, func(observedError error) {
 			if response != nil && response.Metadata != nil {
@@ -77,14 +77,14 @@ func (m Middleware) Call(next coremoderation.Model) coremoderation.Model {
 	})
 }
 
-func requestModel(request *coremoderation.Request) string {
+func requestModel(request *moderation.Request) string {
 	if request == nil {
 		return ""
 	}
 	return request.Options.Model
 }
 
-func requestAttributes(request *coremoderation.Request) []attribute.KeyValue {
+func requestAttributes(request *moderation.Request) []attribute.KeyValue {
 	if request == nil {
 		return nil
 	}
@@ -93,8 +93,8 @@ func requestAttributes(request *coremoderation.Request) []attribute.KeyValue {
 
 func errorTypeAttribute(err error) attribute.KeyValue {
 	return errortelemetry.Classify(err,
-		errortelemetry.Class{Err: coremoderation.ErrInvalidRequest, Type: errorTypeInvalidRequest},
-		errortelemetry.Class{Err: coremoderation.ErrInvalidOptions, Type: errorTypeInvalidOptions},
-		errortelemetry.Class{Err: coremoderation.ErrInvalidResponse, Type: errorTypeInvalidResponse},
+		errortelemetry.Class{Err: moderation.ErrInvalidRequest, Type: errorTypeInvalidRequest},
+		errortelemetry.Class{Err: moderation.ErrInvalidOptions, Type: errorTypeInvalidOptions},
+		errortelemetry.Class{Err: moderation.ErrInvalidResponse, Type: errorTypeInvalidResponse},
 	)
 }

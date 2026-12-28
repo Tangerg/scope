@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -25,9 +25,9 @@ const (
 
 // Client is implemented by the clients of go-redis, which must use RESP3.
 type Client interface {
-	Eval(context.Context, string, []string, ...any) *goredis.Cmd
-	Do(context.Context, ...any) *goredis.Cmd
-	Pipeline() goredis.Pipeliner
+	Eval(context.Context, string, []string, ...any) *sdkredis.Cmd
+	Do(context.Context, ...any) *sdkredis.Cmd
+	Pipeline() sdkredis.Pipeliner
 }
 
 type StoreConfig struct {
@@ -36,9 +36,9 @@ type StoreConfig struct {
 	Space     vectorstore.SpaceID
 	// ScanNodes calls its function with every master that holds keys of Client,
 	// and fails if one is unavailable. For a cluster use
-	// [goredis.ClusterClient.ForEachMaster]. [goredis.Ring.ForEachShard] does
+	// [sdkredis.ClusterClient.ForEachMaster]. [sdkredis.Ring.ForEachShard] does
 	// not suit, because it skips a shard that is down.
-	ScanNodes func(context.Context, func(context.Context, *goredis.Client) error) error
+	ScanNodes func(context.Context, func(context.Context, *sdkredis.Client) error) error
 	// WriteBatchSize is the number of documents that Upsert writes in one
 	// pipeline. Zero selects [DefaultWriteBatchSize].
 	WriteBatchSize int

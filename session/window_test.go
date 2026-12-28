@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
 )
@@ -59,8 +59,8 @@ func TestWindowReaderKeepsCompleteToolTurn(t *testing.T) {
 			chat.NewToolCallPart(chat.ToolCall{ID: "call-b", Name: "search", Arguments: `{}`}),
 		),
 		chat.NewToolMessage(
-			chat.ToolResult{ID: "call-a", Name: "read", Output: toolcontract.NewTextOutput("a")},
-			chat.ToolResult{ID: "call-b", Name: "search", Output: toolcontract.NewTextOutput("b")},
+			chat.ToolResult{ID: "call-a", Name: "read", Output: tool.NewTextOutput("a")},
+			chat.ToolResult{ID: "call-b", Name: "search", Output: tool.NewTextOutput("b")},
 		),
 		chat.NewAssistantMessage(chat.NewTextPart("new answer")),
 	}
@@ -86,7 +86,7 @@ func TestWindowReaderKeepsCompleteToolTurn(t *testing.T) {
 	newer := []chat.Message{
 		chat.NewUserMessage(chat.NewTextPart("follow up")),
 		chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call-a", Name: "read", Arguments: "{}"})),
-		chat.NewToolMessage(chat.ToolResult{ID: "call-a", Name: "read", Output: toolcontract.NewTextOutput("a")}),
+		chat.NewToolMessage(chat.ToolResult{ID: "call-a", Name: "read", Output: tool.NewTextOutput("a")}),
 	}
 	if _, err := appendMessages(t, base, "c", newer...); err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestWindowReaderRejectsSplitNewestTurn(t *testing.T) {
 	messages := []chat.Message{
 		chat.NewUserMessage(chat.NewTextPart("question")),
 		chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: "read", Arguments: `{}`})),
-		chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "read", Output: toolcontract.NewTextOutput("result")}),
+		chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "read", Output: tool.NewTextOutput("result")}),
 	}
 	if _, err := appendMessages(t, base, "c", messages...); err != nil {
 		t.Fatal(err)

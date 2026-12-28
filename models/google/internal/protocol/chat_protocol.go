@@ -8,14 +8,14 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 )
 
 type ChatConfig struct {
 	Provider       string
 	Client         ClientConfig
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 }
 
 func (c ChatConfig) Validate() error {
@@ -30,13 +30,13 @@ func (c ChatConfig) Validate() error {
 }
 
 var (
-	_ corechat.Model    = (*Chat)(nil)
-	_ corechat.Streamer = (*Chat)(nil)
+	_ chat.Model    = (*Chat)(nil)
+	_ chat.Streamer = (*Chat)(nil)
 )
 
 type Chat struct {
 	client   *GenerationClient
-	defaults corechat.Options
+	defaults chat.Options
 	provider string
 }
 
@@ -44,26 +44,26 @@ func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	client, err := NewGenerationClient(ctx, config.Client, corechat.ErrInvalidResponse)
+	client, err := NewGenerationClient(ctx, config.Client, chat.ErrInvalidResponse)
 	if err != nil {
 		return nil, err
 	}
 	return &Chat{client: client, defaults: config.DefaultOptions.Clone(), provider: config.Provider}, nil
 }
 
-func (c *Chat) Call(ctx context.Context, req *corechat.Request) (*corechat.Response, error) {
-	return corechat.Collect(c.Stream(ctx, req))
+func (c *Chat) Call(ctx context.Context, req *chat.Request) (*chat.Response, error) {
+	return chat.Collect(c.Stream(ctx, req))
 }
 
-func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-	return func(yield func(*corechat.ResponseDelta, error) bool) {
+func (c *Chat) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+	return func(yield func(*chat.ResponseDelta, error) bool) {
 		modelName, contents, config, err := c.buildProtocolRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
 		mapper := newProtocolResponseMapper(c.provider)
-		var terminal *corechat.ResponseDelta
+		var terminal *chat.ResponseDelta
 		for response, streamErr := range c.client.GenerateContentStream(ctx, modelName, contents, config) {
 			if streamErr != nil {
 				yield(nil, mapper.generation.failure(streamErr))
@@ -90,7 +90,7 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 	}
 }
 
-func (c *Chat) buildProtocolRequest(req *corechat.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
+func (c *Chat) buildProtocolRequest(req *chat.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
 	if c == nil || c.client == nil {
 		return "", nil, nil, errors.New("google: nil Chat")
 	}

@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strconv"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 )
 
 const (
@@ -23,17 +23,17 @@ const (
 	protocolBlockToolUse = "tool_use"
 )
 
-func mapProtocolContent(blocks []anthropicsdk.ContentBlockUnion, provider string, documents protocolDocumentSources) ([]corechat.Part, error) {
-	parts := make([]corechat.Part, 0, len(blocks))
+func mapProtocolContent(blocks []sdkanthropic.ContentBlockUnion, provider string, documents protocolDocumentSources) ([]chat.Part, error) {
+	parts := make([]chat.Part, 0, len(blocks))
 	for i := range blocks {
 		block := blocks[i]
 		switch block.Type {
 		case protocolBlockText:
 			if block.Text == "" && len(block.Citations) != 0 {
-				return nil, fmt.Errorf("%w: anthropic: content[%d]: citations require text in their block", corechat.ErrInvalidResponse, i)
+				return nil, fmt.Errorf("%w: anthropic: content[%d]: citations require text in their block", chat.ErrInvalidResponse, i)
 			}
 			if block.Text != "" {
-				part := corechat.NewTextPart(block.Text)
+				part := chat.NewTextPart(block.Text)
 				for citationIndex := range block.Citations {
 					citation, include, citationErr := mapProtocolTextCitation(block.Citations[citationIndex], documents)
 					if citationErr != nil {
@@ -49,7 +49,7 @@ func mapProtocolContent(blocks []anthropicsdk.ContentBlockUnion, provider string
 			if block.Thinking == "" && block.Signature == "" {
 				return nil, fmt.Errorf("anthropic: content[%d]: empty thinking block", i)
 			}
-			part := corechat.NewReasoningPart(block.Thinking, []byte(block.Signature))
+			part := chat.NewReasoningPart(block.Thinking, []byte(block.Signature))
 			if err := setProtocolReasoningState(&part.Metadata, provider, ReasoningBlockThinking); err != nil {
 				return nil, err
 			}
@@ -58,13 +58,13 @@ func mapProtocolContent(blocks []anthropicsdk.ContentBlockUnion, provider string
 			if block.Data == "" {
 				return nil, fmt.Errorf("anthropic: content[%d]: empty redacted thinking block", i)
 			}
-			part := corechat.NewReasoningPart("", []byte(block.Data))
+			part := chat.NewReasoningPart("", []byte(block.Data))
 			if err := setProtocolReasoningState(&part.Metadata, provider, ReasoningBlockRedacted); err != nil {
 				return nil, err
 			}
 			parts = append(parts, part)
 		case protocolBlockToolUse:
-			parts = append(parts, corechat.NewToolCallPart(corechat.ToolCall{
+			parts = append(parts, chat.NewToolCallPart(chat.ToolCall{
 				ID:        block.ID,
 				Name:      block.Name,
 				Arguments: string(block.Input),
@@ -76,71 +76,71 @@ func mapProtocolContent(blocks []anthropicsdk.ContentBlockUnion, provider string
 	return parts, nil
 }
 
-func normalizeProtocolStopReason(reason anthropicsdk.StopReason) (corechat.FinishReason, error) {
+func normalizeProtocolStopReason(reason sdkanthropic.StopReason) (chat.FinishReason, error) {
 	switch reason {
 	case "":
 		return "", nil
-	case anthropicsdk.StopReasonEndTurn, anthropicsdk.StopReasonStopSequence:
-		return corechat.FinishReasonStop, nil
-	case anthropicsdk.StopReasonMaxTokens, anthropicsdk.StopReasonModelContextWindowExceeded:
-		return corechat.FinishReasonLength, nil
-	case anthropicsdk.StopReasonToolUse:
-		return corechat.FinishReasonToolCalls, nil
-	case anthropicsdk.StopReasonRefusal:
-		return corechat.FinishReasonRefusal, nil
-	case anthropicsdk.StopReasonPauseTurn:
+	case sdkanthropic.StopReasonEndTurn, sdkanthropic.StopReasonStopSequence:
+		return chat.FinishReasonStop, nil
+	case sdkanthropic.StopReasonMaxTokens, sdkanthropic.StopReasonModelContextWindowExceeded:
+		return chat.FinishReasonLength, nil
+	case sdkanthropic.StopReasonToolUse:
+		return chat.FinishReasonToolCalls, nil
+	case sdkanthropic.StopReasonRefusal:
+		return chat.FinishReasonRefusal, nil
+	case sdkanthropic.StopReasonPauseTurn:
 		return "", fmt.Errorf("anthropic: %w: stop reason %q requires native server-tool continuation", errors.ErrUnsupported, reason)
 	default:
-		return corechat.FinishReasonOther, nil
+		return chat.FinishReasonOther, nil
 	}
 }
 
-func mapProtocolTextCitation(citation anthropicsdk.TextCitationUnion, documents protocolDocumentSources) (corecontent.Citation, bool, error) {
+func mapProtocolTextCitation(citation sdkanthropic.TextCitationUnion, documents protocolDocumentSources) (content.Citation, bool, error) {
 	return mapProtocolCitation(citation.AsAny(), documents)
 }
 
-func mapProtocolDeltaCitation(citation anthropicsdk.CitationsDeltaCitationUnion, documents protocolDocumentSources) (corecontent.Citation, bool, error) {
+func mapProtocolDeltaCitation(citation sdkanthropic.CitationsDeltaCitationUnion, documents protocolDocumentSources) (content.Citation, bool, error) {
 	return mapProtocolCitation(citation.AsAny(), documents)
 }
 
-func mapProtocolCitation(value any, documents protocolDocumentSources) (corecontent.Citation, bool, error) {
+func mapProtocolCitation(value any, documents protocolDocumentSources) (content.Citation, bool, error) {
 	switch citation := value.(type) {
-	case anthropicsdk.CitationCharLocation:
+	case sdkanthropic.CitationCharLocation:
 		return documents.citation(citation.JSON.DocumentIndex.Raw(), citation.DocumentTitle, citation.CitedText)
-	case anthropicsdk.CitationPageLocation:
+	case sdkanthropic.CitationPageLocation:
 		return documents.citation(citation.JSON.DocumentIndex.Raw(), citation.DocumentTitle, citation.CitedText)
-	case anthropicsdk.CitationContentBlockLocation:
+	case sdkanthropic.CitationContentBlockLocation:
 		return documents.citation(citation.JSON.DocumentIndex.Raw(), citation.DocumentTitle, citation.CitedText)
-	case anthropicsdk.CitationsWebSearchResultLocation:
-		return corecontent.Citation{
-			Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: citation.URL},
+	case sdkanthropic.CitationsWebSearchResultLocation:
+		return content.Citation{
+			Source: content.CitationSource{Kind: content.CitationSourceURI, Value: citation.URL},
 			Title:  citation.Title,
 			Quote:  citation.CitedText,
 		}, true, nil
-	case anthropicsdk.CitationsSearchResultLocation:
+	case sdkanthropic.CitationsSearchResultLocation:
 		if citation.Source == "" {
-			return corecontent.Citation{}, false, errors.New("search result citation lacks source")
+			return content.Citation{}, false, errors.New("search result citation lacks source")
 		}
-		return corecontent.Citation{
-			Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: citation.Source},
+		return content.Citation{
+			Source: content.CitationSource{Kind: content.CitationSourceReference, Value: citation.Source},
 			Title:  citation.Title,
 			Quote:  citation.CitedText,
 		}, true, nil
 	case nil:
-		return corecontent.Citation{}, false, nil
+		return content.Citation{}, false, nil
 	default:
-		return corecontent.Citation{}, false, fmt.Errorf("unsupported citation %T", citation)
+		return content.Citation{}, false, fmt.Errorf("unsupported citation %T", citation)
 	}
 }
 
-type protocolDocumentSources []corecontent.CitationSource
+type protocolDocumentSources []content.CitationSource
 
-func (p protocolDocumentSources) citation(rawIndex, title, quote string) (corecontent.Citation, bool, error) {
+func (p protocolDocumentSources) citation(rawIndex, title, quote string) (content.Citation, bool, error) {
 	index, err := strconv.ParseInt(rawIndex, 10, 64)
 	if err != nil || index < 0 || index >= int64(len(p)) {
-		return corecontent.Citation{}, false, fmt.Errorf("%w: anthropic: document_index %q does not identify a request document", corechat.ErrInvalidResponse, rawIndex)
+		return content.Citation{}, false, fmt.Errorf("%w: anthropic: document_index %q does not identify a request document", chat.ErrInvalidResponse, rawIndex)
 	}
-	return corecontent.Citation{
+	return content.Citation{
 		Source: p[index],
 		Title:  title,
 		Quote:  quote,
@@ -166,7 +166,7 @@ type protocolStreamBlock struct {
 
 func (p protocolStreamBlock) requireKind(kind string) error {
 	if p.kind != kind {
-		return fmt.Errorf("%w: delta requires %q block, got %q", corechat.ErrInvalidResponse, kind, p.kind)
+		return fmt.Errorf("%w: delta requires %q block, got %q", chat.ErrInvalidResponse, kind, p.kind)
 	}
 	return nil
 }
@@ -180,7 +180,7 @@ type protocolStreamState struct {
 	discovery      *messagesDiscovery
 	blocks         map[int64]protocolStreamBlock
 	usage          messagesUsage
-	finish         corechat.FinishReason
+	finish         chat.FinishReason
 	phase          protocolStreamPhase
 }
 
@@ -193,19 +193,19 @@ func newProtocolStreamState(provider string, documents protocolDocumentSources) 
 	}
 }
 
-func (p *protocolStreamState) mapEvent(event anthropicsdk.MessageStreamEventUnion) (*corechat.ResponseDelta, error) {
+func (p *protocolStreamState) mapEvent(event sdkanthropic.MessageStreamEventUnion) (*chat.ResponseDelta, error) {
 	value := event.AsAny()
 	if err := p.admit(event, value); err != nil {
 		return nil, err
 	}
-	response := &corechat.ResponseDelta{Metadata: &corechat.ResponseMetadata{ID: p.id, Model: p.model}}
+	response := &chat.ResponseDelta{Metadata: &chat.ResponseMetadata{ID: p.id, Model: p.model}}
 	if err := response.Metadata.Extra.Set(p.streamEventKey, json.RawMessage(event.RawJSON())); err != nil {
 		return nil, err
 	}
 	switch value := value.(type) {
-	case anthropicsdk.MessageStartEvent:
+	case sdkanthropic.MessageStartEvent:
 		if p.phase != protocolStreamAwaitingStart {
-			return nil, fmt.Errorf("anthropic: stream: %w: more than one message_start", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("anthropic: stream: %w: more than one message_start", chat.ErrInvalidResponse)
 		}
 		parts, err := p.mapMessageStart(value, response)
 		if err != nil {
@@ -213,34 +213,34 @@ func (p *protocolStreamState) mapEvent(event anthropicsdk.MessageStreamEventUnio
 		}
 		response.Parts = parts
 		p.phase = protocolStreamActive
-	case anthropicsdk.ContentBlockStartEvent:
+	case sdkanthropic.ContentBlockStartEvent:
 		parts, err := p.startBlock(value)
 		if err != nil {
 			return nil, err
 		}
 		response.Parts = parts
-	case anthropicsdk.ContentBlockDeltaEvent:
+	case sdkanthropic.ContentBlockDeltaEvent:
 		parts, err := p.extendBlock(value)
 		if err != nil {
 			return nil, err
 		}
 		response.Parts = parts
-	case anthropicsdk.MessageDeltaEvent:
+	case sdkanthropic.MessageDeltaEvent:
 		if err := p.requireClosedBlocks(); err != nil {
 			return nil, err
 		}
 		if err := p.mapMessageDelta(value, response); err != nil {
 			return nil, err
 		}
-	case anthropicsdk.ContentBlockStopEvent:
+	case sdkanthropic.ContentBlockStopEvent:
 		parts, err := p.stopBlock(value)
 		if err != nil {
 			return nil, err
 		}
 		response.Parts = parts
-	case anthropicsdk.MessageStopEvent:
+	case sdkanthropic.MessageStopEvent:
 		if p.finish == "" {
-			return nil, fmt.Errorf("anthropic: stream: %w: message_stop without a finish reason", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("anthropic: stream: %w: message_stop without a finish reason", chat.ErrInvalidResponse)
 		}
 		p.phase = protocolStreamStopped
 	}
@@ -255,7 +255,7 @@ func (p *protocolStreamState) mapEvent(event anthropicsdk.MessageStreamEventUnio
 	return response, nil
 }
 
-func (p *protocolStreamState) admit(event anthropicsdk.MessageStreamEventUnion, value any) error {
+func (p *protocolStreamState) admit(event sdkanthropic.MessageStreamEventUnion, value any) error {
 	var wireErr error
 	if value == nil {
 		wireErr = validateResponseWire[struct {
@@ -265,32 +265,32 @@ func (p *protocolStreamState) admit(event anthropicsdk.MessageStreamEventUnion, 
 		wireErr = validateResponseWire[responseEventWire](event.RawJSON())
 	}
 	if wireErr != nil {
-		return fmt.Errorf("%w: anthropic: stream event: %w", corechat.ErrInvalidResponse, wireErr)
+		return fmt.Errorf("%w: anthropic: stream event: %w", chat.ErrInvalidResponse, wireErr)
 	}
 	if p.phase == protocolStreamStopped {
-		return fmt.Errorf("anthropic: stream: %w: event after message_stop", corechat.ErrInvalidResponse)
+		return fmt.Errorf("anthropic: stream: %w: event after message_stop", chat.ErrInvalidResponse)
 	}
 	switch value.(type) {
-	case anthropicsdk.ContentBlockStartEvent, anthropicsdk.ContentBlockDeltaEvent, anthropicsdk.ContentBlockStopEvent:
+	case sdkanthropic.ContentBlockStartEvent, sdkanthropic.ContentBlockDeltaEvent, sdkanthropic.ContentBlockStopEvent:
 		// The SDK also decodes a missing, fractional, or boolean index.
 		index, err := strconv.ParseInt(event.JSON.Index.Raw(), 10, 64)
 		if err != nil || index < 0 {
-			return fmt.Errorf("%w: anthropic: %s requires a nonnegative integer index", corechat.ErrInvalidResponse, event.Type)
+			return fmt.Errorf("%w: anthropic: %s requires a nonnegative integer index", chat.ErrInvalidResponse, event.Type)
 		}
 	}
-	_, startsMessage := value.(anthropicsdk.MessageStartEvent)
+	_, startsMessage := value.(sdkanthropic.MessageStartEvent)
 	if value != nil && !startsMessage && p.phase == protocolStreamAwaitingStart {
-		return fmt.Errorf("anthropic: stream: %w: %s before message_start", corechat.ErrInvalidResponse, event.Type)
+		return fmt.Errorf("anthropic: stream: %w: %s before message_start", chat.ErrInvalidResponse, event.Type)
 	}
 	return nil
 }
 
-func (p *protocolStreamState) startBlock(event anthropicsdk.ContentBlockStartEvent) ([]corechat.PartDelta, error) {
+func (p *protocolStreamState) startBlock(event sdkanthropic.ContentBlockStartEvent) ([]chat.PartDelta, error) {
 	if p.finish != "" {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d started after the finish reason", corechat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("anthropic: stream: %w: content block %d started after the finish reason", chat.ErrInvalidResponse, event.Index)
 	}
 	if _, exists := p.blocks[event.Index]; exists {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d started twice", corechat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("anthropic: stream: %w: content block %d started twice", chat.ErrInvalidResponse, event.Index)
 	}
 	parts, err := p.mapBlockStart(event)
 	if err != nil {
@@ -308,18 +308,18 @@ func (p *protocolStreamState) startBlock(event anthropicsdk.ContentBlockStartEve
 	return parts, nil
 }
 
-func (p *protocolStreamState) extendBlock(event anthropicsdk.ContentBlockDeltaEvent) ([]corechat.PartDelta, error) {
+func (p *protocolStreamState) extendBlock(event sdkanthropic.ContentBlockDeltaEvent) ([]chat.PartDelta, error) {
 	if p.finish != "" {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d changed after the finish reason", corechat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("anthropic: stream: %w: content block %d changed after the finish reason", chat.ErrInvalidResponse, event.Index)
 	}
 	block, exists := p.blocks[event.Index]
 	if !exists || !block.open {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d changed without an open block", corechat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("anthropic: stream: %w: content block %d changed without an open block", chat.ErrInvalidResponse, event.Index)
 	}
 	if block.kind == protocolServerToolUse {
-		input, ok := event.Delta.AsAny().(anthropicsdk.InputJSONDelta)
+		input, ok := event.Delta.AsAny().(sdkanthropic.InputJSONDelta)
 		if !ok || len(input.PartialJSON) > 16<<10-len(block.searchInput) {
-			return nil, fmt.Errorf("%w: malformed or oversized Anthropic search input", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("%w: malformed or oversized Anthropic search input", chat.ErrInvalidResponse)
 		}
 		block.searchInput = append(block.searchInput, input.PartialJSON...)
 		p.blocks[event.Index] = block
@@ -333,13 +333,13 @@ func (p *protocolStreamState) extendBlock(event anthropicsdk.ContentBlockDeltaEv
 		return nil, nil
 	}
 	part.Index = int(event.Index)
-	return []corechat.PartDelta{part}, nil
+	return []chat.PartDelta{part}, nil
 }
 
-func (p *protocolStreamState) stopBlock(event anthropicsdk.ContentBlockStopEvent) ([]corechat.PartDelta, error) {
+func (p *protocolStreamState) stopBlock(event sdkanthropic.ContentBlockStopEvent) ([]chat.PartDelta, error) {
 	block := p.blocks[event.Index]
 	if !block.open {
-		return nil, fmt.Errorf("anthropic: stream: %w: content block %d stopped without an open block", corechat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("anthropic: stream: %w: content block %d stopped without an open block", chat.ErrInvalidResponse, event.Index)
 	}
 	block.open = false
 	p.blocks[event.Index] = block
@@ -365,13 +365,13 @@ func (p *protocolStreamState) stopBlock(event anthropicsdk.ContentBlockStopEvent
 func (p *protocolStreamState) requireClosedBlocks() error {
 	for _, index := range slices.Sorted(maps.Keys(p.blocks)) {
 		if p.blocks[index].open {
-			return fmt.Errorf("anthropic: stream: %w: content block %d has no content_block_stop", corechat.ErrInvalidResponse, index)
+			return fmt.Errorf("anthropic: stream: %w: content block %d has no content_block_stop", chat.ErrInvalidResponse, index)
 		}
 	}
 	return nil
 }
 
-func (p *protocolStreamState) mapMessageStart(event anthropicsdk.MessageStartEvent, response *corechat.ResponseDelta) ([]corechat.PartDelta, error) {
+func (p *protocolStreamState) mapMessageStart(event sdkanthropic.MessageStartEvent, response *chat.ResponseDelta) ([]chat.PartDelta, error) {
 	p.id = event.Message.ID
 	p.model = string(event.Message.Model)
 	response.Metadata.ID = p.id
@@ -379,7 +379,7 @@ func (p *protocolStreamState) mapMessageStart(event anthropicsdk.MessageStartEve
 	if err := p.usage.observe(event.Message.JSON.Usage.Raw(), response.Metadata); err != nil {
 		return nil, err
 	}
-	var deltas []corechat.PartDelta
+	var deltas []chat.PartDelta
 	for index, block := range event.Message.Content {
 		blockDeltas, err := p.mapContentBlock(block, index)
 		if err != nil {
@@ -390,7 +390,7 @@ func (p *protocolStreamState) mapMessageStart(event anthropicsdk.MessageStartEve
 	return deltas, nil
 }
 
-func (p *protocolStreamState) mapContentBlock(block anthropicsdk.ContentBlockUnion, index int) ([]corechat.PartDelta, error) {
+func (p *protocolStreamState) mapContentBlock(block sdkanthropic.ContentBlockUnion, index int) ([]chat.PartDelta, error) {
 	if block.Type == protocolServerToolUse || block.Type == protocolSearchResult {
 		return p.searchDelta(json.RawMessage(block.RawJSON()), index)
 	}
@@ -399,7 +399,7 @@ func (p *protocolStreamState) mapContentBlock(block anthropicsdk.ContentBlockUni
 			return nil, err
 		}
 	}
-	parts, err := mapProtocolContent([]anthropicsdk.ContentBlockUnion{block}, p.provider, p.documents)
+	parts, err := mapProtocolContent([]sdkanthropic.ContentBlockUnion{block}, p.provider, p.documents)
 	if err != nil {
 		return nil, err
 	}
@@ -413,17 +413,17 @@ func (p *protocolStreamState) mapContentBlock(block anthropicsdk.ContentBlockUni
 	return deltas, nil
 }
 
-func (p *protocolStreamState) searchDelta(raw json.RawMessage, index int) ([]corechat.PartDelta, error) {
+func (p *protocolStreamState) searchDelta(raw json.RawMessage, index int) ([]chat.PartDelta, error) {
 	item, err := p.discovery.item(raw)
 	if err != nil {
 		return nil, err
 	}
-	delta := corechat.NewToolDiscoveryDelta(item)
+	delta := chat.NewToolDiscoveryDelta(item)
 	delta.Index = index
-	return []corechat.PartDelta{delta}, nil
+	return []chat.PartDelta{delta}, nil
 }
 
-func (p *protocolStreamState) mapMessageDelta(event anthropicsdk.MessageDeltaEvent, response *corechat.ResponseDelta) error {
+func (p *protocolStreamState) mapMessageDelta(event sdkanthropic.MessageDeltaEvent, response *chat.ResponseDelta) error {
 	finish, err := normalizeProtocolStopReason(event.Delta.StopReason)
 	if err != nil {
 		return err
@@ -433,7 +433,7 @@ func (p *protocolStreamState) mapMessageDelta(event anthropicsdk.MessageDeltaEve
 			return err
 		}
 		if p.finish != "" {
-			return fmt.Errorf("anthropic: stream: %w: more than one finish reason", corechat.ErrInvalidResponse)
+			return fmt.Errorf("anthropic: stream: %w: more than one finish reason", chat.ErrInvalidResponse)
 		}
 		p.finish = finish
 	}
@@ -453,9 +453,9 @@ func (p *protocolStreamState) finished() bool {
 	return p.phase == protocolStreamStopped
 }
 
-func (p *protocolStreamState) complete(delta *corechat.ResponseDelta) (*corechat.ResponseDelta, error) {
+func (p *protocolStreamState) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || !p.finished() || p.finish == "" {
-		return nil, fmt.Errorf("anthropic: stream: %w: missing terminal response", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("anthropic: stream: %w: missing terminal response", chat.ErrInvalidResponse)
 	}
 	delta.FinishReason = p.finish
 	if err := delta.Validate(); err != nil {
@@ -464,30 +464,30 @@ func (p *protocolStreamState) complete(delta *corechat.ResponseDelta) (*corechat
 	return delta, nil
 }
 
-func protocolPartsAsDeltas(parts []corechat.Part) ([]corechat.PartDelta, error) {
-	deltas := make([]corechat.PartDelta, 0, len(parts))
+func protocolPartsAsDeltas(parts []chat.Part) ([]chat.PartDelta, error) {
+	deltas := make([]chat.PartDelta, 0, len(parts))
 	for index := range parts {
 		part := parts[index]
 		switch part.Kind {
-		case corechat.PartText:
-			delta := corechat.NewTextDelta(part.Text)
+		case chat.PartText:
+			delta := chat.NewTextDelta(part.Text)
 			delta.Metadata = part.Metadata.Clone()
 			deltas = append(deltas, delta)
 			for citationIndex := range part.Citations {
-				deltas = append(deltas, corechat.NewCitationDelta(part.Citations[citationIndex]))
+				deltas = append(deltas, chat.NewCitationDelta(part.Citations[citationIndex]))
 			}
-		case corechat.PartReasoning:
-			delta := corechat.NewReasoningDelta(part.Text, part.ReasoningState)
+		case chat.PartReasoning:
+			delta := chat.NewReasoningDelta(part.Text, part.ReasoningState)
 			delta.Metadata = part.Metadata.Clone()
 			deltas = append(deltas, delta)
-		case corechat.PartToolCall:
-			delta := corechat.NewToolCallDelta(corechat.ToolCallDelta{
+		case chat.PartToolCall:
+			delta := chat.NewToolCallDelta(chat.ToolCallDelta{
 				ID: part.ToolCall.ID, Name: part.ToolCall.Name, Arguments: part.ToolCall.Arguments,
 			})
 			delta.Metadata = part.Metadata.Clone()
 			deltas = append(deltas, delta)
-		case corechat.PartRefusal:
-			deltas = append(deltas, corechat.NewRefusalDelta(part.Text))
+		case chat.PartRefusal:
+			deltas = append(deltas, chat.NewRefusalDelta(part.Text))
 		default:
 			return nil, fmt.Errorf("anthropic: stream content[%d]: unsupported part %q", index, part.Kind)
 		}
@@ -495,102 +495,102 @@ func protocolPartsAsDeltas(parts []corechat.Part) ([]corechat.PartDelta, error) 
 	return deltas, nil
 }
 
-func (p *protocolStreamState) mapBlockStart(event anthropicsdk.ContentBlockStartEvent) ([]corechat.PartDelta, error) {
+func (p *protocolStreamState) mapBlockStart(event sdkanthropic.ContentBlockStartEvent) ([]chat.PartDelta, error) {
 	block := event.ContentBlock
 	switch block.Type {
 	case protocolServerToolUse, protocolSearchResult:
 		return nil, nil
 	case protocolBlockText:
-		return p.mapContentBlock(anthropicsdk.ContentBlockUnion{Type: block.Type, Text: block.Text, Citations: block.Citations}, int(event.Index))
+		return p.mapContentBlock(sdkanthropic.ContentBlockUnion{Type: block.Type, Text: block.Text, Citations: block.Citations}, int(event.Index))
 	case string(ReasoningBlockThinking):
 		if block.Thinking == "" && block.Signature == "" {
 			return nil, nil
 		}
-		part := corechat.NewReasoningDelta(block.Thinking, []byte(block.Signature))
+		part := chat.NewReasoningDelta(block.Thinking, []byte(block.Signature))
 		part.Index = int(event.Index)
 		if err := setProtocolReasoningState(&part.Metadata, p.provider, ReasoningBlockThinking); err != nil {
 			return nil, err
 		}
-		return []corechat.PartDelta{part}, nil
+		return []chat.PartDelta{part}, nil
 	case string(ReasoningBlockRedacted):
 		if block.Data == "" {
 			return nil, errors.New("anthropic: empty redacted thinking block")
 		}
-		part := corechat.NewReasoningDelta("", []byte(block.Data))
+		part := chat.NewReasoningDelta("", []byte(block.Data))
 		part.Index = int(event.Index)
 		if err := setProtocolReasoningState(&part.Metadata, p.provider, ReasoningBlockRedacted); err != nil {
 			return nil, err
 		}
-		return []corechat.PartDelta{part}, nil
+		return []chat.PartDelta{part}, nil
 	case protocolBlockToolUse:
 		if err := p.discovery.admitCall(block.Name); err != nil {
 			return nil, err
 		}
 		for _, other := range p.blocks {
 			if other.toolID == block.ID && block.ID != "" {
-				return nil, fmt.Errorf("anthropic: stream: %w: tool id %q reused at content block %d", corechat.ErrInvalidResponse, block.ID, event.Index)
+				return nil, fmt.Errorf("anthropic: stream: %w: tool id %q reused at content block %d", chat.ErrInvalidResponse, block.ID, event.Index)
 			}
 		}
 		if block.ID == "" || block.Name == "" {
-			return nil, fmt.Errorf("anthropic: stream: %w: tool_use start requires ID and name", corechat.ErrInvalidResponse)
+			return nil, fmt.Errorf("anthropic: stream: %w: tool_use start requires ID and name", chat.ErrInvalidResponse)
 		}
-		part := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: block.ID, Name: block.Name})
+		part := chat.NewToolCallDelta(chat.ToolCallDelta{ID: block.ID, Name: block.Name})
 		part.Index = int(event.Index)
-		return []corechat.PartDelta{part}, nil
+		return []chat.PartDelta{part}, nil
 	default:
 		return nil, fmt.Errorf("anthropic: stream: %w: content block %q cannot be replayed", errors.ErrUnsupported, block.Type)
 	}
 }
 
-func (p *protocolStreamState) mapBlockDelta(event anthropicsdk.ContentBlockDeltaEvent, block protocolStreamBlock) (corechat.PartDelta, bool, error) {
+func (p *protocolStreamState) mapBlockDelta(event sdkanthropic.ContentBlockDeltaEvent, block protocolStreamBlock) (chat.PartDelta, bool, error) {
 	switch delta := event.Delta.AsAny().(type) {
-	case anthropicsdk.TextDelta:
+	case sdkanthropic.TextDelta:
 		if err := block.requireKind(protocolBlockText); err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
 		if delta.Text == "" {
-			return corechat.PartDelta{}, false, nil
+			return chat.PartDelta{}, false, nil
 		}
-		return corechat.NewTextDelta(delta.Text), true, nil
-	case anthropicsdk.ThinkingDelta:
+		return chat.NewTextDelta(delta.Text), true, nil
+	case sdkanthropic.ThinkingDelta:
 		if err := block.requireKind(string(ReasoningBlockThinking)); err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
 		if delta.Thinking == "" {
-			return corechat.PartDelta{}, false, nil
+			return chat.PartDelta{}, false, nil
 		}
-		part := corechat.NewReasoningDelta(delta.Thinking, nil)
+		part := chat.NewReasoningDelta(delta.Thinking, nil)
 		if err := setProtocolReasoningState(&part.Metadata, p.provider, ReasoningBlockThinking); err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
 		return part, true, nil
-	case anthropicsdk.SignatureDelta:
+	case sdkanthropic.SignatureDelta:
 		if err := block.requireKind(string(ReasoningBlockThinking)); err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
 		if delta.Signature == "" {
-			return corechat.PartDelta{}, false, nil
+			return chat.PartDelta{}, false, nil
 		}
-		part := corechat.NewReasoningDelta("", []byte(delta.Signature))
+		part := chat.NewReasoningDelta("", []byte(delta.Signature))
 		if err := setProtocolReasoningState(&part.Metadata, p.provider, ReasoningBlockThinking); err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
 		return part, true, nil
-	case anthropicsdk.InputJSONDelta:
+	case sdkanthropic.InputJSONDelta:
 		if err := block.requireKind(protocolBlockToolUse); err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
-		return corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: block.toolID, Name: block.toolName, Arguments: delta.PartialJSON}), true, nil
-	case anthropicsdk.CitationsDelta:
+		return chat.NewToolCallDelta(chat.ToolCallDelta{ID: block.toolID, Name: block.toolName, Arguments: delta.PartialJSON}), true, nil
+	case sdkanthropic.CitationsDelta:
 		if err := block.requireKind(protocolBlockText); err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
 		citation, include, err := mapProtocolDeltaCitation(delta.Citation, p.documents)
 		if err != nil || !include {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
-		return corechat.NewCitationDelta(citation), true, nil
+		return chat.NewCitationDelta(citation), true, nil
 	default:
-		return corechat.PartDelta{}, false, fmt.Errorf("%w: content delta %q cannot be represented", errors.ErrUnsupported, event.Delta.Type)
+		return chat.PartDelta{}, false, fmt.Errorf("%w: content delta %q cannot be represented", errors.ErrUnsupported, event.Delta.Type)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
@@ -81,7 +81,7 @@ func (t *TranscriptionModel) buildAPITranscriptionRequest(req *transcription.Req
 
 func mapTranscriptionOptions(provider string, options transcription.Options) (*audioForm, error) {
 	key := provider + TranscriptionRequestExtensionSuffix
-	if options.Language != "" && strings.HasPrefix(options.Model, openai.AudioModelGPTTranscribe) {
+	if options.Language != "" && strings.HasPrefix(options.Model, sdkopenai.AudioModelGPTTranscribe) {
 		return newAudioForm(options, key,
 			metadata.CoreField{Name: audioFieldLanguage},
 			metadata.CoreField{Name: audioFieldLanguages, Value: []string{options.Language}},

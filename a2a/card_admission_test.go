@@ -10,7 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 
 	"github.com/Tangerg/scope/a2a"
@@ -19,7 +19,7 @@ import (
 func TestSendMessageEnforcesPublishedInputModes(t *testing.T) {
 	for _, inherit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("inherits_default=%v", inherit), func(t *testing.T) {
-			card := &sdk.AgentCard{Name: "echo", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("https://agent.example/rpc", sdk.TransportProtocolJSONRPC)}, DefaultInputModes: []string{"text/plain"}, Skills: []sdk.AgentSkill{{ID: "echo", InputModes: []string{"text/plain"}}}}
+			card := &sdka2a.AgentCard{Name: "echo", SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("https://agent.example/rpc", sdka2a.TransportProtocolJSONRPC)}, DefaultInputModes: []string{"text/plain"}, Skills: []sdka2a.AgentSkill{{ID: "echo", InputModes: []string{"text/plain"}}}}
 			if inherit {
 				card.Skills[0].InputModes = nil
 			}
@@ -39,7 +39,7 @@ func TestSendMessageEnforcesPublishedInputModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var published sdk.AgentCard
+			var published sdka2a.AgentCard
 			err = jsonv2.UnmarshalRead(res.Body, &published)
 			_ = res.Body.Close()
 			if err != nil || res.StatusCode != http.StatusOK || len(published.Skills) == 0 || published.DefaultInputModes[0] != "text/plain" {
@@ -58,7 +58,7 @@ func TestSendMessageEnforcesPublishedInputModes(t *testing.T) {
 					t.Fatal(reqErr)
 				}
 				rpc.Header.Set("Content-Type", "application/json")
-				rpc.Header.Set(sdk.SvcParamVersion, string(sdk.Version))
+				rpc.Header.Set(sdka2a.SvcParamVersion, string(sdka2a.Version))
 				reply, callErr := server.Client().Do(rpc)
 				if callErr != nil {
 					t.Fatal(callErr)
@@ -90,9 +90,9 @@ func TestSendMessageEnforcesPublishedInputModes(t *testing.T) {
 }
 
 func TestInvalidDeclaredInputModeRefusesConstruction(t *testing.T) {
-	card := &sdk.AgentCard{Name: "echo", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("https://agent.example/rpc", sdk.TransportProtocolJSONRPC)}, DefaultInputModes: []string{"not a MIME type"}}
+	card := &sdka2a.AgentCard{Name: "echo", SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("https://agent.example/rpc", sdka2a.TransportProtocolJSONRPC)}, DefaultInputModes: []string{"not a MIME type"}}
 	handler, err := a2a.NewHTTPHandler(a2a.ServerConfig{Card: card, Agent: echoAgent{}, TaskStore: testTaskStore(t)})
-	if handler != nil || !errors.Is(err, a2a.ErrInvalidCard) || !errors.Is(err, sdk.ErrInvalidParams) {
+	if handler != nil || !errors.Is(err, a2a.ErrInvalidCard) || !errors.Is(err, sdka2a.ErrInvalidParams) {
 		t.Fatalf("invalid published MIME: %v %v", handler, err)
 	}
 }
@@ -100,11 +100,11 @@ func TestInvalidDeclaredInputModeRefusesConstruction(t *testing.T) {
 func TestTextHandlerAcceptsEquivalentMIMETypes(t *testing.T) {
 	for _, mode := range []string{"TEXT/PLAIN", "text/plain; charset=utf-8"} {
 		t.Run(mode, func(t *testing.T) {
-			card := &sdk.AgentCard{
+			card := &sdka2a.AgentCard{
 				Name:                "echo",
-				SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("https://agent.example/rpc", sdk.TransportProtocolJSONRPC)},
+				SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("https://agent.example/rpc", sdka2a.TransportProtocolJSONRPC)},
 				DefaultInputModes:   []string{mode}, DefaultOutputModes: []string{mode},
-				Skills: []sdk.AgentSkill{{ID: "echo", InputModes: []string{mode}, OutputModes: []string{mode}}},
+				Skills: []sdka2a.AgentSkill{{ID: "echo", InputModes: []string{mode}, OutputModes: []string{mode}}},
 			}
 			if _, err := a2a.NewHTTPHandler(a2a.ServerConfig{Agent: echoAgent{}, TaskStore: testTaskStore(t), Card: card}); err != nil {
 				t.Fatalf("plain-text card was rejected: %v", err)
@@ -116,22 +116,22 @@ func TestTextHandlerAcceptsEquivalentMIMETypes(t *testing.T) {
 func TestTextHandlerRejectsUnrepresentableDeclaredModes(t *testing.T) {
 	for _, test := range []struct {
 		name      string
-		configure func(*sdk.AgentCard)
+		configure func(*sdka2a.AgentCard)
 	}{
-		{name: "default input", configure: func(card *sdk.AgentCard) { card.DefaultInputModes = []string{"text/markdown"} }},
-		{name: "default output", configure: func(card *sdk.AgentCard) { card.DefaultOutputModes = []string{"application/json"} }},
-		{name: "skill input", configure: func(card *sdk.AgentCard) {
-			card.Skills = []sdk.AgentSkill{{ID: "render", InputModes: []string{"text/markdown"}}}
+		{name: "default input", configure: func(card *sdka2a.AgentCard) { card.DefaultInputModes = []string{"text/markdown"} }},
+		{name: "default output", configure: func(card *sdka2a.AgentCard) { card.DefaultOutputModes = []string{"application/json"} }},
+		{name: "skill input", configure: func(card *sdka2a.AgentCard) {
+			card.Skills = []sdka2a.AgentSkill{{ID: "render", InputModes: []string{"text/markdown"}}}
 		}},
-		{name: "skill output", configure: func(card *sdk.AgentCard) {
-			card.Skills = []sdk.AgentSkill{{ID: "render", OutputModes: []string{"image/png"}}}
+		{name: "skill output", configure: func(card *sdka2a.AgentCard) {
+			card.Skills = []sdka2a.AgentSkill{{ID: "render", OutputModes: []string{"image/png"}}}
 		}},
-		{name: "wildcard", configure: func(card *sdk.AgentCard) { card.DefaultInputModes = []string{"text/*"} }},
+		{name: "wildcard", configure: func(card *sdka2a.AgentCard) { card.DefaultInputModes = []string{"text/*"} }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			card := &sdk.AgentCard{
+			card := &sdka2a.AgentCard{
 				Name:                "echo",
-				SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("https://agent.example/rpc", sdk.TransportProtocolJSONRPC)},
+				SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("https://agent.example/rpc", sdka2a.TransportProtocolJSONRPC)},
 				DefaultInputModes:   []string{"text/plain"}, DefaultOutputModes: []string{"text/plain"},
 			}
 			test.configure(card)
@@ -146,33 +146,33 @@ func TestTextHandlerRejectsUnrepresentableDeclaredModes(t *testing.T) {
 func TestRemoteTextAdmissionUsesEffectiveSkillModes(t *testing.T) {
 	for _, test := range []struct {
 		name      string
-		configure func(*sdk.AgentCard)
+		configure func(*sdka2a.AgentCard)
 		valid     bool
 	}{
-		{name: "unspecified modes", configure: func(*sdk.AgentCard) {}, valid: true},
-		{name: "multimodal subset", configure: func(card *sdk.AgentCard) {
+		{name: "unspecified modes", configure: func(*sdka2a.AgentCard) {}, valid: true},
+		{name: "multimodal subset", configure: func(card *sdka2a.AgentCard) {
 			card.DefaultInputModes = []string{"text/plain", "image/png"}
 			card.DefaultOutputModes = []string{"text/plain", "application/json"}
 		}, valid: true},
-		{name: "inherited compatible modes", configure: func(card *sdk.AgentCard) {
+		{name: "inherited compatible modes", configure: func(card *sdka2a.AgentCard) {
 			card.DefaultInputModes, card.DefaultOutputModes = []string{"text/plain"}, []string{"text/plain"}
-			card.Skills = []sdk.AgentSkill{{ID: "read"}}
+			card.Skills = []sdka2a.AgentSkill{{ID: "read"}}
 		}, valid: true},
-		{name: "inherited incompatible modes", configure: func(card *sdk.AgentCard) {
+		{name: "inherited incompatible modes", configure: func(card *sdka2a.AgentCard) {
 			card.DefaultOutputModes = []string{"image/png"}
-			card.Skills = []sdk.AgentSkill{{ID: "render"}}
+			card.Skills = []sdka2a.AgentSkill{{ID: "render"}}
 		}},
-		{name: "skill overrides unused defaults", configure: func(card *sdk.AgentCard) {
+		{name: "skill overrides unused defaults", configure: func(card *sdka2a.AgentCard) {
 			card.DefaultInputModes, card.DefaultOutputModes = []string{"application/json"}, []string{"image/png"}
-			card.Skills = []sdk.AgentSkill{{ID: "read", InputModes: []string{"text/plain"}, OutputModes: []string{"text/plain"}}}
+			card.Skills = []sdka2a.AgentSkill{{ID: "read", InputModes: []string{"text/plain"}, OutputModes: []string{"text/plain"}}}
 		}, valid: true},
-		{name: "incompatible advertised skill", configure: func(card *sdk.AgentCard) {
+		{name: "incompatible advertised skill", configure: func(card *sdka2a.AgentCard) {
 			card.DefaultInputModes, card.DefaultOutputModes = []string{"text/plain"}, []string{"text/plain"}
-			card.Skills = []sdk.AgentSkill{{ID: "read"}, {ID: "render", OutputModes: []string{"image/png"}}}
+			card.Skills = []sdka2a.AgentSkill{{ID: "read"}, {ID: "render", OutputModes: []string{"image/png"}}}
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var card sdk.AgentCard
+			var card sdka2a.AgentCard
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				if err := jsonv2.MarshalWrite(w, &card); err != nil {
@@ -180,7 +180,7 @@ func TestRemoteTextAdmissionUsesEffectiveSkillModes(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			card = sdk.AgentCard{Name: "agent", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface(server.URL+"/rpc", sdk.TransportProtocolJSONRPC)}}
+			card = sdka2a.AgentCard{Name: "agent", SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface(server.URL+"/rpc", sdka2a.TransportProtocolJSONRPC)}}
 			test.configure(&card)
 			set, err := a2a.OpenToolSet(t.Context(), a2a.Endpoint{CardURL: server.URL, HTTPClient: server.Client()})
 			if set != nil {

@@ -11,7 +11,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolDefinitionValidateAndRoundTrip(t *testing.T) {
@@ -33,7 +33,7 @@ func TestToolDefinitionValidateAndRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Marshal: %v", err)
 			}
-			var got toolcontract.Definition
+			var got tool.Definition
 			if err := jsonv2.Unmarshal(encoded, &got); err != nil {
 				t.Fatalf("Unmarshal: %v", err)
 			}
@@ -45,7 +45,7 @@ func TestToolDefinitionValidateAndRoundTrip(t *testing.T) {
 }
 
 func TestToolDefinitionRejectsInvalidValues(t *testing.T) {
-	tests := []toolcontract.Definition{
+	tests := []tool.Definition{
 		{},
 		{Name: "bad name", InputSchema: jsonschema.MustParse(json.RawMessage(`{}`))},
 		{Name: "\x00bad", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))},
@@ -56,15 +56,15 @@ func TestToolDefinitionRejectsInvalidValues(t *testing.T) {
 		{Name: "tool", Title: "\xff", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))},
 	}
 	for _, definition := range tests {
-		if err := definition.Validate(); !errors.Is(err, toolcontract.ErrInvalidDefinition) {
+		if err := definition.Validate(); !errors.Is(err, tool.ErrInvalidDefinition) {
 			t.Errorf("Validate(%+v) error = %v", definition, err)
 		}
-		if _, err := jsonv2.Marshal(definition); !errors.Is(err, toolcontract.ErrInvalidDefinition) {
+		if _, err := jsonv2.Marshal(definition); !errors.Is(err, tool.ErrInvalidDefinition) {
 			t.Errorf("Marshal(%+v) error = %v", definition, err)
 		}
 	}
 	for _, schema := range []string{`[]`, `null`, `{"type":"nonsense"}`} {
-		var definition toolcontract.Definition
+		var definition tool.Definition
 		if err := jsonv2.Unmarshal([]byte(`{"name":"tool","input_schema":`+schema+`}`), &definition); err == nil {
 			t.Errorf("decoded a definition with input schema %s", schema)
 		}
@@ -73,12 +73,12 @@ func TestToolDefinitionRejectsInvalidValues(t *testing.T) {
 
 func TestToolDefinitionAcceptsProviderNameCharset(t *testing.T) {
 	for _, name := range []string{"read", "mcp__read-1", "1_lookup", strings.Repeat("a", 64)} {
-		definition := toolcontract.Definition{Name: name, InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
+		definition := tool.Definition{Name: name, InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 		if err := definition.Validate(); err != nil {
 			t.Errorf("Validate(%q): %v", name, err)
 		}
 	}
-	tooLong := toolcontract.Definition{Name: strings.Repeat("a", 65), InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
+	tooLong := tool.Definition{Name: strings.Repeat("a", 65), InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 	if err := tooLong.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestToolDefinitionAcceptsProviderNameCharset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Tools = []toolcontract.Definition{tooLong}
+	req.Tools = []tool.Definition{tooLong}
 	if err := req.Validate(); !errors.Is(err, chat.ErrInvalidRequest) {
 		t.Fatalf("unprojected model name accepted: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestSanitizeToolNameOutputAlwaysValidates(t *testing.T) {
 		if name == "" {
 			continue
 		}
-		definition := toolcontract.Definition{Name: name, InputSchema: schema}
+		definition := tool.Definition{Name: name, InputSchema: schema}
 		if err := definition.Validate(); err != nil {
 			t.Errorf("SanitizeToolName(%q) = %q, which Validate rejects: %v", label, name, err)
 		}
@@ -126,7 +126,7 @@ func TestSanitizeToolNameOutputAlwaysValidates(t *testing.T) {
 func TestToolDefinitionUnmarshalIsAtomic(t *testing.T) {
 	got := validToolDefinition()
 	err := jsonv2.Unmarshal([]byte(`{"name":"replacement","input_schema":[]}`), &got)
-	if !errors.Is(err, toolcontract.ErrInvalidDefinition) {
+	if !errors.Is(err, tool.ErrInvalidDefinition) {
 		t.Fatalf("Unmarshal error = %v", err)
 	}
 	if got.Name != "weather" {

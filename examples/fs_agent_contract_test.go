@@ -15,13 +15,13 @@ import (
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/tools/fs"
+	toolfs "github.com/Tangerg/scope/tools/fs"
 )
 
 type uncertainEditor struct{}
 
-func (uncertainEditor) Edit(context.Context, fs.EditRequest) (fs.EditResponse, error) {
-	return fs.EditResponse{}, errors.New("backend response lost after execution")
+func (uncertainEditor) Edit(context.Context, toolfs.EditRequest) (toolfs.EditResponse, error) {
+	return toolfs.EditResponse{}, errors.New("backend response lost after execution")
 }
 
 func TestFilesystemEditOutcomeThroughInteraction(t *testing.T) {
@@ -40,17 +40,17 @@ func TestFilesystemEditOutcomeThroughInteraction(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			backend := must(fs.NewLocalExecutor(authority))
+			backend := must(toolfs.NewLocalExecutor(authority))
 			t.Cleanup(func() {
 				if err := backend.Close(); err != nil {
 					t.Error(err)
 				}
 			})
-			var editor fs.Editor = backend
+			var editor toolfs.Editor = backend
 			if unknown {
 				editor = uncertainEditor{}
 			}
-			executable := must(fs.NewEditTool(editor))
+			executable := must(toolfs.NewEditTool(editor))
 			runtime := must(run.New(ctx, run.Config{Store: run.NewMemoryStore(), Build: contractBuild}))
 			defer runtime.Close(context.WithoutCancel(ctx))
 			tools := must(interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: executable}}}))

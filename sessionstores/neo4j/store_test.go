@@ -4,22 +4,22 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	sdkneo4j "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 
-	neo4jstore "github.com/Tangerg/scope/sessionstores/neo4j"
+	"github.com/Tangerg/scope/sessionstores/neo4j"
 )
 
-func stubDriver() neo4j.Driver {
-	drv, _ := neo4j.NewDriver("bolt://127.0.0.1:0", neo4j.NoAuth())
+func stubDriver() sdkneo4j.Driver {
+	drv, _ := sdkneo4j.NewDriver("bolt://127.0.0.1:0", sdkneo4j.NoAuth())
 	return drv
 }
 
 func TestNewStoreRequiresDriver(t *testing.T) {
-	config := neo4jstore.StoreConfig{}
+	config := neo4j.StoreConfig{}
 	if err := config.Validate(); err == nil {
 		t.Fatal("StoreConfig.Validate should reject a nil Driver")
 	}
-	_, err := neo4jstore.NewStore(t.Context(), config)
+	_, err := neo4j.NewStore(t.Context(), config)
 	if err == nil {
 		t.Fatal("expected error when Driver is nil")
 	}
@@ -29,7 +29,7 @@ func TestNewStoreRequiresDriver(t *testing.T) {
 }
 
 func TestNewStoreRejectsBadLabel(t *testing.T) {
-	_, err := neo4jstore.NewStore(t.Context(), neo4jstore.StoreConfig{
+	_, err := neo4j.NewStore(t.Context(), neo4j.StoreConfig{
 		Driver:      stubDriver(),
 		AppendLabel: "Bad-Label",
 	})

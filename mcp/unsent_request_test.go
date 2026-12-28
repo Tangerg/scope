@@ -15,7 +15,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 type toolCallTransport struct{ call, other http.RoundTripper }
@@ -75,7 +75,7 @@ func TestRemoteCallStatesWhatBecameOfAnUnansweredRequest(t *testing.T) {
 			}, nil)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = session.Close() })
-			tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+			tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 			require.NoError(t, err)
 			require.Len(t, tools, 1)
 			_, err = invokeTestTool(ctx, tools[0], `{}`)

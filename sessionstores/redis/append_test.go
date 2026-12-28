@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/session"
@@ -20,10 +20,10 @@ type appendReplyClient struct {
 	arguments []any
 }
 
-func (a *appendReplyClient) Eval(ctx context.Context, _ string, keys []string, arguments ...any) *goredis.Cmd {
+func (a *appendReplyClient) Eval(ctx context.Context, _ string, keys []string, arguments ...any) *sdkredis.Cmd {
 	a.calls++
 	a.keys, a.arguments = keys, arguments
-	result := goredis.NewCmd(ctx)
+	result := sdkredis.NewCmd(ctx)
 	result.SetVal(a.status)
 	result.SetErr(a.failure)
 	return result
@@ -48,7 +48,7 @@ func TestAppendProjectsOnlyAcknowledgedReceipts(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := &appendReplyClient{status: test.status, failure: test.failure}
-			store, err := NewStore(t.Context(), StoreConfig{Client: client, ScanNodes: func(context.Context, func(context.Context, *goredis.Client) error) error {
+			store, err := NewStore(t.Context(), StoreConfig{Client: client, ScanNodes: func(context.Context, func(context.Context, *sdkredis.Client) error) error {
 				return errors.New("unexpected enumeration")
 			}})
 			if err != nil {

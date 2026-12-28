@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -18,33 +18,33 @@ const (
 
 // NewThinkingPart returns a thinking block. The signature that Anthropic issued
 // for text is required.
-func NewThinkingPart(text string, signature []byte) (corechat.Part, error) {
+func NewThinkingPart(text string, signature []byte) (chat.Part, error) {
 	if len(signature) == 0 {
-		return corechat.Part{}, errors.New("anthropic: thinking signature is required")
+		return chat.Part{}, errors.New("anthropic: thinking signature is required")
 	}
-	part := corechat.NewReasoningPart(text, signature)
+	part := chat.NewReasoningPart(text, signature)
 	if err := setProtocolReasoningState(&part.Metadata, Provider, ReasoningBlockThinking); err != nil {
-		return corechat.Part{}, err
+		return chat.Part{}, err
 	}
 	return part, nil
 }
 
 // NewRedactedThinkingPart returns a thinking block whose content only Anthropic
 // can read. data is required.
-func NewRedactedThinkingPart(data []byte) (corechat.Part, error) {
+func NewRedactedThinkingPart(data []byte) (chat.Part, error) {
 	if len(data) == 0 {
-		return corechat.Part{}, errors.New("anthropic: redacted thinking data is required")
+		return chat.Part{}, errors.New("anthropic: redacted thinking data is required")
 	}
-	part := corechat.NewReasoningPart("", data)
+	part := chat.NewReasoningPart("", data)
 	if err := setProtocolReasoningState(&part.Metadata, Provider, ReasoningBlockRedacted); err != nil {
-		return corechat.Part{}, err
+		return chat.Part{}, err
 	}
 	return part, nil
 }
 
 // ReasoningBlockKindOf returns the type of the Anthropic reasoning block in
 // part, and false if part has none.
-func ReasoningBlockKindOf(part corechat.Part) (ReasoningBlockKind, bool, error) {
+func ReasoningBlockKindOf(part chat.Part) (ReasoningBlockKind, bool, error) {
 	return reasoningBlockKindFor(part, Provider)
 }
 
@@ -58,8 +58,8 @@ func setProtocolReasoningState(target *metadata.Map, provider string, kind Reaso
 	return nil
 }
 
-func reasoningBlockKindFor(part corechat.Part, provider string) (ReasoningBlockKind, bool, error) {
-	if part.Kind != corechat.PartReasoning {
+func reasoningBlockKindFor(part chat.Part, provider string) (ReasoningBlockKind, bool, error) {
+	if part.Kind != chat.PartReasoning {
 		return "", false, nil
 	}
 	issuer, found, err := part.Metadata.Decode[string](protocolReasoningProviderKey)

@@ -7,7 +7,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func newStartedConverseStream(t *testing.T, model string) *converseStream {
@@ -74,8 +74,8 @@ func TestChatRejectsIncompleteOrCompetingStreamLifecycles(t *testing.T) {
 		{name: "negative block index", events: []types.ConverseStreamOutput{start, toolStartEvent(-1), toolDeltaEvent(-1, "{}"), blockStopEvent(-1), stop, footer}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			model := &Chat{defaults: corechat.Options{Model: "model"}, api: &scriptedConverse{events: test.events}}
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			model := &Chat{defaults: chat.Options{Model: "model"}, api: &scriptedConverse{events: test.events}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, err := model.Call(t.Context(), request)
 			if test.valid {
 				if err != nil || response == nil || response.Metadata.Usage.OutputTokens != 2 {
@@ -83,7 +83,7 @@ func TestChatRejectsIncompleteOrCompetingStreamLifecycles(t *testing.T) {
 				}
 				return
 			}
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("invalid stream = %#v, %v; want ErrInvalidResponse", response, err)
 			}
 			terminals := 0
@@ -97,7 +97,7 @@ func TestChatRejectsIncompleteOrCompetingStreamLifecycles(t *testing.T) {
 					terminals++
 				}
 			}
-			if terminals != 0 || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if terminals != 0 || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("invalid Stream: %d terminal deltas, error %v", terminals, err)
 			}
 		})
@@ -116,14 +116,14 @@ func TestChatReportsUnmappedNativeContent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			text := textDeltaEvent("answer")
 			text.(*types.ConverseStreamOutputMemberContentBlockDelta).Value.ContentBlockIndex = aws.Int32(1)
-			model := &Chat{defaults: corechat.Options{Model: "model"}, api: &scriptedConverse{events: []types.ConverseStreamOutput{
+			model := &Chat{defaults: chat.Options{Model: "model"}, api: &scriptedConverse{events: []types.ConverseStreamOutput{
 				messageStartEvent(), event, blockStopEvent(0), text, blockStopEvent(1), messageStopEvent(types.StopReasonEndTurn),
 			}}}
-			response, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}})
+			response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 			if response != nil || !errors.Is(err, errors.ErrUnsupported) {
 				t.Errorf("unmapped native content returned success: %#v, %v", response, err)
 			}
-			for delta, streamErr := range model.Stream(t.Context(), &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}) {
+			for delta, streamErr := range model.Stream(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}) {
 				if streamErr != nil {
 					if !errors.Is(streamErr, errors.ErrUnsupported) {
 						t.Errorf("Stream error = %v, want unsupported", streamErr)
@@ -142,7 +142,7 @@ func TestChatReportsUnmappedNativeContent(t *testing.T) {
 
 func TestConverseStreamKeepsAdjacentContentBlocksApart(t *testing.T) {
 	stream := newStartedConverseStream(t, "anthropic.claude")
-	var accumulator corechat.ResponseAccumulator
+	var accumulator chat.ResponseAccumulator
 	for _, event := range []types.ConverseStreamOutput{
 		&types.ConverseStreamOutputMemberContentBlockDelta{Value: types.ContentBlockDeltaEvent{ContentBlockIndex: aws.Int32(0), Delta: &types.ContentBlockDeltaMemberText{Value: "first"}}},
 		&types.ConverseStreamOutputMemberContentBlockStop{Value: types.ContentBlockStopEvent{ContentBlockIndex: aws.Int32(0)}},

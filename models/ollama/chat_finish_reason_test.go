@@ -4,18 +4,18 @@ import (
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestToolCompletionPreservesProviderOutcome(t *testing.T) {
 	for _, tc := range []struct {
 		reason string
-		want   corechat.FinishReason
+		want   chat.FinishReason
 	}{
-		{"stop", corechat.FinishReasonToolCalls},
-		{"", corechat.FinishReasonToolCalls},
-		{"length", corechat.FinishReasonLength},
-		{"other", corechat.FinishReasonOther},
+		{"stop", chat.FinishReasonToolCalls},
+		{"", chat.FinishReasonToolCalls},
+		{"length", chat.FinishReasonLength},
+		{"other", chat.FinishReasonOther},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
 			var native nativeChatResponse
@@ -40,8 +40,8 @@ func TestToolCompletionPreservesProviderOutcome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var accumulator corechat.ResponseAccumulator
-			for _, delta := range []*corechat.ResponseDelta{first, terminal} {
+			var accumulator chat.ResponseAccumulator
+			for _, delta := range []*chat.ResponseDelta{first, terminal} {
 				if addErr := accumulator.Add(delta); addErr != nil {
 					t.Fatal(addErr)
 				}

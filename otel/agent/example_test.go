@@ -6,12 +6,12 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
-	agentotel "github.com/Tangerg/scope/otel/agent"
+	otelagent "github.com/Tangerg/scope/otel/agent"
 )
 
 func ExampleObserver_Consume() {
 	ctx := context.Background()
-	observer, err := agentotel.NewObserver(agentotel.ObserverConfig{})
+	observer, err := otelagent.NewObserver(otelagent.ObserverConfig{})
 	if err != nil {
 		panic(err)
 	}
@@ -46,7 +46,7 @@ func ExampleObserver_Consume() {
 
 func ExampleMiddleware() {
 	ctx := context.Background()
-	middleware, err := agentotel.NewMiddleware(agentotel.MiddlewareConfig{})
+	middleware, err := otelagent.NewMiddleware(otelagent.MiddlewareConfig{})
 	if err != nil {
 		panic(err)
 	}

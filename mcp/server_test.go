@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 type echoInput struct {
@@ -210,7 +210,7 @@ func TestRegisterInvalidArgumentsStayModelVisible(t *testing.T) {
 
 func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
 	want := tool.Output{
-		Content: []corecontent.Block{{Kind: corecontent.Text, Text: "failed"}, {Kind: corecontent.Text, Text: "one file was committed"}},
+		Content: []content.Block{{Kind: content.Text, Text: "failed"}, {Kind: content.Text, Text: "one file was committed"}},
 		Details: json.RawMessage(`{"files":["one"],"complete":false}`),
 	}
 	failure, err := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Cause: errors.New("partial execution"), Output: want})
@@ -223,7 +223,7 @@ func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
 	}
 	session, cleanup := connectPair(t, t.Context(), executable)
 	defer cleanup()
-	remote, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	remote, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, remote, 1)
 	_, err = invokeTestTool(t.Context(), remote[0], `{}`)
@@ -235,7 +235,7 @@ func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
 
 func TestRegister_RejectsNilArgs(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "x"}, nil)
-	require.ErrorIs(t, registerTestTools(nil, newEchoTool()), scopemcp.ErrNilServer)
+	require.ErrorIs(t, registerTestTools(nil, newEchoTool()), mcp.ErrNilServer)
 
 	for _, test := range []struct {
 		name string
@@ -289,8 +289,8 @@ func TestRegister_RejectsDuplicateBatchAtomically(t *testing.T) {
 
 func TestRegister_SnapshotsDefinitionOnce(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "x"}, nil)
-	tool := &definitionOnceTool{}
-	require.NoError(t, registerTestTools(srv, tool))
+	once := &definitionOnceTool{}
+	require.NoError(t, registerTestTools(srv, once))
 
 	client, cleanup := connectServer(t, t.Context(), srv)
 	defer cleanup()
@@ -300,7 +300,7 @@ func TestRegister_SnapshotsDefinitionOnce(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	assert.EqualValues(t, 1, tool.definitionCalls.Load())
+	assert.EqualValues(t, 1, once.definitionCalls.Load())
 }
 
 type validatingTool struct {
@@ -355,7 +355,7 @@ func TestDirectRegistrationCannotReplayAContinuationAsANewWrite(t *testing.T) {
 
 func registerTestTools(server *sdkmcp.Server, executables ...tool.Tool) error {
 	if server == nil {
-		return scopemcp.ErrNilServer
+		return mcp.ErrNilServer
 	}
 	bindings := make([]tool.Binding, 0, len(executables))
 	for _, executable := range executables {
@@ -365,7 +365,7 @@ func registerTestTools(server *sdkmcp.Server, executables ...tool.Tool) error {
 		}
 		bindings = append(bindings, binding)
 	}
-	return scopemcp.Register(server, bindings...)
+	return mcp.Register(server, bindings...)
 }
 
 func TestRegisterValidatorDiagnosticsNeverBecomeModelFeedback(t *testing.T) {
@@ -488,7 +488,7 @@ func TestRegisteredToolTitleReachesDiscovery(t *testing.T) {
 	}}))
 	client, cleanup := connectServer(t, t.Context(), srv)
 	defer cleanup()
-	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Name: "docs", Session: client}}, scopemcp.ToolDiscoveryConfig{}))
+	tools, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Name: "docs", Session: client}}, mcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, tools, 1)
 	assert.Equal(t, "Create a document", tools[0].Definition().Title)

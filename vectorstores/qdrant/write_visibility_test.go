@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 )
 
 // Qdrant acknowledges an update once it is in the write-ahead log, unless the
@@ -14,11 +14,11 @@ func TestWriteRequestsWaitForApplication(t *testing.T) {
 
 	store := &Store{collectionName: "documents"}
 	t.Run("delete by filter", func(t *testing.T) {
-		request := store.buildDeletePoints(qdrant.NewPointsSelectorFilter(&qdrant.Filter{}))
+		request := store.buildDeletePoints(sdkqdrant.NewPointsSelectorFilter(&sdkqdrant.Filter{}))
 		assertWaits(t, request.Wait)
 	})
 	t.Run("delete by id", func(t *testing.T) {
-		request := store.buildDeletePoints(qdrant.NewPointsSelector(qdrant.NewIDNum(1)))
+		request := store.buildDeletePoints(sdkqdrant.NewPointsSelector(sdkqdrant.NewIDNum(1)))
 		assertWaits(t, request.Wait)
 	})
 
@@ -27,19 +27,19 @@ func TestWriteRequestsWaitForApplication(t *testing.T) {
 func TestWriteRequiresTheUpdateToBeApplied(t *testing.T) {
 	t.Parallel()
 
-	accepted := map[qdrant.UpdateStatus]bool{
-		qdrant.UpdateStatus_Completed:           true,
-		qdrant.UpdateStatus_Acknowledged:        false,
-		qdrant.UpdateStatus_WaitTimeout:         false,
-		qdrant.UpdateStatus_ClockRejected:       false,
-		qdrant.UpdateStatus_UnknownUpdateStatus: false,
+	accepted := map[sdkqdrant.UpdateStatus]bool{
+		sdkqdrant.UpdateStatus_Completed:           true,
+		sdkqdrant.UpdateStatus_Acknowledged:        false,
+		sdkqdrant.UpdateStatus_WaitTimeout:         false,
+		sdkqdrant.UpdateStatus_ClockRejected:       false,
+		sdkqdrant.UpdateStatus_UnknownUpdateStatus: false,
 	}
 
 	for status, want := range accepted {
 		t.Run(status.String(), func(t *testing.T) {
 			t.Parallel()
 
-			err := requireAppliedUpdate(&qdrant.UpdateResult{Status: status}, "upsert")
+			err := requireAppliedUpdate(&sdkqdrant.UpdateResult{Status: status}, "upsert")
 			if want {
 				if err != nil {
 					t.Fatalf("requireAppliedUpdate(%s) = %v, want nil", status, err)

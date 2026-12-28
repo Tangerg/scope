@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/google/internal/protocol"
 )
 
@@ -24,7 +24,7 @@ func TestChatRejectsCodeExecutionBeforeIO(t *testing.T) {
 					calls.Add(1)
 					writer.WriteHeader(http.StatusBadRequest)
 				})
-				request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("calculate"))}}
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("calculate"))}}
 				extension := json.RawMessage(`{"tools":[{"codeExecution":` + configuration + `}]}`)
 				if err := request.Options.Extensions.Set(provider+"/request", extension); err != nil {
 					t.Fatal(err)
@@ -96,13 +96,13 @@ func TestChatBindsLateNativeIdentityAndPreservesItWhenOmitted(t *testing.T) {
 				`{"candidates":[{"index":0,"finishReason":"STOP"}]}`,
 				`{"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":2}}`,
 			))
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, err := model.Call(t.Context(), request)
 			if err != nil {
 				t.Fatal(err)
 			}
 			assertNativeChatIdentity(t, response)
-			response, err = corechat.Collect(model.Stream(t.Context(), request))
+			response, err = chat.Collect(model.Stream(t.Context(), request))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +114,7 @@ func TestChatBindsLateNativeIdentityAndPreservesItWhenOmitted(t *testing.T) {
 func newNativeContractChat(t *testing.T, provider string, handler http.HandlerFunc) *protocol.Chat {
 	t.Helper()
 	model, err := protocol.NewChat(t.Context(), protocol.ChatConfig{
-		Provider: provider, Client: newNativeContractClient(t, provider, handler), DefaultOptions: corechat.Options{Model: "gemini-alias"},
+		Provider: provider, Client: newNativeContractClient(t, provider, handler), DefaultOptions: chat.Options{Model: "gemini-alias"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -147,8 +147,8 @@ func nativeChatChunks(chunks ...string) http.HandlerFunc {
 
 func assertInvalidNativeChat(t *testing.T, model *protocol.Chat) {
 	t.Helper()
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
-	if response, err := model.Call(t.Context(), request); response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
+	if response, err := model.Call(t.Context(), request); response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 		t.Errorf("Call: response = %#v, error = %v; want invalid response", response, err)
 	}
 	var streamErr error
@@ -161,14 +161,14 @@ func assertInvalidNativeChat(t *testing.T, model *protocol.Chat) {
 			t.Error("Stream published a successful terminal delta")
 		}
 	}
-	if !errors.Is(streamErr, corechat.ErrInvalidResponse) {
+	if !errors.Is(streamErr, chat.ErrInvalidResponse) {
 		t.Errorf("Stream: error = %v; want invalid response", streamErr)
 	}
 }
 
-func assertNativeChatIdentity(t *testing.T, response *corechat.Response) {
+func assertNativeChatIdentity(t *testing.T, response *chat.Response) {
 	t.Helper()
-	if response.Text() != "ab" || response.Metadata.ID != "response-1" || response.Metadata.Model != "gemini-actual" || response.FinishReason != corechat.FinishReasonStop {
+	if response.Text() != "ab" || response.Metadata.ID != "response-1" || response.Metadata.Model != "gemini-actual" || response.FinishReason != chat.FinishReasonStop {
 		t.Fatalf("response = %#v, metadata = %#v, text = %q", response, response.Metadata, response.Text())
 	}
 }

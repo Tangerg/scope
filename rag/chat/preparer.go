@@ -11,7 +11,7 @@ import (
 
 	"github.com/samber/lo"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/rag"
 )
 
@@ -33,7 +33,7 @@ type PreparerConfig struct {
 	// [rag.IdentityAugmenter] leaves the message as it is.
 	Augmenter rag.Augmenter
 	// Budget, if set, checks the augmented request.
-	Budget corechat.RequestBudget
+	Budget chat.RequestBudget
 }
 
 func (p PreparerConfig) validate() error {
@@ -57,14 +57,14 @@ type Preparer struct {
 	retriever        rag.Retriever
 	augmenter        rag.Augmenter
 	queryTransformer ConversationTransformer
-	budget           corechat.RequestBudget
+	budget           chat.RequestBudget
 }
 
 // PreparedRequest is an augmented request with what was retrieved for it. It is
 // immutable and can be sent more than once without another retrieval. The zero
 // value is invalid.
 type PreparedRequest struct {
-	request    *corechat.Request
+	request    *chat.Request
 	candidates rag.Candidates
 	citations  rag.Citations
 }
@@ -73,7 +73,7 @@ func (p *PreparedRequest) replaceFinalUserText(text string) error {
 	original := &p.request.Messages[len(p.request.Messages)-1]
 	textIndex := -1
 	for index, part := range original.Parts {
-		if part.Kind != corechat.PartText {
+		if part.Kind != chat.PartText {
 			continue
 		}
 		if textIndex >= 0 {
@@ -107,14 +107,14 @@ func NewPreparer(config PreparerConfig) (*Preparer, error) {
 }
 
 // Prepare returns an augmented copy of request.
-func (p *Preparer) Prepare(ctx context.Context, request *corechat.Request) (PreparedRequest, error) {
+func (p *Preparer) Prepare(ctx context.Context, request *chat.Request) (PreparedRequest, error) {
 	if err := request.Validate(); err != nil {
 		return PreparedRequest{}, err
 	}
 	prepared := PreparedRequest{request: request.Clone()}
 	messages := prepared.request.Messages
 	last := len(messages) - 1
-	if messages[last].Role != corechat.RoleUser {
+	if messages[last].Role != chat.RoleUser {
 		return PreparedRequest{}, ErrNoFinalUserMessage
 	}
 	query, err := rag.NewQuery(messages[last].Text())
@@ -164,7 +164,7 @@ func (p *Preparer) Prepare(ctx context.Context, request *corechat.Request) (Prep
 	return prepared, nil
 }
 
-func (p *Preparer) transformQuery(ctx context.Context, query rag.Query, history []corechat.Message) (rag.Query, error) {
+func (p *Preparer) transformQuery(ctx context.Context, query rag.Query, history []chat.Message) (rag.Query, error) {
 	if lo.IsNil(p.queryTransformer) {
 		return query, nil
 	}
@@ -182,9 +182,9 @@ func (p *Preparer) transformQuery(ctx context.Context, query rag.Query, history 
 	return transformed, nil
 }
 
-func (p PreparedRequest) Call(ctx context.Context, next corechat.Model) (*corechat.Response, error) {
+func (p PreparedRequest) Call(ctx context.Context, next chat.Model) (*chat.Response, error) {
 	if p.request == nil {
-		return nil, fmt.Errorf("%w: unprepared request", corechat.ErrInvalidRequest)
+		return nil, fmt.Errorf("%w: unprepared request", chat.ErrInvalidRequest)
 	}
 	if lo.IsNil(next) {
 		return nil, errors.New("rag: chat model is nil")
@@ -196,10 +196,10 @@ func (p PreparedRequest) Call(ctx context.Context, next corechat.Model) (*corech
 	return response, err
 }
 
-func (p PreparedRequest) Stream(ctx context.Context, next corechat.Streamer) iter.Seq2[*corechat.ResponseDelta, error] {
-	return func(yield func(*corechat.ResponseDelta, error) bool) {
+func (p PreparedRequest) Stream(ctx context.Context, next chat.Streamer) iter.Seq2[*chat.ResponseDelta, error] {
+	return func(yield func(*chat.ResponseDelta, error) bool) {
 		if p.request == nil {
-			yield(nil, fmt.Errorf("%w: unprepared request", corechat.ErrInvalidRequest))
+			yield(nil, fmt.Errorf("%w: unprepared request", chat.ErrInvalidRequest))
 			return
 		}
 		if lo.IsNil(next) {
@@ -208,7 +208,7 @@ func (p PreparedRequest) Stream(ctx context.Context, next corechat.Streamer) ite
 		}
 		sequence := next.Stream(ctx, p.request.Clone())
 		if sequence == nil {
-			yield(nil, corechat.ErrNilStream)
+			yield(nil, chat.ErrNilStream)
 			return
 		}
 		for delta, err := range sequence {

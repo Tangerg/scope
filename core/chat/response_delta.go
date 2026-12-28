@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
@@ -45,15 +45,15 @@ type PartDelta struct {
 	// Index identifies a part of the response; it is not a position. Deltas
 	// with the same Index build the same part, and parts take their order from
 	// their first delta.
-	Index          int                   `json:"index,omitzero" jsonschema:"minimum=0"`
-	Kind           PartDeltaKind         `json:"kind"`
-	Text           string                `json:"text,omitempty" jsonschema:"minLength=1"`
-	Media          *media.Media          `json:"media,omitzero"`
-	ReasoningState []byte                `json:"reasoning_state,omitempty" jsonschema:"minLength=1"`
-	ToolCall       *ToolCallDelta        `json:"tool_call,omitzero"`
-	Discovery      *ToolDiscoveryItem    `json:"tool_discovery,omitzero"`
-	Citation       *corecontent.Citation `json:"citation,omitzero"`
-	Metadata       metadata.Map          `json:"metadata,omitzero"`
+	Index          int                `json:"index,omitzero" jsonschema:"minimum=0"`
+	Kind           PartDeltaKind      `json:"kind"`
+	Text           string             `json:"text,omitempty" jsonschema:"minLength=1"`
+	Media          *media.Media       `json:"media,omitzero"`
+	ReasoningState []byte             `json:"reasoning_state,omitempty" jsonschema:"minLength=1"`
+	ToolCall       *ToolCallDelta     `json:"tool_call,omitzero"`
+	Discovery      *ToolDiscoveryItem `json:"tool_discovery,omitzero"`
+	Citation       *content.Citation  `json:"citation,omitzero"`
+	Metadata       metadata.Map       `json:"metadata,omitzero"`
 }
 
 func NewTextDelta(text string) PartDelta {
@@ -77,7 +77,7 @@ func NewToolDiscoveryDelta(item ToolDiscoveryItem) PartDelta {
 	return PartDelta{Kind: PartDeltaDiscovery, Discovery: item.Clone()}
 }
 
-func NewCitationDelta(citation corecontent.Citation) PartDelta {
+func NewCitationDelta(citation content.Citation) PartDelta {
 	return PartDelta{Kind: PartDeltaCitation, Citation: new(citation)}
 }
 

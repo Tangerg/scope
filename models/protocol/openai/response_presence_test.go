@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/moderation"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestEmbeddingRejectsAbsentResponse(t *testing.T) {
@@ -53,7 +53,7 @@ func TestModerationRejectsAbsentResponse(t *testing.T) {
 		t.Run(body, func(t *testing.T) {
 			server := modeltest.JSONServer(http.StatusOK, body)
 			defer server.Close()
-			model, err := openai.NewModerationModel(t.Context(), openai.ModerationModelConfig{
+			model, err := openaiprotocol.NewModerationModel(t.Context(), openaiprotocol.ModerationModelConfig{
 				Provider: "openai", APIKey: "test", BaseURL: server.URL,
 				DefaultOptions: moderation.Options{Model: "moderation-model"},
 			})

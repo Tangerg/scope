@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/chat"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
@@ -51,7 +51,7 @@ func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 			if lastErr == nil {
 				t.Fatalf("Stream yielded %d deltas and no error, want the unreported tool call refused", deltas)
 			}
-			if !errors.Is(lastErr, corechat.ErrInvalidResponse) {
+			if !errors.Is(lastErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream error = %v, want ErrInvalidResponse", lastErr)
 			}
 			if !strings.Contains(lastErr.Error(), "tool_calls[") {
@@ -69,14 +69,14 @@ func TestStreamAcceptsAToolCallIdentifiedAfterItsArguments(t *testing.T) {
 		`{"index":0,"id":"call-1","type":"function","function":{"name":"search","arguments":"\"scope\"}"}}`,
 	})
 
-	var terminal *corechat.ResponseDelta
+	var terminal *chat.ResponseDelta
 	for delta, err := range model.Stream(t.Context(), newToolStreamRequest(t)) {
 		if err != nil {
 			t.Fatalf("Stream: %v", err)
 		}
 		terminal = delta
 	}
-	if terminal == nil || terminal.FinishReason != corechat.FinishReasonToolCalls {
+	if terminal == nil || terminal.FinishReason != chat.FinishReasonToolCalls {
 		t.Fatalf("terminal delta = %+v, want a tool_calls finish", terminal)
 	}
 }
@@ -103,7 +103,7 @@ func TestStreamRejectsCompetingToolIdentities(t *testing.T) {
 					t.Fatal("completed a stream with competing tool identities")
 				}
 			}
-			if !errors.Is(lastErr, corechat.ErrInvalidResponse) {
+			if !errors.Is(lastErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream error = %v, want ErrInvalidResponse", lastErr)
 			}
 		})
@@ -115,7 +115,7 @@ func TestStreamAcceptsRepeatedToolIdentity(t *testing.T) {
 		`{"index":0,"id":"call-1","function":{"name":"search","arguments":"{\"q\":"}}`,
 		`{"index":0,"id":"call-1","function":{"name":"search","arguments":"\"scope\"}"}}`,
 	})
-	var accumulated corechat.ResponseAccumulator
+	var accumulated chat.ResponseAccumulator
 	for delta, err := range model.Stream(t.Context(), newToolStreamRequest(t)) {
 		if err != nil {
 			t.Fatal(err)
@@ -134,15 +134,15 @@ func TestStreamAcceptsRepeatedToolIdentity(t *testing.T) {
 	}
 }
 
-func newToolStreamRequest(t *testing.T) *corechat.Request {
+func newToolStreamRequest(t *testing.T) *chat.Request {
 	t.Helper()
-	return &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("search for scope"))},
-		Options:  corechat.Options{Model: "gpt-5.2"},
+	return &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("search for scope"))},
+		Options:  chat.Options{Model: "gpt-5.2"},
 	}
 }
 
-func newToolStreamModel(t *testing.T, toolDeltas []string) corechat.Streamer {
+func newToolStreamModel(t *testing.T, toolDeltas []string) chat.Streamer {
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -158,10 +158,10 @@ func newToolStreamModel(t *testing.T, toolDeltas []string) corechat.Streamer {
 	}))
 	t.Cleanup(server.Close)
 
-	adapter, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{
+	adapter, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: "gpt-5.2"},
+		DefaultOptions: chat.Options{Model: "gpt-5.2"},
 	}, testChatDialect(),
 	)
 	if err != nil {

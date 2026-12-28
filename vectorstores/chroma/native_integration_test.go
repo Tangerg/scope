@@ -20,7 +20,7 @@ import (
 	"time"
 
 	v2 "github.com/amikos-tech/chroma-go/pkg/api/v2"
-	ce "github.com/amikos-tech/chroma-go/pkg/embeddings"
+	"github.com/amikos-tech/chroma-go/pkg/embeddings"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -107,7 +107,7 @@ func newNativeFixture(t *testing.T, space v2.Space) *nativeFixture {
 	})
 	// Chroma reports the dimension only after the first vector, and only to a
 	// new handle.
-	if err = collection.Upsert(t.Context(), v2.WithIDs("dimension_seed"), v2.WithTexts("seed"), v2.WithEmbeddings(ce.NewEmbeddingFromFloat32([]float32{1, 0})), v2.WithMetadatas(v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, "null")))); err != nil {
+	if err = collection.Upsert(t.Context(), v2.WithIDs("dimension_seed"), v2.WithTexts("seed"), v2.WithEmbeddings(embeddings.NewEmbeddingFromFloat32([]float32{1, 0})), v2.WithMetadatas(v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, "null")))); err != nil {
 		t.Fatal(err)
 	}
 	if err = collection.Delete(t.Context(), v2.WithIDs("dimension_seed")); err != nil {
@@ -173,7 +173,7 @@ func (n *nativeFixture) clear(t *testing.T) {
 
 func (n *nativeFixture) replace(t *testing.T, id, raw, text string, vector []float32) {
 	t.Helper()
-	if err := n.Upsert(t.Context(), v2.WithIDs(v2.DocumentID(id)), v2.WithTexts(text), v2.WithEmbeddings(ce.NewEmbeddingFromFloat32(vector)), v2.WithMetadatas(v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, raw)))); err != nil {
+	if err := n.Upsert(t.Context(), v2.WithIDs(v2.DocumentID(id)), v2.WithTexts(text), v2.WithEmbeddings(embeddings.NewEmbeddingFromFloat32(vector)), v2.WithMetadatas(v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, raw)))); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -348,7 +348,7 @@ func TestNativeStrictRecordsAndCancellation(t *testing.T) {
 		}
 	}
 	f.clear(t)
-	if err := f.Upsert(t.Context(), v2.WithIDs("old"), v2.WithTexts("query"), v2.WithEmbeddings(ce.NewEmbeddingFromFloat32([]float32{1, 0})), v2.WithMetadatas(v2.NewDocumentMetadata(v2.NewStringAttribute("old", "flat")))); err != nil {
+	if err := f.Upsert(t.Context(), v2.WithIDs("old"), v2.WithTexts("query"), v2.WithEmbeddings(embeddings.NewEmbeddingFromFloat32([]float32{1, 0})), v2.WithMetadatas(v2.NewDocumentMetadata(v2.NewStringAttribute("old", "flat")))); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Query(t.Context(), query(vectorstore.SearchOptions{})); got != nil || err == nil {

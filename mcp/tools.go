@@ -8,7 +8,7 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
 )
 
@@ -26,7 +26,7 @@ type ToolSource struct {
 type ToolConcurrencyPolicy func(
 	sourceName, remoteName string,
 	annotations sdkmcp.ToolAnnotations,
-	invocation toolcontract.Invocation,
+	invocation tool.Invocation,
 ) (key string, concurrent bool)
 
 // PublicToolNameFunc returns the name of a discovered tool, which must be
@@ -37,7 +37,7 @@ type PublicToolNameFunc func(sourceName, remoteName string) string
 // once, when the tool is discovered. The annotations are unverified claims of
 // the server, and IdempotentHint does not mean that the server deduplicates
 // calls by key.
-type ToolEffectPolicy func(sourceName, remoteName string, annotations sdkmcp.ToolAnnotations) toolcontract.Effect
+type ToolEffectPolicy func(sourceName, remoteName string, annotations sdkmcp.ToolAnnotations) tool.Effect
 
 type ToolDiscoveryConfig struct {
 	EffectPolicy ToolEffectPolicy

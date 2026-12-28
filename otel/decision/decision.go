@@ -9,12 +9,12 @@ import (
 
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
 	"go.opentelemetry.io/otel/trace"
 
-	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/genaimetric"
@@ -29,7 +29,7 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	LoggerProvider log.LoggerProvider
+	LoggerProvider otellog.LoggerProvider
 }
 
 type Middleware struct {
@@ -53,15 +53,15 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client, tokens: tokens}, nil
 }
 
-func (m Middleware) Call(next coredecision.Model) coredecision.Model {
+func (m Middleware) Call(next decision.Model) decision.Model {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if !m.client.Ready() || lo.IsNil(m.tokens.Inst()) {
 		err := fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
-		return coredecision.ModelFunc(func(context.Context, coredecision.Request) (*coredecision.Response, error) { return nil, err })
+		return decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) { return nil, err })
 	}
-	return coredecision.ModelFunc(func(ctx context.Context, request coredecision.Request) (response *coredecision.Response, err error) {
+	return decision.ModelFunc(func(ctx context.Context, request decision.Request) (response *decision.Response, err error) {
 		spanCtx, operation := m.client.StartOperation(ctx, operationName, request.Options.Model, attribute.Int("gen_ai.request.question.count", request.QuestionCount()))
 		defer errortelemetry.Finish(&err, func(observedError error) {
 			m.finish(spanCtx, operation, response, observedError)
@@ -71,7 +71,7 @@ func (m Middleware) Call(next coredecision.Model) coredecision.Model {
 	})
 }
 
-func (m Middleware) finish(ctx context.Context, operation *instrument.Operation, response *coredecision.Response, err error) {
+func (m Middleware) finish(ctx context.Context, operation *instrument.Operation, response *decision.Response, err error) {
 	var knownInput, knownOutput bool
 	if response != nil {
 		refusals := 0
@@ -103,8 +103,8 @@ func (m Middleware) finish(ctx context.Context, operation *instrument.Operation,
 
 func errorTypeAttribute(err error) attribute.KeyValue {
 	return errortelemetry.Classify(err,
-		errortelemetry.Class{Err: coredecision.ErrInvalidRequest, Type: "decision.invalid_request"},
-		errortelemetry.Class{Err: coredecision.ErrInvalidOptions, Type: "decision.invalid_options"},
-		errortelemetry.Class{Err: coredecision.ErrInvalidResponse, Type: "decision.invalid_response"},
+		errortelemetry.Class{Err: decision.ErrInvalidRequest, Type: "decision.invalid_request"},
+		errortelemetry.Class{Err: decision.ErrInvalidOptions, Type: "decision.invalid_options"},
+		errortelemetry.Class{Err: decision.ErrInvalidResponse, Type: "decision.invalid_response"},
 	)
 }

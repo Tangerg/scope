@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/core/tool"
-	skillsrc "github.com/Tangerg/scope/skills"
-	skillstool "github.com/Tangerg/scope/tools/skills"
+	"github.com/Tangerg/scope/skills"
+	toolskills "github.com/Tangerg/scope/tools/skills"
 )
 
 func ExampleNewTools() {
@@ -19,11 +19,11 @@ func ExampleNewTools() {
 		panic(err)
 	}
 	defer root.Close()
-	source, err := skillsrc.NewDirectoryRepository(root, skillsrc.RepositoryConfig{})
+	source, err := skills.NewDirectoryRepository(root, skills.RepositoryConfig{})
 	if err != nil {
 		panic(err)
 	}
-	built, err := skillstool.NewTools(source, skillstool.Config{})
+	built, err := toolskills.NewTools(source, toolskills.Config{})
 	if err != nil {
 		panic(err)
 	}
@@ -47,11 +47,11 @@ func ExampleNewTools_pagination() {
 		panic(err)
 	}
 	defer root.Close()
-	source, err := skillsrc.NewDirectoryRepository(root, skillsrc.RepositoryConfig{})
+	source, err := skills.NewDirectoryRepository(root, skills.RepositoryConfig{})
 	if err != nil {
 		panic(err)
 	}
-	tools, err := skillstool.NewTools(source, skillstool.Config{MaxOutputBytes: 160})
+	tools, err := toolskills.NewTools(source, toolskills.Config{MaxOutputBytes: 160})
 	if err != nil {
 		panic(err)
 	}
@@ -68,7 +68,7 @@ func ExampleNewTools_pagination() {
 		panic(err)
 	}
 	binding, _ := registry.Resolve("load_skill")
-	request := skillstool.LoadSkillRequest{Name: "guide"}
+	request := toolskills.LoadSkillRequest{Name: "guide"}
 	var instructions strings.Builder
 	for {
 		arguments, err := jsonv2.Marshal(request)
@@ -84,7 +84,7 @@ func ExampleNewTools_pagination() {
 			panic(err)
 		}
 		text, _ := result.Output.Text()
-		var page skillstool.TextPage
+		var page toolskills.TextPage
 		if err := jsonv2.Unmarshal([]byte(text), &page); err != nil {
 			panic(err)
 		}

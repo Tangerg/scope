@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestDocumentCitationsUseRequestSourcesAcrossMessageAndStreamContent(t *testing.T) {
@@ -19,20 +19,20 @@ func TestDocumentCitationsUseRequestSourcesAcrossMessageAndStreamContent(t *test
 		`{"type":"page_location","document_index":1,"document_title":"report","file_id":"unrelated-native-file","cited_text":"second","start_page_number":1,"end_page_number":2}`,
 		`{"type":"page_location","document_index":2,"document_title":"report","file_id":null,"cited_text":"third","start_page_number":1,"end_page_number":2}`,
 	}
-	want := []corecontent.Citation{
-		{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "https://example.com/first.pdf"}, Quote: "first"},
-		{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "document-b"}, Title: "report", Quote: "second"},
-		{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "urn:sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}, Title: "report", Quote: "third"},
+	want := []content.Citation{
+		{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "https://example.com/first.pdf"}, Quote: "first"},
+		{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "document-b"}, Title: "report", Quote: "second"},
+		{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "urn:sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}, Title: "report", Quote: "third"},
 	}
 	for _, phase := range []string{"message start", "block start", "citation delta"} {
 		for _, messageID := range []string{"", "message-id"} {
 			t.Run(phase+"/"+messageID, func(t *testing.T) {
 				textBlock := `{"type":"text","text":"answer","citations":[` + strings.Join(citations, ",") + `]}`
-				content := `[]`
+				blocks := `[]`
 				if phase == "message start" {
-					content = `[` + textBlock + `]`
+					blocks = `[` + textBlock + `]`
 				}
-				events := []string{fmt.Sprintf(`{"type":"message_start","message":{"id":%q,"type":"message","role":"assistant","model":"claude-test","content":%s,"usage":{"input_tokens":1,"output_tokens":0}}}`, messageID, content)}
+				events := []string{fmt.Sprintf(`{"type":"message_start","message":{"id":%q,"type":"message","role":"assistant","model":"claude-test","content":%s,"usage":{"input_tokens":1,"output_tokens":0}}}`, messageID, blocks)}
 				if phase != "message start" {
 					if phase == "citation delta" {
 						textBlock = `{"type":"text","text":"answer"}`
@@ -76,7 +76,7 @@ func TestDocumentCitationRequiresAnExactExistingDocumentIndex(t *testing.T) {
 				`{"type":"message_stop"}`,
 			})
 			response, err := model.Call(t.Context(), documentCitationRequest(t))
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("document_index=%s response=%#v error=%v", raw, response, err)
 			}
 		})
@@ -102,7 +102,7 @@ func TestInitialDocumentCitationsCannotAttachToAnotherTextBlock(t *testing.T) {
 			events = append(events, `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`, `{"type":"message_stop"}`)
 			model := newLifecycleMessages(t, events)
 			response, err := model.Call(t.Context(), documentCitationRequest(t))
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("response=%#v error=%v; want rejection of unattached citations", response, err)
 			}
 		})
@@ -142,7 +142,7 @@ func TestCitationDeltasAttachToTheirOwnBlock(t *testing.T) {
 	}
 }
 
-func documentCitationRequest(t *testing.T) *corechat.Request {
+func documentCitationRequest(t *testing.T) *chat.Request {
 	t.Helper()
 	first, err := media.NewURI("application/pdf", "https://example.com/first.pdf")
 	if err != nil {
@@ -163,11 +163,11 @@ func documentCitationRequest(t *testing.T) *corechat.Request {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := corechat.NewRequest(
-		corechat.NewUserMessage(corechat.NewMediaPart(first), corechat.NewMediaPart(image)),
-		corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{ID: "lookup", Name: "lookup", Arguments: "{}"})),
-		corechat.NewToolMessage(corechat.ToolResult{ID: "lookup", Name: "lookup", Output: toolcontract.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: second}}}}),
-		corechat.NewUserMessage(corechat.NewMediaPart(third), corechat.NewTextPart("cite the documents")),
+	request, err := chat.NewRequest(
+		chat.NewUserMessage(chat.NewMediaPart(first), chat.NewMediaPart(image)),
+		chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "lookup", Name: "lookup", Arguments: "{}"})),
+		chat.NewToolMessage(chat.ToolResult{ID: "lookup", Name: "lookup", Output: tool.Output{Content: []content.Block{{Kind: content.Media, Media: second}}}}),
+		chat.NewUserMessage(chat.NewMediaPart(third), chat.NewTextPart("cite the documents")),
 	)
 	if err != nil {
 		t.Fatal(err)

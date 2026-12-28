@@ -7,7 +7,7 @@ import (
 
 	"github.com/samber/lo"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
@@ -41,7 +41,7 @@ type modelPrompt[T any] struct {
 }
 
 func newModelPrompt[T any](
-	model corechat.Model,
+	model chat.Model,
 	format chatclient.Format[T],
 	template *chatclient.Template,
 	fallback string,
@@ -49,7 +49,7 @@ func newModelPrompt[T any](
 ) (modelPrompt[T], error) {
 	if !lo.IsNil(model) {
 		next := model
-		model = corechat.ModelFunc(func(ctx context.Context, request *corechat.Request) (*corechat.Response, error) {
+		model = chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 			response, err := next.Call(ctx, request)
 			return response, metering.FromContext(ctx).RecordChat(metering.Retrieval, "", response, err)
 		})
@@ -79,7 +79,7 @@ func resolvePromptTemplate(current *chatclient.Template, fallback string, requir
 	return current, nil
 }
 
-func (m modelPrompt[T]) call(ctx context.Context, data any, options corechat.Options) (T, error) {
+func (m modelPrompt[T]) call(ctx context.Context, data any, options chat.Options) (T, error) {
 	var zero T
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return zero, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: ctxErr}
@@ -88,7 +88,7 @@ func (m modelPrompt[T]) call(ctx context.Context, data any, options corechat.Opt
 	if err != nil {
 		return zero, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	output, err := m.client.Output(ctx, &corechat.Request{Messages: []corechat.Message{message}, Options: options}, m.format)
+	output, err := m.client.Output(ctx, &chat.Request{Messages: []chat.Message{message}, Options: options}, m.format)
 	if err != nil {
 		return zero, err
 	}

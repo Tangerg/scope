@@ -10,14 +10,14 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
-	corererank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/rag"
 )
 
 var ErrNilModel = errors.New("rag: rerank model must not be nil")
 
 type RefinerConfig struct {
-	Model corererank.Model
+	Model rerank.Model
 	// Formatter renders the candidates for the model. Nil selects
 	// [document.TextFormatter].
 	Formatter document.Formatter
@@ -39,7 +39,7 @@ func (r RefinerConfig) Validate() error {
 // Refiner is a [rag.Refiner] that orders candidates by the scores of a rerank
 // model, which replace their own scores.
 type Refiner struct {
-	model     corererank.Model
+	model     rerank.Model
 	formatter document.Formatter
 	topK      int
 }
@@ -78,14 +78,14 @@ func (r *Refiner) Refine(ctx context.Context, query rag.Query, candidates rag.Ca
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
 	}
-	request, requestErr := corererank.NewRequest(query.Text(), documents)
+	request, requestErr := rerank.NewRequest(query.Text(), documents)
 	if requestErr != nil {
 		return nil, fmt.Errorf("%w: create model request: %w", rag.ErrInvalidReranking, requestErr)
 	}
 	request.Options.TopK = new(r.topK)
 	response, callErr := r.model.Call(ctx, request.Clone())
 	if callErr != nil {
-		if errors.Is(callErr, corererank.ErrInvalidResponse) {
+		if errors.Is(callErr, rerank.ErrInvalidResponse) {
 			return nil, fmt.Errorf("%w: model response: %w", rag.ErrInvalidReranking, callErr)
 		}
 		return nil, callErr

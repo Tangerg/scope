@@ -11,12 +11,12 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
-	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/core/tool"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
@@ -30,17 +30,17 @@ func TestCompatibleChat_CoreConformance(t *testing.T) {
 	})
 }
 
-func newCoreChatModel(t *testing.T) (corechat.Model, corechat.Streamer) {
+func newCoreChatModel(t *testing.T) (chat.Model, chat.Streamer) {
 	t.Helper()
 	server := newCoreChatServer(t)
 	t.Cleanup(server.Close)
-	adapter, err := scopeopenai.NewChatCompletions(t.Context(),
-		scopeopenai.ChatModelConfig{
+	adapter, err := openaiprotocol.NewChatCompletions(t.Context(),
+		openaiprotocol.ChatModelConfig{
 			APIKey:         "test-key",
-			DefaultOptions: corechat.Options{Model: "gpt-default-must-be-overridden"},
+			DefaultOptions: chat.Options{Model: "gpt-default-must-be-overridden"},
 			BaseURL:        server.URL,
 		},
-		newTextReasoningDialect(t, scopeopenai.TextReasoningConfig{Fields: []scopeopenai.TextReasoningField{scopeopenai.TextReasoningContent}, Replay: scopeopenai.TextReasoningReplayNever}),
+		newTextReasoningDialect(t, openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayNever}),
 	)
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
@@ -48,7 +48,7 @@ func newCoreChatModel(t *testing.T) (corechat.Model, corechat.Streamer) {
 	return adapter, adapter
 }
 
-func assertCoreChatCall(t *testing.T, response *corechat.Response) {
+func assertCoreChatCall(t *testing.T, response *chat.Response) {
 	t.Helper()
 	assertCoreChatAggregated(t, response)
 	if !response.Metadata.Extra.Has("test/openai_stream_chunk") {
@@ -56,21 +56,21 @@ func assertCoreChatCall(t *testing.T, response *corechat.Response) {
 	}
 }
 
-func assertCoreChatStream(t *testing.T, responses []*corechat.ResponseDelta) {
+func assertCoreChatStream(t *testing.T, responses []*chat.ResponseDelta) {
 	t.Helper()
 	var text, reasoning strings.Builder
 	var toolIDs []string
-	var finalUsage *corechat.Usage
+	var finalUsage *chat.Usage
 	for index, response := range responses {
 		if !response.Metadata.Extra.Has("test/openai_stream_chunk") {
 			t.Error("compatible stream did not preserve a provider-scoped official chunk")
 		}
-		if response.Metadata.Extra.Has(scopeopenai.StreamChunkExtensionKey) {
+		if response.Metadata.Extra.Has(openaiprotocol.StreamChunkExtensionKey) {
 			t.Error("compatible stream leaked into OpenAI's native extension namespace")
 		}
 		if index == len(responses)-1 {
-			if response.FinishReason != corechat.FinishReasonToolCalls {
-				t.Errorf("terminal finish reason = %q, want %q", response.FinishReason, corechat.FinishReasonToolCalls)
+			if response.FinishReason != chat.FinishReasonToolCalls {
+				t.Errorf("terminal finish reason = %q, want %q", response.FinishReason, chat.FinishReasonToolCalls)
 			}
 		} else if response.FinishReason != "" {
 			t.Errorf("response[%d] has premature finish reason %q", index, response.FinishReason)
@@ -78,11 +78,11 @@ func assertCoreChatStream(t *testing.T, responses []*corechat.ResponseDelta) {
 		finalUsage = response.Metadata.Usage
 		for _, part := range response.Parts {
 			switch part.Kind {
-			case corechat.PartDeltaText:
+			case chat.PartDeltaText:
 				text.WriteString(part.Text)
-			case corechat.PartDeltaReasoning:
+			case chat.PartDeltaReasoning:
 				reasoning.WriteString(part.Text)
-			case corechat.PartDeltaToolCall:
+			case chat.PartDeltaToolCall:
 				toolIDs = append(toolIDs, part.ToolCall.ID)
 			}
 		}
@@ -103,12 +103,12 @@ func assertCoreChatStream(t *testing.T, responses []*corechat.ResponseDelta) {
 	}
 }
 
-func assertCoreChatAggregated(t *testing.T, response *corechat.Response) {
+func assertCoreChatAggregated(t *testing.T, response *chat.Response) {
 	t.Helper()
 	if response.Metadata.ID != "chatcmpl-stream" || response.Metadata.Model != "gpt-5.2" {
 		t.Fatalf("aggregated response = %#v", response)
 	}
-	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != corechat.FinishReasonToolCalls {
+	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != chat.FinishReasonToolCalls {
 		t.Fatalf("aggregated response = %#v", response)
 	}
 	call := response.Message.Parts[2].ToolCall
@@ -137,13 +137,13 @@ func assertCoreChatAggregated(t *testing.T, response *corechat.Response) {
 func TestCompatibleChatRejectsMultipleProviderChoices(t *testing.T) {
 	server := openaitest.ChatCompletionsServer([]string{`{ "id":"chatcmpl-multiple","model":"gpt-5.2","choices":[ {"index":0,"finish_reason":"stop","delta":{"role":"assistant","content":"first"}}, {"index":1,"finish_reason":"stop","delta":{"role":"assistant","content":"second"}} ] }`})
 	t.Cleanup(server.Close)
-	model, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{
-		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "gpt-5.2"},
-	}, scopeopenai.DialectConfig{Provider: "test", TokenLimitField: scopeopenai.TokenLimitMaxTokens})
+	model, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
+		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "gpt-5.2"},
+	}, openaiprotocol.DialectConfig{Provider: "test", TokenLimitField: openaiprotocol.TokenLimitMaxTokens})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
-	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
@@ -159,28 +159,28 @@ func TestCompatibleChatRejectsResultCountOption(t *testing.T) {
 				t.Error("result count reached provider transport")
 			})
 			t.Cleanup(server.Close)
-			config := scopeopenai.ChatModelConfig{
-				APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "test-model"},
+			config := openaiprotocol.ChatModelConfig{
+				APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "test-model"},
 			}
-			dialect := scopeopenai.DialectConfig{Provider: "test", TokenLimitField: scopeopenai.TokenLimitMaxTokens}
-			request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
+			dialect := openaiprotocol.DialectConfig{Provider: "test", TokenLimitField: openaiprotocol.TokenLimitMaxTokens}
+			request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 			if err != nil {
 				t.Fatal(err)
 			}
 			switch source {
 			case "request":
-				err = request.Options.Extensions.Set("test/openai_request", scopeopenai.RequestFields{"n": 2})
+				err = request.Options.Extensions.Set("test/openai_request", openaiprotocol.RequestFields{"n": 2})
 			case "defaults":
-				err = config.DefaultOptions.Extensions.Set("test/openai_request", scopeopenai.RequestFields{"n": 2})
+				err = config.DefaultOptions.Extensions.Set("test/openai_request", openaiprotocol.RequestFields{"n": 2})
 			case "dialect":
-				dialect.PrepareRequest = func(_ *corechat.Request, target *scopeopenai.CompatibleRequest) error {
+				dialect.PrepareRequest = func(_ *chat.Request, target *openaiprotocol.CompatibleRequest) error {
 					return target.SetExtraField("n", 2)
 				}
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			model, err := scopeopenai.NewChatCompletions(t.Context(), config, dialect)
+			model, err := openaiprotocol.NewChatCompletions(t.Context(), config, dialect)
 			if source == "defaults" {
 				if err == nil || !strings.Contains(err.Error(), "produces one output") {
 					t.Fatalf("NewChatCompletions error = %v; want output-count rejection", err)
@@ -198,7 +198,7 @@ func TestCompatibleChatRejectsResultCountOption(t *testing.T) {
 	}
 }
 
-func newCoreChatRequest(t *testing.T) *corechat.Request {
+func newCoreChatRequest(t *testing.T) *chat.Request {
 	t.Helper()
 	image, err := media.NewBytes("image/png", []byte("image"))
 	if err != nil {
@@ -215,18 +215,18 @@ func newCoreChatRequest(t *testing.T) *corechat.Request {
 	if err != nil {
 		t.Fatalf("NewReference: %v", err)
 	}
-	assistant := corechat.NewAssistantMessage(
-		corechat.NewTextPart("I will search."),
-		corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "search", Arguments: `{"q":"scope"}`}),
-		corechat.NewMediaPart(previousAudio),
+	assistant := chat.NewAssistantMessage(
+		chat.NewTextPart("I will search."),
+		chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "search", Arguments: `{"q":"scope"}`}),
+		chat.NewMediaPart(previousAudio),
 	)
 
-	request, err := corechat.NewRequest(
-		corechat.NewSystemMessage("You are precise."),
-		corechat.NewUserMessage(corechat.NewTextPart("Inspect these inputs."), corechat.NewMediaPart(image), corechat.NewMediaPart(file)),
+	request, err := chat.NewRequest(
+		chat.NewSystemMessage("You are precise."),
+		chat.NewUserMessage(chat.NewTextPart("Inspect these inputs."), chat.NewMediaPart(image), chat.NewMediaPart(file)),
 		assistant,
-		corechat.NewToolMessage(corechat.ToolResult{
-			ID: "call-1", Name: "search", Output: toolcontract.NewTextOutput(`{"hits":2}`),
+		chat.NewToolMessage(chat.ToolResult{
+			ID: "call-1", Name: "search", Output: tool.NewTextOutput(`{"hits":2}`),
 		}),
 	)
 	if err != nil {
@@ -234,18 +234,18 @@ func newCoreChatRequest(t *testing.T) *corechat.Request {
 	}
 	temperature := 0.3
 	maxTokens := int64(512)
-	format, err := corechat.NewOutputFormat(corechat.OutputFormatJSON)
+	format, err := chat.NewOutputFormat(chat.OutputFormatJSON)
 	if err != nil {
 		t.Fatalf("NewOutputFormat: %v", err)
 	}
-	request.Options = corechat.Options{Model: "gpt-5.2", OutputFormat: &format, Temperature: &temperature, MaxOutputTokens: &maxTokens, Stop: []string{"<END>"}}
-	request.Tools = []toolcontract.Definition{{
+	request.Options = chat.Options{Model: "gpt-5.2", OutputFormat: &format, Temperature: &temperature, MaxOutputTokens: &maxTokens, Stop: []string{"<END>"}}
+	request.Tools = []tool.Definition{{
 		Name:        "search",
 		Description: "Search the index",
 		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`)),
 	}}
-	request.ToolChoice = &corechat.ToolChoice{
-		Mode: corechat.ToolChoiceNamed, Name: "search", Parallelism: corechat.ToolParallelismSingle,
+	request.ToolChoice = &chat.ToolChoice{
+		Mode: chat.ToolChoiceNamed, Name: "search", Parallelism: chat.ToolParallelismSingle,
 	}
 	if err := request.Options.Extensions.Set("test/openai_request", map[string]any{
 		"modalities": []string{"text", "audio"},

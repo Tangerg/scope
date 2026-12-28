@@ -52,8 +52,8 @@ func TestLocalExecutor_Run_Dir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec := mustLocalExecutor(t, LocalExecutorConfig{Directory: dir})
-	out, err := exec.Run(t.Context(), Input{Cmd: "pwd"})
+	executor := mustLocalExecutor(t, LocalExecutorConfig{Directory: dir})
+	out, err := executor.Run(t.Context(), Input{Cmd: "pwd"})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}

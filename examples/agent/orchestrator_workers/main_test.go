@@ -13,20 +13,20 @@ import (
 	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/planning"
 	"github.com/Tangerg/scope/agent/planning/goap"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 )
 
 const testBuild = "example-test"
 
-func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
+func newTestRuntime(t *testing.T, config run.Config) *run.Runtime {
 	t.Helper()
 	if config.Store == nil {
-		config.Store = agentrun.NewMemoryStore()
+		config.Store = run.NewMemoryStore()
 	}
 	config.Build = testBuild
-	runtime, err := agentrun.New(t.Context(), config)
+	runtime, err := run.New(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
 
 func TestRun(t *testing.T) {
 	var output bytes.Buffer
-	if err := run(context.Background(), &output); err != nil {
+	if err := runExample(context.Background(), &output); err != nil {
 		t.Fatal(err)
 	}
 	const want = "objective: ship agent\n" +
@@ -53,8 +53,8 @@ func TestRun(t *testing.T) {
 }
 
 func TestInteractionCanDelegateExactPlanningWorkers(t *testing.T) {
-	store := agentrun.NewMemoryStore()
-	runtime := newTestRuntime(t, agentrun.Config{Store: store})
+	store := run.NewMemoryStore()
+	runtime := newTestRuntime(t, run.Config{Store: store})
 	planningWorker, taskState := newPlanningWorker(t, runtime.Build())
 	model := &planningDelegateModel{}
 	root := newPlanningDelegateRoot(t, runtime.Build(), planningWorker, model)
@@ -65,16 +65,16 @@ func TestInteractionCanDelegateExactPlanningWorkers(t *testing.T) {
 
 func newPlanningDelegateRoot(
 	t *testing.T,
-	build agentrun.Build,
-	planningWorker agentrun.Program[agentrun.Payload, agentrun.Payload],
+	build run.Build,
+	planningWorker run.Program[run.Payload, run.Payload],
 	model *planningDelegateModel,
-) agentrun.Program[agentrun.Payload, agentrun.Payload] {
+) run.Program[run.Payload, run.Payload] {
 	t.Helper()
-	budget := agentrun.Budget{Steps: agentrun.NewQuota(32), Effects: agentrun.NewQuota(32), Messages: agentrun.NewQuota(64)}
+	budget := run.Budget{Steps: run.NewQuota(32), Effects: run.NewQuota(32), Messages: run.NewQuota(64)}
 	delegate, err := interaction.NewDelegate(interaction.DelegateConfig{
 		Name:        "review_with_planning",
 		Description: "Use goal-directed planning to complete one review task.",
-		Child:       agentrun.ChildBinding{Program: planningWorker, Budget: budget},
+		Child:       run.ChildBinding{Program: planningWorker, Budget: budget},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func newPlanningDelegateRoot(
 	}
 	program, err := interaction.Compile(build, interaction.Config{
 		Name: "example.orchestrator_workers.planning_delegate", Description: "Delegate model-selected tasks to exact Planning workers.",
-		Revision: "planning-delegate-v1", Model: interaction.CallModel(client), MaxModelCalls: agentrun.NewQuota(2), Tools: tools, CompletionValidator: validatePlanningCompletion,
+		Revision: "planning-delegate-v1", Model: interaction.CallModel(client), MaxModelCalls: run.NewQuota(2), Tools: tools, CompletionValidator: validatePlanningCompletion,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -114,15 +114,15 @@ func validatePlanningCompletion(candidate interaction.CompletionCandidate) (inte
 	return interaction.AcceptCompletion(), nil
 }
 
-func runPlanningDelegate(t *testing.T, runtime *agentrun.Runtime, root agentrun.Program[agentrun.Payload, agentrun.Payload]) agentrun.Result[agentrun.Payload] {
+func runPlanningDelegate(t *testing.T, runtime *run.Runtime, root run.Program[run.Payload, run.Payload]) run.Result[run.Payload] {
 	t.Helper()
-	input, err := agentrun.EncodePayload(interaction.Input{Messages: []chat.Message{
+	input, err := run.EncodePayload(interaction.Input{Messages: []chat.Message{
 		chat.NewUserMessage(chat.NewTextPart("plan both reviews, then synthesize")),
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	process, err := runtime.Start(context.Background(), root, agentrun.StartRequest[agentrun.Payload]{ID: agentrun.StartID{Scope: "test", Key: rand.Text()}, Input: input})
+	process, err := runtime.Start(context.Background(), root, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func runPlanningDelegate(t *testing.T, runtime *agentrun.Runtime, root agentrun.
 
 func assertPlanningDelegateResult(
 	t *testing.T,
-	result agentrun.Result[agentrun.Payload],
+	result run.Result[run.Payload],
 	model *planningDelegateModel,
 	taskState *planningTaskState,
 ) {
@@ -156,9 +156,9 @@ func assertPlanningDelegateResult(
 
 func assertPlanningDelegateTree(
 	t *testing.T,
-	store *agentrun.MemoryStore,
-	processID agentrun.ProcessID,
-	planningRef agentrun.ProgramRef,
+	store *run.MemoryStore,
+	processID run.ProcessID,
+	planningRef run.ProgramRef,
 ) {
 	t.Helper()
 	log, found, err := store.Load(t.Context(), processID)
@@ -207,7 +207,7 @@ func (p *planningTaskState) review(_ context.Context, request operation.Request[
 	return struct{}{}, nil
 }
 
-func newPlanningWorker(t *testing.T, build agentrun.Build) (agentrun.Program[agentrun.Payload, agentrun.Payload], *planningTaskState) {
+func newPlanningWorker(t *testing.T, build run.Build) (run.Program[run.Payload, run.Payload], *planningTaskState) {
 	t.Helper()
 	incomplete, err := planning.NewCondition("review.complete", planning.TruthFalse)
 	if err != nil {
@@ -248,8 +248,8 @@ func newPlanningWorker(t *testing.T, build agentrun.Build) (agentrun.Program[age
 	program, err := planning.Compile[workerTask](build, planning.Config{
 		Name: "example.orchestrator_workers.planning_worker", Description: "Use GOAP to complete one model-selected review task.",
 		Revision: "planning-review-v1", Goal: goal, Planner: goap.New(goap.Config{}),
-		Actions:           []planning.ActionBinding{{Action: action, Child: agentrun.ChildBinding{Program: review.Erase(), Budget: operation.Budget()}}},
-		MaxActionAttempts: agentrun.NewQuota(1), Sensor: agentrun.ChildBinding{Program: sensor.Erase(), Budget: operation.Budget()},
+		Actions:           []planning.ActionBinding{{Action: action, Child: run.ChildBinding{Program: review.Erase(), Budget: operation.Budget()}}},
+		MaxActionAttempts: run.NewQuota(1), Sensor: run.ChildBinding{Program: sensor.Erase(), Budget: operation.Budget()},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -373,7 +373,7 @@ func TestMissingStageBindingsNeverPublishPartialOrchestration(t *testing.T) {
 	}
 	for _, role := range []string{"decomposer", "worker", "synthesizer"} {
 		bad := c
-		var zero agentrun.Program[agentrun.Payload, agentrun.Payload]
+		var zero run.Program[run.Payload, run.Payload]
 		switch role {
 		case "decomposer":
 			bad.decomposer = zero

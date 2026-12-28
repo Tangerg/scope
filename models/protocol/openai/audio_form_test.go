@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/transcription"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestAudioFormCarriesEveryField(t *testing.T) {
@@ -198,9 +198,9 @@ func newAudioRequestModel(t *testing.T, modality, modelID, baseURL string) trans
 	var err error
 	switch modality {
 	case "transcription":
-		model, err = openai.NewTranscriptionModel(t.Context(), openai.TranscriptionModelConfig{Provider: "openai", APIKey: "test-key", DefaultOptions: defaults, BaseURL: baseURL})
+		model, err = openaiprotocol.NewTranscriptionModel(t.Context(), openaiprotocol.TranscriptionModelConfig{Provider: "openai", APIKey: "test-key", DefaultOptions: defaults, BaseURL: baseURL})
 	case "translation":
-		model, err = openai.NewAudioTranslationModel(t.Context(), openai.AudioTranslationModelConfig{Provider: "openai", APIKey: "test-key", DefaultOptions: defaults, BaseURL: baseURL})
+		model, err = openaiprotocol.NewAudioTranslationModel(t.Context(), openaiprotocol.AudioTranslationModelConfig{Provider: "openai", APIKey: "test-key", DefaultOptions: defaults, BaseURL: baseURL})
 	default:
 		t.Fatalf("unknown audio modality %q", modality)
 	}
@@ -215,9 +215,9 @@ func newAudioExtensionRequest(t *testing.T, modality string, extension any) *tra
 	var extensionKey string
 	switch modality {
 	case "transcription":
-		extensionKey = openai.TranscriptionRequestExtensionKey
+		extensionKey = openaiprotocol.TranscriptionRequestExtensionKey
 	case "translation":
-		extensionKey = openai.TranslationRequestExtensionKey
+		extensionKey = openaiprotocol.TranslationRequestExtensionKey
 	default:
 		t.Fatalf("unknown audio modality %q", modality)
 	}

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 )
 
 func TestPointIDRoundTrip(t *testing.T) {
@@ -24,7 +24,7 @@ func TestPointIDRoundTrip(t *testing.T) {
 }
 
 func TestFormatPointIDRejectsMissingVariant(t *testing.T) {
-	for _, id := range []*qdrantclient.PointId{nil, {}} {
+	for _, id := range []*sdkqdrant.PointId{nil, {}} {
 		if _, err := formatPointID(id); !errors.Is(err, ErrInvalidPointID) {
 			t.Fatalf("formatPointID(%v) error = %v, want ErrInvalidPointID", id, err)
 		}
@@ -53,7 +53,7 @@ func TestFormatPointIDRejectsNonCanonicalUUIDs(t *testing.T) {
 		"{f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4}",
 		"42",
 	} {
-		if _, err := formatPointID(qdrantclient.NewIDUUID(id)); !errors.Is(err, ErrInvalidPointID) {
+		if _, err := formatPointID(sdkqdrant.NewIDUUID(id)); !errors.Is(err, ErrInvalidPointID) {
 			t.Fatalf("formatPointID(UUID %q) error = %v, want ErrInvalidPointID", id, err)
 		}
 	}

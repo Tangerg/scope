@@ -12,26 +12,26 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type progressTool struct{}
 
-func (progressTool) Definition() toolcontract.Definition {
-	return toolcontract.Definition{
+func (progressTool) Definition() tool.Definition {
+	return tool.Definition{
 		Name:        "progress_demo",
 		Description: "Reports progress + log lines",
 		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)),
 	}
 }
 
-func (progressTool) Call(ctx context.Context, _ toolcontract.Invocation) (toolcontract.Result, error) {
+func (progressTool) Call(ctx context.Context, _ tool.Invocation) (tool.Result, error) {
 	for i := range 3 {
-		if err := toolcontract.ReportProgress(ctx, toolcontract.Progress{Completed: float64(i + 1), Total: 3, Message: "step"}); err != nil {
-			return toolcontract.Result{}, err
+		if err := tool.ReportProgress(ctx, tool.Progress{Completed: float64(i + 1), Total: 3, Message: "step"}); err != nil {
+			return tool.Result{}, err
 		}
 	}
-	return toolcontract.Result{Output: toolcontract.NewTextOutput("ok")}, nil
+	return tool.Result{Output: tool.NewTextOutput("ok")}, nil
 }
 
 func TestServedToolReportsProgressToTheRequestingClient(t *testing.T) {

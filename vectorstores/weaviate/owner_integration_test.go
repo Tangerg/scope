@@ -18,7 +18,7 @@ import (
 	"net"
 
 	"github.com/google/uuid"
-	sdk "github.com/weaviate/weaviate-go-client/v6"
+	sdkweaviate "github.com/weaviate/weaviate-go-client/v6"
 	"github.com/weaviate/weaviate-go-client/v6/collections"
 	"github.com/weaviate/weaviate-go-client/v6/data"
 	"github.com/weaviate/weaviate-go-client/v6/query"
@@ -30,7 +30,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-func liveWeaviateClient(t *testing.T) (*Client, *sdk.Client) {
+func liveWeaviateClient(t *testing.T) (*Client, *sdkweaviate.Client) {
 	t.Helper()
 	endpoint := os.Getenv("SCOPE_WEAVIATE_URL")
 	if endpoint == "" {

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
@@ -24,29 +24,29 @@ import (
 )
 
 type filterPoints struct {
-	qdrantclient.UnimplementedPointsServer
-	points                    []*qdrantclient.PointStruct
+	sdkqdrant.UnimplementedPointsServer
+	points                    []*sdkqdrant.PointStruct
 	deleted                   []string
 	upserts                   int
 	scores                    map[string]float32
-	metric                    qdrantclient.Distance
+	metric                    sdkqdrant.Distance
 	beforeQuery, beforeDelete func()
 	ignoreSelected            bool
-	queryHook                 func(*qdrantclient.QueryPoints) (*qdrantclient.QueryResponse, error)
+	queryHook                 func(*sdkqdrant.QueryPoints) (*sdkqdrant.QueryResponse, error)
 }
 
-func (f *filterPoints) Upsert(_ context.Context, request *qdrantclient.UpsertPoints) (*qdrantclient.PointsOperationResponse, error) {
+func (f *filterPoints) Upsert(_ context.Context, request *sdkqdrant.UpsertPoints) (*sdkqdrant.PointsOperationResponse, error) {
 	f.upserts++
 	if request.Wait == nil || !*request.Wait {
 		return nil, fmt.Errorf("native upsert did not wait for application")
 	}
 	for _, point := range request.Points {
-		f.points = append(f.points, proto.Clone(point).(*qdrantclient.PointStruct))
+		f.points = append(f.points, proto.Clone(point).(*sdkqdrant.PointStruct))
 	}
-	return &qdrantclient.PointsOperationResponse{Result: &qdrantclient.UpdateResult{Status: qdrantclient.UpdateStatus_Completed}}, nil
+	return &sdkqdrant.PointsOperationResponse{Result: &sdkqdrant.UpdateResult{Status: sdkqdrant.UpdateStatus_Completed}}, nil
 }
 
-func (f *filterPoints) Query(_ context.Context, request *qdrantclient.QueryPoints) (*qdrantclient.QueryResponse, error) {
+func (f *filterPoints) Query(_ context.Context, request *sdkqdrant.QueryPoints) (*sdkqdrant.QueryResponse, error) {
 	if f.beforeQuery != nil {
 		f.beforeQuery()
 		f.beforeQuery = nil
@@ -57,7 +57,7 @@ func (f *filterPoints) Query(_ context.Context, request *qdrantclient.QueryPoint
 	if request.ScoreThreshold != nil || !slices.Equal(request.WithPayload.GetInclude().GetFields(), []string{contentField, metadataField}) || request.WithVectors != nil {
 		return nil, fmt.Errorf("native query requested more than a document or duplicated score normalization")
 	}
-	response := &qdrantclient.QueryResponse{}
+	response := &sdkqdrant.QueryResponse{}
 	for _, point := range f.points {
 		if !f.ignoreSelected && !nativeMetadataSelected(point, request.Filter) {
 			continue
@@ -70,11 +70,11 @@ func (f *filterPoints) Query(_ context.Context, request *qdrantclient.QueryPoint
 		if !ok {
 			score = 1
 		}
-		response.Result = append(response.Result, &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: score})
+		response.Result = append(response.Result, &sdkqdrant.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: score})
 	}
-	slices.SortFunc(response.Result, func(left, right *qdrantclient.ScoredPoint) int {
+	slices.SortFunc(response.Result, func(left, right *sdkqdrant.ScoredPoint) int {
 		order := cmp.Compare(right.Score, left.Score)
-		if f.metric == qdrantclient.Distance_Euclid || f.metric == qdrantclient.Distance_Manhattan {
+		if f.metric == sdkqdrant.Distance_Euclid || f.metric == sdkqdrant.Distance_Manhattan {
 			order = -order
 		}
 		return order
@@ -83,7 +83,7 @@ func (f *filterPoints) Query(_ context.Context, request *qdrantclient.QueryPoint
 	return response, nil
 }
 
-func (f *filterPoints) Delete(_ context.Context, request *qdrantclient.DeletePoints) (*qdrantclient.PointsOperationResponse, error) {
+func (f *filterPoints) Delete(_ context.Context, request *sdkqdrant.DeletePoints) (*sdkqdrant.PointsOperationResponse, error) {
 	if f.beforeDelete != nil {
 		f.beforeDelete()
 		f.beforeDelete = nil
@@ -91,7 +91,7 @@ func (f *filterPoints) Delete(_ context.Context, request *qdrantclient.DeletePoi
 	if request.Wait == nil || !*request.Wait {
 		return nil, fmt.Errorf("native delete did not wait for application")
 	}
-	var retained []*qdrantclient.PointStruct
+	var retained []*sdkqdrant.PointStruct
 	for _, point := range f.points {
 		selected := false
 		if request.Points.GetFilter() != nil {
@@ -114,14 +114,14 @@ func (f *filterPoints) Delete(_ context.Context, request *qdrantclient.DeletePoi
 		}
 	}
 	f.points = retained
-	return &qdrantclient.PointsOperationResponse{Result: &qdrantclient.UpdateResult{Status: qdrantclient.UpdateStatus_Completed}}, nil
+	return &sdkqdrant.PointsOperationResponse{Result: &sdkqdrant.UpdateResult{Status: sdkqdrant.UpdateStatus_Completed}}, nil
 }
 
-func nativeMetadataSelected(point *qdrantclient.PointStruct, selection *qdrantclient.Filter) bool {
+func nativeMetadataSelected(point *sdkqdrant.PointStruct, selection *sdkqdrant.Filter) bool {
 	if selection == nil {
 		return true
 	}
-	condition := func(c *qdrantclient.Condition) bool {
+	condition := func(c *sdkqdrant.Condition) bool {
 		if sub := c.GetFilter(); sub != nil {
 			return nativeMetadataSelected(point, sub)
 		}
@@ -166,14 +166,14 @@ func fixtureBatch(docs []*document.Document) *vectorstore.Batch {
 
 func qdrantFilterStore(t *testing.T, docs []*document.Document) (*Store, *filterPoints) {
 	t.Helper()
-	fixture := &filterPoints{scores: make(map[string]float32), metric: qdrantclient.Distance_Cosine}
+	fixture := &filterPoints{scores: make(map[string]float32), metric: sdkqdrant.Distance_Cosine}
 	listener := bufconn.Listen(1024 * 1024)
 	server := grpc.NewServer()
-	qdrantclient.RegisterCollectionsServer(server, &identityCollections{metric: &fixture.metric})
-	qdrantclient.RegisterPointsServer(server, fixture)
+	sdkqdrant.RegisterCollectionsServer(server, &identityCollections{metric: &fixture.metric})
+	sdkqdrant.RegisterPointsServer(server, fixture)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	client, err := qdrantclient.NewClient(&qdrantclient.Config{Host: "127.0.0.1", PoolSize: 1, SkipCompatibilityCheck: true, GrpcOptions: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) })}})
+	client, err := sdkqdrant.NewClient(&sdkqdrant.Config{Host: "127.0.0.1", PoolSize: 1, SkipCompatibilityCheck: true, GrpcOptions: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) })}})
 	if err != nil {
 		server.Stop()
 		<-done
@@ -197,8 +197,8 @@ func qdrantFilterStore(t *testing.T, docs []*document.Document) (*Store, *filter
 	return store, fixture
 }
 
-func collectionInfo(distance qdrantclient.Distance, dimensions uint64) *qdrantclient.CollectionInfo {
-	return &qdrantclient.CollectionInfo{Config: &qdrantclient.CollectionConfig{Metadata: map[string]*qdrantclient.Value{SpaceMetadataKey: qdrantclient.NewValueString(string(fixtureSpace))}, Params: &qdrantclient.CollectionParams{VectorsConfig: qdrantclient.NewVectorsConfig(&qdrantclient.VectorParams{Size: dimensions, Distance: distance})}}}
+func collectionInfo(distance sdkqdrant.Distance, dimensions uint64) *sdkqdrant.CollectionInfo {
+	return &sdkqdrant.CollectionInfo{Config: &sdkqdrant.CollectionConfig{Metadata: map[string]*sdkqdrant.Value{SpaceMetadataKey: sdkqdrant.NewValueString(string(fixtureSpace))}, Params: &sdkqdrant.CollectionParams{VectorsConfig: sdkqdrant.NewVectorsConfig(&sdkqdrant.VectorParams{Size: dimensions, Distance: distance})}}}
 }
 
 func TestFilterConformance(t *testing.T) {
@@ -241,7 +241,7 @@ func TestNativeQueryRejectsMetadataOutsideSelection(t *testing.T) {
 	}
 	store, fixture := qdrantFilterStore(t, []*document.Document{{ID: "1", Text: "text", Metadata: facts}})
 	fixture.beforeQuery = func() {
-		fixture.points[0].Payload[metadataField] = &qdrantclient.Value{Kind: &qdrantclient.Value_StringValue{StringValue: `{"value":"y"}`}}
+		fixture.points[0].Payload[metadataField] = &sdkqdrant.Value{Kind: &sdkqdrant.Value_StringValue{StringValue: `{"value":"y"}`}}
 		fixture.ignoreSelected = true
 	}
 	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.EQ("value", "x")}})

@@ -8,7 +8,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/rag"
-	ragvectorstore "github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 type searcherFunc func(context.Context, *vectorstore.Query) (*vectorstore.SearchResponse, error)
@@ -23,7 +23,7 @@ func TestRetrieverHonorsCancellationBeforeAndAfterDependencies(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			filterCalls, searchCalls := 0, 0
-			retriever, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
+			retriever, err := ragvector.NewRetriever(ragvector.RetrieverConfig{
 				Encoder: demoEncoder(), VectorStore: searcherFunc(func(context.Context, *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 					searchCalls++
 					if phase == "search" {

@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 )
 
@@ -31,7 +31,7 @@ func TestChat_BehaviorConformance(t *testing.T) {
 		},
 		StreamCancellation: streamCase,
 		EarlyStop:          streamCase,
-		FirstError: func(t *testing.T) corechat.Streamer {
+		FirstError: func(t *testing.T) chat.Streamer {
 			t.Helper()
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 				writer.Header().Set("Content-Type", "text/event-stream")

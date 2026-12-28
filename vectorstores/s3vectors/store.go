@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awss3 "github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
 	"github.com/samber/lo"
@@ -29,11 +29,11 @@ const (
 var ErrIncompatibleIndex = errors.New("s3vectors: index is incompatible")
 
 type VectorClient interface {
-	GetIndex(context.Context, *awss3.GetIndexInput, ...func(*awss3.Options)) (*awss3.GetIndexOutput, error)
-	PutVectors(context.Context, *awss3.PutVectorsInput, ...func(*awss3.Options)) (*awss3.PutVectorsOutput, error)
-	QueryVectors(context.Context, *awss3.QueryVectorsInput, ...func(*awss3.Options)) (*awss3.QueryVectorsOutput, error)
-	ListVectors(context.Context, *awss3.ListVectorsInput, ...func(*awss3.Options)) (*awss3.ListVectorsOutput, error)
-	DeleteVectors(context.Context, *awss3.DeleteVectorsInput, ...func(*awss3.Options)) (*awss3.DeleteVectorsOutput, error)
+	GetIndex(context.Context, *sdks3vectors.GetIndexInput, ...func(*sdks3vectors.Options)) (*sdks3vectors.GetIndexOutput, error)
+	PutVectors(context.Context, *sdks3vectors.PutVectorsInput, ...func(*sdks3vectors.Options)) (*sdks3vectors.PutVectorsOutput, error)
+	QueryVectors(context.Context, *sdks3vectors.QueryVectorsInput, ...func(*sdks3vectors.Options)) (*sdks3vectors.QueryVectorsOutput, error)
+	ListVectors(context.Context, *sdks3vectors.ListVectorsInput, ...func(*sdks3vectors.Options)) (*sdks3vectors.ListVectorsOutput, error)
+	DeleteVectors(context.Context, *sdks3vectors.DeleteVectorsInput, ...func(*sdks3vectors.Options)) (*sdks3vectors.DeleteVectorsOutput, error)
 }
 
 type StoreConfig struct {
@@ -84,7 +84,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 }
 
 func (s *Store) readSchema(ctx context.Context) (indexSchema, error) {
-	output, err := s.client.GetIndex(ctx, &awss3.GetIndexInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName)})
+	output, err := s.client.GetIndex(ctx, &sdks3vectors.GetIndexInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName)})
 	if err != nil {
 		return indexSchema{}, fmt.Errorf("s3vectors: GetIndex: %w", err)
 	}
@@ -150,7 +150,7 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []
 	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	var docs []*document.Document
-	pages := awss3.NewListVectorsPaginator(s.client, &awss3.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, meter.ReadLimit()))), ReturnMetadata: true})
+	pages := sdks3vectors.NewListVectorsPaginator(s.client, &sdks3vectors.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, meter.ReadLimit()))), ReturnMetadata: true})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
@@ -211,7 +211,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		return nil, err
 	}
 	ranking := vectorstore.NewRanking(request.Options)
-	pages := awss3.NewQueryVectorsPaginator(s.client, &awss3.QueryVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), QueryVector: &types.VectorDataMemberFloat32{Value: query}, TopK: aws.Int32(int32(request.Options.ResultLimit())), ReturnDistance: true, ReturnMetadata: true})
+	pages := sdks3vectors.NewQueryVectorsPaginator(s.client, &sdks3vectors.QueryVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), QueryVector: &types.VectorDataMemberFloat32{Value: query}, TopK: aws.Int32(int32(request.Options.ResultLimit())), ReturnDistance: true, ReturnMetadata: true})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
@@ -256,7 +256,7 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	}
 	offset := 0
 	for chunk := range slices.Chunk(keys, MaxVectorsPerWrite) {
-		if _, err := s.client.DeleteVectors(ctx, &awss3.DeleteVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), Keys: chunk}); err != nil {
+		if _, err := s.client.DeleteVectors(ctx, &sdks3vectors.DeleteVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), Keys: chunk}); err != nil {
 			return incompleteWrite(keys, offset, len(chunk), fmt.Errorf("s3vectors: DeleteVectors: %w", err))
 		}
 		offset += len(chunk)

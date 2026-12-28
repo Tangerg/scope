@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -18,112 +18,112 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	otelchat "github.com/Tangerg/scope/otel/chat"
 
-	coreembedding "github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/embedding"
 	otelembedding "github.com/Tangerg/scope/otel/embedding"
 
-	coreimage "github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/core/image"
 	otelimage "github.com/Tangerg/scope/otel/image"
 
-	coremoderation "github.com/Tangerg/scope/core/moderation"
+	"github.com/Tangerg/scope/core/moderation"
 	otelmoderation "github.com/Tangerg/scope/otel/moderation"
 
-	corererank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 	otelrerank "github.com/Tangerg/scope/otel/rerank"
 
-	corespeech "github.com/Tangerg/scope/core/speech"
+	"github.com/Tangerg/scope/core/speech"
 	otelspeech "github.com/Tangerg/scope/otel/speech"
 
-	coretranscription "github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/core/transcription"
 	oteltranscription "github.com/Tangerg/scope/otel/transcription"
 )
 
 func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 	calls := []struct {
 		name string
-		call func(context.Context, trace.TracerProvider, log.LoggerProvider, metric.MeterProvider, func() error) error
+		call func(context.Context, trace.TracerProvider, otellog.LoggerProvider, metric.MeterProvider, func() error) error
 	}{
-		{name: "chat", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "chat", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := otelchat.NewMiddleware(otelchat.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			model := corechat.ModelFunc(func(context.Context, *corechat.Request) (*corechat.Response, error) { return nil, fail() })
+			model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return nil, fail() })
 			wrapped := middleware.Call(model)
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "embedding", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "embedding", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := otelembedding.NewMiddleware(otelembedding.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			model := coreembedding.ModelFunc(func(context.Context, *coreembedding.Request) (*coreembedding.Response, error) { return nil, fail() })
+			model := embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) { return nil, fail() })
 			wrapped := middleware.Call(model)
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "image", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "image", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := otelimage.NewMiddleware(otelimage.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			model := coreimage.ModelFunc(func(context.Context, *coreimage.Request) (*coreimage.Response, error) { return nil, fail() })
+			model := image.ModelFunc(func(context.Context, *image.Request) (*image.Response, error) { return nil, fail() })
 			wrapped := middleware.Call(model)
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "moderation", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "moderation", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := otelmoderation.NewMiddleware(otelmoderation.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			model := coremoderation.ModelFunc(func(context.Context, *coremoderation.Request) (*coremoderation.Response, error) { return nil, fail() })
+			model := moderation.ModelFunc(func(context.Context, *moderation.Request) (*moderation.Response, error) { return nil, fail() })
 			wrapped := middleware.Call(model)
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "rerank", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "rerank", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := otelrerank.NewMiddleware(otelrerank.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			model := corererank.ModelFunc(func(context.Context, *corererank.Request) (*corererank.Response, error) { return nil, fail() })
+			model := rerank.ModelFunc(func(context.Context, *rerank.Request) (*rerank.Response, error) { return nil, fail() })
 			wrapped := middleware.Call(model)
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "speech", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "speech", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			model := corespeech.ModelFunc(func(context.Context, *corespeech.Request) (*corespeech.Response, error) { return nil, fail() })
+			model := speech.ModelFunc(func(context.Context, *speech.Request) (*speech.Response, error) { return nil, fail() })
 			wrapped := middleware.Call(model)
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "transcription", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "transcription", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := oteltranscription.NewMiddleware(oteltranscription.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			model := coretranscription.ModelFunc(func(context.Context, *coretranscription.Request) (*coretranscription.Response, error) {
+			model := transcription.ModelFunc(func(context.Context, *transcription.Request) (*transcription.Response, error) {
 				return nil, fail()
 			})
 			wrapped := middleware.Call(model)
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "chat stream", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "chat stream", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := otelchat.NewMiddleware(otelchat.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			streamer := corechat.StreamerFunc(func(context.Context, *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-				return func(yield func(*corechat.ResponseDelta, error) bool) { yield(nil, fail()) }
+			streamer := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+				return func(yield func(*chat.ResponseDelta, error) bool) { yield(nil, fail()) }
 			})
 			wrapped := middleware.Stream(streamer)
 			for _, streamErr := range wrapped.Stream(ctx, nil) {
@@ -133,13 +133,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			}
 			return nil
 		}},
-		{name: "speech stream", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider log.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
+		{name: "speech stream", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
 			middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
 			if err != nil {
 				return err
 			}
-			streamer := corespeech.StreamerFunc(func(context.Context, *corespeech.Request) iter.Seq2[*corespeech.Response, error] {
-				return func(yield func(*corespeech.Response, error) bool) { yield(nil, fail()) }
+			streamer := speech.StreamerFunc(func(context.Context, *speech.Request) iter.Seq2[*speech.Response, error] {
+				return func(yield func(*speech.Response, error) bool) { yield(nil, fail()) }
 			})
 			wrapped := middleware.Stream(streamer)
 			for _, streamErr := range wrapped.Stream(ctx, nil) {
@@ -252,7 +252,7 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 						t.Fatalf("exception logs = %d, want 1", len(exporter.records))
 					}
 					record := exporter.records[0]
-					if record.EventName() != "gen_ai.client.operation.exception" || record.Severity() != log.SeverityWarn {
+					if record.EventName() != "gen_ai.client.operation.exception" || record.Severity() != otellog.SeverityWarn {
 						t.Errorf("event/severity = %q/%v", record.EventName(), record.Severity())
 					}
 					if record.TraceID() != span.SpanContext().TraceID() || record.SpanID() != span.SpanContext().SpanID() {

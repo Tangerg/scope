@@ -3,7 +3,7 @@ package protocol_test
 import (
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestChatUsagePreservesBreakdownPresence(t *testing.T) {
@@ -26,16 +26,16 @@ func TestChatUsagePreservesBreakdownPresence(t *testing.T) {
 					`{"candidates":[{"index":0,"content":{"parts":[{"text":"answer"}]},"finishReason":"STOP"}]}`,
 					`{"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"toolUsePromptTokenCount":1`+test.fields+`}}`,
 				))
-				request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 				response, err := model.Call(t.Context(), request)
 				if err != nil {
 					t.Fatal(err)
 				}
-				streamed, err := corechat.Collect(model.Stream(t.Context(), request))
+				streamed, err := chat.Collect(model.Stream(t.Context(), request))
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, result := range []*corechat.Response{response, streamed} {
+				for _, result := range []*chat.Response{response, streamed} {
 					usage := result.Metadata.Usage
 					wantOutput := int64(2)
 					if test.reasoning != nil {

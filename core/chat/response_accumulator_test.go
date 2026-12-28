@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
@@ -111,7 +111,7 @@ func TestResponseAccumulatorMergesInterleavedParallelToolCalls(t *testing.T) {
 }
 
 func TestResponseAccumulatorAttachesCitationsAndRefusal(t *testing.T) {
-	citation := corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "https://example.com/source"}, Title: "Source"}
+	citation := content.Citation{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "https://example.com/source"}, Title: "Source"}
 	chunks := []*chat.ResponseDelta{
 		{Parts: []chat.PartDelta{chat.NewTextDelta("claim"), chat.NewCitationDelta(citation)}},
 		{Parts: []chat.PartDelta{at(1, chat.NewRefusalDelta("cannot continue"))}, FinishReason: chat.FinishReasonRefusal},
@@ -381,7 +381,7 @@ func decode[T any](t *testing.T, values metadata.Map, key string) T {
 func TestResponseAccumulatorRejectsWholeDeltaBeforeMutation(t *testing.T) {
 	for _, last := range []chat.PartDelta{
 		at(1, chat.NewToolCallDelta(chat.ToolCallDelta{ID: "call", Name: "different", Arguments: "bad"})),
-		at(1, chat.NewCitationDelta(corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "https://example.com"}})),
+		at(1, chat.NewCitationDelta(content.Citation{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "https://example.com"}})),
 	} {
 		var accumulator chat.ResponseAccumulator
 		initial := &chat.ResponseDelta{
@@ -469,7 +469,7 @@ func TestUsagePresenceSurvivesStreamingAndExplicitZero(t *testing.T) {
 }
 
 func TestResponseAccumulatorRetainsCitationMetadata(t *testing.T) {
-	citation := chat.NewCitationDelta(corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "https://example.com"}})
+	citation := chat.NewCitationDelta(content.Citation{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "https://example.com"}})
 	if err := citation.Metadata.Set("provider_state", map[string]int{"page": 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestResponseAccumulatorRetainsCitationMetadata(t *testing.T) {
 }
 
 func TestResponseAccumulatorSeparatesAdjacentPartsOnlyByIndex(t *testing.T) {
-	citation := corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "https://example.com/second"}}
+	citation := content.Citation{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "https://example.com/second"}}
 	first := chat.NewTextDelta("first ")
 	if err := first.Metadata.Set("test/state", 1); err != nil {
 		t.Fatal(err)
@@ -520,7 +520,7 @@ func TestResponseAccumulatorSeparatesAdjacentPartsOnlyByIndex(t *testing.T) {
 }
 
 func TestResponseAccumulatorLetsCitationOpenItsTextPart(t *testing.T) {
-	citation := corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "https://example.com"}}
+	citation := content.Citation{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "https://example.com"}}
 	response, err := chat.Collect(func(yield func(*chat.ResponseDelta, error) bool) {
 		_ = yield(&chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewCitationDelta(citation)}}, nil) &&
 			yield(&chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewTextDelta("cited")}, FinishReason: chat.FinishReasonStop}, nil)

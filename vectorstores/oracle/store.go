@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
@@ -61,9 +61,9 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 }
 
-func (d DistanceMetric) checkVector(vector corevector.Coordinates[float32]) error {
+func (d DistanceMetric) checkVector(coordinates vector.Coordinates[float32]) error {
 	if d == DistanceCosine {
-		return vector.ValidateDirection()
+		return coordinates.ValidateDirection()
 	}
 	return nil
 }

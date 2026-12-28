@@ -11,14 +11,14 @@ import (
 	"slices"
 	"strings"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const (
@@ -47,7 +47,7 @@ var chatCoreFieldOwners = [...]struct{ name, member, owner string }{
 	{"toolConfig", "functionCallingConfig", "tool_choice"},
 }
 
-func mapProtocolRequest(provider string, defaults corechat.Options, req *corechat.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
+func mapProtocolRequest(provider string, defaults chat.Options, req *chat.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
 	req, err := req.Resolve(defaults)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("google: request: %w", err)
@@ -76,7 +76,7 @@ func mapProtocolRequest(provider string, defaults corechat.Options, req *corecha
 	return req.Options.Model, contents, config, nil
 }
 
-func mapProtocolOptions(provider string, options corechat.Options) (*genai.GenerateContentConfig, error) {
+func mapProtocolOptions(provider string, options chat.Options) (*genai.GenerateContentConfig, error) {
 	config, err := decodeProtocolConfig(provider, options.Extensions)
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func mapProtocolOptions(provider string, options corechat.Options) (*genai.Gener
 	return config, nil
 }
 
-func mapProtocolSampling(options corechat.Options, config *genai.GenerateContentConfig) error {
+func mapProtocolSampling(options chat.Options, config *genai.GenerateContentConfig) error {
 	if options.MaxOutputTokens != nil {
 		if *options.MaxOutputTokens > math.MaxInt32 {
 			return errors.New("google: options.max_output_tokens exceeds int32")
@@ -118,7 +118,7 @@ func float32Of[T float64 | int64](value *T) *float32 {
 	return new(float32(*value))
 }
 
-func mapProtocolThinking(effort corechat.ReasoningEffort, config *genai.GenerateContentConfig) error {
+func mapProtocolThinking(effort chat.ReasoningEffort, config *genai.GenerateContentConfig) error {
 	if effort == "" {
 		return nil
 	}
@@ -132,18 +132,18 @@ func mapProtocolThinking(effort corechat.ReasoningEffort, config *genai.Generate
 	return nil
 }
 
-func mapProtocolOutputFormat(format *corechat.OutputFormat, config *genai.GenerateContentConfig) error {
+func mapProtocolOutputFormat(format *chat.OutputFormat, config *genai.GenerateContentConfig) error {
 	if format == nil {
 		return nil
 	}
 	config.ResponseSchema = nil
 	config.ResponseJsonSchema = nil
 	switch format.Type {
-	case corechat.OutputFormatText:
+	case chat.OutputFormatText:
 		config.ResponseMIMEType = "text/plain"
-	case corechat.OutputFormatJSON:
+	case chat.OutputFormatJSON:
 		config.ResponseMIMEType = "application/json"
-	case corechat.OutputFormatJSONSchema:
+	case chat.OutputFormatJSONSchema:
 		schema, err := format.SchemaAs[json.RawMessage]()
 		if err != nil {
 			return fmt.Errorf("google: output schema: %w", err)
@@ -185,8 +185,8 @@ func decodeProtocolConfig(provider string, extensions metadata.Extensions) (*gen
 		if err := jsonv2.Unmarshal(value, &tools); err != nil {
 			return nil, fmt.Errorf("google: extension %q field %q: %w", extensionKey, generationToolsField, err)
 		}
-		for index, tool := range tools {
-			if _, exists := tool[generationDeclarationsField]; exists {
+		for index, entry := range tools {
+			if _, exists := entry[generationDeclarationsField]; exists {
 				return nil, fmt.Errorf("google: extension %q field %s[%d].%s belongs to %s: %w", extensionKey, generationToolsField, index, generationDeclarationsField, chatToolsOwner, metadata.ErrCoreOwnedField)
 			}
 		}
@@ -194,23 +194,23 @@ func decodeProtocolConfig(provider string, extensions metadata.Extensions) (*gen
 	return config, nil
 }
 
-func mapProtocolMessages(provider string, messages []corechat.Message) (*genai.Content, []*genai.Content, error) {
+func mapProtocolMessages(provider string, messages []chat.Message) (*genai.Content, []*genai.Content, error) {
 	var systemParts []*genai.Part
 	contents := make([]*genai.Content, 0, len(messages))
 	for i := range messages {
 		message := messages[i]
 		switch message.Role {
-		case corechat.RoleSystem:
+		case chat.RoleSystem:
 			for j := range message.Parts {
 				systemParts = append(systemParts, genai.NewPartFromText(message.Parts[j].Text))
 			}
-		case corechat.RoleUser:
+		case chat.RoleUser:
 			parts, err := mapProtocolUserParts(provider, message.Parts)
 			if err != nil {
 				return nil, nil, fmt.Errorf("google: messages[%d]: %w", i, err)
 			}
 			contents = append(contents, genai.NewContentFromParts(parts, genai.RoleUser))
-		case corechat.RoleAssistant:
+		case chat.RoleAssistant:
 			parts, err := mapProtocolAssistantParts(provider, message.Parts)
 			if err != nil {
 				return nil, nil, fmt.Errorf("google: messages[%d]: %w", i, err)
@@ -224,7 +224,7 @@ func mapProtocolMessages(provider string, messages []corechat.Message) (*genai.C
 				return nil, nil, fmt.Errorf("google: messages[%d]: assistant message has no replayable content", i)
 			}
 			contents = append(contents, genai.NewContentFromParts(parts, genai.RoleModel))
-		case corechat.RoleTool:
+		case chat.RoleTool:
 			parts := make([]*genai.Part, 0, len(message.Parts))
 			for j := range message.Parts {
 				result := message.Parts[j].ToolResult
@@ -251,13 +251,13 @@ func mapProtocolMessages(provider string, messages []corechat.Message) (*genai.C
 	return system, contents, nil
 }
 
-func mapProtocolUserParts(provider string, parts []corechat.Part) ([]*genai.Part, error) {
+func mapProtocolUserParts(provider string, parts []chat.Part) ([]*genai.Part, error) {
 	mapped := make([]*genai.Part, 0, len(parts))
 	for i := range parts {
 		switch parts[i].Kind {
-		case corechat.PartText:
+		case chat.PartText:
 			mapped = append(mapped, genai.NewPartFromText(parts[i].Text))
-		case corechat.PartMedia:
+		case chat.PartMedia:
 			part, err := mapProtocolMedia(provider, parts[i].Media)
 			if err != nil {
 				return nil, fmt.Errorf("parts[%d]: %w", i, err)
@@ -270,7 +270,7 @@ func mapProtocolUserParts(provider string, parts []corechat.Part) ([]*genai.Part
 	return mapped, nil
 }
 
-func mapProtocolAssistantParts(provider string, parts []corechat.Part) ([]*genai.Part, error) {
+func mapProtocolAssistantParts(provider string, parts []chat.Part) ([]*genai.Part, error) {
 	mapped := make([]*genai.Part, 0, len(parts))
 	for i := range parts {
 		part := parts[i]
@@ -281,9 +281,9 @@ func mapProtocolAssistantParts(provider string, parts []corechat.Part) ([]*genai
 		}
 		mapped = append(mapped, state.Before...)
 		switch part.Kind {
-		case corechat.PartText, corechat.PartRefusal:
+		case chat.PartText, chat.PartRefusal:
 			mapped = append(mapped, genai.NewPartFromText(part.Text))
-		case corechat.PartReasoning:
+		case chat.PartReasoning:
 			reasoning := &genai.Part{Text: part.Text, Thought: true}
 			if state.SignedReasoning {
 				reasoning.ThoughtSignature = slices.Clone(part.ReasoningState)
@@ -292,7 +292,7 @@ func mapProtocolAssistantParts(provider string, parts []corechat.Part) ([]*genai
 				continue
 			}
 			mapped = append(mapped, reasoning)
-		case corechat.PartToolCall:
+		case chat.PartToolCall:
 			var arguments map[string]json.RawMessage
 			if err := jsonv2.Unmarshal([]byte(part.ToolCall.Request().Input()), &arguments); err != nil {
 				return nil, fmt.Errorf("parts[%d].tool_call.arguments: %w", i, err)
@@ -302,7 +302,7 @@ func mapProtocolAssistantParts(provider string, parts []corechat.Part) ([]*genai
 				Name: part.ToolCall.Name,
 				Args: protocolJSONFields(arguments),
 			}})
-		case corechat.PartMedia:
+		case chat.PartMedia:
 			mediaPart, err := mapProtocolMedia(provider, part.Media)
 			if err != nil {
 				return nil, fmt.Errorf("parts[%d]: %w", i, err)
@@ -346,7 +346,7 @@ func mapProtocolMedia(provider string, value *media.Media) (*genai.Part, error) 
 	}
 }
 
-func protocolToolResult(output toolcontract.Output, isError bool) (map[string]any, []*genai.FunctionResponsePart, error) {
+func protocolToolResult(output tool.Output, isError bool) (map[string]any, []*genai.FunctionResponsePart, error) {
 	if len(output.Content) == 0 {
 		return protocolToolResultJSON(output.Details, isError), nil, nil
 	}
@@ -355,9 +355,9 @@ func protocolToolResult(output toolcontract.Output, isError bool) (map[string]an
 	for index := range output.Content {
 		part := output.Content[index]
 		switch part.Kind {
-		case corecontent.Text:
+		case content.Text:
 			text.WriteString(part.Text)
-		case corecontent.Media:
+		case content.Media:
 			mapped, err := mapProtocolToolMedia(part.Media)
 			if err != nil {
 				return nil, nil, fmt.Errorf("content[%d]: %w", index, err)
@@ -418,7 +418,7 @@ func protocolJSONFields(fields map[string]json.RawMessage) map[string]any {
 	return native
 }
 
-func mapProtocolTools(definitions []toolcontract.Definition) ([]*genai.Tool, error) {
+func mapProtocolTools(definitions []tool.Definition) ([]*genai.Tool, error) {
 	if len(definitions) == 0 {
 		return nil, nil
 	}
@@ -437,22 +437,22 @@ func mapProtocolTools(definitions []toolcontract.Definition) ([]*genai.Tool, err
 	return []*genai.Tool{{FunctionDeclarations: declarations}}, nil
 }
 
-func mapProtocolToolChoice(choice *corechat.ToolChoice, config *genai.GenerateContentConfig) error {
+func mapProtocolToolChoice(choice *chat.ToolChoice, config *genai.GenerateContentConfig) error {
 	if choice == nil {
 		return nil
 	}
-	if choice.Parallelism == corechat.ToolParallelismSingle {
+	if choice.Parallelism == chat.ToolParallelismSingle {
 		return errors.New("google: single tool-call parallelism is not supported")
 	}
 	functionCalling := &genai.FunctionCallingConfig{}
 	switch choice.Mode {
-	case corechat.ToolChoiceAuto:
+	case chat.ToolChoiceAuto:
 		functionCalling.Mode = genai.FunctionCallingConfigModeAuto
-	case corechat.ToolChoiceNone:
+	case chat.ToolChoiceNone:
 		functionCalling.Mode = genai.FunctionCallingConfigModeNone
-	case corechat.ToolChoiceRequired:
+	case chat.ToolChoiceRequired:
 		functionCalling.Mode = genai.FunctionCallingConfigModeAny
-	case corechat.ToolChoiceNamed:
+	case chat.ToolChoiceNamed:
 		functionCalling.Mode = genai.FunctionCallingConfigModeAny
 		functionCalling.AllowedFunctionNames = []string{choice.Name}
 	default:

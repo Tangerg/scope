@@ -8,9 +8,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestMessagesRequireCompleteTerminalSequence(t *testing.T) {
@@ -45,10 +45,10 @@ func TestMessagesRequireCompleteTerminalSequence(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			model := newLifecycleMessages(t, test.events)
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, err := model.Call(t.Context(), request)
 			if !test.valid {
-				if !errors.Is(err, corechat.ErrInvalidResponse) || response != nil {
+				if !errors.Is(err, chat.ErrInvalidResponse) || response != nil {
 					t.Fatalf("Call = %#v, %v; want invalid response", response, err)
 				}
 				terminals := 0
@@ -62,13 +62,13 @@ func TestMessagesRequireCompleteTerminalSequence(t *testing.T) {
 						terminals++
 					}
 				}
-				if !errors.Is(err, corechat.ErrInvalidResponse) || terminals != 0 {
+				if !errors.Is(err, chat.ErrInvalidResponse) || terminals != 0 {
 					t.Fatalf("Stream produced %d terminal deltas and error %v", terminals, err)
 				}
 				return
 			}
-			if err != nil || response.Text() != "answer" || response.FinishReason != corechat.FinishReasonStop ||
-				response.Metadata.NativeFinishReason != string(anthropicsdk.StopReasonEndTurn) {
+			if err != nil || response.Text() != "answer" || response.FinishReason != chat.FinishReasonStop ||
+				response.Metadata.NativeFinishReason != string(sdkanthropic.StopReasonEndTurn) {
 				t.Fatalf("Call = %#v, %v", response, err)
 			}
 			wantTokens := int64(1)
@@ -105,7 +105,7 @@ func TestMessagesReasoningBlocksRetainIdentityThroughHistory(t *testing.T) {
 			}
 			events = append(events, `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`, `{"type":"message_stop"}`)
 			model := newLifecycleMessages(t, events)
-			response, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}})
+			response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,11 +113,11 @@ func TestMessagesReasoningBlocksRetainIdentityThroughHistory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var restored corechat.Response
+			var restored chat.Response
 			if unmarshalErr := jsonv2.Unmarshal(encoded, &restored); unmarshalErr != nil {
 				t.Fatal(unmarshalErr)
 			}
-			projection, err := model.buildProtocolRequest(&corechat.Request{Messages: []corechat.Message{*restored.Message}})
+			projection, err := model.buildProtocolRequest(&chat.Request{Messages: []chat.Message{*restored.Message}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -156,7 +156,7 @@ func newLifecycleMessages(t *testing.T, events []string) *Messages {
 		}
 	}))
 	t.Cleanup(server.Close)
-	model, err := NewMessages(t.Context(), MessagesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "claude-test"}}, testMessagesDialect())
+	model, err := NewMessages(t.Context(), MessagesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "claude-test"}}, testMessagesDialect())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,13 +178,13 @@ func TestMessagesNeverTreatsUnreportedOrCoercedBlockIndexesAsZero(t *testing.T) 
 		} {
 			state := newProtocolStreamState("anthropic", nil)
 			for _, wire := range []string{start, block, event} {
-				var decoded anthropicsdk.MessageStreamEventUnion
+				var decoded sdkanthropic.MessageStreamEventUnion
 				if err := jsonv2.Unmarshal([]byte(wire), &decoded); err != nil {
 					t.Fatal(err)
 				}
 				delta, err := state.mapEvent(decoded)
 				if wire == event {
-					if delta != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+					if delta != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 						t.Fatalf("ambiguous event %s was projected as %+v, %v", wire, delta, err)
 					}
 				} else if err != nil {

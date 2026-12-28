@@ -9,7 +9,7 @@ import (
 
 	"github.com/aws/smithy-go/eventstream"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/bedrock"
 )
@@ -35,7 +35,7 @@ func TestChat_BehaviorConformance(t *testing.T) {
 		},
 		StreamCancellation: streamCase,
 		EarlyStop:          streamCase,
-		FirstError: func(t *testing.T) corechat.Streamer {
+		FirstError: func(t *testing.T) chat.Streamer {
 			t.Helper()
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 				writer.Header().Set("Content-Type", bedrockEventStreamContentType)
@@ -57,10 +57,10 @@ func TestChat_BehaviorConformance(t *testing.T) {
 	})
 }
 
-func newBedrockBehaviorRequest(t *testing.T) *corechat.Request {
+func newBedrockBehaviorRequest(t *testing.T) *chat.Request {
 	t.Helper()
-	return &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
+	return &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
 	}
 }
 
@@ -70,7 +70,7 @@ func newBedrockBehaviorChat(t *testing.T, baseURL string) *bedrock.Chat {
 		Region:         "us-east-1",
 		BaseURL:        baseURL,
 		Credentials:    &bedrock.Credentials{AccessKeyID: "id", SecretAccessKey: "secret"},
-		DefaultOptions: corechat.Options{Model: "anthropic.claude-test"},
+		DefaultOptions: chat.Options{Model: "anthropic.claude-test"},
 	})
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)

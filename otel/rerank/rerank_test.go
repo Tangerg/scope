@@ -9,7 +9,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	corererank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 	otelrerank "github.com/Tangerg/scope/otel/rerank"
 )
 
@@ -27,16 +27,16 @@ func TestMiddlewarePreservesCallAndDoesNotObserveContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &corererank.Response{
-		Results: []*corererank.Result{{Index: 1, Score: 0.9}},
-		Metadata: &corererank.ResponseMetadata{
-			Model: "served", Usage: &corererank.Usage{InputTokens: 3},
+	want := &rerank.Response{
+		Results: []*rerank.Result{{Index: 1, Score: 0.9}},
+		Metadata: &rerank.ResponseMetadata{
+			Model: "served", Usage: &rerank.Usage{InputTokens: 3},
 		},
 	}
-	model := middleware.Call(corererank.ModelFunc(func(context.Context, *corererank.Request) (*corererank.Response, error) {
+	model := middleware.Call(rerank.ModelFunc(func(context.Context, *rerank.Request) (*rerank.Response, error) {
 		return want, nil
 	}))
-	request, _ := corererank.NewRequest("sensitive query", []string{"sensitive document"})
+	request, _ := rerank.NewRequest("sensitive query", []string{"sensitive document"})
 	request.Options.Model = "requested"
 	got, err := model.Call(t.Context(), request)
 	if err != nil || got != want {
@@ -65,7 +65,7 @@ func TestMiddlewareRejectsInvalidConstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var model corererank.ModelFunc
+	var model rerank.ModelFunc
 	if middleware.Call(model) != nil {
 		t.Fatal("a nil model was decorated")
 	}

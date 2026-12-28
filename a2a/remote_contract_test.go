@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/core/tool"
@@ -23,14 +23,14 @@ func TestTaskReconnectUsesThePreviouslyAdmittedInterface(t *testing.T) {
 	mux := http.NewServeMux()
 	server := httptest.NewServer(mux)
 	defer server.Close()
-	original := sdk.NewAgentInterface(server.URL+"/original?route=blue", sdk.TransportProtocolHTTPJSON)
+	original := sdka2a.NewAgentInterface(server.URL+"/original?route=blue", sdka2a.TransportProtocolHTTPJSON)
 	var discoveries atomic.Int32
 	mux.HandleFunc("GET /card", func(w http.ResponseWriter, _ *http.Request) {
 		if discoveries.Add(1) != 1 {
 			t.Error("reconnecting a task rediscovered its card")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if err := jsonv2.MarshalWrite(w, sdk.AgentCard{Name: "rotating-agent", SupportedInterfaces: []*sdk.AgentInterface{original}}); err != nil {
+		if err := jsonv2.MarshalWrite(w, sdka2a.AgentCard{Name: "rotating-agent", SupportedInterfaces: []*sdka2a.AgentInterface{original}}); err != nil {
 			t.Error(err)
 		}
 	})
@@ -61,7 +61,7 @@ func TestTaskReconnectUsesThePreviouslyAdmittedInterface(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = reopened.Destroy() }()
-	task, err := reopened.GetTask(t.Context(), &sdk.GetTaskRequest{ID: "task-1", HistoryLength: new(0)})
+	task, err := reopened.GetTask(t.Context(), &sdka2a.GetTaskRequest{ID: "task-1", HistoryLength: new(0)})
 	if err != nil || task.ID != "task-1" || discoveries.Load() != 1 {
 		t.Fatalf("reopened task = %+v, discoveries = %d, err = %v", task, discoveries.Load(), err)
 	}
@@ -136,7 +136,7 @@ func TestRemoteContinuationDoesNotChangeTenantFromContext(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			pending, err := binding.Call(sdk.AttachTenant(t.Context(), "tenant-a"), invocation)
+			pending, err := binding.Call(sdka2a.AttachTenant(t.Context(), "tenant-a"), invocation)
 			if err != nil || pending.InputRequest == nil {
 				t.Fatalf("first call = %+v, %v", pending, err)
 			}
@@ -148,7 +148,7 @@ func TestRemoteContinuationDoesNotChangeTenantFromContext(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, callErr := binding.Call(sdk.AttachTenant(t.Context(), "tenant-b"), resumed)
+			_, callErr := binding.Call(sdka2a.AttachTenant(t.Context(), "tenant-b"), resumed)
 			mu.Lock()
 			defer mu.Unlock()
 			if callErr != nil || len(tenants) != 2 || !slices.Equal(tasks, []string{"", "shared-task"}) {

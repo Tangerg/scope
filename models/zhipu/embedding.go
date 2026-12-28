@@ -7,10 +7,10 @@ import (
 	"net/http"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-const EmbeddingRequestExtensionKey = Provider + openai.EmbeddingRequestExtensionSuffix
+const EmbeddingRequestExtensionKey = Provider + openaiprotocol.EmbeddingRequestExtensionSuffix
 
 type EmbeddingModelConfig struct {
 	APIKey         string
@@ -27,8 +27,8 @@ func (e EmbeddingModelConfig) Validate() error {
 	return nil
 }
 
-func (e EmbeddingModelConfig) protocol() openai.EmbeddingModelConfig {
-	return openai.EmbeddingModelConfig{
+func (e EmbeddingModelConfig) protocol() openaiprotocol.EmbeddingModelConfig {
+	return openaiprotocol.EmbeddingModelConfig{
 		Provider:       Provider,
 		APIKey:         e.APIKey,
 		DefaultOptions: e.DefaultOptions,
@@ -38,9 +38,9 @@ func (e EmbeddingModelConfig) protocol() openai.EmbeddingModelConfig {
 	}
 }
 
-func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*openai.EmbeddingModel, error) {
+func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*openaiprotocol.EmbeddingModel, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	return openai.NewEmbeddingModel(ctx, config.protocol())
+	return openaiprotocol.NewEmbeddingModel(ctx, config.protocol())
 }

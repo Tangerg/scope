@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type partReplayState struct {
@@ -24,15 +24,15 @@ type partReplayState struct {
 	SpeechMetadata     *genai.SpeechMetadata      `json:"speechMetadata,omitzero"`
 }
 
-func newPartReplayState(part *genai.Part, kind corechat.PartKind, before serverToolParts) partReplayState {
+func newPartReplayState(part *genai.Part, kind chat.PartKind, before serverToolParts) partReplayState {
 	state := partReplayState{MediaResolution: part.MediaResolution, VideoMetadata: part.VideoMetadata,
 		PartMetadata: part.PartMetadata, AudioTranscription: part.AudioTranscription, MediaProcessing: part.MediaProcessing,
 		SpeechMetadata: part.SpeechMetadata, Before: before}
-	if (kind == corechat.PartToolCall || kind == corechat.PartMedia) && part.Thought ||
-		kind == corechat.PartReasoning && part.Text == "" && !part.Thought {
+	if (kind == chat.PartToolCall || kind == chat.PartMedia) && part.Thought ||
+		kind == chat.PartReasoning && part.Text == "" && !part.Thought {
 		state.Thought = new(part.Thought)
 	}
-	if kind == corechat.PartReasoning {
+	if kind == chat.PartReasoning {
 		state.SignedReasoning = len(part.ThoughtSignature) != 0
 	} else {
 		state.ThoughtSignature = slices.Clone(part.ThoughtSignature)
@@ -46,14 +46,14 @@ func (p partReplayState) hasFields() bool {
 		p.AudioTranscription != nil || p.MediaProcessing != "" || p.SpeechMetadata != nil
 }
 
-func (p partReplayState) apply(part *genai.Part, kind corechat.PartKind) error {
-	if kind == corechat.PartReasoning && len(p.ThoughtSignature) != 0 {
+func (p partReplayState) apply(part *genai.Part, kind chat.PartKind) error {
+	if kind == chat.PartReasoning && len(p.ThoughtSignature) != 0 {
 		return errors.New("reasoning signature is owned by Core reasoning state")
 	}
-	if kind != corechat.PartReasoning && p.SignedReasoning {
+	if kind != chat.PartReasoning && p.SignedReasoning {
 		return errors.New("only reasoning carries a signature in Core reasoning state")
 	}
-	if kind == corechat.PartText || kind == corechat.PartRefusal || kind == corechat.PartReasoning && part.Text != "" {
+	if kind == chat.PartText || kind == chat.PartRefusal || kind == chat.PartReasoning && part.Text != "" {
 		if p.Thought != nil {
 			return errors.New("visible text thought classification is owned by the Core part kind")
 		}
@@ -61,7 +61,7 @@ func (p partReplayState) apply(part *genai.Part, kind corechat.PartKind) error {
 	if p.Thought != nil {
 		part.Thought = *p.Thought
 	}
-	if kind != corechat.PartReasoning {
+	if kind != chat.PartReasoning {
 		part.ThoughtSignature = slices.Clone(p.ThoughtSignature)
 	}
 	part.MediaResolution = p.MediaResolution

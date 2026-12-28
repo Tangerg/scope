@@ -10,7 +10,7 @@ import (
 	"net/http"
 
 	"github.com/Tangerg/scope/core/embedding"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/httpguard"
 )
 
@@ -95,21 +95,21 @@ type nativeEmbeddingResponse struct {
 }
 
 type nativeEmbeddingResult struct {
-	Values     corevector.Coordinates[float64]
+	Values     vector.Coordinates[float64]
 	TokenCount json.RawMessage
 	Truncated  json.RawMessage
 }
 
 func (n *nativeEmbeddingResponse) admit(document []byte) ([]byte, error) {
-	type vector struct {
-		Values     corevector.Coordinates[float64] `json:"values"`
-		Statistics map[string]json.RawMessage      `json:"statistics"`
+	type wireEmbedding struct {
+		Values     vector.Coordinates[float64] `json:"values"`
+		Statistics map[string]json.RawMessage  `json:"statistics"`
 	}
 	var wire struct {
-		Embeddings  []*vector `json:"embeddings"`
-		Embedding   *vector   `json:"embedding"`
+		Embeddings  []*wireEmbedding `json:"embeddings"`
+		Embedding   *wireEmbedding   `json:"embedding"`
 		Predictions []*struct {
-			Embeddings *vector `json:"embeddings"`
+			Embeddings *wireEmbedding `json:"embeddings"`
 		} `json:"predictions"`
 		Metadata struct {
 			BillableCharacterCount json.RawMessage `json:"billableCharacterCount"`

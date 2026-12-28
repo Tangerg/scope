@@ -3,13 +3,13 @@ package openai
 import (
 	"fmt"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/shared"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
-func applyChatOutputFormat(format *corechat.OutputFormat, target *openaisdk.ChatCompletionNewParams) error {
+func applyChatOutputFormat(format *chat.OutputFormat, target *sdkopenai.ChatCompletionNewParams) error {
 	if format == nil {
 		return nil
 	}
@@ -21,33 +21,33 @@ func applyChatOutputFormat(format *corechat.OutputFormat, target *openaisdk.Chat
 	return nil
 }
 
-func mapChatOutputFormat(format *corechat.OutputFormat) (openaisdk.ChatCompletionNewParamsResponseFormatUnion, error) {
+func mapChatOutputFormat(format *chat.OutputFormat) (sdkopenai.ChatCompletionNewParamsResponseFormatUnion, error) {
 	switch format.Type {
-	case corechat.OutputFormatText:
-		return openaisdk.ChatCompletionNewParamsResponseFormatUnion{
+	case chat.OutputFormatText:
+		return sdkopenai.ChatCompletionNewParamsResponseFormatUnion{
 			OfText: &shared.ResponseFormatTextParam{},
 		}, nil
-	case corechat.OutputFormatJSON:
-		return openaisdk.ChatCompletionNewParamsResponseFormatUnion{
+	case chat.OutputFormatJSON:
+		return sdkopenai.ChatCompletionNewParamsResponseFormatUnion{
 			OfJSONObject: &shared.ResponseFormatJSONObjectParam{},
 		}, nil
-	case corechat.OutputFormatJSONSchema:
+	case chat.OutputFormatJSONSchema:
 		schema, err := schemaFields(format.Schema.JSON())
 		if err != nil {
-			return openaisdk.ChatCompletionNewParamsResponseFormatUnion{}, err
+			return sdkopenai.ChatCompletionNewParamsResponseFormatUnion{}, err
 		}
 		definition := shared.ResponseFormatJSONSchemaJSONSchemaParam{
 			Name:   format.Name,
 			Schema: schema,
-			Strict: openaisdk.Bool(true),
+			Strict: sdkopenai.Bool(true),
 		}
 		if format.Description != "" {
-			definition.Description = openaisdk.String(format.Description)
+			definition.Description = sdkopenai.String(format.Description)
 		}
-		return openaisdk.ChatCompletionNewParamsResponseFormatUnion{
+		return sdkopenai.ChatCompletionNewParamsResponseFormatUnion{
 			OfJSONSchema: &shared.ResponseFormatJSONSchemaParam{JSONSchema: definition},
 		}, nil
 	default:
-		return openaisdk.ChatCompletionNewParamsResponseFormatUnion{}, fmt.Errorf("openai: unsupported output format %q", format.Type)
+		return sdkopenai.ChatCompletionNewParamsResponseFormatUnion{}, fmt.Errorf("openai: unsupported output format %q", format.Type)
 	}
 }

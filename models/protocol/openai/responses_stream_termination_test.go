@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
 )
@@ -33,20 +33,20 @@ func TestResponsesStreamCompletionWaitsForNativeBody(t *testing.T) {
 			server := modeltest.SSEServer(events)
 			t.Cleanup(server.Close)
 			adapter := newResponsesModel(t, server.URL, "model")
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, err := adapter.Call(t.Context(), request)
 			if len(tc.tail) == 0 {
 				if err != nil {
 					t.Fatal(err)
 				}
 				parts := response.Message.Parts
-				if len(parts) != 1 || parts[0].Text != "answer" || response.FinishReason != corechat.FinishReasonStop || response.Metadata.Usage == nil || response.Metadata.Usage.OutputTokens != 2 {
+				if len(parts) != 1 || parts[0].Text != "answer" || response.FinishReason != chat.FinishReasonStop || response.Metadata.Usage == nil || response.Metadata.Usage.OutputTokens != 2 {
 					t.Fatalf("Call lost content, completion, or usage: %#v", response)
 				}
-			} else if response != nil || err == nil || tc.invalidResponse && !errors.Is(err, corechat.ErrInvalidResponse) {
+			} else if response != nil || err == nil || tc.invalidResponse && !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Errorf("Call: response = %#v, error = %v; want failure", response, err)
 			}
-			var accumulator corechat.ResponseAccumulator
+			var accumulator chat.ResponseAccumulator
 			var streamErr error
 			for delta, err := range adapter.Stream(t.Context(), request) {
 				if err != nil {
@@ -61,7 +61,7 @@ func TestResponsesStreamCompletionWaitsForNativeBody(t *testing.T) {
 				}
 			}
 			if len(tc.tail) != 0 {
-				if streamErr == nil || tc.invalidResponse && !errors.Is(streamErr, corechat.ErrInvalidResponse) {
+				if streamErr == nil || tc.invalidResponse && !errors.Is(streamErr, chat.ErrInvalidResponse) {
 					t.Fatalf("Stream error = %v; want failure", streamErr)
 				}
 				if text := accumulator.Text(); text != "answer" {
@@ -76,7 +76,7 @@ func TestResponsesStreamCompletionWaitsForNativeBody(t *testing.T) {
 				t.Fatal(streamErr)
 			}
 			response, err = accumulator.Response()
-			if err != nil || response.FinishReason != corechat.FinishReasonStop || response.Metadata.Usage == nil || response.Metadata.Usage.OutputTokens != 2 {
+			if err != nil || response.FinishReason != chat.FinishReasonStop || response.Metadata.Usage == nil || response.Metadata.Usage.OutputTokens != 2 {
 				t.Fatalf("Stream lost completion or usage: %#v, %v", response, err)
 			}
 		})

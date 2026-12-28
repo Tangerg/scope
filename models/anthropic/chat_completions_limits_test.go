@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/anthropic"
 )
 
@@ -17,7 +17,7 @@ func TestChatCompletionsRefusesOptionsAnthropicIgnores(t *testing.T) {
 	t.Parallel()
 
 	penalty := 0.5
-	tests := map[string]corechat.Options{
+	tests := map[string]chat.Options{
 		"frequency_penalty": {FrequencyPenalty: &penalty},
 		"presence_penalty":  {PresencePenalty: &penalty},
 		"reasoning_effort":  {ReasoningEffort: "high"},
@@ -28,8 +28,8 @@ func TestChatCompletionsRefusesOptionsAnthropicIgnores(t *testing.T) {
 			t.Parallel()
 
 			model, calls := newCompatModel(t)
-			_, err := model.Call(t.Context(), &corechat.Request{
-				Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
+			_, err := model.Call(t.Context(), &chat.Request{
+				Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))},
 				Options:  options,
 			})
 			if err == nil {
@@ -50,9 +50,9 @@ func TestChatCompletionsRefusesATemperatureAnthropicWouldCap(t *testing.T) {
 
 	model, calls := newCompatModel(t)
 	temperature := 1.5
-	_, err := model.Call(t.Context(), &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
-		Options:  corechat.Options{Temperature: &temperature},
+	_, err := model.Call(t.Context(), &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))},
+		Options:  chat.Options{Temperature: &temperature},
 	})
 	if err == nil {
 		t.Fatal("Call() = nil error, want the temperature refused")
@@ -70,9 +70,9 @@ func TestChatCompletionsSendsATemperatureAnthropicHonors(t *testing.T) {
 
 	model, calls := newCompatModel(t)
 	temperature := 1.0
-	if _, err := model.Call(t.Context(), &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
-		Options:  corechat.Options{Temperature: &temperature},
+	if _, err := model.Call(t.Context(), &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))},
+		Options:  chat.Options{Temperature: &temperature},
 	}); err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestChatCompletionsSendsATemperatureAnthropicHonors(t *testing.T) {
 	}
 }
 
-func newCompatModel(t *testing.T) (*corechat.StreamModel, func() int) {
+func newCompatModel(t *testing.T) (*chat.StreamModel, func() int) {
 	t.Helper()
 
 	calls := 0
@@ -99,7 +99,7 @@ func newCompatModel(t *testing.T) (*corechat.StreamModel, func() int) {
 	model, err := anthropic.NewChatCompletions(t.Context(), anthropic.ChatCompletionsConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: "claude-opus-5"},
+		DefaultOptions: chat.Options{Model: "claude-opus-5"},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)
@@ -110,29 +110,29 @@ func newCompatModel(t *testing.T) (*corechat.StreamModel, func() int) {
 func TestChatCompletionsOutputFormats(t *testing.T) {
 	t.Parallel()
 
-	schema, err := corechat.NewJSONSchemaOutputFormat(corechat.JSONSchemaConfig{
+	schema, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
 		Name: "answer", Schema: []byte(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, test := range map[string]struct {
-		format *corechat.OutputFormat
+		format *chat.OutputFormat
 		calls  int
 	}{
 		"json schema": {format: &schema, calls: 1},
-		"json":        {format: &corechat.OutputFormat{Type: corechat.OutputFormatJSON}},
-		"text":        {format: &corechat.OutputFormat{Type: corechat.OutputFormatText}},
+		"json":        {format: &chat.OutputFormat{Type: chat.OutputFormatJSON}},
+		"text":        {format: &chat.OutputFormat{Type: chat.OutputFormatText}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			model, calls := newCompatModel(t)
-			_, err := model.Call(t.Context(), &corechat.Request{
-				Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
-				Options:  corechat.Options{OutputFormat: test.format},
+			_, err := model.Call(t.Context(), &chat.Request{
+				Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hi"))},
+				Options:  chat.Options{OutputFormat: test.format},
 			})
-			if refused := errors.Is(err, corechat.ErrUnsupportedOutputFormat); refused != (test.calls == 0) || calls() != test.calls {
+			if refused := errors.Is(err, chat.ErrUnsupportedOutputFormat); refused != (test.calls == 0) || calls() != test.calls {
 				t.Fatalf("Call error = %v, HTTP calls = %d, want %d", err, calls(), test.calls)
 			}
 		})

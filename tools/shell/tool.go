@@ -10,7 +10,7 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/tools/content"
 	"github.com/Tangerg/scope/tools/internal/toolresult"
@@ -63,13 +63,13 @@ type Config struct {
 	Description string
 }
 
-func NewTool(config Config) (toolcontract.Tool, error) {
+func NewTool(config Config) (tool.Tool, error) {
 	if lo.IsNil(config.Executor) {
 		return nil, ErrNilExecutor
 	}
 	executor := config.Executor
-	typed, err := toolcontract.NewFunc(
-		toolcontract.FuncConfig{
+	typed, err := tool.NewFunc(
+		tool.FuncConfig{
 			Name:        toolName,
 			Description: cmp.Or(config.Description, "Execute a command through the host-configured shell executor. Returns stdout, stderr, exit code, and duration. Each stream contains encoding and data: utf8 is readable text; base64 preserves non-UTF8 bytes. Dropped byte counts report omitted bytes; only the raw prefix is available. Use timeout_ms when the command needs a hard deadline."),
 		},

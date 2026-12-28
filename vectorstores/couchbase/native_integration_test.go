@@ -25,7 +25,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
-	storecouchbase "github.com/Tangerg/scope/vectorstores/couchbase"
+	"github.com/Tangerg/scope/vectorstores/couchbase"
 )
 
 type nativeFixture struct {
@@ -92,13 +92,13 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	return f
 }
 
-func (n *nativeFixture) config(metric storecouchbase.Similarity, initialize bool) storecouchbase.StoreConfig {
-	return storecouchbase.StoreConfig{Cluster: n.cluster, BucketName: n.bucket.Name(), ScopeName: n.scope, Space: fixtureSpace, Dimensions: 2, Similarity: metric, InitializeSchema: initialize}
+func (n *nativeFixture) config(metric couchbase.Similarity, initialize bool) couchbase.StoreConfig {
+	return couchbase.StoreConfig{Cluster: n.cluster, BucketName: n.bucket.Name(), ScopeName: n.scope, Space: fixtureSpace, Dimensions: 2, Similarity: metric, InitializeSchema: initialize}
 }
 
-func (n *nativeFixture) newStore(t *testing.T) *storecouchbase.Store {
+func (n *nativeFixture) newStore(t *testing.T) *couchbase.Store {
 	t.Helper()
-	s, err := storecouchbase.NewStore(t.Context(), n.config(storecouchbase.SimilarityCosine, true))
+	s, err := couchbase.NewStore(t.Context(), n.config(couchbase.SimilarityCosine, true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func (n *nativeFixture) query(ctx context.Context, statement string, consume fun
 	return result.Err()
 }
 
-func (n *nativeFixture) install(ctx context.Context, s *storecouchbase.Store, docs []*document.Document) error {
+func (n *nativeFixture) install(ctx context.Context, s *couchbase.Store, docs []*document.Document) error {
 	if err := n.query(ctx, "DELETE FROM `"+fixtureCollection()+"`", nil); err != nil {
 		return err
 	}
@@ -139,14 +139,14 @@ func (n nativeBatcher) Batch(ctx context.Context, docs []*document.Document) ([]
 }
 
 func TestNativeDistancesAndFilteredTopK(t *testing.T) {
-	for _, metric := range []storecouchbase.Similarity{storecouchbase.SimilarityCosine, storecouchbase.SimilarityL2Norm, storecouchbase.SimilarityDotProduct} {
+	for _, metric := range []couchbase.Similarity{couchbase.SimilarityCosine, couchbase.SimilarityL2Norm, couchbase.SimilarityDotProduct} {
 		t.Run(metric.String(), func(t *testing.T) {
 			f := newNativeFixture(t)
-			s, err := storecouchbase.NewStore(t.Context(), f.config(metric, true))
+			s, err := couchbase.NewStore(t.Context(), f.config(metric, true))
 			if err != nil {
 				t.Fatal(err)
 			}
-			s, err = storecouchbase.NewStore(t.Context(), f.config(metric, false))
+			s, err = couchbase.NewStore(t.Context(), f.config(metric, false))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,10 +162,10 @@ func TestNativeDistancesAndFilteredTopK(t *testing.T) {
 				t.Fatalf("native ranking: %+v", response)
 			}
 			wantNear, wantFar := 1., .5
-			if metric == storecouchbase.SimilarityL2Norm {
+			if metric == couchbase.SimilarityL2Norm {
 				wantFar = 1 / (1 + math.Sqrt(2))
 			}
-			if metric == storecouchbase.SimilarityDotProduct {
+			if metric == couchbase.SimilarityDotProduct {
 				wantNear = 0.75
 			}
 			if math.Abs(response.Results[0].Score.Float64()-wantNear) > 1e-6 || math.Abs(response.Results[1].Score.Float64()-wantFar) > 1e-6 {
@@ -471,9 +471,9 @@ func TestNativeRankingSpansTheWholeCollection(t *testing.T) {
 
 func TestNativeSpaceBoundCollectionKeyBoundary(t *testing.T) {
 	f := newNativeFixture(t)
-	config := f.config(storecouchbase.SimilarityCosine, true)
+	config := f.config(couchbase.SimilarityCosine, true)
 
-	s, err := storecouchbase.NewStore(t.Context(), config)
+	s, err := couchbase.NewStore(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +504,7 @@ func TestNativeSpaceBoundCollectionKeyBoundary(t *testing.T) {
 func TestNativeDotRanksUnnormalizedVectors(t *testing.T) {
 	f := newNativeFixture(t)
 
-	s, err := storecouchbase.NewStore(t.Context(), f.config(storecouchbase.SimilarityDotProduct, true))
+	s, err := couchbase.NewStore(t.Context(), f.config(couchbase.SimilarityDotProduct, true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,7 @@ const fixtureSpace vectorstore.SpaceID = "fixture.v1"
 var fixtureBudget = vectorstore.ScanBudget{MaxRecords: 5000, MaxBytes: 64 << 20, Timeout: time.Minute}
 
 func fixtureCollection() string {
-	return (storecouchbase.StoreConfig{Space: fixtureSpace, Dimensions: 2}).CollectionName()
+	return (couchbase.StoreConfig{Space: fixtureSpace, Dimensions: 2}).CollectionName()
 }
 
 func fixtureVector(text string) []float64 {

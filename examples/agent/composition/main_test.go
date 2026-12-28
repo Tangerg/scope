@@ -6,21 +6,21 @@ import (
 	"errors"
 	"testing"
 
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
 
 const testBuild = "example-test"
 
-func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
+func newTestRuntime(t *testing.T, config run.Config) *run.Runtime {
 	t.Helper()
 	if config.Store == nil {
-		config.Store = agentrun.NewMemoryStore()
+		config.Store = run.NewMemoryStore()
 	}
 	if config.Build == "" {
 		config.Build = testBuild
 	}
-	runtime, err := agentrun.New(t.Context(), config)
+	runtime, err := run.New(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func must[T any](value T, err error) T {
 
 func TestRun(t *testing.T) {
 	var output bytes.Buffer
-	if err := run(t.Context(), &output); err != nil {
+	if err := runExample(t.Context(), &output); err != nil {
 		t.Fatal(err)
 	}
 	const want = "embedded: EMBEDDED\ncomposed: COMPOSITION | model: composition\n"
@@ -54,7 +54,7 @@ func TestRunHonorsCancellationBeforeExecution(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var output bytes.Buffer
-	if err := run(ctx, &output); !errors.Is(err, context.Canceled) {
+	if err := runExample(ctx, &output); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if output.Len() != 0 {
@@ -63,29 +63,29 @@ func TestRunHonorsCancellationBeforeExecution(t *testing.T) {
 }
 
 func TestCompositionRejectsForeignBuildsInEitherBranch(t *testing.T) {
-	const foreign agentrun.Build = "other-deployment"
+	const foreign run.Build = "other-deployment"
 	local, model := must(newUppercaseProgram(testBuild)), must(newModelProgram(testBuild))
-	if program, err := newCompositionProgram(testBuild, must(newUppercaseProgram(foreign)), model); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
+	if program, err := newCompositionProgram(testBuild, must(newUppercaseProgram(foreign)), model); !errors.Is(err, run.ErrInvalidProgram) || program.Valid() {
 		t.Fatalf("foreign local branch: program=%v error=%v", program.Ref(), err)
 	}
-	if program, err := newCompositionProgram(testBuild, local, must(newModelProgram(foreign))); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
+	if program, err := newCompositionProgram(testBuild, local, must(newModelProgram(foreign))); !errors.Is(err, run.ErrInvalidProgram) || program.Valid() {
 		t.Fatalf("foreign model branch: program=%v error=%v", program.Ref(), err)
 	}
 }
 
 func TestCompositionRejectsAnInvalidBranch(t *testing.T) {
-	if _, err := newCompositionProgram(testBuild, agentrun.Program[textInput, textOutput]{}, must(newModelProgram(testBuild))); !errors.Is(err, agentrun.ErrInvalidProgram) {
+	if _, err := newCompositionProgram(testBuild, run.Program[textInput, textOutput]{}, must(newModelProgram(testBuild))); !errors.Is(err, run.ErrInvalidProgram) {
 		t.Fatal(err)
 	}
 }
 
 func TestCompositionRejectsUnaddressedInputAtAdmission(t *testing.T) {
-	runtime := newTestRuntime(t, agentrun.Config{})
+	runtime := newTestRuntime(t, run.Config{})
 	local := must(newUppercaseProgram(runtime.Build()))
 	model := must(newModelProgram(runtime.Build()))
 	program := must(newCompositionProgram(runtime.Build(), local, model))
-	handle := must(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "work"}}))
-	signal := must(agentrun.NewSignal(agentrun.SignalConfig{ID: must(agentrun.ParseSignalID("unsolicited")), Payload: must(agentrun.EncodePayload("message"))}))
+	handle := must(runtime.Start(t.Context(), program, run.StartRequest[compositionInput]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "work"}}))
+	signal := must(run.NewSignal(run.SignalConfig{ID: must(run.ParseSignalID("unsolicited")), Payload: must(run.EncodePayload("message"))}))
 	if _, err := handle.DeliverSignals(t.Context(), signal); err == nil {
 		t.Fatal("workflow admitted undeclared external input")
 	}

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -18,7 +18,7 @@ func TestRun(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		var output bytes.Buffer
-		if err := run(ctx, &output); err != nil {
+		if err := runExample(ctx, &output); err != nil {
 			t.Fatal(err)
 		}
 		const want = `confirmed: completed unknown=0 writes=1 attempts=1 model_calls=2 result="stored:release note" reason=""
@@ -91,7 +91,7 @@ func TestReconciliationPreservesExecutionAndBusinessFacts(t *testing.T) {
 					t.Fatalf("unresolved requests=%d want=%d", len(retained), scenario.unknown)
 				}
 				if scenario.unknown == 0 {
-					if head.Processes[0].Status != agentrun.StatusCompleted {
+					if head.Processes[0].Status != run.StatusCompleted {
 						t.Fatal("resolved interaction did not complete")
 					}
 					return
@@ -99,22 +99,22 @@ func TestReconciliationPreservesExecutionAndBusinessFacts(t *testing.T) {
 				if retained[0].ID() != original.ID() || !strings.Contains(result.Reason, "remote") {
 					t.Fatalf("unresolved identity or diagnostic lost: request=%+v reason=%q", retained[0], result.Reason)
 				}
-				var canceledAt, exitedAt agentrun.LSN
+				var canceledAt, exitedAt run.LSN
 				for _, entry := range result.Head.Entries {
 					switch record := entry.Record.(type) {
-					case agentrun.ControlRequested:
-						if record.Kind == agentrun.ControlKindCancel {
+					case run.ControlRequested:
+						if record.Kind == run.ControlKindCancel {
 							canceledAt = entry.LSN
 						}
-					case agentrun.EffectSettled:
-						if record.ID == original.ID() && record.Outcome.Status() != agentrun.SettlementStatusUnknown {
+					case run.EffectSettled:
+						if record.ID == original.ID() && record.Outcome.Status() != run.SettlementStatusUnknown {
 							t.Fatal("unresolved cancellation invented a definite outcome")
 						}
-					case agentrun.Exited:
+					case run.Exited:
 						exitedAt = entry.LSN
 					}
 				}
-				if canceledAt == 0 || exitedAt <= canceledAt || head.Processes[0].Status != agentrun.StatusCanceled {
+				if canceledAt == 0 || exitedAt <= canceledAt || head.Processes[0].Status != run.StatusCanceled {
 					t.Fatal("cancellation did not end the interaction with the uncertain effect retained")
 				}
 			})
@@ -130,7 +130,7 @@ func TestReceiptMustMatchOriginalWrite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		runtime, err := agentrun.New(ctx, agentrun.Config{Build: exampleBuild, Store: agentrun.NewMemoryStore()})
+		runtime, err := run.New(ctx, run.Config{Build: exampleBuild, Store: run.NewMemoryStore()})
 		if err != nil {
 			t.Fatal(err)
 		}

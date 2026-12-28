@@ -5,13 +5,13 @@ import (
 	jsonv2 "encoding/json/v2"
 	"strings"
 
-	sdk "github.com/Tangerg/go-sdk/mcp"
+	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/mcp/internal/elicitation"
 )
 
-func form(q run.Wait) (*sdk.ElicitParams, error) {
+func form(q run.Wait) (*sdkmcp.ElicitParams, error) {
 	message, err := q.Question.Decode[string]()
 	if err != nil || strings.TrimSpace(message) == "" {
 		return nil, errForm
@@ -21,7 +21,7 @@ func form(q run.Wait) (*sdk.ElicitParams, error) {
 	if jsonv2.Unmarshal(encoded, &schema, jsonv2.RejectUnknownMembers(true)) != nil || schema.validate() != nil {
 		return nil, errForm
 	}
-	return &sdk.ElicitParams{Mode: elicitation.FormMode, Message: message, RequestedSchema: encoded}, nil
+	return &sdkmcp.ElicitParams{Mode: elicitation.FormMode, Message: message, RequestedSchema: encoded}, nil
 }
 
 type formSchema struct {

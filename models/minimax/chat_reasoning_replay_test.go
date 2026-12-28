@@ -8,22 +8,22 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/minimax"
 )
 
 func TestChatReplaysThinking(t *testing.T) {
-	user := corechat.NewUserMessage(corechat.NewTextPart("look up"))
+	user := chat.NewUserMessage(chat.NewTextPart("look up"))
 	for _, test := range []struct {
 		name string
 		last string
-		next corechat.Message
+		next chat.Message
 	}{
 		{
 			name: "after a tool call",
 			last: `"finish_reason":"tool_calls","delta":{"tool_calls":[{"id":"call-1","type":"function","function":{"name":"lookup","arguments":"{}"},"index":0}]}`,
-			next: corechat.NewToolMessage(corechat.ToolResult{ID: "call-1", Name: "lookup", Output: toolcontract.NewTextOutput("found")}),
+			next: chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "lookup", Output: tool.NewTextOutput("found")}),
 		},
 		{
 			name: "after an answer",
@@ -53,12 +53,12 @@ func TestChatReplaysThinking(t *testing.T) {
 			}))
 			defer server.Close()
 			model, err := minimax.NewChatCompletions(t.Context(), minimax.ChatCompletionsConfig{
-				APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: minimax.ModelM3},
+				APIKey: "test-key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: minimax.ModelM3},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			response, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{user}})
+			response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{user}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,14 +67,14 @@ func TestChatReplaysThinking(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var assistant corechat.Message
+			var assistant chat.Message
 			if err := jsonv2.Unmarshal(stored, &assistant); err != nil {
 				t.Fatal(err)
 			}
-			if len(assistant.Parts) != 2 || assistant.Parts[0].Kind != corechat.PartReasoning || assistant.Parts[0].Text != "I need a lookup." {
+			if len(assistant.Parts) != 2 || assistant.Parts[0].Kind != chat.PartReasoning || assistant.Parts[0].Text != "I need a lookup." {
 				t.Fatalf("stored message = %s", stored)
 			}
-			if _, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{user, assistant, test.next}}); err != nil {
+			if _, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{user, assistant, test.next}}); err != nil {
 				t.Fatal(err)
 			}
 			messages := <-captured

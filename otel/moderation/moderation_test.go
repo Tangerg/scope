@@ -9,7 +9,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	coremoderation "github.com/Tangerg/scope/core/moderation"
+	"github.com/Tangerg/scope/core/moderation"
 	otelmoderation "github.com/Tangerg/scope/otel/moderation"
 )
 
@@ -27,11 +27,11 @@ func TestMiddlewarePreservesCallAndDoesNotObserveContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &coremoderation.Response{Metadata: &coremoderation.ResponseMetadata{Model: "served"}}
-	model := middleware.Call(coremoderation.ModelFunc(func(context.Context, *coremoderation.Request) (*coremoderation.Response, error) {
+	want := &moderation.Response{Metadata: &moderation.ResponseMetadata{Model: "served"}}
+	model := middleware.Call(moderation.ModelFunc(func(context.Context, *moderation.Request) (*moderation.Response, error) {
 		return want, nil
 	}))
-	request, _ := coremoderation.NewRequest([]string{"sensitive input"})
+	request, _ := moderation.NewRequest([]string{"sensitive input"})
 	request.Options.Model = "requested"
 	got, err := model.Call(t.Context(), request)
 	if err != nil || got != want {
@@ -56,7 +56,7 @@ func TestMiddlewareRejectsInvalidConstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var model coremoderation.ModelFunc
+	var model moderation.ModelFunc
 	if middleware.Call(model) != nil {
 		t.Fatal("a nil model was decorated")
 	}

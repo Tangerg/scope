@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
-	corererank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/rag"
 	ragrerank "github.com/Tangerg/scope/rag/rerank"
 )
@@ -25,10 +25,10 @@ func TestRefinerStopsAfterCancellationByFormatterOrModel(t *testing.T) {
 					}
 					return doc.Text, nil
 				}),
-				Model: corererank.ModelFunc(func(context.Context, *corererank.Request) (*corererank.Response, error) {
+				Model: rerank.ModelFunc(func(context.Context, *rerank.Request) (*rerank.Response, error) {
 					modelCalls++
 					cancel()
-					return &corererank.Response{Results: []*corererank.Result{{Index: 0, Score: 0.9}, {Index: 1, Score: 0.8}}}, nil
+					return &rerank.Response{Results: []*rerank.Result{{Index: 0, Score: 0.9}, {Index: 1, Score: 0.8}}}, nil
 				}),
 			})
 			if err != nil {

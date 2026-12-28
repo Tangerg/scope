@@ -6,14 +6,14 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	sdkneo4j "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 )
 
 var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func validIdentifier(value string) bool { return identifierPattern.MatchString(value) }
 
-func recordStrings(record *neo4j.Record, key string) ([]string, error) {
+func recordStrings(record *sdkneo4j.Record, key string) ([]string, error) {
 	value, found := record.Get(key)
 	if !found {
 		return nil, fmt.Errorf("missing %s", key)
@@ -41,8 +41,8 @@ func sameStrings(left, right []string) bool {
 	return slices.Equal(left, right)
 }
 
-func requiredRecordValue[T neo4j.RecordValue](record *neo4j.Record, key string) (T, error) {
-	value, absent, err := neo4j.GetRecordValue[T](record, key)
+func requiredRecordValue[T sdkneo4j.RecordValue](record *sdkneo4j.Record, key string) (T, error) {
+	value, absent, err := sdkneo4j.GetRecordValue[T](record, key)
 	if err != nil {
 		return value, err
 	}
@@ -52,7 +52,7 @@ func requiredRecordValue[T neo4j.RecordValue](record *neo4j.Record, key string) 
 	return value, nil
 }
 
-func requireClosed(result *neo4j.EagerResult) error {
+func requireClosed(result *sdkneo4j.EagerResult) error {
 	if len(result.Records) != 1 {
 		return errors.New("neo4j: missing closure acknowledgment")
 	}

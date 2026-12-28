@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/Tangerg/scope/core/document"
@@ -17,14 +17,14 @@ import (
 const nativeAPIVersion = "2026-10"
 
 type nativeFixture struct {
-	points              map[string]*pineconesdk.Vector
+	points              map[string]*sdkpinecone.Vector
 	scores              map[string]float32
-	metric              pineconesdk.IndexMetric
+	metric              sdkpinecone.IndexMetric
 	upserts, deletes    [][]string
-	queries             []*pineconesdk.QueryByVectorValuesRequest
+	queries             []*sdkpinecone.QueryByVectorValuesRequest
 	beforeDelete        func()
-	query               func(*pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error)
-	upsert              func([]*pineconesdk.Vector) (uint32, error)
+	query               func(*sdkpinecone.QueryByVectorValuesRequest) (*sdkpinecone.QueryVectorsResponse, error)
+	upsert              func([]*sdkpinecone.Vector) (uint32, error)
 	deleteErr, closeErr error
 	closed              bool
 }
@@ -36,7 +36,7 @@ func (n *nativeFixture) Close() error {
 	return n.closeErr
 }
 
-func (n *nativeFixture) UpsertVectors(_ context.Context, points []*pineconesdk.Vector) (uint32, error) {
+func (n *nativeFixture) UpsertVectors(_ context.Context, points []*sdkpinecone.Vector) (uint32, error) {
 	var ids []string
 	for _, point := range points {
 		ids = append(ids, point.Id)
@@ -51,12 +51,12 @@ func (n *nativeFixture) UpsertVectors(_ context.Context, points []*pineconesdk.V
 	return uint32(len(points)), nil
 }
 
-func (n *nativeFixture) QueryByVectorValues(_ context.Context, request *pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error) {
+func (n *nativeFixture) QueryByVectorValues(_ context.Context, request *sdkpinecone.QueryByVectorValuesRequest) (*sdkpinecone.QueryVectorsResponse, error) {
 	n.queries = append(n.queries, request)
 	if n.query != nil {
 		return n.query(request)
 	}
-	page := &pineconesdk.QueryVectorsResponse{Namespace: n.Namespace()}
+	page := &sdkpinecone.QueryVectorsResponse{Namespace: n.Namespace()}
 	for _, point := range n.points {
 		if rawMetadataSelected(point, request.MetadataFilter) {
 			score, ok := n.scores[point.Id]
@@ -67,12 +67,12 @@ func (n *nativeFixture) QueryByVectorValues(_ context.Context, request *pinecone
 			if !request.IncludeValues {
 				hit.Values = nil
 			}
-			page.Matches = append(page.Matches, &pineconesdk.ScoredVector{Vector: hit, Score: score})
+			page.Matches = append(page.Matches, &sdkpinecone.ScoredVector{Vector: hit, Score: score})
 		}
 	}
-	slices.SortFunc(page.Matches, func(left, right *pineconesdk.ScoredVector) int {
+	slices.SortFunc(page.Matches, func(left, right *sdkpinecone.ScoredVector) int {
 		order := cmp.Compare(right.Score, left.Score)
-		if n.metric == pineconesdk.IndexMetricEuclidean {
+		if n.metric == sdkpinecone.IndexMetricEuclidean {
 			order = -order
 		}
 		if order != 0 {
@@ -95,7 +95,7 @@ func (n *nativeFixture) DeleteVectorsById(_ context.Context, ids []string) error
 	return nil
 }
 
-func (n *nativeFixture) DeleteVectorsByFilter(_ context.Context, selection *pineconesdk.MetadataFilter) error {
+func (n *nativeFixture) DeleteVectorsByFilter(_ context.Context, selection *sdkpinecone.MetadataFilter) error {
 	if n.beforeDelete != nil {
 		n.beforeDelete()
 	}
@@ -110,7 +110,7 @@ func (n *nativeFixture) DeleteVectorsByFilter(_ context.Context, selection *pine
 	return nil
 }
 
-func rawMetadataSelected(point *pineconesdk.Vector, selection *pineconesdk.MetadataFilter) bool {
+func rawMetadataSelected(point *sdkpinecone.Vector, selection *sdkpinecone.MetadataFilter) bool {
 	if selection == nil {
 		return true
 	}
@@ -128,10 +128,10 @@ func rawMetadataSelected(point *pineconesdk.Vector, selection *pineconesdk.Metad
 	return false
 }
 
-func clonePoint(point *pineconesdk.Vector) *pineconesdk.Vector {
+func clonePoint(point *sdkpinecone.Vector) *sdkpinecone.Vector {
 	copy := *point
 	if point.Metadata != nil {
-		copy.Metadata = proto.Clone(point.Metadata).(*pineconesdk.Metadata)
+		copy.Metadata = proto.Clone(point.Metadata).(*sdkpinecone.Metadata)
 	}
 	if point.Values != nil {
 		copy.Values = new(slices.Clone(*point.Values))
@@ -153,7 +153,7 @@ func fixtureBatch(docs []*document.Document) *vectorstore.Batch {
 
 func fixtureStore(t *testing.T) (*Store, *nativeFixture) {
 	t.Helper()
-	native := &nativeFixture{points: make(map[string]*pineconesdk.Vector), scores: make(map[string]float32), metric: pineconesdk.IndexMetricCosine}
+	native := &nativeFixture{points: make(map[string]*sdkpinecone.Vector), scores: make(map[string]float32), metric: sdkpinecone.IndexMetricCosine}
 	return &Store{index: native, space: fixtureSpace, schema: nativeSchema{dimensions: 2, metric: native.metric}}, native
 }
 

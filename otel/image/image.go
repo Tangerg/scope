@@ -9,13 +9,13 @@ import (
 
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
 	"go.opentelemetry.io/otel/trace"
 
-	coreimage "github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	"github.com/Tangerg/scope/otel/internal/instrument"
 )
@@ -35,7 +35,7 @@ type MiddlewareConfig struct {
 	Provider       string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
-	LoggerProvider log.LoggerProvider
+	LoggerProvider otellog.LoggerProvider
 }
 
 type Middleware struct {
@@ -54,22 +54,22 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	return Middleware{client: client}, nil
 }
 
-func (m Middleware) Call(next coreimage.Model) coreimage.Model {
+func (m Middleware) Call(next image.Model) image.Model {
 	if lo.IsNil(next) {
 		return nil
 	}
 	if !m.client.Ready() {
 		err := fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
-		return coreimage.ModelFunc(func(context.Context, *coreimage.Request) (*coreimage.Response, error) { return nil, err })
+		return image.ModelFunc(func(context.Context, *image.Request) (*image.Response, error) { return nil, err })
 	}
-	return coreimage.ModelFunc(func(ctx context.Context, request *coreimage.Request) (response *coreimage.Response, err error) {
+	return image.ModelFunc(func(ctx context.Context, request *image.Request) (response *image.Response, err error) {
 		spanCtx, operation := m.client.StartOperation(ctx, genaiconv.OperationNameGenerateContent, requestModel(request), semconv.GenAIOutputTypeImage)
 		defer errortelemetry.Finish(&err, func(observedError error) { operation.End(spanCtx, observedError) })
 		return next.Call(spanCtx, request)
 	})
 }
 
-func requestModel(request *coreimage.Request) string {
+func requestModel(request *image.Request) string {
 	if request == nil {
 		return ""
 	}
@@ -78,8 +78,8 @@ func requestModel(request *coreimage.Request) string {
 
 func errorTypeAttribute(err error) attribute.KeyValue {
 	return errortelemetry.Classify(err,
-		errortelemetry.Class{Err: coreimage.ErrInvalidRequest, Type: errorTypeInvalidRequest},
-		errortelemetry.Class{Err: coreimage.ErrInvalidOptions, Type: errorTypeInvalidOptions},
-		errortelemetry.Class{Err: coreimage.ErrInvalidResponse, Type: errorTypeInvalidResponse},
+		errortelemetry.Class{Err: image.ErrInvalidRequest, Type: errorTypeInvalidRequest},
+		errortelemetry.Class{Err: image.ErrInvalidOptions, Type: errorTypeInvalidOptions},
+		errortelemetry.Class{Err: image.ErrInvalidResponse, Type: errorTypeInvalidResponse},
 	)
 }

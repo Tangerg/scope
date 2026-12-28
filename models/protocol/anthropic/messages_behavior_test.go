@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/anthropic"
+	anthropicprotocol "github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
 func TestChat_BehaviorConformance(t *testing.T) {
@@ -26,7 +26,7 @@ func TestChat_BehaviorConformance(t *testing.T) {
 		},
 		StreamCancellation: streamCase,
 		EarlyStop:          streamCase,
-		FirstError: func(t *testing.T) corechat.Streamer {
+		FirstError: func(t *testing.T) chat.Streamer {
 			t.Helper()
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				writer.Header().Set("Content-Type", "text/event-stream")
@@ -41,11 +41,11 @@ func TestChat_BehaviorConformance(t *testing.T) {
 	})
 }
 
-func newAnthropicBehaviorChat(t *testing.T, baseURL string) *anthropic.Messages {
+func newAnthropicBehaviorChat(t *testing.T, baseURL string) *anthropicprotocol.Messages {
 	t.Helper()
-	adapter, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{
+	adapter, err := anthropicprotocol.NewMessages(t.Context(), anthropicprotocol.MessagesConfig{
 		APIKey:         "test-key",
-		DefaultOptions: corechat.Options{Model: "claude-opus-4-6"},
+		DefaultOptions: chat.Options{Model: "claude-opus-4-6"},
 		BaseURL:        baseURL,
 	}, testMessagesDialect(),
 	)

@@ -8,7 +8,7 @@ import (
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/transcription"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestAudioTextModels_Call_Mock(t *testing.T) {
@@ -28,7 +28,7 @@ func TestAudioTextModels_Call_Mock(t *testing.T) {
 			response: `{"text":"hello world"}`,
 			want:     "hello world",
 			newModel: func(baseURL string) (transcription.Model, error) {
-				return openai.NewTranscriptionModel(t.Context(), openai.TranscriptionModelConfig{
+				return openaiprotocol.NewTranscriptionModel(t.Context(), openaiprotocol.TranscriptionModelConfig{
 					Provider: "openai", APIKey: "test-key", DefaultOptions: opts, BaseURL: baseURL,
 				})
 			},
@@ -38,7 +38,7 @@ func TestAudioTextModels_Call_Mock(t *testing.T) {
 			response: `{"text":"good morning"}`,
 			want:     "good morning",
 			newModel: func(baseURL string) (transcription.Model, error) {
-				return openai.NewAudioTranslationModel(t.Context(), openai.AudioTranslationModelConfig{
+				return openaiprotocol.NewAudioTranslationModel(t.Context(), openaiprotocol.AudioTranslationModelConfig{
 					Provider: "openai", APIKey: "test-key", DefaultOptions: opts, BaseURL: baseURL,
 				})
 			},
@@ -115,7 +115,7 @@ func TestUnnamedAudioIsNamedAfterItsFormat(t *testing.T) {
 				filename = header.Filename
 			})
 			t.Cleanup(server.Close)
-			model, err := openai.NewTranscriptionModel(t.Context(), openai.TranscriptionModelConfig{
+			model, err := openaiprotocol.NewTranscriptionModel(t.Context(), openaiprotocol.TranscriptionModelConfig{
 				Provider: "openai", APIKey: "test-key", DefaultOptions: transcription.Options{Model: "whisper-1"}, BaseURL: server.URL,
 			})
 			if err != nil {

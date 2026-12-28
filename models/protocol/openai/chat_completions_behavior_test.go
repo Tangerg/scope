@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
-	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestChat_BehaviorConformance(t *testing.T) {
@@ -26,7 +26,7 @@ func TestChat_BehaviorConformance(t *testing.T) {
 		},
 		StreamCancellation: streamCase,
 		EarlyStop:          streamCase,
-		FirstError: func(t *testing.T) corechat.Streamer {
+		FirstError: func(t *testing.T) chat.Streamer {
 			t.Helper()
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				writer.Header().Set("Content-Type", "text/event-stream")
@@ -41,11 +41,11 @@ func TestChat_BehaviorConformance(t *testing.T) {
 	})
 }
 
-func newOpenAIBehaviorChat(t *testing.T, baseURL string) *scopeopenai.ChatCompletions {
+func newOpenAIBehaviorChat(t *testing.T, baseURL string) *openaiprotocol.ChatCompletions {
 	t.Helper()
-	adapter, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{
+	adapter, err := openaiprotocol.NewChatCompletions(t.Context(), openaiprotocol.ChatModelConfig{
 		APIKey:         "test-key",
-		DefaultOptions: corechat.Options{Model: "gpt-5.2"},
+		DefaultOptions: chat.Options{Model: "gpt-5.2"},
 		BaseURL:        baseURL,
 	}, testChatDialect(),
 	)

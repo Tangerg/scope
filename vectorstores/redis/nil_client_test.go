@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 )
 
-type nilClient struct{ goredis.UniversalClient }
+type nilClient struct{ sdkredis.UniversalClient }
 
 func TestConfigRejectsTypedNilClient(t *testing.T) {
 	var client *nilClient

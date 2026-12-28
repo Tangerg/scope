@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/tool"
-	scopefs "github.com/Tangerg/scope/tools/fs"
+	toolfs "github.com/Tangerg/scope/tools/fs"
 	"github.com/Tangerg/scope/tools/httpreq"
 	"github.com/Tangerg/scope/tools/shell"
 )
@@ -20,20 +20,20 @@ func TestPureInputErrorsAreRejectedBeforeExecution(t *testing.T) {
 	if writeErr := root.WriteFile("existing", []byte("old"), 0600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
-	local, err := scopefs.NewLocalExecutor(root)
+	local, err := toolfs.NewLocalExecutor(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer local.Close()
-	write, err := scopefs.NewWriteTool(local)
+	write, err := toolfs.NewWriteTool(local)
 	if err != nil {
 		t.Fatal(err)
 	}
-	edit, err := scopefs.NewEditTool(local)
+	edit, err := toolfs.NewEditTool(local)
 	if err != nil {
 		t.Fatal(err)
 	}
-	patch, err := scopefs.NewApplyPatchTool(local)
+	patch, err := toolfs.NewApplyPatchTool(local)
 	if err != nil {
 		t.Fatal(err)
 	}

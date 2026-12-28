@@ -7,7 +7,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestReasoningBlocksRetainIdentityThroughHistory(t *testing.T) {
@@ -18,7 +18,7 @@ func TestReasoningBlocksRetainIdentityThroughHistory(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			mapper := newStartedConverseStream(t, "anthropic.claude-test")
-			var accumulator corechat.ResponseAccumulator
+			var accumulator chat.ResponseAccumulator
 			for index, text := range []string{"first", "second"} {
 				values := []types.ReasoningContentBlockDelta{
 					&types.ReasoningContentBlockDeltaMemberText{Value: text},
@@ -68,11 +68,11 @@ func TestReasoningBlocksRetainIdentityThroughHistory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var restored corechat.Response
+			var restored chat.Response
 			if unmarshalErr := jsonv2.Unmarshal(encoded, &restored); unmarshalErr != nil {
 				t.Fatal(unmarshalErr)
 			}
-			_, messages, err := mapProtocolMessages([]corechat.Message{*restored.Message})
+			_, messages, err := mapProtocolMessages([]chat.Message{*restored.Message})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ func TestUnsignedReasoningRemainsVisibleAndDoesNotBlockContinuation(t *testing.T
 	if err != nil || !include {
 		t.Fatalf("reasoning delta = %v, %t", err, include)
 	}
-	var accumulator corechat.ResponseAccumulator
+	var accumulator chat.ResponseAccumulator
 	if addErr := accumulator.Add(delta); addErr != nil {
 		t.Fatal(addErr)
 	}
@@ -119,7 +119,7 @@ func TestUnsignedReasoningRemainsVisibleAndDoesNotBlockContinuation(t *testing.T
 	if err != nil || !include {
 		t.Fatalf("text delta = %v, %t", err, include)
 	}
-	answer.FinishReason = corechat.FinishReasonStop
+	answer.FinishReason = chat.FinishReasonStop
 	if addErr := accumulator.Add(answer); addErr != nil {
 		t.Fatal(addErr)
 	}
@@ -128,10 +128,10 @@ func TestUnsignedReasoningRemainsVisibleAndDoesNotBlockContinuation(t *testing.T
 		t.Fatal(err)
 	}
 	parts := response.Message.Parts
-	if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "consider the result" || len(parts[0].ReasoningState) != 0 {
+	if len(parts) != 2 || parts[0].Kind != chat.PartReasoning || parts[0].Text != "consider the result" || len(parts[0].ReasoningState) != 0 {
 		t.Fatalf("unsigned reasoning output = %#v", parts)
 	}
-	_, messages, err := mapProtocolMessages([]corechat.Message{*response.Message})
+	_, messages, err := mapProtocolMessages([]chat.Message{*response.Message})
 	if err != nil {
 		t.Fatal(err)
 	}

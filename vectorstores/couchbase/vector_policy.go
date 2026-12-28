@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -40,7 +40,7 @@ type vectorPolicy struct {
 
 // VECTOR_DISTANCE returns NULL for a coordinate outside the range of float32,
 // and for a cosine whose squared norm is zero.
-func (v vectorPolicy) admit(values corevector.Coordinates[float64]) error {
+func (v vectorPolicy) admit(values vector.Coordinates[float64]) error {
 	if err := vectorstore.RequireWidth(values, v.dimensions); err != nil {
 		return err
 	}

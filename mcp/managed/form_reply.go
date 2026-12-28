@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 
-	sdk "github.com/Tangerg/go-sdk/mcp"
+	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/mcp/internal/elicitation"
@@ -17,11 +17,11 @@ type formReply struct {
 	answer run.Payload
 }
 
-func parseFormReply(responses sdk.InputResponseMap) (formReply, error) {
+func parseFormReply(responses sdkmcp.InputResponseMap) (formReply, error) {
 	if len(responses) != 1 {
 		return formReply{}, errArguments
 	}
-	reply, ok := responses[formInputKey].(*sdk.ElicitResult)
+	reply, ok := responses[formInputKey].(*sdkmcp.ElicitResult)
 	if !ok || reply == nil || !elicitation.ValidResponse(reply.Action, reply.Content != nil) {
 		return formReply{}, errArguments
 	}

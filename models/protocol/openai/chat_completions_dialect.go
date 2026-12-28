@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/samber/lo"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -30,23 +30,23 @@ const (
 )
 
 type requestDialect interface {
-	PrepareRequest(source *corechat.Request, target *openaisdk.ChatCompletionNewParams) error
+	PrepareRequest(source *chat.Request, target *sdkopenai.ChatCompletionNewParams) error
 }
 
 type responseDialect interface {
-	ReasoningDeltas(source openaisdk.ChatCompletionChunkChoiceDelta, sequence uint64) ([]reasoningDelta, error)
+	ReasoningDeltas(source sdkopenai.ChatCompletionChunkChoiceDelta, sequence uint64) ([]reasoningDelta, error)
 }
 
 type reasoningDelta struct {
 	block string
-	part  corechat.Part
+	part  chat.Part
 }
 
 // CompatibleRequest takes the fields that a [DialectConfig] adds to a request.
 // It refuses a field that Core owns.
 type CompatibleRequest struct {
 	extraFields    map[string]any
-	finalAssistant *openaisdk.ChatCompletionAssistantMessageParam
+	finalAssistant *sdkopenai.ChatCompletionAssistantMessageParam
 }
 
 // SetExtraField sets a top-level field of the request.
@@ -94,7 +94,7 @@ type DialectConfig struct {
 	// Provider is the namespace for request extensions, response metadata, and
 	// reasoning that goes back to the provider.
 	Provider        string
-	PrepareRequest  func(source *corechat.Request, target *CompatibleRequest) error
+	PrepareRequest  func(source *chat.Request, target *CompatibleRequest) error
 	TokenLimitField TokenLimitField
 	// RequestStreamUsage sends stream_options.include_usage. Set it for an
 	// endpoint that reports no token usage without it.
@@ -103,9 +103,9 @@ type DialectConfig struct {
 	SupportsTopK bool
 	// NativeOutputFormat reports whether the endpoint supports an output
 	// format; an unsupported one fails with
-	// [corechat.ErrUnsupportedOutputFormat]. Nil supports all formats of
+	// [chat.ErrUnsupportedOutputFormat]. Nil supports all formats of
 	// OpenAI.
-	NativeOutputFormat func(corechat.OutputFormatType) bool
+	NativeOutputFormat func(chat.OutputFormatType) bool
 	// DisableRawRequestExtension refuses raw request fields, for a provider
 	// that documents only a part of OpenAI's request.
 	DisableRawRequestExtension bool
@@ -167,7 +167,7 @@ type chatDialect struct {
 	response func() responseDialect
 }
 
-func (c chatDialect) validateOptions(options corechat.Options) error {
+func (c chatDialect) validateOptions(options chat.Options) error {
 	for _, option := range []struct {
 		name ChatOption
 		set  bool
@@ -190,7 +190,7 @@ func (c chatDialect) validateOptions(options corechat.Options) error {
 	}
 	if format := options.OutputFormat; format != nil {
 		if c.NativeOutputFormat != nil && !c.NativeOutputFormat(format.Type) {
-			return fmt.Errorf("%w: openai-compatible endpoint does not support %q", corechat.ErrUnsupportedOutputFormat, format.Type)
+			return fmt.Errorf("%w: openai-compatible endpoint does not support %q", chat.ErrUnsupportedOutputFormat, format.Type)
 		}
 		if _, err := mapChatOutputFormat(format); err != nil {
 			return err
@@ -261,8 +261,8 @@ func protocolStreamChunkExtensionKey(provider string) string {
 	return provider + CompatibleStreamExtensionSuffix
 }
 
-func wireMessageCount(message corechat.Message) int {
-	if message.Role == corechat.RoleTool {
+func wireMessageCount(message chat.Message) int {
+	if message.Role == chat.RoleTool {
 		return len(message.Parts)
 	}
 	return 1

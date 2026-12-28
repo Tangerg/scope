@@ -80,8 +80,8 @@ func TestStepConsumesTheSignalsItNames(t *testing.T) {
 func TestABatchIsAdmittedWholeOrNotAtAll(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	runtime := kernelRuntime(t, Config{})
-	handle := must(runtime.Start(ctx, lifecycleEchoProgram(t, runtime, "test.batch"), StartRequest[int]{ID: hostStartID()}))
+	kernel := kernelRuntime(t, Config{})
+	handle := must(kernel.Start(ctx, lifecycleEchoProgram(t, kernel, "test.batch"), StartRequest[int]{ID: hostStartID()}))
 	waitForKernelStep(t, ctx, handle, 1)
 	if err := handle.Pause(ctx, "hold the signals"); err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestABatchIsAdmittedWholeOrNotAtAll(t *testing.T) {
 		}
 	}
 	var log []Signal
-	for _, entry := range must(runtime.History(ctx, handle.ID())).Entries {
+	for _, entry := range must(kernel.History(ctx, handle.ID())).Entries {
 		if admission, ok := entry.Record.(SignalAdmitted); ok {
 			log = append(log, admission.Signal)
 		}

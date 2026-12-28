@@ -9,7 +9,7 @@ import (
 
 	"github.com/openai/openai-go/v4/responses"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/httpguard"
 )
@@ -35,13 +35,13 @@ const (
 // Responses calls the Responses API of OpenAI or of a compatible provider.
 type Responses struct {
 	api      *api
-	defaults corechat.Options
+	defaults chat.Options
 	dialect  ResponsesDialect
 }
 
 var (
-	_ corechat.Model    = (*Responses)(nil)
-	_ corechat.Streamer = (*Responses)(nil)
+	_ chat.Model    = (*Responses)(nil)
+	_ chat.Streamer = (*Responses)(nil)
 )
 
 func NewResponses(ctx context.Context, config ChatModelConfig, dialect ResponsesDialect) (*Responses, error) {
@@ -69,16 +69,16 @@ func (r *Responses) ListModels(ctx context.Context, maxModels int, maxResponseBy
 	return r.api.listModels(ctx, maxModels, maxResponseBytes)
 }
 
-func (r *Responses) Call(ctx context.Context, req *corechat.Request) (*corechat.Response, error) {
-	return corechat.Collect(r.Stream(ctx, req))
+func (r *Responses) Call(ctx context.Context, req *chat.Request) (*chat.Response, error) {
+	return chat.Collect(r.Stream(ctx, req))
 }
 
-func (r *Responses) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool {
-	return r != nil && r.dialect.Provider == Provider && (mode == corechat.ToolDiscoveryHosted || mode == corechat.ToolDiscoveryClient)
+func (r *Responses) SupportsToolDiscovery(mode chat.ToolDiscoveryMode) bool {
+	return r != nil && r.dialect.Provider == Provider && (mode == chat.ToolDiscoveryHosted || mode == chat.ToolDiscoveryClient)
 }
 
 // CountInputTokens asks the provider how many input tokens req has.
-func (r *Responses) CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error) {
+func (r *Responses) CountInputTokens(ctx context.Context, req *chat.Request) (int64, error) {
 	params, _, err := r.buildResponsesRequest(req)
 	if err != nil {
 		return 0, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
@@ -87,8 +87,8 @@ func (r *Responses) CountInputTokens(ctx context.Context, req *corechat.Request)
 	return count, invocation.FailureOf(err)
 }
 
-func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-	return func(yield func(*corechat.ResponseDelta, error) bool) {
+func (r *Responses) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+	return func(yield func(*chat.ResponseDelta, error) bool) {
 		params, discovery, err := r.buildResponsesRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
@@ -100,10 +100,10 @@ func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2
 
 		state := newResponsesStreamState(r.dialect.Provider, &attempts)
 		state.discovery = discovery
-		var terminal *corechat.ResponseDelta
+		var terminal *chat.ResponseDelta
 		for stream.Next() {
 			if terminal != nil {
-				yield(nil, fmt.Errorf("%w: openai responses: event after terminal response", corechat.ErrInvalidResponse))
+				yield(nil, fmt.Errorf("%w: openai responses: event after terminal response", chat.ErrInvalidResponse))
 				return
 			}
 			response, mapErr := state.addEvent(stream.Current())
@@ -113,10 +113,10 @@ func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2
 			}
 			if r.dialect.PreserveStreamEvents {
 				if response == nil {
-					response = &corechat.ResponseDelta{}
+					response = &chat.ResponseDelta{}
 				}
 				if response.Metadata == nil {
-					response.Metadata = &corechat.ResponseMetadata{}
+					response.Metadata = &chat.ResponseMetadata{}
 				}
 				if err := response.Metadata.Extra.Set(r.dialect.Provider+ResponsesStreamEventExtensionSuffix, json.RawMessage(stream.Current().RawJSON())); err != nil {
 					yield(nil, err)
@@ -139,14 +139,14 @@ func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2
 			return
 		}
 		if terminal == nil {
-			yield(nil, fmt.Errorf("%w: openai responses: stream ended without a terminal response", corechat.ErrInvalidResponse))
+			yield(nil, fmt.Errorf("%w: openai responses: stream ended without a terminal response", chat.ErrInvalidResponse))
 			return
 		}
 		yield(terminal, nil)
 	}
 }
 
-func (r *Responses) buildResponsesRequest(req *corechat.Request) (*responses.ResponseNewParams, *responsesDiscovery, error) {
+func (r *Responses) buildResponsesRequest(req *chat.Request) (*responses.ResponseNewParams, *responsesDiscovery, error) {
 	if r == nil || r.api == nil {
 		return nil, nil, errors.New("openai responses: nil Responses")
 	}

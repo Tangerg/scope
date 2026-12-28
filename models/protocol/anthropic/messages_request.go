@@ -10,16 +10,16 @@ import (
 	"maps"
 	"slices"
 
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 	"github.com/anthropics/anthropic-sdk-go/v2/shared/constant"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const (
@@ -51,12 +51,12 @@ const (
 )
 
 type protocolRequest struct {
-	params    *anthropicsdk.MessageNewParams
+	params    *sdkanthropic.MessageNewParams
 	documents protocolDocumentSources
 	discovery *messagesDiscovery
 }
 
-func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialect Dialect) (*protocolRequest, error) {
+func mapProtocolRequest(defaults chat.Options, req *chat.Request, dialect Dialect) (*protocolRequest, error) {
 	req, err := req.Resolve(defaults)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic: request: %w", err)
@@ -74,7 +74,7 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialec
 	if err != nil {
 		return nil, err
 	}
-	params := anthropicsdk.MessageNewParams{OutputConfig: outputConfig, Model: options.Model, MaxTokens: protocolDefaultMaxTokens}
+	params := sdkanthropic.MessageNewParams{OutputConfig: outputConfig, Model: options.Model, MaxTokens: protocolDefaultMaxTokens}
 	params.SetExtraFields(fields)
 	if options.MaxOutputTokens != nil {
 		params.MaxTokens = *options.MaxOutputTokens
@@ -85,7 +85,7 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialec
 	if req.ToolChoice != nil {
 		params.ToolChoice = mapProtocolToolChoice(*req.ToolChoice)
 	}
-	params.OutputConfig.Effort = anthropicsdk.OutputConfigEffort(options.ReasoningEffort)
+	params.OutputConfig.Effort = sdkanthropic.OutputConfigEffort(options.ReasoningEffort)
 	discovery, err := newMessagesDiscovery(req, dialect)
 	if err != nil {
 		return nil, err
@@ -108,7 +108,7 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialec
 	return &protocolRequest{params: &params, documents: mapper.documents, discovery: discovery}, nil
 }
 
-func extensionFields(req *corechat.Request, dialect Dialect) (map[string]any, error) {
+func extensionFields(req *chat.Request, dialect Dialect) (map[string]any, error) {
 	fields, err := dialect.nativeFields(req.Options.Extensions)
 	if err != nil || dialect.PrepareRequest == nil {
 		return fields, err
@@ -131,7 +131,7 @@ func rejectCoreOwnedFields(fields map[string]any, extensionKey string) error {
 	return nil
 }
 
-func withSampling(fields map[string]any, options corechat.Options) map[string]any {
+func withSampling(fields map[string]any, options chat.Options) map[string]any {
 	for _, sampling := range []struct {
 		name  string
 		value any
@@ -152,36 +152,36 @@ func withSampling(fields map[string]any, options corechat.Options) map[string]an
 	return fields
 }
 
-func mapProtocolToolChoice(choice corechat.ToolChoice) anthropicsdk.ToolChoiceUnionParam {
+func mapProtocolToolChoice(choice chat.ToolChoice) sdkanthropic.ToolChoiceUnionParam {
 	disableParallel := param.Opt[bool]{}
 	switch choice.Parallelism {
-	case corechat.ToolParallelismAllow:
+	case chat.ToolParallelismAllow:
 		disableParallel = param.NewOpt(false)
-	case corechat.ToolParallelismSingle:
+	case chat.ToolParallelismSingle:
 		disableParallel = param.NewOpt(true)
 	}
-	var mapped anthropicsdk.ToolChoiceUnionParam
+	var mapped sdkanthropic.ToolChoiceUnionParam
 	switch choice.Mode {
-	case corechat.ToolChoiceAuto:
-		mapped.OfAuto = &anthropicsdk.ToolChoiceAutoParam{DisableParallelToolUse: disableParallel}
-	case corechat.ToolChoiceNone:
-		none := anthropicsdk.NewToolChoiceNoneParam()
+	case chat.ToolChoiceAuto:
+		mapped.OfAuto = &sdkanthropic.ToolChoiceAutoParam{DisableParallelToolUse: disableParallel}
+	case chat.ToolChoiceNone:
+		none := sdkanthropic.NewToolChoiceNoneParam()
 		mapped.OfNone = &none
-	case corechat.ToolChoiceRequired:
-		mapped.OfAny = &anthropicsdk.ToolChoiceAnyParam{DisableParallelToolUse: disableParallel}
-	case corechat.ToolChoiceNamed:
-		mapped = anthropicsdk.ToolChoiceParamOfTool(choice.Name)
+	case chat.ToolChoiceRequired:
+		mapped.OfAny = &sdkanthropic.ToolChoiceAnyParam{DisableParallelToolUse: disableParallel}
+	case chat.ToolChoiceNamed:
+		mapped = sdkanthropic.ToolChoiceParamOfTool(choice.Name)
 		mapped.OfTool.DisableParallelToolUse = disableParallel
 	}
 	return mapped
 }
 
-func projectMessageInputTokenCount(params *anthropicsdk.MessageNewParams) (*anthropicsdk.MessageCountTokensParams, error) {
+func projectMessageInputTokenCount(params *sdkanthropic.MessageNewParams) (*sdkanthropic.MessageCountTokensParams, error) {
 	encoded, err := jsonv2.Marshal(params)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic: encode input token count request: %w", err)
 	}
-	var projected anthropicsdk.MessageCountTokensParams
+	var projected sdkanthropic.MessageCountTokensParams
 	if err := jsonv2.Unmarshal(encoded, &projected); err != nil {
 		return nil, fmt.Errorf("anthropic: project input token count request: %w", err)
 	}
@@ -190,36 +190,36 @@ func projectMessageInputTokenCount(params *anthropicsdk.MessageNewParams) (*anth
 	projected.System.OfTextBlockArray = params.System
 	projected.OutputConfig = params.OutputConfig
 	if params.Tools != nil {
-		projected.Tools = make([]anthropicsdk.MessageCountTokensToolUnionParam, len(params.Tools))
+		projected.Tools = make([]sdkanthropic.MessageCountTokensToolUnionParam, len(params.Tools))
 		for index, definition := range params.Tools {
-			projected.Tools[index] = anthropicsdk.MessageCountTokensToolUnionParam(definition)
+			projected.Tools[index] = sdkanthropic.MessageCountTokensToolUnionParam(definition)
 		}
 	}
 	return &projected, nil
 }
 
-func decodeOutputConfig(fields map[string]any, extensionKey string) (anthropicsdk.OutputConfigParam, error) {
+func decodeOutputConfig(fields map[string]any, extensionKey string) (sdkanthropic.OutputConfigParam, error) {
 	value, exists := fields[requestFieldOutputConfig]
 	if !exists {
-		return anthropicsdk.OutputConfigParam{}, nil
+		return sdkanthropic.OutputConfigParam{}, nil
 	}
 	var extraFields map[string]any
 	if object, ok := value.(map[string]any); ok {
 		if _, exists := object[outputConfigFieldFormat]; exists {
-			return anthropicsdk.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q.format belongs to options.output_format: %w", extensionKey, requestFieldOutputConfig, metadata.ErrCoreOwnedField)
+			return sdkanthropic.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q.format belongs to options.output_format: %w", extensionKey, requestFieldOutputConfig, metadata.ErrCoreOwnedField)
 		}
 		if _, exists := object[outputConfigFieldEffort]; exists {
-			return anthropicsdk.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q.effort belongs to options.reasoning_effort: %w", extensionKey, requestFieldOutputConfig, metadata.ErrCoreOwnedField)
+			return sdkanthropic.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q.effort belongs to options.reasoning_effort: %w", extensionKey, requestFieldOutputConfig, metadata.ErrCoreOwnedField)
 		}
 		extraFields = maps.Clone(object)
 	}
 	encoded, err := jsonv2.Marshal(value)
 	if err != nil {
-		return anthropicsdk.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q: %w", extensionKey, requestFieldOutputConfig, err)
+		return sdkanthropic.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q: %w", extensionKey, requestFieldOutputConfig, err)
 	}
-	var config anthropicsdk.OutputConfigParam
+	var config sdkanthropic.OutputConfigParam
 	if err := jsonv2.Unmarshal(encoded, &config); err != nil {
-		return anthropicsdk.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q: %w", extensionKey, requestFieldOutputConfig, err)
+		return sdkanthropic.OutputConfigParam{}, fmt.Errorf("anthropic: extension %q field %q: %w", extensionKey, requestFieldOutputConfig, err)
 	}
 	if len(extraFields) > 0 {
 		config.SetExtraFields(extraFields)
@@ -228,18 +228,18 @@ func decodeOutputConfig(fields map[string]any, extensionKey string) (anthropicsd
 	return config, nil
 }
 
-func mapProtocolOutputFormat(format *corechat.OutputFormat, dialect Dialect, params *anthropicsdk.MessageNewParams) error {
-	if format == nil || format.Type == corechat.OutputFormatText {
+func mapProtocolOutputFormat(format *chat.OutputFormat, dialect Dialect, params *sdkanthropic.MessageNewParams) error {
+	if format == nil || format.Type == chat.OutputFormatText {
 		return nil
 	}
-	if !dialect.NativeJSONSchema || format.Type != corechat.OutputFormatJSONSchema {
-		return fmt.Errorf("%w: anthropic: %s Messages does not support %q", corechat.ErrUnsupportedOutputFormat, dialect.Provider, format.Type)
+	if !dialect.NativeJSONSchema || format.Type != chat.OutputFormatJSONSchema {
+		return fmt.Errorf("%w: anthropic: %s Messages does not support %q", chat.ErrUnsupportedOutputFormat, dialect.Provider, format.Type)
 	}
 	schema, err := format.SchemaAs[metadata.Map]()
 	if err != nil {
 		return err
 	}
-	params.OutputConfig.Format = anthropicsdk.JSONOutputFormatParam{Schema: schema.RawValues()}
+	params.OutputConfig.Format = sdkanthropic.JSONOutputFormatParam{Schema: schema.RawValues()}
 	return nil
 }
 
@@ -249,30 +249,30 @@ type protocolMessageMapper struct {
 	discovery *messagesDiscovery
 }
 
-func (p *protocolMessageMapper) mapMessages(messages []corechat.Message) ([]anthropicsdk.TextBlockParam, []anthropicsdk.MessageParam, error) {
-	var system []anthropicsdk.TextBlockParam
-	conversation := make([]anthropicsdk.MessageParam, 0, len(messages))
+func (p *protocolMessageMapper) mapMessages(messages []chat.Message) ([]sdkanthropic.TextBlockParam, []sdkanthropic.MessageParam, error) {
+	var system []sdkanthropic.TextBlockParam
+	conversation := make([]sdkanthropic.MessageParam, 0, len(messages))
 	for i := range messages {
 		message := messages[i]
 		switch message.Role {
-		case corechat.RoleSystem:
+		case chat.RoleSystem:
 			for j := range message.Parts {
-				system = append(system, anthropicsdk.TextBlockParam{Text: message.Parts[j].Text})
+				system = append(system, sdkanthropic.TextBlockParam{Text: message.Parts[j].Text})
 			}
-		case corechat.RoleUser:
+		case chat.RoleUser:
 			blocks, err := p.mapUserParts(message.Parts)
 			if err != nil {
 				return nil, nil, fmt.Errorf("anthropic: messages[%d]: %w", i, err)
 			}
-			conversation = append(conversation, anthropicsdk.NewUserMessage(blocks...))
-		case corechat.RoleAssistant:
+			conversation = append(conversation, sdkanthropic.NewUserMessage(blocks...))
+		case chat.RoleAssistant:
 			blocks, err := p.mapAssistant(message)
 			if err != nil {
 				return nil, nil, fmt.Errorf("anthropic: messages[%d]: %w", i, err)
 			}
-			conversation = append(conversation, anthropicsdk.NewAssistantMessage(blocks...))
-		case corechat.RoleTool:
-			blocks := make([]anthropicsdk.ContentBlockParamUnion, 0, len(message.Parts))
+			conversation = append(conversation, sdkanthropic.NewAssistantMessage(blocks...))
+		case chat.RoleTool:
+			blocks := make([]sdkanthropic.ContentBlockParamUnion, 0, len(message.Parts))
 			for j := range message.Parts {
 				result := message.Parts[j].ToolResult
 				block, err := p.mapToolResult(*result)
@@ -281,7 +281,7 @@ func (p *protocolMessageMapper) mapMessages(messages []corechat.Message) ([]anth
 				}
 				blocks = append(blocks, block)
 			}
-			conversation = append(conversation, anthropicsdk.NewUserMessage(blocks...))
+			conversation = append(conversation, sdkanthropic.NewUserMessage(blocks...))
 		default:
 			return nil, nil, fmt.Errorf("anthropic: messages[%d]: unsupported role %q", i, message.Role)
 		}
@@ -289,58 +289,58 @@ func (p *protocolMessageMapper) mapMessages(messages []corechat.Message) ([]anth
 	return system, conversation, p.discovery.finishRequest()
 }
 
-func (p *protocolMessageMapper) mapToolResult(result corechat.ToolResult) (anthropicsdk.ContentBlockParamUnion, error) {
-	if p.discovery != nil && p.discovery.mode == corechat.ToolDiscoveryClient && result.Name == corechat.ToolSearchName {
+func (p *protocolMessageMapper) mapToolResult(result chat.ToolResult) (sdkanthropic.ContentBlockParamUnion, error) {
+	if p.discovery != nil && p.discovery.mode == chat.ToolDiscoveryClient && result.Name == chat.ToolSearchName {
 		return p.discovery.clientResult(result)
 	}
-	content := make([]anthropicsdk.ToolResultBlockParamContentUnion, 0, max(1, len(result.Output.Content)))
+	blocks := make([]sdkanthropic.ToolResultBlockParamContentUnion, 0, max(1, len(result.Output.Content)))
 	if len(result.Output.Content) == 0 {
-		content = append(content, anthropicsdk.ToolResultBlockParamContentUnion{
-			OfText: &anthropicsdk.TextBlockParam{Text: string(result.Output.Details)},
+		blocks = append(blocks, sdkanthropic.ToolResultBlockParamContentUnion{
+			OfText: &sdkanthropic.TextBlockParam{Text: string(result.Output.Details)},
 		})
 	} else {
 		for index := range result.Output.Content {
 			part := result.Output.Content[index]
 			switch part.Kind {
-			case corecontent.Text:
-				content = append(content, anthropicsdk.ToolResultBlockParamContentUnion{
-					OfText: &anthropicsdk.TextBlockParam{Text: part.Text},
+			case content.Text:
+				blocks = append(blocks, sdkanthropic.ToolResultBlockParamContentUnion{
+					OfText: &sdkanthropic.TextBlockParam{Text: part.Text},
 				})
-			case corecontent.Media:
+			case content.Media:
 				mapped, err := p.mapMedia(part.Media)
 				if err != nil {
-					return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("tool output content[%d]: %w", index, err)
+					return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("tool output content[%d]: %w", index, err)
 				}
 				switch {
 				case mapped.OfImage != nil:
-					content = append(content, anthropicsdk.ToolResultBlockParamContentUnion{OfImage: mapped.OfImage})
+					blocks = append(blocks, sdkanthropic.ToolResultBlockParamContentUnion{OfImage: mapped.OfImage})
 				case mapped.OfDocument != nil:
-					content = append(content, anthropicsdk.ToolResultBlockParamContentUnion{OfDocument: mapped.OfDocument})
+					blocks = append(blocks, sdkanthropic.ToolResultBlockParamContentUnion{OfDocument: mapped.OfDocument})
 				default:
-					return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("tool output content[%d]: unsupported mapped media", index)
+					return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("tool output content[%d]: unsupported mapped media", index)
 				}
 			default:
-				return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("tool output content[%d]: unsupported part %q", index, part.Kind)
+				return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("tool output content[%d]: unsupported part %q", index, part.Kind)
 			}
 		}
 	}
-	return anthropicsdk.ContentBlockParamUnion{OfToolResult: &anthropicsdk.ToolResultBlockParam{
+	return sdkanthropic.ContentBlockParamUnion{OfToolResult: &sdkanthropic.ToolResultBlockParam{
 		ToolUseID: result.ID,
-		IsError:   anthropicsdk.Bool(result.IsError),
-		Content:   content,
+		IsError:   sdkanthropic.Bool(result.IsError),
+		Content:   blocks,
 	}}, nil
 }
 
-func (p *protocolMessageMapper) mapUserParts(parts []corechat.Part) ([]anthropicsdk.ContentBlockParamUnion, error) {
-	blocks := make([]anthropicsdk.ContentBlockParamUnion, 0, len(parts))
+func (p *protocolMessageMapper) mapUserParts(parts []chat.Part) ([]sdkanthropic.ContentBlockParamUnion, error) {
+	blocks := make([]sdkanthropic.ContentBlockParamUnion, 0, len(parts))
 	for i := range parts {
 		switch parts[i].Kind {
-		case corechat.PartText:
+		case chat.PartText:
 			if len(parts[i].Citations) != 0 {
 				return nil, fmt.Errorf("%w: user text cannot carry Anthropic citations", errors.ErrUnsupported)
 			}
-			blocks = append(blocks, anthropicsdk.NewTextBlock(parts[i].Text))
-		case corechat.PartMedia:
+			blocks = append(blocks, sdkanthropic.NewTextBlock(parts[i].Text))
+		case chat.PartMedia:
 			block, err := p.mapMedia(parts[i].Media)
 			if err != nil {
 				return nil, fmt.Errorf("parts[%d]: %w", i, err)
@@ -353,43 +353,43 @@ func (p *protocolMessageMapper) mapUserParts(parts []corechat.Part) ([]anthropic
 	return blocks, nil
 }
 
-func (p *protocolMessageMapper) mapMedia(value *media.Media) (anthropicsdk.ContentBlockParamUnion, error) {
+func (p *protocolMessageMapper) mapMedia(value *media.Media) (sdkanthropic.ContentBlockParamUnion, error) {
 	mediaType := value.Type()
 	if mediaType.TopLevel() == media.TopLevelImage {
 		switch value.Source.Kind {
 		case media.SourceBytes:
 			data, bytesErr := value.Bytes()
 			if bytesErr != nil {
-				return anthropicsdk.ContentBlockParamUnion{}, bytesErr
+				return sdkanthropic.ContentBlockParamUnion{}, bytesErr
 			}
-			return anthropicsdk.NewImageBlockBase64(string(mediaType), base64.StdEncoding.EncodeToString(data)), nil
+			return sdkanthropic.NewImageBlockBase64(string(mediaType), base64.StdEncoding.EncodeToString(data)), nil
 		case media.SourceURI:
 			uri, uriErr := value.URI()
 			if uriErr != nil {
-				return anthropicsdk.ContentBlockParamUnion{}, uriErr
+				return sdkanthropic.ContentBlockParamUnion{}, uriErr
 			}
-			return anthropicsdk.NewImageBlock(anthropicsdk.URLImageSourceParam{URL: uri}), nil
+			return sdkanthropic.NewImageBlock(sdkanthropic.URLImageSourceParam{URL: uri}), nil
 		default:
-			return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("image source %q is unsupported", value.Source.Kind)
+			return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("image source %q is unsupported", value.Source.Kind)
 		}
 	}
 	if mediaType == media.Type(constant.ValueOf[constant.ApplicationPDF]()) {
-		var block anthropicsdk.ContentBlockParamUnion
+		var block sdkanthropic.ContentBlockParamUnion
 		switch value.Source.Kind {
 		case media.SourceBytes:
 			data, bytesErr := value.Bytes()
 			if bytesErr != nil {
-				return anthropicsdk.ContentBlockParamUnion{}, bytesErr
+				return sdkanthropic.ContentBlockParamUnion{}, bytesErr
 			}
-			block = anthropicsdk.NewDocumentBlock(anthropicsdk.Base64PDFSourceParam{Data: base64.StdEncoding.EncodeToString(data)})
+			block = sdkanthropic.NewDocumentBlock(sdkanthropic.Base64PDFSourceParam{Data: base64.StdEncoding.EncodeToString(data)})
 		case media.SourceURI:
 			uri, uriErr := value.URI()
 			if uriErr != nil {
-				return anthropicsdk.ContentBlockParamUnion{}, uriErr
+				return sdkanthropic.ContentBlockParamUnion{}, uriErr
 			}
-			block = anthropicsdk.NewDocumentBlock(anthropicsdk.URLPDFSourceParam{URL: uri})
+			block = sdkanthropic.NewDocumentBlock(sdkanthropic.URLPDFSourceParam{URL: uri})
 		default:
-			return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("PDF source %q is unsupported", value.Source.Kind)
+			return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("PDF source %q is unsupported", value.Source.Kind)
 		}
 		if value.Name != "" {
 			block.OfDocument.Title = param.NewOpt(value.Name)
@@ -397,28 +397,28 @@ func (p *protocolMessageMapper) mapMedia(value *media.Media) (anthropicsdk.Conte
 		p.bindDocument(value)
 		return block, nil
 	}
-	return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("media MIME %q is unsupported", mediaType)
+	return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("media MIME %q is unsupported", mediaType)
 }
 
 func (p *protocolMessageMapper) bindDocument(value *media.Media) {
-	var source corecontent.CitationSource
+	var source content.CitationSource
 	switch {
 	case value.Source.Kind == media.SourceURI:
-		source = corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: value.Source.URI}
+		source = content.CitationSource{Kind: content.CitationSourceURI, Value: value.Source.URI}
 	case value.ID != "":
-		source = corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: value.ID}
+		source = content.CitationSource{Kind: content.CitationSourceReference, Value: value.ID}
 	default:
 		digest := sha256.Sum256(value.Source.Bytes)
-		source = corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: fmt.Sprintf("%s%x", inlineDocumentDigestPrefix, digest)}
+		source = content.CitationSource{Kind: content.CitationSourceURI, Value: fmt.Sprintf("%s%x", inlineDocumentDigestPrefix, digest)}
 	}
 	p.documents = append(p.documents, source)
 }
 
-func (p *protocolMessageMapper) mapAssistant(message corechat.Message) ([]anthropicsdk.ContentBlockParamUnion, error) {
+func (p *protocolMessageMapper) mapAssistant(message chat.Message) ([]sdkanthropic.ContentBlockParamUnion, error) {
 	if len(message.Parts) == 0 {
 		return nil, errors.New("assistant metadata has no replayable Messages content")
 	}
-	blocks := make([]anthropicsdk.ContentBlockParamUnion, 0, len(message.Parts))
+	blocks := make([]sdkanthropic.ContentBlockParamUnion, 0, len(message.Parts))
 	for i := range message.Parts {
 		block, include, err := p.mapAssistantPart(i, message.Parts[i])
 		if err != nil {
@@ -431,67 +431,67 @@ func (p *protocolMessageMapper) mapAssistant(message corechat.Message) ([]anthro
 	return blocks, nil
 }
 
-func (p *protocolMessageMapper) mapAssistantPart(index int, part corechat.Part) (anthropicsdk.ContentBlockParamUnion, bool, error) {
+func (p *protocolMessageMapper) mapAssistantPart(index int, part chat.Part) (sdkanthropic.ContentBlockParamUnion, bool, error) {
 	switch part.Kind {
-	case corechat.PartText, corechat.PartRefusal:
-		return anthropicsdk.NewTextBlock(part.Text), true, nil
-	case corechat.PartReasoning:
+	case chat.PartText, chat.PartRefusal:
+		return sdkanthropic.NewTextBlock(part.Text), true, nil
+	case chat.PartReasoning:
 		return mapProtocolReasoningPart(index, part, p.provider)
-	case corechat.PartToolCall:
+	case chat.PartToolCall:
 		if err := p.discovery.bindClientCall(*part.ToolCall); err != nil {
-			return anthropicsdk.ContentBlockParamUnion{}, false, err
+			return sdkanthropic.ContentBlockParamUnion{}, false, err
 		}
 		return mapProtocolToolCall(*part.ToolCall), true, nil
-	case corechat.PartDiscovery:
+	case chat.PartDiscovery:
 		if part.Discovery.Provider != p.provider {
-			return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: %w: discovery replay requires its original binding", index, errors.ErrUnsupported)
+			return sdkanthropic.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: %w: discovery replay requires its original binding", index, errors.ErrUnsupported)
 		}
 		block, err := p.discovery.replay(part.Discovery)
 		if err != nil {
-			return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: %w", index, err)
+			return sdkanthropic.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: %w", index, err)
 		}
 		return block, true, nil
 	default:
-		return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: unsupported assistant part %q", index, part.Kind)
+		return sdkanthropic.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: unsupported assistant part %q", index, part.Kind)
 	}
 }
 
-func mapProtocolReasoningPart(index int, part corechat.Part, provider string) (anthropicsdk.ContentBlockParamUnion, bool, error) {
+func mapProtocolReasoningPart(index int, part chat.Part, provider string) (sdkanthropic.ContentBlockParamUnion, bool, error) {
 	kind, found, err := reasoningBlockKindFor(part, provider)
 	if err != nil {
-		return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: %w", index, err)
+		return sdkanthropic.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: %w", index, err)
 	}
 	if !found {
-		return anthropicsdk.ContentBlockParamUnion{}, false, nil
+		return sdkanthropic.ContentBlockParamUnion{}, false, nil
 	}
 	switch kind {
 	case ReasoningBlockThinking:
-		return anthropicsdk.NewThinkingBlock(string(part.ReasoningState), part.Text), true, nil
+		return sdkanthropic.NewThinkingBlock(string(part.ReasoningState), part.Text), true, nil
 	case ReasoningBlockRedacted:
-		return anthropicsdk.NewRedactedThinkingBlock(string(part.ReasoningState)), true, nil
+		return sdkanthropic.NewRedactedThinkingBlock(string(part.ReasoningState)), true, nil
 	default:
-		return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d].metadata[%q]: unknown kind %q", index, protocolReasoningKindKey, kind)
+		return sdkanthropic.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d].metadata[%q]: unknown kind %q", index, protocolReasoningKindKey, kind)
 	}
 }
 
-func mapProtocolToolCall(call corechat.ToolCall) anthropicsdk.ContentBlockParamUnion {
-	return anthropicsdk.NewToolUseBlock(call.ID, json.RawMessage(call.Request().Input()), call.Name)
+func mapProtocolToolCall(call chat.ToolCall) sdkanthropic.ContentBlockParamUnion {
+	return sdkanthropic.NewToolUseBlock(call.ID, json.RawMessage(call.Request().Input()), call.Name)
 }
 
-func mapProtocolTools(definitions []toolcontract.Definition) ([]anthropicsdk.ToolUnionParam, error) {
-	tools := make([]anthropicsdk.ToolUnionParam, 0, len(definitions))
+func mapProtocolTools(definitions []tool.Definition) ([]sdkanthropic.ToolUnionParam, error) {
+	tools := make([]sdkanthropic.ToolUnionParam, 0, len(definitions))
 	for i := range definitions {
 		var encodedSchema metadata.Map
 		if err := jsonv2.Unmarshal(definitions[i].InputSchema.JSON(), &encodedSchema); err != nil {
 			return nil, fmt.Errorf("anthropic: tools[%d].input_schema: %w", i, err)
 		}
 		encodedSchema.Delete("type")
-		tool := anthropicsdk.ToolParam{
+		declaration := sdkanthropic.ToolParam{
 			Name:        definitions[i].Name,
 			Description: param.NewOpt(definitions[i].Description),
-			InputSchema: anthropicsdk.ToolInputSchemaParam{ExtraFields: encodedSchema.RawValues()},
+			InputSchema: sdkanthropic.ToolInputSchemaParam{ExtraFields: encodedSchema.RawValues()},
 		}
-		tools = append(tools, anthropicsdk.ToolUnionParam{OfTool: &tool})
+		tools = append(tools, sdkanthropic.ToolUnionParam{OfTool: &declaration})
 	}
 	return tools, nil
 }

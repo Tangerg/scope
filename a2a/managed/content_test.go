@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/agent/run"
@@ -13,13 +13,13 @@ import (
 )
 
 func TestJSONContentDoesNotRoundAnAgentAnswer(t *testing.T) {
-	raw := sdk.NewRawPart([]byte(`{"amount":9007199254740993}`))
+	raw := sdka2a.NewRawPart([]byte(`{"amount":9007199254740993}`))
 	raw.MediaType = "Application/JSON; charset=utf-8"
-	for _, part := range []*sdk.Part{raw, sdk.NewDataPart(map[string]any{"enabled": true}), sdk.NewDataPart(map[string]any{"risk": float64(9007199254740992)})} {
-		out, err := parseMessageContent(sdk.NewMessage(sdk.MessageRoleUser, part))
-		if v, ok := part.Content.(sdk.Data); ok {
+	for _, part := range []*sdka2a.Part{raw, sdka2a.NewDataPart(map[string]any{"enabled": true}), sdka2a.NewDataPart(map[string]any{"risk": float64(9007199254740992)})} {
+		out, err := parseMessageContent(sdka2a.NewMessage(sdka2a.MessageRoleUser, part))
+		if v, ok := part.Content.(sdka2a.Data); ok {
 			if _, has := v.Value.(map[string]any)["risk"]; has {
-				if !errors.Is(err, sdk.ErrUnsupportedContentType) {
+				if !errors.Is(err, sdka2a.ErrUnsupportedContentType) {
 					t.Fatal("rounded SDK value accepted", err)
 				}
 				continue
@@ -44,7 +44,7 @@ func TestInvalidHostAuthorityCannotCollapseTwoNamespaces(t *testing.T) {
 }
 
 func TestContentPolicyRequiresEveryPossibleOutputMode(t *testing.T) {
-	card := sdk.AgentCard{DefaultInputModes: []string{"application/json"}, DefaultOutputModes: []string{"text/plain", "application/json"}}
+	card := sdka2a.AgentCard{DefaultInputModes: []string{"application/json"}, DefaultOutputModes: []string{"text/plain", "application/json"}}
 	policy, err := newContentPolicy(card)
 	if err != nil {
 		t.Fatal(err)
@@ -58,29 +58,29 @@ func TestContentPolicyRequiresEveryPossibleOutputMode(t *testing.T) {
 		{accepted: []string{"text/plain", "application/json"}, valid: true},
 		{valid: true},
 	} {
-		request := &sdk.SendMessageRequest{
-			Message: sdk.NewMessage(sdk.MessageRoleUser, sdk.NewDataPart(map[string]any{"enabled": true})),
-			Config:  &sdk.SendMessageConfig{AcceptedOutputModes: sample.accepted},
+		request := &sdka2a.SendMessageRequest{
+			Message: sdka2a.NewMessage(sdka2a.MessageRoleUser, sdka2a.NewDataPart(map[string]any{"enabled": true})),
+			Config:  &sdka2a.SendMessageConfig{AcceptedOutputModes: sample.accepted},
 		}
 		payload, prepareErr := policy.prepare(request)
 		if sample.valid {
 			if prepareErr != nil || string(payload.JSON()) != `{"enabled":true}` {
 				t.Fatalf("accepted=%v payload=%s error=%v", sample.accepted, payload.JSON(), prepareErr)
 			}
-		} else if !errors.Is(prepareErr, sdk.ErrUnsupportedContentType) {
+		} else if !errors.Is(prepareErr, sdka2a.ErrUnsupportedContentType) {
 			t.Fatalf("accepted=%v error=%v", sample.accepted, prepareErr)
 		}
 	}
 	card.DefaultInputModes[0] = "text/plain"
 	card.DefaultOutputModes[0] = "image/png"
 	card.DefaultOutputModes[1] = "image/jpeg"
-	_, err = policy.prepare(&sdk.SendMessageRequest{Message: sdk.NewMessage(sdk.MessageRoleUser, sdk.NewTextPart("hello"))})
-	if !errors.Is(err, sdk.ErrUnsupportedContentType) {
+	_, err = policy.prepare(&sdka2a.SendMessageRequest{Message: sdka2a.NewMessage(sdka2a.MessageRoleUser, sdka2a.NewTextPart("hello"))})
+	if !errors.Is(err, sdka2a.ErrUnsupportedContentType) {
 		t.Fatalf("mutating the host card changed the bound input policy: %v", err)
 	}
-	_, err = policy.prepare(&sdk.SendMessageRequest{
-		Message: sdk.NewMessage(sdk.MessageRoleUser, sdk.NewDataPart(map[string]any{"enabled": true})),
-		Config:  &sdk.SendMessageConfig{AcceptedOutputModes: []string{"text/plain", "application/json"}},
+	_, err = policy.prepare(&sdka2a.SendMessageRequest{
+		Message: sdka2a.NewMessage(sdka2a.MessageRoleUser, sdka2a.NewDataPart(map[string]any{"enabled": true})),
+		Config:  &sdka2a.SendMessageConfig{AcceptedOutputModes: []string{"text/plain", "application/json"}},
 	})
 	if err != nil || policy.part([]byte(`"frozen"`)).MediaType != a2a.MediaTypePlainText {
 		t.Fatalf("mutating the host card changed the bound output policy: %v", err)
@@ -88,19 +88,19 @@ func TestContentPolicyRequiresEveryPossibleOutputMode(t *testing.T) {
 }
 
 func TestContentPolicyRejectsUnservedConfiguration(t *testing.T) {
-	policy, err := newContentPolicy(sdk.AgentCard{})
+	policy, err := newContentPolicy(sdka2a.AgentCard{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, sample := range []struct {
-		config sdk.SendMessageConfig
+		config sdka2a.SendMessageConfig
 		want   error
 	}{
-		{config: sdk.SendMessageConfig{HistoryLength: new(-1)}, want: sdk.ErrInvalidParams},
-		{config: sdk.SendMessageConfig{HistoryLength: new(1)}, want: sdk.ErrUnsupportedOperation},
-		{config: sdk.SendMessageConfig{PushConfig: &sdk.PushConfig{}}, want: sdk.ErrPushNotificationNotSupported},
+		{config: sdka2a.SendMessageConfig{HistoryLength: new(-1)}, want: sdka2a.ErrInvalidParams},
+		{config: sdka2a.SendMessageConfig{HistoryLength: new(1)}, want: sdka2a.ErrUnsupportedOperation},
+		{config: sdka2a.SendMessageConfig{PushConfig: &sdka2a.PushConfig{}}, want: sdka2a.ErrPushNotificationNotSupported},
 	} {
-		_, err := policy.prepare(&sdk.SendMessageRequest{Message: sdk.NewMessage(sdk.MessageRoleUser, sdk.NewTextPart("hello")), Config: &sample.config})
+		_, err := policy.prepare(&sdka2a.SendMessageRequest{Message: sdka2a.NewMessage(sdka2a.MessageRoleUser, sdka2a.NewTextPart("hello")), Config: &sample.config})
 		if !errors.Is(err, sample.want) {
 			t.Fatalf("configuration=%+v error=%v, want %v", sample.config, err, sample.want)
 		}
@@ -117,7 +117,7 @@ func TestProjectedPartsPreserveExactJSONAndStringMeaning(t *testing.T) {
 		{raw: `18446744073709551615`, text: `18446744073709551615`},
 	} {
 		for _, modes := range [][]string{nil, {a2a.MediaTypePlainText}, {a2a.MediaTypeJSON}, {a2a.MediaTypePlainText, a2a.MediaTypeJSON}} {
-			policy, err := newContentPolicy(sdk.AgentCard{DefaultOutputModes: modes})
+			policy, err := newContentPolicy(sdka2a.AgentCard{DefaultOutputModes: modes})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -156,11 +156,11 @@ func TestQuestionsUseTheSameDeclaredOutputPolicyAsFinalArtifacts(t *testing.T) {
 		{"string question in JSON", a2a.MediaTypeJSON, `"Proceed?"`, `"Proceed?"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			policy, err := newContentPolicy(sdk.AgentCard{DefaultOutputModes: []string{test.accepted}})
+			policy, err := newContentPolicy(sdka2a.AgentCard{DefaultOutputModes: []string{test.accepted}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := &sdk.SendMessageRequest{Message: sdk.NewMessage(sdk.MessageRoleUser, sdk.NewTextPart("start")), Config: &sdk.SendMessageConfig{AcceptedOutputModes: []string{test.accepted}}}
+			request := &sdka2a.SendMessageRequest{Message: sdka2a.NewMessage(sdka2a.MessageRoleUser, sdka2a.NewTextPart("start")), Config: &sdka2a.SendMessageConfig{AcceptedOutputModes: []string{test.accepted}}}
 			if _, err = policy.prepare(request); err != nil {
 				t.Fatal(err)
 			}

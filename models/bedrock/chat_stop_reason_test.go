@@ -5,7 +5,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestStopReasonClassifiesEveryTruncationAsLength(t *testing.T) {
@@ -13,17 +13,17 @@ func TestStopReasonClassifiesEveryTruncationAsLength(t *testing.T) {
 
 	for _, sample := range []struct {
 		reason types.StopReason
-		want   corechat.FinishReason
+		want   chat.FinishReason
 	}{
-		{reason: types.StopReasonEndTurn, want: corechat.FinishReasonStop},
-		{reason: types.StopReasonStopSequence, want: corechat.FinishReasonStop},
-		{reason: types.StopReasonMaxTokens, want: corechat.FinishReasonLength},
-		{reason: types.StopReasonModelContextWindowExceeded, want: corechat.FinishReasonLength},
-		{reason: types.StopReasonToolUse, want: corechat.FinishReasonToolCalls},
-		{reason: types.StopReasonContentFiltered, want: corechat.FinishReasonContentFilter},
-		{reason: types.StopReasonGuardrailIntervened, want: corechat.FinishReasonContentFilter},
-		{reason: types.StopReasonMalformedModelOutput, want: corechat.FinishReasonOther},
-		{reason: types.StopReasonMalformedToolUse, want: corechat.FinishReasonOther},
+		{reason: types.StopReasonEndTurn, want: chat.FinishReasonStop},
+		{reason: types.StopReasonStopSequence, want: chat.FinishReasonStop},
+		{reason: types.StopReasonMaxTokens, want: chat.FinishReasonLength},
+		{reason: types.StopReasonModelContextWindowExceeded, want: chat.FinishReasonLength},
+		{reason: types.StopReasonToolUse, want: chat.FinishReasonToolCalls},
+		{reason: types.StopReasonContentFiltered, want: chat.FinishReasonContentFilter},
+		{reason: types.StopReasonGuardrailIntervened, want: chat.FinishReasonContentFilter},
+		{reason: types.StopReasonMalformedModelOutput, want: chat.FinishReasonOther},
+		{reason: types.StopReasonMalformedToolUse, want: chat.FinishReasonOther},
 	} {
 		t.Run(string(sample.reason), func(t *testing.T) {
 			if got := mapProtocolStopReason(sample.reason); got != sample.want {

@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awss3 "github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -42,7 +42,7 @@ type protocolFixture struct {
 	t           *testing.T
 	mu          sync.Mutex
 	server      *httptest.Server
-	client      *awss3.Client
+	client      *sdks3vectors.Client
 	index       map[string]any
 	records     []protocolRecord
 	paths       []string
@@ -66,7 +66,7 @@ func newProtocolFixture(t *testing.T, docs ...*document.Document) *protocolFixtu
 	}
 	fixture.server = httptest.NewTestServer(t, http.HandlerFunc(fixture.serveHTTP))
 	client := fixture.server.Client()
-	fixture.client = awss3.NewFromConfig(aws.Config{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}}, func(options *awss3.Options) {
+	fixture.client = sdks3vectors.NewFromConfig(aws.Config{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}}, func(options *sdks3vectors.Options) {
 		options.HTTPClient = client
 		options.BaseEndpoint = aws.String(fixture.server.URL)
 		options.RetryMaxAttempts = 1

@@ -9,7 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/httpguard"
 )
@@ -42,22 +42,22 @@ func (s *scriptedEventReader) Err() error                                { retur
 
 func TestChat_CoreConformance(t *testing.T) {
 	modeltest.RunChatContract(t, modeltest.ChatContract{
-		New: func(t *testing.T) (corechat.Model, corechat.Streamer) {
+		New: func(t *testing.T) (chat.Model, chat.Streamer) {
 			t.Helper()
 			adapter := &Chat{
 				api: &scriptedConverse{
 					events: scriptedConverseEvents(),
 				},
-				defaults: corechat.Options{Model: "anthropic.claude-test"},
+				defaults: chat.Options{Model: "anthropic.claude-test"},
 			}
 			return adapter, adapter
 		},
-		Request: func(t *testing.T) *corechat.Request {
+		Request: func(t *testing.T) *chat.Request {
 			t.Helper()
-			return &corechat.Request{
-				Messages: []corechat.Message{
-					corechat.NewSystemMessage("be brief"),
-					corechat.NewUserMessage(corechat.NewTextPart("hello")),
+			return &chat.Request{
+				Messages: []chat.Message{
+					chat.NewSystemMessage("be brief"),
+					chat.NewUserMessage(chat.NewTextPart("hello")),
 				},
 			}
 		},

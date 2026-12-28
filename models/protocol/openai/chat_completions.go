@@ -8,10 +8,10 @@ import (
 	"maps"
 	"slices"
 
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/packages/param"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/httpguard"
 )
@@ -25,15 +25,15 @@ const (
 )
 
 var (
-	_ corechat.Model    = (*ChatCompletions)(nil)
-	_ corechat.Streamer = (*ChatCompletions)(nil)
+	_ chat.Model    = (*ChatCompletions)(nil)
+	_ chat.Streamer = (*ChatCompletions)(nil)
 )
 
 // ChatCompletions calls the Chat Completions API of OpenAI or of a compatible
 // provider.
 type ChatCompletions struct {
 	api      *api
-	defaults corechat.Options
+	defaults chat.Options
 	dialect  chatDialect
 }
 
@@ -76,12 +76,12 @@ func (c *ChatCompletions) ListModels(ctx context.Context, maxModels int, maxResp
 	return c.api.listModels(ctx, maxModels, maxResponseBytes)
 }
 
-func (c *ChatCompletions) Call(ctx context.Context, req *corechat.Request) (*corechat.Response, error) {
-	return corechat.Collect(c.Stream(ctx, req))
+func (c *ChatCompletions) Call(ctx context.Context, req *chat.Request) (*chat.Response, error) {
+	return chat.Collect(c.Stream(ctx, req))
 }
 
-func (c *ChatCompletions) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-	return func(yield func(*corechat.ResponseDelta, error) bool) {
+func (c *ChatCompletions) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+	return func(yield func(*chat.ResponseDelta, error) bool) {
 		params, err := c.buildRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
@@ -94,7 +94,7 @@ func (c *ChatCompletions) Stream(ctx context.Context, req *corechat.Request) ite
 
 		state := newOpenAIStreamState(c.dialect)
 		state.params = params
-		var terminal *corechat.ResponseDelta
+		var terminal *chat.ResponseDelta
 		for stream.Next() {
 			response, mapErr := state.mapChunk(stream.Current())
 			if mapErr != nil {
@@ -121,7 +121,7 @@ func (c *ChatCompletions) Stream(ctx context.Context, req *corechat.Request) ite
 	}
 }
 
-func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCompletionNewParams, error) {
+func (c *ChatCompletions) buildRequest(req *chat.Request) (*sdkopenai.ChatCompletionNewParams, error) {
 	if c == nil || c.api == nil {
 		return nil, errors.New("openai: nil ChatCompletions")
 	}
@@ -135,7 +135,7 @@ func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCo
 	if err = c.dialect.validateOptions(req.Options); err != nil {
 		return nil, err
 	}
-	params := openaisdk.ChatCompletionNewParams{}
+	params := sdkopenai.ChatCompletionNewParams{}
 	fields, err := c.dialect.requestExtensionFields(req.Options.Extensions)
 	if err != nil {
 		return nil, err
@@ -167,10 +167,10 @@ func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCo
 	return &params, nil
 }
 
-func requestStreamUsage(params *openaisdk.ChatCompletionNewParams) error {
+func requestStreamUsage(params *sdkopenai.ChatCompletionNewParams) error {
 	value, supplied := params.ExtraFields()[streamOptionsField]
 	if !supplied {
-		params.StreamOptions.IncludeUsage = openaisdk.Bool(true)
+		params.StreamOptions.IncludeUsage = sdkopenai.Bool(true)
 		return nil
 	}
 	if value == nil {
@@ -191,7 +191,7 @@ func requestStreamUsage(params *openaisdk.ChatCompletionNewParams) error {
 	return nil
 }
 
-func (c *ChatCompletions) applyOptions(options corechat.Options, toolChoice *corechat.ToolChoice, params *openaisdk.ChatCompletionNewParams) error {
+func (c *ChatCompletions) applyOptions(options chat.Options, toolChoice *chat.ToolChoice, params *sdkopenai.ChatCompletionNewParams) error {
 	if options.TopK != nil {
 		fields := maps.Clone(params.ExtraFields())
 		if fields == nil {
@@ -203,8 +203,8 @@ func (c *ChatCompletions) applyOptions(options corechat.Options, toolChoice *cor
 	if err := c.applyTokenLimit(options.MaxOutputTokens, params); err != nil {
 		return err
 	}
-	params.Model = openaisdk.ChatModel(options.Model)
-	params.ReasoningEffort = openaisdk.ReasoningEffort(options.ReasoningEffort)
+	params.Model = sdkopenai.ChatModel(options.Model)
+	params.ReasoningEffort = sdkopenai.ReasoningEffort(options.ReasoningEffort)
 	params.FrequencyPenalty = optionalFloat(options.FrequencyPenalty)
 	params.PresencePenalty = optionalFloat(options.PresencePenalty)
 	params.Temperature = optionalFloat(options.Temperature)
@@ -222,47 +222,47 @@ func optionalFloat(value *float64) param.Opt[float64] {
 	if value == nil {
 		return param.Opt[float64]{}
 	}
-	return openaisdk.Float(*value)
+	return sdkopenai.Float(*value)
 }
 
-func mapToolChoice(choice corechat.ToolChoice) (openaisdk.ChatCompletionToolChoiceOptionUnionParam, param.Opt[bool]) {
-	var mapped openaisdk.ChatCompletionToolChoiceOptionUnionParam
+func mapToolChoice(choice chat.ToolChoice) (sdkopenai.ChatCompletionToolChoiceOptionUnionParam, param.Opt[bool]) {
+	var mapped sdkopenai.ChatCompletionToolChoiceOptionUnionParam
 	switch choice.Mode {
-	case corechat.ToolChoiceAuto:
-		mapped.OfAuto = openaisdk.String(string(openaisdk.ChatCompletionToolChoiceOptionAutoAuto))
-	case corechat.ToolChoiceNone:
-		mapped.OfAuto = openaisdk.String(string(openaisdk.ChatCompletionToolChoiceOptionAutoNone))
-	case corechat.ToolChoiceRequired:
-		mapped.OfAuto = openaisdk.String(string(openaisdk.ChatCompletionToolChoiceOptionAutoRequired))
-	case corechat.ToolChoiceNamed:
-		mapped = openaisdk.ToolChoiceOptionFunctionToolChoice(openaisdk.ChatCompletionNamedToolChoiceFunctionParam{Name: choice.Name})
+	case chat.ToolChoiceAuto:
+		mapped.OfAuto = sdkopenai.String(string(sdkopenai.ChatCompletionToolChoiceOptionAutoAuto))
+	case chat.ToolChoiceNone:
+		mapped.OfAuto = sdkopenai.String(string(sdkopenai.ChatCompletionToolChoiceOptionAutoNone))
+	case chat.ToolChoiceRequired:
+		mapped.OfAuto = sdkopenai.String(string(sdkopenai.ChatCompletionToolChoiceOptionAutoRequired))
+	case chat.ToolChoiceNamed:
+		mapped = sdkopenai.ToolChoiceOptionFunctionToolChoice(sdkopenai.ChatCompletionNamedToolChoiceFunctionParam{Name: choice.Name})
 	}
 	var parallel param.Opt[bool]
 	switch choice.Parallelism {
-	case corechat.ToolParallelismAllow:
-		parallel = openaisdk.Bool(true)
-	case corechat.ToolParallelismSingle:
-		parallel = openaisdk.Bool(false)
+	case chat.ToolParallelismAllow:
+		parallel = sdkopenai.Bool(true)
+	case chat.ToolParallelismSingle:
+		parallel = sdkopenai.Bool(false)
 	}
 	return mapped, parallel
 }
 
-func (c *ChatCompletions) applyTokenLimit(limit *int64, params *openaisdk.ChatCompletionNewParams) error {
+func (c *ChatCompletions) applyTokenLimit(limit *int64, params *sdkopenai.ChatCompletionNewParams) error {
 	if limit == nil {
 		return nil
 	}
 	switch c.dialect.TokenLimitField {
 	case TokenLimitMaxTokens:
-		params.MaxTokens = openaisdk.Int(*limit)
+		params.MaxTokens = sdkopenai.Int(*limit)
 	case TokenLimitMaxCompletionTokens:
-		params.MaxCompletionTokens = openaisdk.Int(*limit)
+		params.MaxCompletionTokens = sdkopenai.Int(*limit)
 	default:
 		return errors.New("openai: invalid max token field configuration")
 	}
 	return nil
 }
 
-func (c *ChatCompletions) prepareRequest(req *corechat.Request, params *openaisdk.ChatCompletionNewParams) error {
+func (c *ChatCompletions) prepareRequest(req *chat.Request, params *sdkopenai.ChatCompletionNewParams) error {
 	if c.dialect.request != nil {
 		if err := c.dialect.request.PrepareRequest(req, params); err != nil {
 			return fmt.Errorf("openai: request dialect: %w", err)

@@ -4,7 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"testing"
 
-	sdk "github.com/a2aproject/a2a-go/v2/a2a"
+	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/agent/run"
@@ -39,13 +39,13 @@ func TestOptionalWaitFieldsProjectWithoutChangingTheirContract(t *testing.T) {
 				if !wait.Valid() {
 					t.Fatal("invalid fixture")
 				}
-				policy, err := newContentPolicy(sdk.AgentCard{DefaultOutputModes: encoding.modes})
+				policy, err := newContentPolicy(sdka2a.AgentCard{DefaultOutputModes: encoding.modes})
 				if err != nil {
 					t.Fatal(err)
 				}
 				head := run.TreeInspection{Root: root, Processes: []run.ProcessInspection{{ID: root, Status: run.StatusWaiting, Waits: []run.Wait{wait}}}}
 				task, err := projectTask(taskKey{id: "task", context: "context"}, head, policy)
-				if err != nil || task.Status.State != sdk.TaskStateInputRequired || task.Status.Message == nil {
+				if err != nil || task.Status.State != sdka2a.TaskStateInputRequired || task.Status.Message == nil {
 					t.Fatalf("task=%+v error=%v", task, err)
 				}
 				message := task.Status.Message
@@ -78,7 +78,7 @@ func TestOptionalWaitFieldsProjectWithoutChangingTheirContract(t *testing.T) {
 }
 
 func TestQuestionIdentityIsItsWait(t *testing.T) {
-	message := &sdk.Message{ID: "same-message", ContextID: "same-context"}
+	message := &sdka2a.Message{ID: "same-message", ContextID: "same-context"}
 	alice, err := taskKeyFromMessage("alice", message)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestQuestionIdentityIsItsWait(t *testing.T) {
 	answer, _ := run.ParseWaitKey("answer")
 	otherAnswer, _ := run.ParseWaitKey("other-answer")
 	child, _ := run.ParseProcessID(alice.start.Root().String() + "/child")
-	policy, _ := newContentPolicy(sdk.AgentCard{})
+	policy, _ := newContentPolicy(sdka2a.AgentCard{})
 	project := func(key taskKey, owner run.ProcessID, wait run.WaitKey, head run.LSN, epoch run.Epoch) string {
 		t.Helper()
 		processes := []run.ProcessInspection{{ID: key.start.Root(), Status: run.StatusWaiting}}

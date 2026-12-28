@@ -4,10 +4,10 @@ import (
 	"context"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
-const EmbeddingRequestExtensionKey = Provider + openai.EmbeddingRequestExtensionSuffix
+const EmbeddingRequestExtensionKey = Provider + openaiprotocol.EmbeddingRequestExtensionSuffix
 
 type EmbeddingModelConfig struct {
 	Config
@@ -15,12 +15,12 @@ type EmbeddingModelConfig struct {
 	MaxRetries     *int
 }
 
-func (e EmbeddingModelConfig) protocol() (openai.EmbeddingModelConfig, error) {
+func (e EmbeddingModelConfig) protocol() (openaiprotocol.EmbeddingModelConfig, error) {
 	endpoint, err := e.resolve()
 	if err != nil {
-		return openai.EmbeddingModelConfig{}, err
+		return openaiprotocol.EmbeddingModelConfig{}, err
 	}
-	return openai.EmbeddingModelConfig{
+	return openaiprotocol.EmbeddingModelConfig{
 		Provider: Provider,
 		APIKey:   endpoint.apiKey, BaseURL: endpoint.baseURL, HTTPClient: endpoint.httpClient,
 		DefaultOptions: e.DefaultOptions, MaxRetries: e.MaxRetries,
@@ -35,10 +35,10 @@ func (e EmbeddingModelConfig) Validate() error {
 	return config.Validate()
 }
 
-func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*openai.EmbeddingModel, error) {
+func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*openaiprotocol.EmbeddingModel, error) {
 	binding, err := config.protocol()
 	if err != nil {
 		return nil, err
 	}
-	return openai.NewEmbeddingModel(ctx, binding)
+	return openaiprotocol.NewEmbeddingModel(ctx, binding)
 }

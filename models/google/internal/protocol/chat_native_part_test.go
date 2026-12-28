@@ -11,18 +11,18 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestProtocolRejectsInvalidReplayState(t *testing.T) {
 	for _, state := range []string{`{}`, `{"thought":null}`, `{"signedReasoning":false}`, `{"thought":true,"unknown":1}`,
 		`{"thought":true}`, `{"thought":false}`, `{"thoughtSignature":"c2lnbmF0dXJl"}`, `{"thought":null,"signedReasoning":true}`} {
 		t.Run(state, func(t *testing.T) {
-			part := corechat.NewReasoningPart("reason", []byte("signature"))
+			part := chat.NewReasoningPart("reason", []byte("signature"))
 			if err := part.Metadata.Set("google/part_state", json.RawMessage(state)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := mapProtocolAssistantParts("google", []corechat.Part{part}); err == nil {
+			if _, err := mapProtocolAssistantParts("google", []chat.Part{part}); err == nil {
 				t.Fatal("invalid native replay state was accepted")
 			}
 		})
@@ -30,11 +30,11 @@ func TestProtocolRejectsInvalidReplayState(t *testing.T) {
 }
 
 func TestProtocolRejectsSignedReasoningStateOnOtherParts(t *testing.T) {
-	part := corechat.NewTextPart("answer")
+	part := chat.NewTextPart("answer")
 	if err := part.Metadata.Set("google/part_state", json.RawMessage(`{"signedReasoning":true}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mapProtocolAssistantParts("google", []corechat.Part{part}); err == nil {
+	if _, err := mapProtocolAssistantParts("google", []chat.Part{part}); err == nil {
 		t.Fatal("a text part claimed a reasoning signature")
 	}
 }
@@ -51,9 +51,9 @@ func TestProtocolReplayUsesCurrentCoreTextKind(t *testing.T) {
 					t.Fatal(err)
 				}
 				message := response.Message.Clone()
-				message.Parts[0].Kind = corechat.PartReasoning
+				message.Parts[0].Kind = chat.PartReasoning
 				if thought {
-					message.Parts[0].Kind = corechat.PartText
+					message.Parts[0].Kind = chat.PartText
 				}
 				if err = message.Validate(); err != nil {
 					t.Fatal(err)
@@ -87,7 +87,7 @@ func TestProtocolReplayKeepsSignedReasoningWhenTextIsCleared(t *testing.T) {
 	}
 	part := response.Message.Parts[0].Clone()
 	part.Text = ""
-	wire, err := mapProtocolAssistantParts("google", []corechat.Part{part})
+	wire, err := mapProtocolAssistantParts("google", []chat.Part{part})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestNativePartRoundTripPreservesThoughtSignaturePosition(t *testing.T) {
 	tests := []struct {
 		name string
 		part *genai.Part
-		kind corechat.PartKind
+		kind chat.PartKind
 	}{
 		{
 			name: "function call",
@@ -131,7 +131,7 @@ func TestNativePartRoundTripPreservesThoughtSignaturePosition(t *testing.T) {
 				FunctionCall:     &genai.FunctionCall{Name: "lookup", Args: map[string]any{"id": float64(7)}},
 				ThoughtSignature: []byte("signed-tool-state"),
 			},
-			kind: corechat.PartToolCall,
+			kind: chat.PartToolCall,
 		},
 		{
 			name: "answer text",
@@ -139,42 +139,42 @@ func TestNativePartRoundTripPreservesThoughtSignaturePosition(t *testing.T) {
 				Text:             "answer",
 				ThoughtSignature: []byte("signed-answer-state"),
 			},
-			kind: corechat.PartText,
+			kind: chat.PartText,
 		},
 		{
 			name: "empty text signature",
 			part: &genai.Part{ThoughtSignature: []byte("signed-empty-state")},
-			kind: corechat.PartReasoning,
+			kind: chat.PartReasoning,
 		},
 		{
 			name: "inline media",
 			part: &genai.Part{InlineData: &genai.Blob{MIMEType: "image/png", Data: []byte("image")}, ThoughtSignature: []byte("signed-image")},
-			kind: corechat.PartMedia,
+			kind: chat.PartMedia,
 		},
 		{
 			name: "media URI",
 			part: &genai.Part{FileData: &genai.FileData{MIMEType: "image/png", FileURI: "https://example.com/image.png"}, ThoughtSignature: []byte("signed-image")},
-			kind: corechat.PartMedia,
+			kind: chat.PartMedia,
 		},
 		{
 			name: "thinking function call",
 			part: &genai.Part{FunctionCall: &genai.FunctionCall{Name: "lookup", Args: map[string]any{"id": float64(7)}}, Thought: true, ThoughtSignature: []byte("thinking-tool")},
-			kind: corechat.PartToolCall,
+			kind: chat.PartToolCall,
 		},
 		{
 			name: "thinking inline media",
 			part: &genai.Part{InlineData: &genai.Blob{MIMEType: "image/png", Data: []byte("image")}, Thought: true, ThoughtSignature: []byte("thinking-image")},
-			kind: corechat.PartMedia,
+			kind: chat.PartMedia,
 		},
 		{
 			name: "thinking media URI",
 			part: &genai.Part{FileData: &genai.FileData{MIMEType: "image/png", FileURI: "https://example.com/image.png"}, Thought: true, ThoughtSignature: []byte("thinking-image")},
-			kind: corechat.PartMedia,
+			kind: chat.PartMedia,
 		},
 		{
 			name: "empty thought signature",
 			part: &genai.Part{Thought: true, ThoughtSignature: []byte("thinking-empty")},
-			kind: corechat.PartReasoning,
+			kind: chat.PartReasoning,
 		},
 	}
 
@@ -194,7 +194,7 @@ func TestNativePartRoundTripPreservesThoughtSignaturePosition(t *testing.T) {
 				t.Fatalf("Core kind = %q, want %q", corePart.Kind, tt.kind)
 			}
 
-			replayed, err := mapProtocolAssistantParts("google", []corechat.Part{corePart})
+			replayed, err := mapProtocolAssistantParts("google", []chat.Part{corePart})
 			if err != nil {
 				t.Fatalf("map request part: %v", err)
 			}
@@ -216,8 +216,8 @@ func TestNativePartRoundTripPreservesThoughtSignaturePosition(t *testing.T) {
 
 func TestProtocolToolChoiceUsesOneCoreSurface(t *testing.T) {
 	config := &genai.GenerateContentConfig{}
-	choice := &corechat.ToolChoice{
-		Mode: corechat.ToolChoiceNamed, Name: "lookup", Parallelism: corechat.ToolParallelismAllow,
+	choice := &chat.ToolChoice{
+		Mode: chat.ToolChoiceNamed, Name: "lookup", Parallelism: chat.ToolParallelismAllow,
 	}
 	if err := mapProtocolToolChoice(choice, config); err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestProtocolToolChoiceUsesOneCoreSurface(t *testing.T) {
 	if functionCalling.Mode != genai.FunctionCallingConfigModeAny || len(functionCalling.AllowedFunctionNames) != 1 || functionCalling.AllowedFunctionNames[0] != "lookup" {
 		t.Fatalf("function calling config = %#v", functionCalling)
 	}
-	choice.Parallelism = corechat.ToolParallelismSingle
+	choice.Parallelism = chat.ToolParallelismSingle
 	if err := mapProtocolToolChoice(choice, &genai.GenerateContentConfig{}); err == nil {
 		t.Fatal("single parallelism was silently ignored")
 	}
@@ -257,7 +257,7 @@ func TestProtocolCitationAttachmentUsesCoreContent(t *testing.T) {
 			Content: content, FinishReason: genai.FinishReasonStop,
 			CitationMetadata: &genai.CitationMetadata{Citations: []*genai.Citation{{URI: "https://example.com/source"}}},
 		}}})
-		if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+		if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 			t.Fatalf("citation without visible text completed: response = %#v, error = %v", response, err)
 		}
 	}
@@ -266,13 +266,13 @@ func TestProtocolCitationAttachmentUsesCoreContent(t *testing.T) {
 func TestProtocolToolCompletionPreservesProviderOutcome(t *testing.T) {
 	for _, tc := range []struct {
 		reason genai.FinishReason
-		want   corechat.FinishReason
+		want   chat.FinishReason
 	}{
-		{genai.FinishReasonStop, corechat.FinishReasonToolCalls},
-		{genai.FinishReasonMaxTokens, corechat.FinishReasonLength},
-		{genai.FinishReasonSafety, corechat.FinishReasonContentFilter},
-		{genai.FinishReasonMalformedFunctionCall, corechat.FinishReasonOther},
-		{genai.FinishReasonUnexpectedToolCall, corechat.FinishReasonOther},
+		{genai.FinishReasonStop, chat.FinishReasonToolCalls},
+		{genai.FinishReasonMaxTokens, chat.FinishReasonLength},
+		{genai.FinishReasonSafety, chat.FinishReasonContentFilter},
+		{genai.FinishReasonMalformedFunctionCall, chat.FinishReasonOther},
+		{genai.FinishReasonUnexpectedToolCall, chat.FinishReasonOther},
 	} {
 		t.Run(string(tc.reason), func(t *testing.T) {
 			content := &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{Name: "inspect", Args: map[string]any{}}}}}
@@ -299,8 +299,8 @@ func TestProtocolToolCompletionPreservesProviderOutcome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var accumulator corechat.ResponseAccumulator
-			for _, delta := range []*corechat.ResponseDelta{first, terminal} {
+			var accumulator chat.ResponseAccumulator
+			for _, delta := range []*chat.ResponseDelta{first, terminal} {
 				if addErr := accumulator.Add(delta); addErr != nil {
 					t.Fatal(addErr)
 				}
@@ -312,7 +312,7 @@ func TestProtocolToolCompletionPreservesProviderOutcome(t *testing.T) {
 			if streamed.FinishReason != tc.want {
 				t.Fatalf("Stream finish = %s, want %s", streamed.FinishReason, tc.want)
 			}
-			for _, complete := range []*corechat.Response{response, streamed} {
+			for _, complete := range []*chat.Response{response, streamed} {
 				if native := complete.Metadata.NativeFinishReason; native != string(tc.reason) {
 					t.Fatalf("native reason = %s, want %s", native, tc.reason)
 				}
@@ -324,7 +324,7 @@ func TestProtocolToolCompletionPreservesProviderOutcome(t *testing.T) {
 func TestRepeatedStreamTextReplaysCurrentCoreContent(t *testing.T) {
 	for _, provider := range []string{"google", "vertexai"} {
 		for _, reasoning := range []bool{false, true} {
-			var accumulator corechat.ResponseAccumulator
+			var accumulator chat.ResponseAccumulator
 			mapper := newProtocolResponseMapper(provider)
 			for range 3 {
 				delta, err := mapper.mapDelta("gemini", withNativeDocument(t, &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{Content: &genai.Content{Parts: []*genai.Part{{Text: "ha", Thought: reasoning}}}}}}))
@@ -381,7 +381,7 @@ func TestReplayUsesCurrentCoreContentAfterHistoryRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var restored corechat.Message
+			var restored chat.Message
 			if decodeErr := jsonv2.Unmarshal(data, &restored); decodeErr != nil {
 				t.Fatal(decodeErr)
 			}
@@ -415,7 +415,7 @@ func withNativeDocument(t *testing.T, response *genai.GenerateContentResponse) *
 	return response
 }
 
-func aggregateProtocolResponse(t *testing.T, provider string, response *genai.GenerateContentResponse) (*corechat.Response, error) {
+func aggregateProtocolResponse(t *testing.T, provider string, response *genai.GenerateContentResponse) (*chat.Response, error) {
 	t.Helper()
 	mapper := newProtocolResponseMapper(provider)
 	delta, err := mapper.mapDelta("gemini", withNativeDocument(t, response))
@@ -426,7 +426,7 @@ func aggregateProtocolResponse(t *testing.T, provider string, response *genai.Ge
 	if err != nil {
 		return nil, err
 	}
-	var accumulator corechat.ResponseAccumulator
+	var accumulator chat.ResponseAccumulator
 	if err := accumulator.Add(delta); err != nil {
 		return nil, err
 	}
@@ -462,11 +462,11 @@ func TestReasoningSignaturesRemainWithTheirIssuingProvider(t *testing.T) {
 		}
 	}
 	for _, text := range []string{"", "portable thought"} {
-		part := corechat.NewReasoningPart(text, []byte("foreign-state"))
+		part := chat.NewReasoningPart(text, []byte("foreign-state"))
 		if err := part.Metadata.Set("anthropic/reasoning_provider", "anthropic"); err != nil {
 			t.Fatal(err)
 		}
-		parts, err := mapProtocolAssistantParts("google", []corechat.Part{part})
+		parts, err := mapProtocolAssistantParts("google", []chat.Part{part})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -15,7 +15,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
-	vectorotel "github.com/Tangerg/scope/otel/vectorstore"
+	otelvectorstore "github.com/Tangerg/scope/otel/vectorstore"
 )
 
 type upserterFunc func(context.Context, *vectorstore.Batch) error
@@ -35,7 +35,7 @@ type telemetryRig struct {
 	reader *sdkmetric.ManualReader
 }
 
-func newVectorStoreMiddleware(t *testing.T) (vectorotel.Middleware, *telemetryRig) {
+func newVectorStoreMiddleware(t *testing.T) (otelvectorstore.Middleware, *telemetryRig) {
 	t.Helper()
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(recorder))
@@ -45,7 +45,7 @@ func newVectorStoreMiddleware(t *testing.T) (vectorotel.Middleware, *telemetryRi
 		_ = provider.Shutdown(context.Background())
 		_ = meters.Shutdown(context.Background())
 	})
-	middleware, err := vectorotel.NewMiddleware(vectorotel.MiddlewareConfig{
+	middleware, err := otelvectorstore.NewMiddleware(otelvectorstore.MiddlewareConfig{
 		System:         "  Qdrant  ",
 		Collection:     "knowledge",
 		Namespace:      "tenant",
@@ -59,11 +59,11 @@ func newVectorStoreMiddleware(t *testing.T) (vectorotel.Middleware, *telemetryRi
 }
 
 func TestNewMiddlewareRequiresSystem(t *testing.T) {
-	if _, err := vectorotel.NewMiddleware(vectorotel.MiddlewareConfig{}); !errors.Is(err, vectorotel.ErrInvalidConfig) {
+	if _, err := otelvectorstore.NewMiddleware(otelvectorstore.MiddlewareConfig{}); !errors.Is(err, otelvectorstore.ErrInvalidConfig) {
 		t.Fatalf("NewVectorStore() error = %v, want ErrInvalidVectorStoreConfig", err)
 	}
 	var provider *sdktrace.TracerProvider
-	if _, err := vectorotel.NewMiddleware(vectorotel.MiddlewareConfig{System: "qdrant", TracerProvider: provider}); err != nil {
+	if _, err := otelvectorstore.NewMiddleware(otelvectorstore.MiddlewareConfig{System: "qdrant", TracerProvider: provider}); err != nil {
 		t.Fatalf("typed nil tracer provider must use global default: %v", err)
 	}
 }
@@ -86,8 +86,8 @@ func TestMiddlewareDecoratorsPreserveOptionalCapabilities(t *testing.T) {
 	if wrapped := middleware.DeleteWhere(filterDeleter); wrapped != nil {
 		t.Fatalf("DeleteWhere(nil) = %#v", wrapped)
 	}
-	var zero vectorotel.Middleware
-	if err := zero.Upsert(upserterFunc(func(context.Context, *vectorstore.Batch) error { return nil })).Upsert(t.Context(), nil); !errors.Is(err, vectorotel.ErrInvalidConfig) {
+	var zero otelvectorstore.Middleware
+	if err := zero.Upsert(upserterFunc(func(context.Context, *vectorstore.Batch) error { return nil })).Upsert(t.Context(), nil); !errors.Is(err, otelvectorstore.ErrInvalidConfig) {
 		t.Fatalf("zero Middleware Index error = %v, want ErrInvalidConfig", err)
 	}
 }

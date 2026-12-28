@@ -11,7 +11,7 @@ import (
 
 	"github.com/samber/lo"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const applyPatchToolName = "apply_patch"
@@ -48,9 +48,9 @@ type PatchFileResponse struct {
 	MovedFrom string `json:"moved_from,omitempty"`
 }
 
-var _ toolcontract.Tool = (*ApplyPatchTool)(nil)
+var _ tool.Tool = (*ApplyPatchTool)(nil)
 
-type applyPatchFunc = toolcontract.Func[ApplyPatchRequest, ApplyPatchResponse]
+type applyPatchFunc = tool.Func[ApplyPatchRequest, ApplyPatchResponse]
 
 type ApplyPatchTool struct{ applyPatchFunc }
 
@@ -58,8 +58,8 @@ func NewApplyPatchTool(executor PatchApplier) (*ApplyPatchTool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	typed, err := toolcontract.NewFunc(
-		toolcontract.FuncConfig{
+	typed, err := tool.NewFunc(
+		tool.FuncConfig{
 			Name: applyPatchToolName,
 			Description: "Apply one Git-compatible unified diff across one or more files, including create, modify, delete, and rename operations. " +
 				"Read existing files first so patch hunks reflect their current contents. Group coordinated multi-file changes in one patch. " +

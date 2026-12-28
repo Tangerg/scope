@@ -14,22 +14,22 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/ollama"
 )
 
 func TestChat_CoreConformance(t *testing.T) {
 	modeltest.RunChatContract(t, modeltest.ChatContract{
-		New: func(t *testing.T) (corechat.Model, corechat.Streamer) {
+		New: func(t *testing.T) (chat.Model, chat.Streamer) {
 			t.Helper()
 			server := newProtocolChatServer(t)
 			t.Cleanup(server.Close)
 			adapter, err := ollama.NewChat(t.Context(), ollama.ChatConfig{
-				DefaultOptions: corechat.Options{Model: "default-must-be-overridden"},
+				DefaultOptions: chat.Options{Model: "default-must-be-overridden"},
 				BaseURL:        server.URL,
 			})
 			if err != nil {
@@ -38,28 +38,28 @@ func TestChat_CoreConformance(t *testing.T) {
 			return adapter, adapter
 		},
 		Request: newProtocolChatRequest,
-		AssertCall: func(t *testing.T, response *corechat.Response) {
+		AssertCall: func(t *testing.T, response *chat.Response) {
 			t.Helper()
 			assertProtocolResponse(t, response)
 		},
-		AssertStream: func(t *testing.T, responses []*corechat.ResponseDelta) {
+		AssertStream: func(t *testing.T, responses []*chat.ResponseDelta) {
 			t.Helper()
 			var reasoning, content strings.Builder
-			var toolCall *corechat.ToolCall
+			var toolCall *chat.ToolCall
 			mediaParts := 0
-			var final *corechat.ResponseDelta
+			var final *chat.ResponseDelta
 			for _, response := range responses {
 				final = response
 				for _, part := range response.Parts {
 					switch part.Kind {
-					case corechat.PartDeltaReasoning:
+					case chat.PartDeltaReasoning:
 						reasoning.WriteString(part.Text)
-					case corechat.PartDeltaText:
+					case chat.PartDeltaText:
 						content.WriteString(part.Text)
-					case corechat.PartDeltaMedia:
+					case chat.PartDeltaMedia:
 						mediaParts++
-					case corechat.PartDeltaToolCall:
-						toolCall = &corechat.ToolCall{ID: part.ToolCall.ID, Name: part.ToolCall.Name, Arguments: part.ToolCall.Arguments}
+					case chat.PartDeltaToolCall:
+						toolCall = &chat.ToolCall{ID: part.ToolCall.ID, Name: part.ToolCall.Name, Arguments: part.ToolCall.Arguments}
 					}
 				}
 			}
@@ -73,7 +73,7 @@ func TestChat_CoreConformance(t *testing.T) {
 				t.Errorf("final usage = %#v", final)
 			}
 		},
-		AssertAggregated: func(t *testing.T, response *corechat.Response) {
+		AssertAggregated: func(t *testing.T, response *chat.Response) {
 			t.Helper()
 			assertProtocolResponse(t, response)
 		},
@@ -98,7 +98,7 @@ func TestChat_RejectsUnsupportedInputBeforeProviderIO(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	adapter, err := ollama.NewChat(t.Context(), ollama.ChatConfig{
-		DefaultOptions: corechat.Options{Model: "qwen3:8b"},
+		DefaultOptions: chat.Options{Model: "qwen3:8b"},
 		BaseURL:        server.URL,
 	})
 	if err != nil {
@@ -111,22 +111,22 @@ func TestChat_RejectsUnsupportedInputBeforeProviderIO(t *testing.T) {
 	}
 	tests := []struct {
 		name    string
-		message corechat.Message
+		message chat.Message
 		want    string
 	}{
 		{
 			name:    "reasoning signature",
-			message: corechat.NewAssistantMessage(corechat.NewReasoningPart("thinking", []byte("opaque"))),
+			message: chat.NewAssistantMessage(chat.NewReasoningPart("thinking", []byte("opaque"))),
 			want:    "reasoning signature is unsupported",
 		},
 		{
 			name:    "URI image",
-			message: corechat.NewUserMessage(corechat.NewMediaPart(uriImage)),
+			message: chat.NewUserMessage(chat.NewMediaPart(uriImage)),
 			want:    "Ollama requires bytes",
 		},
 		{
 			name: "non-object tool arguments",
-			message: corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{
+			message: chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{
 				ID: "call-1", Name: "inspect", Arguments: `[true]`,
 			})),
 			want: "parts[0].tool_call.arguments",
@@ -134,7 +134,7 @@ func TestChat_RejectsUnsupportedInputBeforeProviderIO(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			request, err := corechat.NewRequest(test.message)
+			request, err := chat.NewRequest(test.message)
 			if err != nil {
 				t.Fatalf("NewRequest: %v", err)
 			}
@@ -157,17 +157,17 @@ func TestChatRejectsToolChoiceAndDuplicateExtensionOptions(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	adapter, err := ollama.NewChat(t.Context(), ollama.ChatConfig{
-		DefaultOptions: corechat.Options{Model: "qwen3:8b"}, BaseURL: server.URL,
+		DefaultOptions: chat.Options{Model: "qwen3:8b"}, BaseURL: server.URL,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
-		Tools: []toolcontract.Definition{{
+	request := &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
+		Tools: []tool.Definition{{
 			Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		}},
-		ToolChoice: &corechat.ToolChoice{Mode: corechat.ToolChoiceAuto},
+		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto},
 	}
 	if _, err := adapter.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), "tool choice is not supported") {
 		t.Fatalf("tool choice error = %v", err)
@@ -186,22 +186,22 @@ func TestChatRejectsToolChoiceAndDuplicateExtensionOptions(t *testing.T) {
 	}
 }
 
-func newProtocolChatRequest(t *testing.T) *corechat.Request {
+func newProtocolChatRequest(t *testing.T) *chat.Request {
 	t.Helper()
 	image, err := media.NewBytes("image/png", []byte("image"))
 	if err != nil {
 		t.Fatalf("NewBytes: %v", err)
 	}
-	request, err := corechat.NewRequest(
-		corechat.NewSystemMessage("Be concise."),
-		corechat.NewUserMessage(corechat.NewTextPart("Describe this image."), corechat.NewMediaPart(image)),
-		corechat.NewAssistantMessage(
-			corechat.NewReasoningPart("inspect pixels", nil),
-			corechat.NewTextPart("I will inspect it."),
-			corechat.NewToolCallPart(corechat.ToolCall{ID: "ollama/0/2", Name: "inspect", Arguments: `{"detail":true}`}),
+	request, err := chat.NewRequest(
+		chat.NewSystemMessage("Be concise."),
+		chat.NewUserMessage(chat.NewTextPart("Describe this image."), chat.NewMediaPart(image)),
+		chat.NewAssistantMessage(
+			chat.NewReasoningPart("inspect pixels", nil),
+			chat.NewTextPart("I will inspect it."),
+			chat.NewToolCallPart(chat.ToolCall{ID: "ollama/0/2", Name: "inspect", Arguments: `{"detail":true}`}),
 		),
-		corechat.NewToolMessage(corechat.ToolResult{
-			ID: "ollama/0/2", Name: "inspect", Output: toolcontract.NewTextOutput("blue square"),
+		chat.NewToolMessage(chat.ToolResult{
+			ID: "ollama/0/2", Name: "inspect", Output: tool.NewTextOutput("blue square"),
 		}),
 	)
 	if err != nil {
@@ -213,7 +213,7 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 	temperature := 0.5
 	topK := int64(20)
 	topP := 0.8
-	request.Options = corechat.Options{
+	request.Options = chat.Options{
 		Model:            "qwen3:8b",
 		FrequencyPenalty: &frequencyPenalty,
 		MaxOutputTokens:  &maxTokens,
@@ -223,12 +223,12 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 		TopK:             &topK,
 		TopP:             &topP,
 	}
-	request.Tools = []toolcontract.Definition{{
+	request.Tools = []tool.Definition{{
 		Name:        "inspect",
 		Description: "Inspect image details",
 		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"detail":{"type":"boolean"}}}`)),
 	}}
-	format, err := corechat.NewOutputFormat(corechat.OutputFormatJSON)
+	format, err := chat.NewOutputFormat(chat.OutputFormatJSON)
 	if err != nil {
 		t.Fatalf("NewOutputFormat: %v", err)
 	}
@@ -332,9 +332,9 @@ func assertProtocolMessages(t *testing.T, messages []protocolMessageWire) {
 	if assistant.Thinking != "inspect pixels" || assistant.Content != "I will inspect it." || len(assistant.ToolCalls) != 1 || assistant.ToolCalls[0].ID != "ollama/0/2" || assistant.ToolCalls[0].Function.Arguments["detail"] != true {
 		t.Errorf("assistant message = %#v", assistant)
 	}
-	tool := messages[3]
-	if tool.Content != "blue square" || tool.ToolName != "inspect" || tool.ToolCallID != "ollama/0/2" {
-		t.Errorf("tool message = %#v", tool)
+	toolMessage := messages[3]
+	if toolMessage.Content != "blue square" || toolMessage.ToolName != "inspect" || toolMessage.ToolCallID != "ollama/0/2" {
+		t.Errorf("tool message = %#v", toolMessage)
 	}
 }
 
@@ -354,20 +354,20 @@ func assertProtocolOptions(t *testing.T, options map[string]any) {
 	}
 }
 
-func assertProtocolResponse(t *testing.T, response *corechat.Response) {
+func assertProtocolResponse(t *testing.T, response *chat.Response) {
 	t.Helper()
 	if response.Metadata.Model != "qwen3:8b" {
 		t.Fatalf("response = %#v", response)
 	}
-	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != corechat.FinishReasonToolCalls {
+	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != chat.FinishReasonToolCalls {
 		t.Fatalf("response = %#v", response)
 	}
-	if response.Message.Parts[0].Kind != corechat.PartReasoning || response.Message.Parts[0].Text != "inspect colors" ||
-		response.Message.Parts[1].Kind != corechat.PartText || response.Message.Parts[1].Text != "It is a blue square." {
+	if response.Message.Parts[0].Kind != chat.PartReasoning || response.Message.Parts[0].Text != "inspect colors" ||
+		response.Message.Parts[1].Kind != chat.PartText || response.Message.Parts[1].Text != "It is a blue square." {
 		t.Errorf("reasoning/text = %#v", response.Message.Parts)
 	}
 	mediaPart := response.Message.Parts[2]
-	if mediaPart.Kind != corechat.PartMedia || mediaPart.Media == nil {
+	if mediaPart.Kind != chat.PartMedia || mediaPart.Media == nil {
 		t.Errorf("media = %#v", mediaPart)
 	} else if data, err := mediaPart.Media.Bytes(); err != nil || string(data) != "image" {
 		t.Errorf("media bytes = %q, %v", data, err)

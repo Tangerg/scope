@@ -5,16 +5,16 @@ import (
 	"slices"
 	"testing"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/sessionstores/redis"
 )
 
 type keyRecordingClient struct{ keys []string }
 
-func (k *keyRecordingClient) Eval(_ context.Context, _ string, keys []string, _ ...any) *goredis.Cmd {
+func (k *keyRecordingClient) Eval(_ context.Context, _ string, keys []string, _ ...any) *sdkredis.Cmd {
 	k.keys = slices.Clone(keys)
-	return goredis.NewCmdResult([]any{}, nil)
+	return sdkredis.NewCmdResult([]any{}, nil)
 }
 
 func TestKeyPrefixCannotOverrideConversationHashTag(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 
 	"github.com/openai/openai-go/v4/responses"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type responsesContentPosition struct {
@@ -60,21 +60,21 @@ type responsesMessageState struct {
 
 func (r responsesMessageState) requireOpen() error {
 	if r.completion != nil {
-		return fmt.Errorf("%w: openai responses: message %q is already complete", corechat.ErrInvalidResponse, r.identity.ItemID)
+		return fmt.Errorf("%w: openai responses: message %q is already complete", chat.ErrInvalidResponse, r.identity.ItemID)
 	}
 	return nil
 }
 
 func (r responsesMessageState) validateTerminal(message responses.ResponseOutputMessage) error {
 	if r.identity != (responsesMessageIdentity{ItemID: message.ID, Phase: message.Phase}) {
-		return fmt.Errorf("%w: openai responses: terminal response changed message identity or phase", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai responses: terminal response changed message identity or phase", chat.ErrInvalidResponse)
 	}
 	if r.completion != nil && (r.completion.contentCount != len(message.Content) || r.completion.status != nil && *r.completion.status != message.Status) {
-		return fmt.Errorf("%w: openai responses: terminal response changed completed message %q", corechat.ErrInvalidResponse, r.identity.ItemID)
+		return fmt.Errorf("%w: openai responses: terminal response changed completed message %q", chat.ErrInvalidResponse, r.identity.ItemID)
 	}
 	for index, evidence := range r.segments {
 		if index >= int64(len(message.Content)) || !evidence.matches(message.Content[index]) {
-			return fmt.Errorf("%w: openai responses: message %q omitted or changed content at index %d", corechat.ErrInvalidResponse, r.identity.ItemID, index)
+			return fmt.Errorf("%w: openai responses: message %q omitted or changed content at index %d", chat.ErrInvalidResponse, r.identity.ItemID, index)
 		}
 	}
 	return nil
@@ -90,7 +90,7 @@ func (r responsesMessageState) validateCompletedContent(message responses.Respon
 			evidence = responsesContentEvidence{kind: content.Type}
 		}
 		if !evidence.matches(content) {
-			return fmt.Errorf("%w: openai responses: completed message %q introduced content at index %d", corechat.ErrInvalidResponse, message.ID, index)
+			return fmt.Errorf("%w: openai responses: completed message %q introduced content at index %d", chat.ErrInvalidResponse, message.ID, index)
 		}
 	}
 	return nil
@@ -102,7 +102,7 @@ func (r *responsesMessageState) append(index int64, kind, text string) error {
 	}
 	evidence, exists := r.segments[index]
 	if exists && evidence.kind != kind {
-		return fmt.Errorf("%w: openai responses: message %q changed content kind at index %d", corechat.ErrInvalidResponse, r.identity.ItemID, index)
+		return fmt.Errorf("%w: openai responses: message %q changed content kind at index %d", chat.ErrInvalidResponse, r.identity.ItemID, index)
 	}
 	evidence.kind = kind
 	evidence.text = append(evidence.text, text...)
@@ -118,7 +118,7 @@ func (r *responsesMessageState) finish(message responses.ResponseOutputMessage) 
 		return err
 	}
 	if message.JSON.Status.Valid() && message.Status != responses.ResponseOutputMessageStatusCompleted && message.Status != responses.ResponseOutputMessageStatusIncomplete {
-		return fmt.Errorf("%w: openai responses: completed message %q has nonterminal or unknown status %q", corechat.ErrInvalidResponse, message.ID, message.Status)
+		return fmt.Errorf("%w: openai responses: completed message %q has nonterminal or unknown status %q", chat.ErrInvalidResponse, message.ID, message.Status)
 	}
 	if err := r.validateTerminal(message); err != nil {
 		return err
@@ -143,23 +143,23 @@ func (r *responsesMessageState) finish(message responses.ResponseOutputMessage) 
 func (r *responsesStreamContent) bindMessage(index int64, message responses.ResponseOutputMessage) error {
 	identity := responsesMessageIdentity{ItemID: message.ID, Phase: message.Phase}
 	if identity.ItemID == "" {
-		return fmt.Errorf("%w: openai responses: message identity is required", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai responses: message identity is required", chat.ErrInvalidResponse)
 	}
 	if identity.Phase != "" && !validResponsesPhase(identity.Phase) {
-		return fmt.Errorf("%w: openai responses: unknown assistant phase %q", corechat.ErrInvalidResponse, identity.Phase)
+		return fmt.Errorf("%w: openai responses: unknown assistant phase %q", chat.ErrInvalidResponse, identity.Phase)
 	}
 	if index < 0 {
-		return fmt.Errorf("%w: openai responses: message output index is negative", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai responses: message output index is negative", chat.ErrInvalidResponse)
 	}
 	if previous, exists := r.messages[index]; exists {
 		if previous.identity != identity {
-			return fmt.Errorf("%w: openai responses: message identity or phase changed at output %d", corechat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai responses: message identity or phase changed at output %d", chat.ErrInvalidResponse, index)
 		}
 		return previous.requireOpen()
 	}
 	for otherIndex, other := range r.messages {
 		if otherIndex != index && other.identity.ItemID == identity.ItemID {
-			return fmt.Errorf("%w: openai responses: message identity reused", corechat.ErrInvalidResponse)
+			return fmt.Errorf("%w: openai responses: message identity reused", chat.ErrInvalidResponse)
 		}
 	}
 	if r.messages == nil {
@@ -171,14 +171,14 @@ func (r *responsesStreamContent) bindMessage(index int64, message responses.Resp
 
 func (r *responsesStreamContent) startMessage(event responses.ResponseOutputItemAddedEvent) error {
 	if !event.JSON.OutputIndex.Valid() {
-		return fmt.Errorf("%w: openai responses: message requires an output index", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai responses: message requires an output index", chat.ErrInvalidResponse)
 	}
 	return r.bindMessage(event.OutputIndex, event.Item.AsMessage())
 }
 
 func (r *responsesStreamContent) finishMessage(event responses.ResponseOutputItemDoneEvent) error {
 	if !event.JSON.OutputIndex.Valid() {
-		return fmt.Errorf("%w: openai responses: message completion requires an output index", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai responses: message completion requires an output index", chat.ErrInvalidResponse)
 	}
 	message := event.Item.AsMessage()
 	if err := r.bindMessage(event.OutputIndex, message); err != nil {
@@ -192,19 +192,19 @@ func (r *responsesStreamContent) finishMessage(event responses.ResponseOutputIte
 	return nil
 }
 
-func (r *responsesStreamContent) addText(event responses.ResponseTextDeltaEvent) (*corechat.PartDelta, error) {
+func (r *responsesStreamContent) addText(event responses.ResponseTextDeltaEvent) (*chat.PartDelta, error) {
 	reported := event.JSON.OutputIndex.Valid() && event.JSON.ContentIndex.Valid() && event.JSON.Delta.Valid()
 	return r.addContent(responsesContentTypeText, reported, event.OutputIndex, event.ContentIndex, event.ItemID, event.Delta)
 }
 
-func (r *responsesStreamContent) addRefusal(event responses.ResponseRefusalDeltaEvent) (*corechat.PartDelta, error) {
+func (r *responsesStreamContent) addRefusal(event responses.ResponseRefusalDeltaEvent) (*chat.PartDelta, error) {
 	reported := event.JSON.OutputIndex.Valid() && event.JSON.ContentIndex.Valid() && event.JSON.Delta.Valid()
 	return r.addContent(responsesContentTypeRefusal, reported, event.OutputIndex, event.ContentIndex, event.ItemID, event.Delta)
 }
 
-func (r *responsesStreamContent) addContent(kind string, reported bool, output, content int64, itemID, text string) (*corechat.PartDelta, error) {
+func (r *responsesStreamContent) addContent(kind string, reported bool, output, content int64, itemID, text string) (*chat.PartDelta, error) {
 	if !reported {
-		return nil, fmt.Errorf("%w: openai responses: %s delta requires output index, content index, and delta", corechat.ErrInvalidResponse, kind)
+		return nil, fmt.Errorf("%w: openai responses: %s delta requires output index, content index, and delta", chat.ErrInvalidResponse, kind)
 	}
 	if err := r.append(responsesContentPosition{output: output, content: content}, itemID, kind, text); err != nil {
 		return nil, err
@@ -212,9 +212,9 @@ func (r *responsesStreamContent) addContent(kind string, reported bool, output, 
 	if text == "" {
 		return nil, nil
 	}
-	part := corechat.NewTextDelta(text)
+	part := chat.NewTextDelta(text)
 	if kind == responsesContentTypeRefusal {
-		part = corechat.NewRefusalDelta(text)
+		part = chat.NewRefusalDelta(text)
 	}
 	if phase := r.messages[output].identity.Phase; phase != "" {
 		if err := part.Metadata.Set(responsesMessagePhaseKey, phase); err != nil {
@@ -224,7 +224,7 @@ func (r *responsesStreamContent) addContent(kind string, reported bool, output, 
 	return &part, nil
 }
 
-func (r *responsesStreamContent) annotate(event responses.ResponseOutputTextAnnotationAddedEvent) (*corechat.PartDelta, error) {
+func (r *responsesStreamContent) annotate(event responses.ResponseOutputTextAnnotationAddedEvent) (*chat.PartDelta, error) {
 	citation, include, err := responsesStreamCitation(event.Annotation)
 	if err != nil || !include {
 		return nil, err
@@ -232,24 +232,24 @@ func (r *responsesStreamContent) annotate(event responses.ResponseOutputTextAnno
 	message := r.messages[event.OutputIndex]
 	if !event.JSON.OutputIndex.Valid() || !event.JSON.ContentIndex.Valid() || !event.JSON.AnnotationIndex.Valid() ||
 		event.ItemID == "" || message.identity.ItemID != event.ItemID {
-		return nil, fmt.Errorf("%w: openai responses: annotation is not bound to a reported message", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: openai responses: annotation is not bound to a reported message", chat.ErrInvalidResponse)
 	}
 	if err := message.requireOpen(); err != nil {
 		return nil, err
 	}
 	if evidence, known := message.segments[event.ContentIndex]; !known || evidence.kind != responsesContentTypeText {
-		return nil, fmt.Errorf("%w: openai responses: annotation references unknown text", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: openai responses: annotation references unknown text", chat.ErrInvalidResponse)
 	}
-	return new(corechat.NewCitationDelta(citation)), nil
+	return new(chat.NewCitationDelta(citation)), nil
 }
 
 func (r *responsesStreamContent) append(position responsesContentPosition, itemID, kind, text string) error {
 	if position.output < 0 || position.content < 0 || itemID == "" {
-		return fmt.Errorf("%w: openai responses: content delta requires nonnegative indices and an item ID", corechat.ErrInvalidResponse)
+		return fmt.Errorf("%w: openai responses: content delta requires nonnegative indices and an item ID", chat.ErrInvalidResponse)
 	}
 	if message, exists := r.messages[position.output]; exists {
 		if message.identity.ItemID != itemID {
-			return fmt.Errorf("%w: openai responses: message identity changed", corechat.ErrInvalidResponse)
+			return fmt.Errorf("%w: openai responses: message identity changed", chat.ErrInvalidResponse)
 		}
 	} else if err := r.bindMessage(position.output, responses.ResponseOutputMessage{ID: itemID}); err != nil {
 		return err
@@ -265,7 +265,7 @@ func (r *responsesStreamContent) append(position responsesContentPosition, itemI
 func (r *responsesStreamContent) validateTerminal(response responses.Response) error {
 	for index, state := range r.messages {
 		if index >= int64(len(response.Output)) || response.Output[index].Type != responsesItemTypeMessage {
-			return fmt.Errorf("%w: openai responses: terminal response omitted message at index %d", corechat.ErrInvalidResponse, index)
+			return fmt.Errorf("%w: openai responses: terminal response omitted message at index %d", chat.ErrInvalidResponse, index)
 		}
 		message := response.Output[index].AsMessage()
 		if err := state.validateTerminal(message); err != nil {

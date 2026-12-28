@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
@@ -59,11 +59,11 @@ func TestNativeSDKConditionalDeleteWire(t *testing.T) {
 			t.Error(serveErr)
 		}
 	})
-	client, err := pineconesdk.NewClient(pineconesdk.NewClientParams{ApiKey: "fixture"})
+	client, err := sdkpinecone.NewClient(sdkpinecone.NewClientParams{ApiKey: "fixture"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection, err := client.Index(pineconesdk.NewIndexConnParams{Host: "http://" + listener.Addr().String(), Namespace: "fixture"})
+	connection, err := client.Index(sdkpinecone.NewIndexConnParams{Host: "http://" + listener.Addr().String(), Namespace: "fixture"})
 	if err != nil {
 		t.Fatal(err)
 	}

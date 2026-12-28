@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 )
 
 const (
@@ -130,8 +130,8 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 	}
 
 	outputs := make([]*embedding.Output, len(batch.vectors))
-	for index, vector := range batch.vectors {
-		output, resultErr := embedding.NewOutput(vector, metadata.Map{})
+	for index, coordinates := range batch.vectors {
+		output, resultErr := embedding.NewOutput(coordinates, metadata.Map{})
 		if resultErr != nil {
 			return nil, fmt.Errorf("bedrock: embedding response output %d: %w", index, resultErr)
 		}
@@ -181,7 +181,7 @@ func (e embeddingFamily) validateOptions(native *EmbeddingRequestOptions) error 
 }
 
 type embeddingBatch struct {
-	vectors     []corevector.Coordinates[float64]
+	vectors     []vector.Coordinates[float64]
 	inputTokens int64
 	hasUsage    bool
 }
@@ -205,8 +205,8 @@ type titanEmbeddingRequest struct {
 }
 
 type titanEmbeddingResponse struct {
-	Embedding           corevector.Coordinates[float64] `json:"embedding"`
-	InputTextTokenCount *int64                          `json:"inputTextTokenCount"`
+	Embedding           vector.Coordinates[float64] `json:"embedding"`
+	InputTextTokenCount *int64                      `json:"inputTextTokenCount"`
 }
 
 func encodeTitanRequests(texts []string, dimensions *int64, native *EmbeddingRequestOptions) ([][]byte, error) {
@@ -224,7 +224,7 @@ func encodeTitanRequests(texts []string, dimensions *int64, native *EmbeddingReq
 
 func (e *EmbeddingModel) embedTitan(ctx context.Context, modelID string, bodies [][]byte) (*embeddingBatch, error) {
 	batch := &embeddingBatch{
-		vectors:  make([]corevector.Coordinates[float64], 0, len(bodies)),
+		vectors:  make([]vector.Coordinates[float64], 0, len(bodies)),
 		hasUsage: true,
 	}
 	work := invocation.NoEvidence
@@ -256,17 +256,17 @@ type cohereEmbeddingResponse struct {
 	Embeddings cohereFloatEmbeddings `json:"embeddings"`
 }
 
-type cohereFloatEmbeddings []corevector.Coordinates[float64]
+type cohereFloatEmbeddings []vector.Coordinates[float64]
 
 func (c *cohereFloatEmbeddings) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var vectors []corevector.Coordinates[float64]
+	var vectors []vector.Coordinates[float64]
 	if decoder.PeekKind() == jsontext.KindBeginArray {
 		if err := jsonv2.UnmarshalDecode(decoder, &vectors); err != nil {
 			return err
 		}
 	} else {
 		var byType struct {
-			Float []corevector.Coordinates[float64] `json:"float"`
+			Float []vector.Coordinates[float64] `json:"float"`
 		}
 		if err := jsonv2.UnmarshalDecode(decoder, &byType); err != nil {
 			return err

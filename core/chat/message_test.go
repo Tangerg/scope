@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func mustImage(t *testing.T) *media.Media {
@@ -29,7 +29,7 @@ func validToolCall() chat.ToolCall {
 }
 
 func validToolResult() chat.ToolResult {
-	output, err := toolcontract.NewJSONOutput(json.RawMessage(`{"temperature":20}`))
+	output, err := tool.NewJSONOutput(json.RawMessage(`{"temperature":20}`))
 	if err != nil {
 		panic(err)
 	}
@@ -180,7 +180,7 @@ func TestMessageToolCallsAreUniquelyIdentified(t *testing.T) {
 		t.Fatalf("user message proposed calls: %+v", calls)
 	}
 	duplicateCall := chat.NewAssistantMessage(chat.NewToolCallPart(first), chat.NewToolCallPart(first))
-	result := chat.ToolResult{ID: "call-1", Name: "lookup", Output: toolcontract.NewTextOutput("done")}
+	result := chat.ToolResult{ID: "call-1", Name: "lookup", Output: tool.NewTextOutput("done")}
 	duplicateResult := chat.NewToolMessage(result, result)
 	for _, message := range []chat.Message{duplicateCall, duplicateResult} {
 		if err := message.Validate(); !errors.Is(err, chat.ErrInvalidMessage) {

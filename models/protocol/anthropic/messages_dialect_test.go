@@ -9,26 +9,26 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestDialectPreparesResolvedRequest(t *testing.T) {
-	request := &corechat.Request{
-		Messages:   []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
-		Tools:      []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
-		ToolChoice: &corechat.ToolChoice{Mode: corechat.ToolChoiceAuto},
+	request := &chat.Request{
+		Messages:   []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
+		Tools:      []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
+		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto},
 	}
-	dialect := Dialect{Provider: "compatible", PrepareRequest: func(resolved *corechat.Request, fields map[string]any) error {
-		if resolved.Options.ReasoningEffort != "high" || resolved.ToolChoice.Mode != corechat.ToolChoiceAuto {
+	dialect := Dialect{Provider: "compatible", PrepareRequest: func(resolved *chat.Request, fields map[string]any) error {
+		if resolved.Options.ReasoningEffort != "high" || resolved.ToolChoice.Mode != chat.ToolChoiceAuto {
 			t.Fatalf("request policy did not receive effective options and tool choice: %#v", resolved)
 		}
 		fields["service_tier"] = "auto"
 		return nil
 	}}
-	projection, err := mapProtocolRequest(corechat.Options{Model: "compatible-model", ReasoningEffort: "high"}, request, dialect)
+	projection, err := mapProtocolRequest(chat.Options{Model: "compatible-model", ReasoningEffort: "high"}, request, dialect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestBindingOwnsCredentialAndWireRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = bound.countTokens(t.Context(), anthropicsdk.MessageCountTokensParams{Model: "test", Messages: []anthropicsdk.MessageParam{anthropicsdk.NewUserMessage(anthropicsdk.NewTextBlock("x"))}}); err != nil {
+			if _, err = bound.countTokens(t.Context(), sdkanthropic.MessageCountTokensParams{Model: "test", Messages: []sdkanthropic.MessageParam{sdkanthropic.NewUserMessage(sdkanthropic.NewTextBlock("x"))}}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -96,8 +96,8 @@ func TestSamplingCapabilityIsIndependentOfWireRevision(t *testing.T) {
 	for _, revision := range []MessagesRevision{MessagesRevision20230601, MessagesRevision20261021} {
 		for _, supported := range []bool{false, true} {
 			dialect := Dialect{Provider: "compatible", Revision: revision, APIKeyScheme: APIKeySchemeBearer, SupportsSampling: supported}
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}, Options: corechat.Options{Temperature: new(0.5)}}
-			_, err := mapProtocolRequest(corechat.Options{Model: "model"}, request, dialect)
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}, Options: chat.Options{Temperature: new(0.5)}}
+			_, err := mapProtocolRequest(chat.Options{Model: "model"}, request, dialect)
 			if (err == nil) != supported {
 				t.Fatalf("revision=%s sampling=%v error=%v", revision, supported, err)
 			}

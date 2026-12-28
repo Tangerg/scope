@@ -7,7 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/modeltest"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestEmbeddingRequiresNativeIndexAndCoordinates(t *testing.T) {
@@ -39,13 +39,13 @@ func TestEmbeddingRequiresNativeIndexAndCoordinates(t *testing.T) {
 
 func TestNonVectorEncodingIsRejectedBeforeEmbedding(t *testing.T) {
 	boundary := new(numericTransport)
-	model, err := openai.NewEmbeddingModel(t.Context(), openai.EmbeddingModelConfig{Provider: "openai", APIKey: "test", BaseURL: "https://api.example", HTTPClient: &http.Client{Transport: boundary}, DefaultOptions: embedding.Options{Model: "model"}})
+	model, err := openaiprotocol.NewEmbeddingModel(t.Context(), openaiprotocol.EmbeddingModelConfig{Provider: "openai", APIKey: "test", BaseURL: "https://api.example", HTTPClient: &http.Client{Transport: boundary}, DefaultOptions: embedding.Options{Model: "model"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, format := range []any{"base64", 7, nil} {
 		request := &embedding.Request{Texts: []string{"paid text"}}
-		if err = request.Options.Extensions.Set(openai.EmbeddingRequestExtensionKey, map[string]any{"encoding_format": format}); err != nil {
+		if err = request.Options.Extensions.Set(openaiprotocol.EmbeddingRequestExtensionKey, map[string]any{"encoding_format": format}); err != nil {
 			t.Fatal(err)
 		}
 		if response, callErr := model.Call(t.Context(), request); response != nil || !errors.Is(callErr, errors.ErrUnsupported) || boundary.calls != 0 {

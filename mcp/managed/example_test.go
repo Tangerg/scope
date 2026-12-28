@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	sdk "github.com/Tangerg/go-sdk/mcp"
+	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
@@ -24,12 +24,12 @@ func ExampleRegister() {
 	}
 	stage := must(workflow.Transform("lookup", func(in order) (string, error) { return in.ID, nil }))
 	program := must(workflow.Compile[order, string](rt.Build(), workflow.Config{Name: "example.order", Description: "Return an order ID.", Stages: []workflow.Stage{stage}, Revision: "lookup.v1"}))
-	server := sdk.NewServer(&sdk.Implementation{Name: "orders", Version: "1"}, nil)
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "orders", Version: "1"}, nil)
 	type verifiedGrantKey struct{}
 	var key [32]byte
 	_, _ = rand.Read(key[:])
 	err := managed.Register(server, managed.Config[order, string]{Runtime: rt, Program: program, ResumeKey: key, TokenLifetime: 15 * time.Minute,
-		Authorize: func(ctx context.Context, _ *sdk.CallToolRequest) (managed.Grant, error) {
+		Authorize: func(ctx context.Context, _ *sdkmcp.CallToolRequest) (managed.Grant, error) {
 			grant, ok := ctx.Value(verifiedGrantKey{}).(managed.Grant)
 			if !ok {
 				return managed.Grant{}, errors.New("missing verified grant")

@@ -80,12 +80,12 @@ func (d *dispatcher) Dispatch(ctx context.Context, request run.EffectRequest, em
 		if !d.tools.Valid() {
 			return failedSettlement(ErrInvalidToolSet)
 		}
-		invocation, err := newToolInvocation(request, envelope.ToolCall.ToolCallIntent)
+		toolInvocation, err := newToolInvocation(request, envelope.ToolCall.ToolCallIntent)
 		if err != nil {
 			return failedSettlement(err)
 		}
-		ctx = context.WithValue(ctx, invocationKey{}, invocation)
-		return d.tools.execute(ctx, invocation, answer, emit)
+		ctx = context.WithValue(ctx, invocationKey{}, toolInvocation)
+		return d.tools.execute(ctx, toolInvocation, answer, emit)
 	default:
 		return failedSettlement(errors.New("interaction: unsupported dispatcher operation"))
 	}

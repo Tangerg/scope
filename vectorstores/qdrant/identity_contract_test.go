@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
 
@@ -23,31 +23,31 @@ import (
 )
 
 type identityCollections struct {
-	qdrantclient.UnimplementedCollectionsServer
-	metric *qdrantclient.Distance
+	sdkqdrant.UnimplementedCollectionsServer
+	metric *sdkqdrant.Distance
 }
 
-func (i *identityCollections) Get(context.Context, *qdrantclient.GetCollectionInfoRequest) (*qdrantclient.GetCollectionInfoResponse, error) {
-	metric := qdrantclient.Distance_Cosine
+func (i *identityCollections) Get(context.Context, *sdkqdrant.GetCollectionInfoRequest) (*sdkqdrant.GetCollectionInfoResponse, error) {
+	metric := sdkqdrant.Distance_Cosine
 	if i.metric != nil {
 		metric = *i.metric
 	}
-	return &qdrantclient.GetCollectionInfoResponse{Result: collectionInfo(metric, 2)}, nil
+	return &sdkqdrant.GetCollectionInfoResponse{Result: collectionInfo(metric, 2)}, nil
 }
 
-func (i *identityCollections) List(context.Context, *qdrantclient.ListCollectionsRequest) (*qdrantclient.ListCollectionsResponse, error) {
-	return &qdrantclient.ListCollectionsResponse{Collections: []*qdrantclient.CollectionDescription{{Name: "documents"}}}, nil
+func (i *identityCollections) List(context.Context, *sdkqdrant.ListCollectionsRequest) (*sdkqdrant.ListCollectionsResponse, error) {
+	return &sdkqdrant.ListCollectionsResponse{Collections: []*sdkqdrant.CollectionDescription{{Name: "documents"}}}, nil
 }
 
 type identityPoints struct {
-	qdrantclient.UnimplementedPointsServer
+	sdkqdrant.UnimplementedPointsServer
 	mu      sync.Mutex
-	points  map[string]*qdrantclient.PointStruct
+	points  map[string]*sdkqdrant.PointStruct
 	upserts atomic.Int64
 	deletes atomic.Int64
 }
 
-func (i *identityPoints) Upsert(_ context.Context, request *qdrantclient.UpsertPoints) (*qdrantclient.PointsOperationResponse, error) {
+func (i *identityPoints) Upsert(_ context.Context, request *sdkqdrant.UpsertPoints) (*sdkqdrant.PointsOperationResponse, error) {
 	i.upserts.Add(1)
 	if request.Wait == nil || !*request.Wait {
 		return nil, errors.New("native write did not wait for application")
@@ -59,21 +59,21 @@ func (i *identityPoints) Upsert(_ context.Context, request *qdrantclient.UpsertP
 		if err != nil {
 			return nil, err
 		}
-		if _, isUUID := point.Id.GetPointIdOptions().(*qdrantclient.PointId_Uuid); isUUID {
-			point.Id = qdrantclient.NewIDUUID(id)
+		if _, isUUID := point.Id.GetPointIdOptions().(*sdkqdrant.PointId_Uuid); isUUID {
+			point.Id = sdkqdrant.NewIDUUID(id)
 		}
 		i.points[id] = point
 	}
-	return &qdrantclient.PointsOperationResponse{Result: &qdrantclient.UpdateResult{Status: qdrantclient.UpdateStatus_Completed}}, nil
+	return &sdkqdrant.PointsOperationResponse{Result: &sdkqdrant.UpdateResult{Status: sdkqdrant.UpdateStatus_Completed}}, nil
 }
 
-func (i *identityPoints) Query(_ context.Context, request *qdrantclient.QueryPoints) (*qdrantclient.QueryResponse, error) {
+func (i *identityPoints) Query(_ context.Context, request *sdkqdrant.QueryPoints) (*sdkqdrant.QueryResponse, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	response := &qdrantclient.QueryResponse{}
+	response := &sdkqdrant.QueryResponse{}
 	for _, id := range slices.Sorted(maps.Keys(i.points)) {
 		point := i.points[id]
-		response.Result = append(response.Result, &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: 1})
+		response.Result = append(response.Result, &sdkqdrant.ScoredPoint{Id: point.Id, Payload: point.Payload, Score: 1})
 		if len(response.Result) >= int(request.GetLimit()) {
 			break
 		}
@@ -81,7 +81,7 @@ func (i *identityPoints) Query(_ context.Context, request *qdrantclient.QueryPoi
 	return response, nil
 }
 
-func (i *identityPoints) Delete(_ context.Context, request *qdrantclient.DeletePoints) (*qdrantclient.PointsOperationResponse, error) {
+func (i *identityPoints) Delete(_ context.Context, request *sdkqdrant.DeletePoints) (*sdkqdrant.PointsOperationResponse, error) {
 	i.deletes.Add(1)
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -92,14 +92,14 @@ func (i *identityPoints) Delete(_ context.Context, request *qdrantclient.DeleteP
 		}
 		delete(i.points, id)
 	}
-	return &qdrantclient.PointsOperationResponse{Result: &qdrantclient.UpdateResult{Status: qdrantclient.UpdateStatus_Completed}}, nil
+	return &sdkqdrant.PointsOperationResponse{Result: &sdkqdrant.UpdateResult{Status: sdkqdrant.UpdateStatus_Completed}}, nil
 }
 
-func nativeIdentityKey(id *qdrantclient.PointId) (string, error) {
+func nativeIdentityKey(id *sdkqdrant.PointId) (string, error) {
 	switch value := id.GetPointIdOptions().(type) {
-	case *qdrantclient.PointId_Num:
+	case *sdkqdrant.PointId_Num:
 		return strconv.FormatUint(value.Num, 10), nil
-	case *qdrantclient.PointId_Uuid:
+	case *sdkqdrant.PointId_Uuid:
 		parsed, err := uuid.Parse(value.Uuid)
 		if err != nil {
 			return "", err
@@ -112,11 +112,11 @@ func nativeIdentityKey(id *qdrantclient.PointId) (string, error) {
 
 func qdrantIdentityStore(t *testing.T) (*Store, *identityPoints) {
 	t.Helper()
-	points := &identityPoints{points: make(map[string]*qdrantclient.PointStruct)}
+	points := &identityPoints{points: make(map[string]*sdkqdrant.PointStruct)}
 	listener := bufconn.Listen(1024 * 1024)
 	server := grpc.NewServer()
-	qdrantclient.RegisterCollectionsServer(server, &identityCollections{})
-	qdrantclient.RegisterPointsServer(server, points)
+	sdkqdrant.RegisterCollectionsServer(server, &identityCollections{})
+	sdkqdrant.RegisterPointsServer(server, points)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	t.Cleanup(func() {
@@ -125,7 +125,7 @@ func qdrantIdentityStore(t *testing.T) (*Store, *identityPoints) {
 			t.Error(serveErr)
 		}
 	})
-	client, err := qdrantclient.NewClient(&qdrantclient.Config{
+	client, err := sdkqdrant.NewClient(&sdkqdrant.Config{
 		Host: "127.0.0.1", PoolSize: 1, SkipCompatibilityCheck: true,
 		GrpcOptions: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return listener.DialContext(ctx)

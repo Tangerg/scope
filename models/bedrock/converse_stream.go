@@ -8,7 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/samber/lo"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 type protocolBlockKind uint8
@@ -51,11 +51,11 @@ func (c *converseStream) terminated() bool {
 	return c.phase == converseStopped || c.phase == converseMetadataReceived
 }
 
-func (c *converseStream) add(event types.ConverseStreamOutput) (*corechat.ResponseDelta, bool, error) {
+func (c *converseStream) add(event types.ConverseStreamOutput) (*chat.ResponseDelta, bool, error) {
 	if started, err := c.admit(event); started || err != nil {
 		return nil, false, err
 	}
-	response := &corechat.ResponseDelta{Metadata: &corechat.ResponseMetadata{Model: c.model}}
+	response := &chat.ResponseDelta{Metadata: &chat.ResponseMetadata{Model: c.model}}
 	var nativeValue any
 	var nativeKey string
 	switch typed := event.(type) {
@@ -64,13 +64,13 @@ func (c *converseStream) add(event types.ConverseStreamOutput) (*corechat.Respon
 		if err != nil {
 			return nil, false, err
 		}
-		response.Parts = []corechat.PartDelta{part}
+		response.Parts = []chat.PartDelta{part}
 	case *types.ConverseStreamOutputMemberContentBlockDelta:
 		part, include, err := c.mapDelta(typed.Value)
 		if err != nil || !include {
 			return nil, false, err
 		}
-		response.Parts = []corechat.PartDelta{part}
+		response.Parts = []chat.PartDelta{part}
 	case *types.ConverseStreamOutputMemberContentBlockStop:
 		return nil, false, c.stopBlock(typed.Value)
 	case *types.ConverseStreamOutputMemberMessageStop:
@@ -108,14 +108,14 @@ func (c *converseStream) add(event types.ConverseStreamOutput) (*corechat.Respon
 
 func (c *converseStream) admit(event types.ConverseStreamOutput) (bool, error) {
 	if lo.IsNil(event) {
-		return false, fmt.Errorf("bedrock: stream: %w: missing event", corechat.ErrInvalidResponse)
+		return false, fmt.Errorf("bedrock: stream: %w: missing event", chat.ErrInvalidResponse)
 	}
 	if c.phase == converseMetadataReceived {
-		return false, fmt.Errorf("bedrock: stream: %w: event after metadata", corechat.ErrInvalidResponse)
+		return false, fmt.Errorf("bedrock: stream: %w: event after metadata", chat.ErrInvalidResponse)
 	}
 	if start, ok := event.(*types.ConverseStreamOutputMemberMessageStart); ok {
 		if c.phase != converseAwaitingStart || start.Value.Role != types.ConversationRoleAssistant {
-			return false, fmt.Errorf("bedrock: stream: %w: duplicate messageStart or non-assistant role", corechat.ErrInvalidResponse)
+			return false, fmt.Errorf("bedrock: stream: %w: duplicate messageStart or non-assistant role", chat.ErrInvalidResponse)
 		}
 		c.phase = converseStreaming
 		return true, nil
@@ -123,47 +123,47 @@ func (c *converseStream) admit(event types.ConverseStreamOutput) (bool, error) {
 	_, metadata := event.(*types.ConverseStreamOutputMemberMetadata)
 	switch {
 	case c.phase == converseAwaitingStart:
-		return false, fmt.Errorf("bedrock: stream: %w: event before messageStart", corechat.ErrInvalidResponse)
+		return false, fmt.Errorf("bedrock: stream: %w: event before messageStart", chat.ErrInvalidResponse)
 	case c.terminated() && !metadata:
-		return false, fmt.Errorf("bedrock: stream: %w: event after messageStop", corechat.ErrInvalidResponse)
+		return false, fmt.Errorf("bedrock: stream: %w: event after messageStop", chat.ErrInvalidResponse)
 	case !c.terminated() && metadata:
-		return false, fmt.Errorf("bedrock: stream: %w: metadata before messageStop", corechat.ErrInvalidResponse)
+		return false, fmt.Errorf("bedrock: stream: %w: metadata before messageStop", chat.ErrInvalidResponse)
 	default:
 		return false, nil
 	}
 }
 
 // Converse announces only a tool block before its first delta.
-func (c *converseStream) startBlock(start types.ContentBlockStartEvent) (corechat.PartDelta, error) {
+func (c *converseStream) startBlock(start types.ContentBlockStartEvent) (chat.PartDelta, error) {
 	index, err := protocolBlockIndex(start.ContentBlockIndex)
 	if err != nil {
-		return corechat.PartDelta{}, err
+		return chat.PartDelta{}, err
 	}
 	if lo.IsNil(start.Start) {
-		return corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: missing content block start payload", corechat.ErrInvalidResponse)
+		return chat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: missing content block start payload", chat.ErrInvalidResponse)
 	}
 	tool, ok := start.Start.(*types.ContentBlockStartMemberToolUse)
 	if !ok {
-		return corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: content block start %T", errors.ErrUnsupported, start.Start)
+		return chat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: content block start %T", errors.ErrUnsupported, start.Start)
 	}
 	if tool.Value.Type != "" {
-		return corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: tool use type %q", errors.ErrUnsupported, tool.Value.Type)
+		return chat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: tool use type %q", errors.ErrUnsupported, tool.Value.Type)
 	}
 	if tool.Value.ToolUseId == nil || *tool.Value.ToolUseId == "" || tool.Value.Name == nil || *tool.Value.Name == "" {
-		return corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: toolUse content block opened without an id or name", corechat.ErrInvalidResponse)
+		return chat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: toolUse content block opened without an id or name", chat.ErrInvalidResponse)
 	}
 	if _, exists := c.blocks[index]; exists {
-		return corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: content block %d started twice", corechat.ErrInvalidResponse, index)
+		return chat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: content block %d started twice", chat.ErrInvalidResponse, index)
 	}
 	for _, other := range c.blocks {
 		if other.kind == protocolToolBlock && other.toolID == *tool.Value.ToolUseId {
-			return corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: tool id %q reused at content block %d", corechat.ErrInvalidResponse, other.toolID, index)
+			return chat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: tool id %q reused at content block %d", chat.ErrInvalidResponse, other.toolID, index)
 		}
 	}
-	part := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: *tool.Value.ToolUseId, Name: *tool.Value.Name})
+	part := chat.NewToolCallDelta(chat.ToolCallDelta{ID: *tool.Value.ToolUseId, Name: *tool.Value.Name})
 	part.Index = int(index)
 	if err := part.Validate(); err != nil {
-		return corechat.PartDelta{}, err
+		return chat.PartDelta{}, err
 	}
 	c.blocks[index] = protocolStreamBlock{kind: protocolToolBlock, open: true, toolID: *tool.Value.ToolUseId, toolName: *tool.Value.Name}
 	return part, nil
@@ -176,7 +176,7 @@ func (c *converseStream) stopBlock(stop types.ContentBlockStopEvent) error {
 	}
 	block, exists := c.blocks[index]
 	if !exists || !block.open {
-		return fmt.Errorf("bedrock: stream: %w: content block %d is not open", corechat.ErrInvalidResponse, index)
+		return fmt.Errorf("bedrock: stream: %w: content block %d is not open", chat.ErrInvalidResponse, index)
 	}
 	block.open = false
 	c.blocks[index] = block
@@ -185,19 +185,19 @@ func (c *converseStream) stopBlock(stop types.ContentBlockStopEvent) error {
 
 func (c *converseStream) checkMessageStop(stop types.MessageStopEvent) error {
 	if stop.StopReason == "" {
-		return fmt.Errorf("bedrock: stream: %w: missing stop reason", corechat.ErrInvalidResponse)
+		return fmt.Errorf("bedrock: stream: %w: missing stop reason", chat.ErrInvalidResponse)
 	}
 	for index, block := range c.blocks {
 		if block.open {
-			return fmt.Errorf("bedrock: stream: %w: content block %d is still open at messageStop", corechat.ErrInvalidResponse, index)
+			return fmt.Errorf("bedrock: stream: %w: content block %d is still open at messageStop", chat.ErrInvalidResponse, index)
 		}
 	}
 	return nil
 }
 
-func (c *converseStream) complete(delta *corechat.ResponseDelta) (*corechat.ResponseDelta, error) {
+func (c *converseStream) complete(delta *chat.ResponseDelta) (*chat.ResponseDelta, error) {
 	if delta == nil || !c.terminated() {
-		return nil, fmt.Errorf("bedrock: stream: %w: missing terminal response", corechat.ErrInvalidResponse)
+		return nil, fmt.Errorf("bedrock: stream: %w: missing terminal response", chat.ErrInvalidResponse)
 	}
 	delta.FinishReason = mapProtocolStopReason(c.stopReason)
 	delta.Metadata.NativeFinishReason = string(c.stopReason)
@@ -209,48 +209,48 @@ func (c *converseStream) complete(delta *corechat.ResponseDelta) (*corechat.Resp
 
 func protocolBlockIndex(index *int32) (int32, error) {
 	if index == nil || *index < 0 {
-		return 0, fmt.Errorf("bedrock: stream: %w: missing or negative content block index", corechat.ErrInvalidResponse)
+		return 0, fmt.Errorf("bedrock: stream: %w: missing or negative content block index", chat.ErrInvalidResponse)
 	}
 	return *index, nil
 }
 
-func (c *converseStream) mapDelta(delta types.ContentBlockDeltaEvent) (corechat.PartDelta, bool, error) {
+func (c *converseStream) mapDelta(delta types.ContentBlockDeltaEvent) (chat.PartDelta, bool, error) {
 	index, err := protocolBlockIndex(delta.ContentBlockIndex)
 	if err != nil {
-		return corechat.PartDelta{}, false, err
+		return chat.PartDelta{}, false, err
 	}
 	if lo.IsNil(delta.Delta) {
-		return corechat.PartDelta{}, false, fmt.Errorf("bedrock: stream: %w: missing content block delta payload", corechat.ErrInvalidResponse)
+		return chat.PartDelta{}, false, fmt.Errorf("bedrock: stream: %w: missing content block delta payload", chat.ErrInvalidResponse)
 	}
 	var kind protocolBlockKind
-	var part corechat.PartDelta
+	var part chat.PartDelta
 	switch value := delta.Delta.(type) {
 	case *types.ContentBlockDeltaMemberText:
 		kind = protocolTextBlock
-		part = corechat.NewTextDelta(value.Value)
+		part = chat.NewTextDelta(value.Value)
 	case *types.ContentBlockDeltaMemberReasoningContent:
 		kind, part, err = mapReasoningDelta(value.Value)
 		if err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
 	case *types.ContentBlockDeltaMemberToolUse:
 		kind = protocolToolBlock
 		if value.Value.Input == nil {
-			return corechat.PartDelta{}, false, fmt.Errorf("bedrock: stream: %w: missing tool input", corechat.ErrInvalidResponse)
+			return chat.PartDelta{}, false, fmt.Errorf("bedrock: stream: %w: missing tool input", chat.ErrInvalidResponse)
 		}
 		block := c.blocks[index]
-		part = corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: block.toolID, Name: block.toolName, Arguments: *value.Value.Input})
+		part = chat.NewToolCallDelta(chat.ToolCallDelta{ID: block.toolID, Name: block.toolName, Arguments: *value.Value.Input})
 	default:
-		return corechat.PartDelta{}, false, fmt.Errorf("bedrock: stream: %w: content block delta %T", errors.ErrUnsupported, delta.Delta)
+		return chat.PartDelta{}, false, fmt.Errorf("bedrock: stream: %w: content block delta %T", errors.ErrUnsupported, delta.Delta)
 	}
 	if err := c.admitDelta(index, kind); err != nil {
-		return corechat.PartDelta{}, false, err
+		return chat.PartDelta{}, false, err
 	}
 	part.Index = int(index)
 	include := part.Text != "" || len(part.ReasoningState) != 0 || part.ToolCall != nil && part.ToolCall.Arguments != ""
 	if include {
 		if err := part.Validate(); err != nil {
-			return corechat.PartDelta{}, false, err
+			return chat.PartDelta{}, false, err
 		}
 	}
 	return part, include, nil
@@ -259,7 +259,7 @@ func (c *converseStream) mapDelta(delta types.ContentBlockDeltaEvent) (corechat.
 func (c *converseStream) admitDelta(index int32, kind protocolBlockKind) error {
 	block, exists := c.blocks[index]
 	if exists && (!block.open || block.kind != kind) || !exists && kind == protocolToolBlock {
-		return fmt.Errorf("bedrock: stream: %w: delta for closed, mismatched, or unopened tool content block %d", corechat.ErrInvalidResponse, index)
+		return fmt.Errorf("bedrock: stream: %w: delta for closed, mismatched, or unopened tool content block %d", chat.ErrInvalidResponse, index)
 	}
 	if !exists {
 		c.blocks[index] = protocolStreamBlock{kind: kind, open: true}
@@ -267,25 +267,25 @@ func (c *converseStream) admitDelta(index int32, kind protocolBlockKind) error {
 	return nil
 }
 
-func mapReasoningDelta(delta types.ReasoningContentBlockDelta) (protocolBlockKind, corechat.PartDelta, error) {
+func mapReasoningDelta(delta types.ReasoningContentBlockDelta) (protocolBlockKind, chat.PartDelta, error) {
 	if lo.IsNil(delta) {
-		return 0, corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: missing reasoning delta payload", corechat.ErrInvalidResponse)
+		return 0, chat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: missing reasoning delta payload", chat.ErrInvalidResponse)
 	}
 	kind, reasoningKind := protocolReasoningTextBlock, ReasoningBlockText
-	var part corechat.PartDelta
+	var part chat.PartDelta
 	switch reasoning := delta.(type) {
 	case *types.ReasoningContentBlockDeltaMemberText:
-		part = corechat.NewReasoningDelta(reasoning.Value, nil)
+		part = chat.NewReasoningDelta(reasoning.Value, nil)
 	case *types.ReasoningContentBlockDeltaMemberSignature:
-		part = corechat.NewReasoningDelta("", []byte(reasoning.Value))
+		part = chat.NewReasoningDelta("", []byte(reasoning.Value))
 	case *types.ReasoningContentBlockDeltaMemberRedactedContent:
 		kind, reasoningKind = protocolReasoningRedactedBlock, ReasoningBlockRedacted
-		part = corechat.NewReasoningDelta("", reasoning.Value)
+		part = chat.NewReasoningDelta("", reasoning.Value)
 	default:
-		return 0, corechat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: reasoning delta %T", errors.ErrUnsupported, delta)
+		return 0, chat.PartDelta{}, fmt.Errorf("bedrock: stream: %w: reasoning delta %T", errors.ErrUnsupported, delta)
 	}
 	if err := setReasoningKind(&part.Metadata, reasoningKind); err != nil {
-		return 0, corechat.PartDelta{}, err
+		return 0, chat.PartDelta{}, err
 	}
 	return kind, part, nil
 }

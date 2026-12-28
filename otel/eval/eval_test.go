@@ -18,7 +18,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/Tangerg/scope/core/metadata"
-	coreeval "github.com/Tangerg/scope/eval"
+	"github.com/Tangerg/scope/eval"
 	oteleval "github.com/Tangerg/scope/otel/eval"
 )
 
@@ -36,14 +36,14 @@ func TestMiddlewareObservesOutcomeWithoutSubject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	metric, _ := coreeval.NewMetric(coreeval.MetricConfig{
+	metric, _ := eval.NewMetric(eval.MetricConfig{
 		Namespace: "text", Name: "correctness",
 	})
-	score, _ := coreeval.NewScore(0.9)
-	want := coreeval.Report{Metric: metric, Decision: &coreeval.Decision{Policy: coreeval.Policy{Name: "correctness"}, Verdict: coreeval.VerdictPass}, Score: &score}
-	assessment := middleware.Evaluate(lo.Must(coreeval.NewAssessment(coreeval.AssessmentConfig[string]{
+	score, _ := eval.NewScore(0.9)
+	want := eval.Report{Metric: metric, Decision: &eval.Decision{Policy: eval.Policy{Name: "correctness"}, Verdict: eval.VerdictPass}, Score: &score}
+	assessment := middleware.Evaluate(lo.Must(eval.NewAssessment(eval.AssessmentConfig[string]{
 		ID: "correctness",
-		Evaluator: coreeval.EvaluatorFunc[string](func(context.Context, string) (coreeval.Report, error) {
+		Evaluator: eval.EvaluatorFunc[string](func(context.Context, string) (eval.Report, error) {
 			return want, nil
 		}),
 	})))
@@ -68,9 +68,9 @@ func TestMiddlewareObservesOutcomeWithoutSubject(t *testing.T) {
 
 func TestInvalidDecorationFailsEveryEvaluation(t *testing.T) {
 	calls := 0
-	next := lo.Must(coreeval.NewAssessment(coreeval.AssessmentConfig[int]{ID: "check", Evaluator: coreeval.EvaluatorFunc[int](func(context.Context, int) (coreeval.Report, error) {
+	next := lo.Must(eval.NewAssessment(eval.AssessmentConfig[int]{ID: "check", Evaluator: eval.EvaluatorFunc[int](func(context.Context, int) (eval.Report, error) {
 		calls++
-		return coreeval.Report{}, nil
+		return eval.Report{}, nil
 	})}))
 	var zero oteleval.Middleware[int]
 	unconstructed := zero.Evaluate(next)
@@ -81,7 +81,7 @@ func TestInvalidDecorationFailsEveryEvaluation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := middleware.Evaluate(coreeval.Assessment[int]{}).Evaluate(t.Context(), 1); !errors.Is(err, coreeval.ErrInvalidAssessment) {
+	if _, err := middleware.Evaluate(eval.Assessment[int]{}).Evaluate(t.Context(), 1); !errors.Is(err, eval.ErrInvalidAssessment) {
 		t.Fatalf("invalid assessment evaluated: %v", err)
 	}
 }
@@ -101,7 +101,7 @@ func TestAssessmentIdentityPrecedesEveryOutcome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			metricValue, err := coreeval.NewMetric(coreeval.MetricConfig{Namespace: "quality", Name: "match"})
+			metricValue, err := eval.NewMetric(eval.MetricConfig{Namespace: "quality", Name: "match"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,18 +111,18 @@ func TestAssessmentIdentityPrecedesEveryOutcome(t *testing.T) {
 			if parameterErr := parameters.Set("reference", secret); parameterErr != nil {
 				t.Fatal(parameterErr)
 			}
-			decision := coreeval.Decision{Policy: coreeval.Policy{Namespace: "quality", Name: "match"}, Verdict: coreeval.VerdictPass, Parameters: parameters}
+			decision := eval.Decision{Policy: eval.Policy{Namespace: "quality", Name: "match"}, Verdict: eval.VerdictPass, Parameters: parameters}
 			if outcome == "fail" {
-				decision.Verdict = coreeval.VerdictFail
+				decision.Verdict = eval.VerdictFail
 			}
-			want := coreeval.Report{Metric: metricValue, Decision: &decision, Feedback: secret}
+			want := eval.Report{Metric: metricValue, Decision: &decision, Feedback: secret}
 			if outcome == "invalid_report" {
-				invalidScore := coreeval.Score(math.NaN())
+				invalidScore := eval.Score(math.NaN())
 				want.Score = &invalidScore
 			}
-			assessment := middleware.Evaluate(lo.Must(coreeval.NewAssessment(coreeval.AssessmentConfig[string]{
+			assessment := middleware.Evaluate(lo.Must(eval.NewAssessment(eval.AssessmentConfig[string]{
 				ID: "quality.check",
-				Evaluator: coreeval.EvaluatorFunc[string](func(_ context.Context, subject string) (coreeval.Report, error) {
+				Evaluator: eval.EvaluatorFunc[string](func(_ context.Context, subject string) (eval.Report, error) {
 					if subject != secret || len(spans.Started()) != 1 {
 						t.Fatal("assessment subject changed or span started late")
 					}
@@ -143,7 +143,7 @@ func TestAssessmentIdentityPrecedesEveryOutcome(t *testing.T) {
 			if assessment.ID() != "quality.check" {
 				t.Fatalf("Evaluate kept identity %q", assessment.ID())
 			}
-			var got coreeval.Report
+			var got eval.Report
 			var callErr error
 			var panicked any
 			func() {
@@ -155,11 +155,11 @@ func TestAssessmentIdentityPrecedesEveryOutcome(t *testing.T) {
 					t.Fatalf("panic = %v, want original value", panicked)
 				}
 			} else if outcome == "error" {
-				if any(callErr) != any(failure) || !reflect.DeepEqual(got, coreeval.Report{}) {
+				if any(callErr) != any(failure) || !reflect.DeepEqual(got, eval.Report{}) {
 					t.Fatalf("error = %v, want original error", callErr)
 				}
 			} else if outcome == "invalid_report" {
-				if !errors.Is(callErr, coreeval.ErrInvalidReport) || !reflect.DeepEqual(got, coreeval.Report{}) {
+				if !errors.Is(callErr, eval.ErrInvalidReport) || !reflect.DeepEqual(got, eval.Report{}) {
 					t.Fatalf("invalid report = (%#v, %v), want empty report and ErrInvalidReport", got, callErr)
 				}
 			} else if callErr != nil || panicked != nil || !reflect.DeepEqual(got, want) {

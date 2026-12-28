@@ -6,11 +6,11 @@ import (
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/core/chat"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 func TestPromptMessagesToChatPreservesContentKinds(t *testing.T) {
-	messages, err := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{
+	messages, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{
 		{Role: "user", Content: &sdkmcp.TextContent{Text: "describe this"}},
 		{Role: "user", Content: &sdkmcp.ImageContent{MIMEType: "image/png", Data: []byte{1, 2, 3}}},
 		{Role: "assistant", Content: &sdkmcp.ResourceLink{URI: "https://example.com/report.pdf", Name: "report"}},
@@ -51,7 +51,7 @@ func TestPromptMessagesToChatRejectsLossyInput(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{test.message}); err == nil {
+			if _, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{test.message}); err == nil {
 				t.Fatal("PromptMessagesToChat() error = nil")
 			}
 		})
@@ -73,7 +73,7 @@ func TestPromptMessagesToChatCoversEveryProtocolShape(t *testing.T) {
 		{name: "embedded blob", content: &sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{URI: "file:///image", MIMEType: "image/png", Blob: []byte("\x89PNG")}}, kind: chat.PartMedia},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			messages, err := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: test.content}})
+			messages, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: test.content}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,7 +103,7 @@ func TestPromptMessagesToChatRejectsUnusableContent(t *testing.T) {
 		"empty embedded":    &sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: content}}); err == nil {
+			if _, err := mcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: content}}); err == nil {
 				t.Fatal("unusable prompt content was accepted")
 			}
 		})

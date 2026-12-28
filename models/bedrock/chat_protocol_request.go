@@ -8,9 +8,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 // Converse accepts tool calls and tool results only together with the
@@ -39,7 +39,7 @@ func mapGuardrailOptions(options *GuardrailOptions) *types.GuardrailStreamConfig
 	}
 }
 
-func mapOutputOptions(options corechat.Options) (*types.OutputConfig, error) {
+func mapOutputOptions(options chat.Options) (*types.OutputConfig, error) {
 	format, err := mapOutputFormat(options.OutputFormat)
 	if err != nil {
 		return nil, err
@@ -54,8 +54,8 @@ func mapOutputOptions(options corechat.Options) (*types.OutputConfig, error) {
 	return configuration, nil
 }
 
-func mapOutputFormat(format *corechat.OutputFormat) (*types.OutputFormat, error) {
-	if format == nil || format.Type != corechat.OutputFormatJSONSchema {
+func mapOutputFormat(format *chat.OutputFormat) (*types.OutputFormat, error) {
+	if format == nil || format.Type != chat.OutputFormatJSONSchema {
 		return nil, nil
 	}
 	schema, err := format.SchemaAs[json.RawMessage]()
@@ -86,7 +86,7 @@ func mapServiceTier(tier string) *types.ServiceTier {
 	return &types.ServiceTier{Type: types.ServiceTierType(tier)}
 }
 
-func mapInferenceOptions(options corechat.Options) *types.InferenceConfiguration {
+func mapInferenceOptions(options chat.Options) *types.InferenceConfiguration {
 	configuration := &types.InferenceConfiguration{StopSequences: options.Stop}
 	if options.MaxOutputTokens != nil {
 		value := int32(*options.MaxOutputTokens)
@@ -103,12 +103,12 @@ func mapInferenceOptions(options corechat.Options) *types.InferenceConfiguration
 	return configuration
 }
 
-func mapProtocolMessages(messages []corechat.Message) ([]types.SystemContentBlock, []types.Message, error) {
+func mapProtocolMessages(messages []chat.Message) ([]types.SystemContentBlock, []types.Message, error) {
 	var system []types.SystemContentBlock
 	result := make([]types.Message, 0, len(messages))
 	for messageIndex := range messages {
 		message := messages[messageIndex]
-		if message.Role == corechat.RoleSystem {
+		if message.Role == chat.RoleSystem {
 			for partIndex := range message.Parts {
 				system = append(system, &types.SystemContentBlockMemberText{Value: message.Parts[partIndex].Text})
 			}
@@ -116,7 +116,7 @@ func mapProtocolMessages(messages []corechat.Message) ([]types.SystemContentBloc
 		}
 
 		role := types.ConversationRoleUser
-		if message.Role == corechat.RoleAssistant {
+		if message.Role == chat.RoleAssistant {
 			role = types.ConversationRoleAssistant
 		}
 		blocks := make([]types.ContentBlock, 0, len(message.Parts))
@@ -137,17 +137,17 @@ func mapProtocolMessages(messages []corechat.Message) ([]types.SystemContentBloc
 	return system, result, nil
 }
 
-func mapProtocolPart(part corechat.Part) (types.ContentBlock, bool, error) {
+func mapProtocolPart(part chat.Part) (types.ContentBlock, bool, error) {
 	switch part.Kind {
-	case corechat.PartText, corechat.PartRefusal:
+	case chat.PartText, chat.PartRefusal:
 		return &types.ContentBlockMemberText{Value: part.Text}, true, nil
-	case corechat.PartMedia:
+	case chat.PartMedia:
 		block, err := mediaToBlock(part.Media)
 		if err != nil {
 			return nil, false, err
 		}
 		return block, true, nil
-	case corechat.PartReasoning:
+	case chat.PartReasoning:
 		kind, found, err := ReasoningBlockKindOf(part)
 		if err != nil {
 			return nil, false, err
@@ -171,7 +171,7 @@ func mapProtocolPart(part corechat.Part) (types.ContentBlock, bool, error) {
 		}
 		reasoning := types.ReasoningTextBlock{Text: aws.String(part.Text), Signature: aws.String(string(part.ReasoningState))}
 		return &types.ContentBlockMemberReasoningContent{Value: &types.ReasoningContentBlockMemberReasoningText{Value: reasoning}}, true, nil
-	case corechat.PartToolCall:
+	case chat.PartToolCall:
 		arguments, err := documentFromJSON([]byte(part.ToolCall.Request().Input()))
 		if err != nil {
 			return nil, false, fmt.Errorf("tool call arguments: %w", err)
@@ -181,26 +181,26 @@ func mapProtocolPart(part corechat.Part) (types.ContentBlock, bool, error) {
 			Name:      aws.String(part.ToolCall.Name),
 			Input:     arguments,
 		}}, true, nil
-	case corechat.PartToolResult:
+	case chat.PartToolResult:
 		status := types.ToolResultStatusSuccess
 		if part.ToolResult.IsError {
 			status = types.ToolResultStatusError
 		}
-		content, err := mapToolResultContent(part.ToolResult.Output)
+		blocks, err := mapToolResultContent(part.ToolResult.Output)
 		if err != nil {
 			return nil, false, fmt.Errorf("tool result output: %w", err)
 		}
 		return &types.ContentBlockMemberToolResult{Value: types.ToolResultBlock{
 			ToolUseId: aws.String(part.ToolResult.ID),
 			Status:    status,
-			Content:   content,
+			Content:   blocks,
 		}}, true, nil
 	default:
 		return nil, false, fmt.Errorf("unsupported part kind %q", part.Kind)
 	}
 }
 
-func mapToolResultContent(output toolcontract.Output) ([]types.ToolResultContentBlock, error) {
+func mapToolResultContent(output tool.Output) ([]types.ToolResultContentBlock, error) {
 	if len(output.Content) == 0 {
 		if len(output.Details) == 0 {
 			return []types.ToolResultContentBlock{&types.ToolResultContentBlockMemberText{}}, nil
@@ -213,24 +213,24 @@ func mapToolResultContent(output toolcontract.Output) ([]types.ToolResultContent
 			&types.ToolResultContentBlockMemberJson{Value: value},
 		}, nil
 	}
-	content := make([]types.ToolResultContentBlock, 0, len(output.Content))
+	blocks := make([]types.ToolResultContentBlock, 0, len(output.Content))
 	for index := range output.Content {
 		part := output.Content[index]
 		switch part.Kind {
-		case corecontent.Text:
-			content = append(content, &types.ToolResultContentBlockMemberText{Value: part.Text})
-		case corecontent.Media:
+		case content.Text:
+			blocks = append(blocks, &types.ToolResultContentBlockMemberText{Value: part.Text})
+		case content.Media:
 			mapped, err := mediaToBlock(part.Media)
 			if err != nil {
 				return nil, fmt.Errorf("content[%d]: %w", index, err)
 			}
 			switch block := mapped.(type) {
 			case *types.ContentBlockMemberImage:
-				content = append(content, &types.ToolResultContentBlockMemberImage{Value: block.Value})
+				blocks = append(blocks, &types.ToolResultContentBlockMemberImage{Value: block.Value})
 			case *types.ContentBlockMemberDocument:
-				content = append(content, &types.ToolResultContentBlockMemberDocument{Value: block.Value})
+				blocks = append(blocks, &types.ToolResultContentBlockMemberDocument{Value: block.Value})
 			case *types.ContentBlockMemberVideo:
-				content = append(content, &types.ToolResultContentBlockMemberVideo{Value: block.Value})
+				blocks = append(blocks, &types.ToolResultContentBlockMemberVideo{Value: block.Value})
 			default:
 				return nil, fmt.Errorf("content[%d]: Bedrock Tool results do not support media type %q", index, part.Media.MIME)
 			}
@@ -238,17 +238,17 @@ func mapToolResultContent(output toolcontract.Output) ([]types.ToolResultContent
 			return nil, fmt.Errorf("content[%d]: unsupported part %q", index, part.Kind)
 		}
 	}
-	return content, nil
+	return blocks, nil
 }
 
-func mapProtocolTools(definitions []toolcontract.Definition, choice *corechat.ToolChoice) (*types.ToolConfiguration, error) {
+func mapProtocolTools(definitions []tool.Definition, choice *chat.ToolChoice) (*types.ToolConfiguration, error) {
 	if len(definitions) == 0 {
 		return nil, nil
 	}
-	if choice != nil && choice.Mode == corechat.ToolChoiceNone {
+	if choice != nil && choice.Mode == chat.ToolChoiceNone {
 		return nil, nil
 	}
-	if choice != nil && choice.Parallelism == corechat.ToolParallelismSingle {
+	if choice != nil && choice.Parallelism == chat.ToolParallelismSingle {
 		return nil, errors.New("bedrock: single tool-call parallelism is not supported by Converse")
 	}
 	tools := make([]types.Tool, 0, len(definitions))
@@ -268,11 +268,11 @@ func mapProtocolTools(definitions []toolcontract.Definition, choice *corechat.To
 		return configuration, nil
 	}
 	switch choice.Mode {
-	case corechat.ToolChoiceAuto:
+	case chat.ToolChoiceAuto:
 		configuration.ToolChoice = &types.ToolChoiceMemberAuto{}
-	case corechat.ToolChoiceRequired:
+	case chat.ToolChoiceRequired:
 		configuration.ToolChoice = &types.ToolChoiceMemberAny{}
-	case corechat.ToolChoiceNamed:
+	case chat.ToolChoiceNamed:
 		configuration.ToolChoice = &types.ToolChoiceMemberTool{Value: types.SpecificToolChoice{Name: aws.String(choice.Name)}}
 	default:
 		return nil, fmt.Errorf("bedrock: unsupported tool choice mode %q", choice.Mode)

@@ -6,11 +6,11 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestMapProtocolOutputFormat(t *testing.T) {
-	format, err := corechat.NewJSONSchemaOutputFormat(corechat.JSONSchemaConfig{
+	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
 		Name: "answer", Schema: json.RawMessage(`{"type":"object"}`),
 	})
 	if err != nil {
@@ -23,7 +23,7 @@ func TestMapProtocolOutputFormat(t *testing.T) {
 	if config.ResponseMIMEType != "application/json" || config.ResponseJsonSchema == nil {
 		t.Fatalf("schema config = %#v", config)
 	}
-	text, err := corechat.NewOutputFormat(corechat.OutputFormatText)
+	text, err := chat.NewOutputFormat(chat.OutputFormatText)
 	if err != nil {
 		t.Fatal(err)
 	}

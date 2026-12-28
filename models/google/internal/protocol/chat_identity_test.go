@@ -6,8 +6,8 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolReplayPreservesCurrentCoreIdentity(t *testing.T) {
@@ -26,15 +26,15 @@ func TestToolReplayPreservesCurrentCoreIdentity(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				var restored corechat.Message
+				var restored chat.Message
 				if err := jsonv2.Unmarshal(encoded, &restored); err != nil {
 					t.Fatal(err)
 				}
 				for _, id := range []string{restored.Parts[0].ToolCall.ID, provider + "/generated/current"} {
 					restored.Parts[0].ToolCall.ID = id
-					_, contents, err := mapProtocolMessages(provider, []corechat.Message{
+					_, contents, err := mapProtocolMessages(provider, []chat.Message{
 						restored,
-						corechat.NewToolMessage(corechat.ToolResult{ID: id, Name: "lookup", Output: toolcontract.NewTextOutput("found")}),
+						chat.NewToolMessage(chat.ToolResult{ID: id, Name: "lookup", Output: tool.NewTextOutput("found")}),
 					})
 					if err != nil {
 						t.Fatal(err)

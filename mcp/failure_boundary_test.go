@@ -11,7 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
-	scopemcp "github.com/Tangerg/scope/mcp"
+	"github.com/Tangerg/scope/mcp"
 )
 
 func TestMCPPublishesOnlyOneCompleteInvocationFailure(t *testing.T) {
@@ -42,7 +42,7 @@ func TestMCPPublishesOnlyOneCompleteInvocationFailure(t *testing.T) {
 			require.NoError(t, err)
 			session, cleanup := connectPair(t, t.Context(), executable)
 			defer cleanup()
-			remote, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+			remote, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Session: session}}, mcp.ToolDiscoveryConfig{}))
 			require.NoError(t, err)
 			require.Len(t, remote, 1)
 			result, err := invokeTestTool(t.Context(), remote[0], `{}`)

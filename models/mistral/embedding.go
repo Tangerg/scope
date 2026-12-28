@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 )
 
 const (
@@ -99,8 +99,8 @@ type embeddingResponse struct {
 	ID    string `json:"id"`
 	Model string `json:"model"`
 	Data  []*struct {
-		Index     *int                            `json:"index"`
-		Embedding corevector.Coordinates[float64] `json:"embedding"`
+		Index     *int                        `json:"index"`
+		Embedding vector.Coordinates[float64] `json:"embedding"`
 	} `json:"data"`
 	Usage *struct {
 		PromptTokens *int64 `json:"prompt_tokens"`

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 )
 
@@ -79,10 +79,10 @@ func TestResponsesToolStreamHasOneIdentityAndLifecycle(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			events := append([]modeltest.SSEEvent{{Event: "response.created", Data: `{"type":"response.created","response":{"id":"resp_1","model":"model","status":"in_progress"}}`}}, test.events...)
 			status, detail, wantArguments := "completed", "", "{}"
-			wantFinish := corechat.FinishReasonToolCalls
+			wantFinish := chat.FinishReasonToolCalls
 			if test.incomplete {
 				status, detail, wantArguments = "incomplete", `"incomplete_details":{"reason":"max_output_tokens"},`, "{"
-				wantFinish = corechat.FinishReasonLength
+				wantFinish = chat.FinishReasonLength
 			}
 			terminalItem := doneItem
 			if test.incomplete {
@@ -108,7 +108,7 @@ func TestResponsesToolStreamHasOneIdentityAndLifecycle(t *testing.T) {
 				}
 				return
 			}
-			if response != nil || !errors.Is(err, corechat.ErrInvalidResponse) {
+			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("invalid tool lifecycle: %#v, %v", response, err)
 			}
 			var streamErr error
@@ -121,7 +121,7 @@ func TestResponsesToolStreamHasOneIdentityAndLifecycle(t *testing.T) {
 					t.Fatal("invalid tool lifecycle completed successfully")
 				}
 			}
-			if !errors.Is(streamErr, corechat.ErrInvalidResponse) {
+			if !errors.Is(streamErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream error = %v", streamErr)
 			}
 		})

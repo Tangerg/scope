@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	awss3 "github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 
@@ -55,7 +55,7 @@ type loseSecondAck struct {
 	calls int
 }
 
-func (l *loseSecondAck) PutVectors(ctx context.Context, in *awss3.PutVectorsInput, opts ...func(*awss3.Options)) (*awss3.PutVectorsOutput, error) {
+func (l *loseSecondAck) PutVectors(ctx context.Context, in *sdks3vectors.PutVectorsInput, opts ...func(*sdks3vectors.Options)) (*sdks3vectors.PutVectorsOutput, error) {
 	l.calls++
 	out, err := l.VectorClient.PutVectors(ctx, in, opts...)
 	if l.calls == 2 && err == nil {

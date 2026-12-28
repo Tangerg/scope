@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/go-sdk/jsonrpc"
-	sdk "github.com/Tangerg/go-sdk/mcp"
+	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/tool"
@@ -34,7 +34,7 @@ type Config[I, O any] struct {
 	Program run.Program[I, O]
 	// Authorize authenticates the caller of every call. The ID, headers, and
 	// metadata of a request do not prove who sent it.
-	Authorize func(context.Context, *sdk.CallToolRequest) (Grant, error)
+	Authorize func(context.Context, *sdkmcp.CallToolRequest) (Grant, error)
 	// Project converts the output of a run. It can be called more than once for
 	// one run, so it must be deterministic and have no side effects.
 	Project func(O) (tool.Output, error)
@@ -91,7 +91,7 @@ type binding[I, O any] struct {
 
 // Register adds a program to server as a tool with the name, description, and
 // input schema of its descriptor.
-func Register[I, O any](server *sdk.Server, config Config[I, O]) error {
+func Register[I, O any](server *sdkmcp.Server, config Config[I, O]) error {
 	if server == nil {
 		return mcp.ErrNilServer
 	}
@@ -117,7 +117,7 @@ type admittedCall[I any] struct {
 	authority []byte
 }
 
-func (b *binding[I, O]) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+func (b *binding[I, O]) call(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 	call, err := b.admit(ctx, req)
 	if err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ func (b *binding[I, O]) call(ctx context.Context, req *sdk.CallToolRequest) (*sd
 	return b.resume(ctx, call, req.Params)
 }
 
-func (b *binding[I, O]) admit(ctx context.Context, req *sdk.CallToolRequest) (admittedCall[I], error) {
+func (b *binding[I, O]) admit(ctx context.Context, req *sdkmcp.CallToolRequest) (admittedCall[I], error) {
 	if req == nil || req.Params == nil || req.Session == nil {
 		return admittedCall[I]{}, errArguments
 	}
@@ -171,7 +171,7 @@ func (b *binding[I, O]) admit(ctx context.Context, req *sdk.CallToolRequest) (ad
 	return admittedCall[I]{start: grant.StartID, input: input, authority: authority}, nil
 }
 
-func (b *binding[I, O]) start(ctx context.Context, call admittedCall[I]) (*sdk.CallToolResult, error) {
+func (b *binding[I, O]) start(ctx context.Context, call admittedCall[I]) (*sdkmcp.CallToolResult, error) {
 	_, err := b.cfg.Runtime.Start(ctx, b.cfg.Program, run.StartRequest[I]{ID: call.start, Input: call.input})
 	if err == nil {
 		return b.observe(ctx, call.start, call.authority)
@@ -182,7 +182,7 @@ func (b *binding[I, O]) start(ctx context.Context, call admittedCall[I]) (*sdk.C
 	return nil, &registration.CallFailure{Public: errStartUnknown, Cause: err}
 }
 
-func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params *sdk.CallToolParamsRaw) (*sdk.CallToolResult, error) {
+func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params *sdkmcp.CallToolParamsRaw) (*sdkmcp.CallToolResult, error) {
 	continuation, err := b.issuer.open(params.RequestState, call.authority)
 	if err != nil {
 		return nil, errContinuation
@@ -230,7 +230,7 @@ func answerFailure(err error) error {
 	}
 }
 
-func (b *binding[I, O]) observe(ctx context.Context, id run.StartID, auth []byte) (*sdk.CallToolResult, error) {
+func (b *binding[I, O]) observe(ctx context.Context, id run.StartID, auth []byte) (*sdkmcp.CallToolResult, error) {
 	for head, err := range b.cfg.Runtime.Watch(ctx, id.Root()) {
 		if err != nil {
 			return nil, unavailable(err)
@@ -242,7 +242,7 @@ func (b *binding[I, O]) observe(ctx context.Context, id run.StartID, auth []byte
 	return nil, errUnavailable
 }
 
-func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.CallToolResult, error) {
+func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdkmcp.CallToolResult, error) {
 	root, ok := head.Process(head.Root)
 	if !ok || root.Program != b.cfg.Program.Ref() {
 		return nil, errContinuation
@@ -250,7 +250,7 @@ func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.Call
 	if root.Termination.Valid() {
 		v, ok := root.Termination.Output()
 		if !ok {
-			return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: terminatedRunNotice + root.Termination.Status().String()}}}, nil
+			return &sdkmcp.CallToolResult{IsError: true, Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: terminatedRunNotice + root.Termination.Status().String()}}}, nil
 		}
 		value, err := b.cfg.Program.Descriptor().DecodeOutput[O](v)
 		if err != nil {
@@ -279,7 +279,7 @@ func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.Call
 		if err != nil {
 			return nil, registration.NoResult(err)
 		}
-		return &sdk.CallToolResult{RequestState: token, InputRequests: sdk.InputRequestMap{formInputKey: f}}, nil
+		return &sdkmcp.CallToolResult{RequestState: token, InputRequests: sdkmcp.InputRequestMap{formInputKey: f}}, nil
 	}
 	return nil, nil
 }

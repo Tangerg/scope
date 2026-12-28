@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/ollama"
 )
@@ -26,7 +26,7 @@ func TestChat_BehaviorConformance(t *testing.T) {
 		},
 		StreamCancellation: streamCase,
 		EarlyStop:          streamCase,
-		FirstError: func(t *testing.T) corechat.Streamer {
+		FirstError: func(t *testing.T) chat.Streamer {
 			t.Helper()
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				writer.Header().Set("Content-Type", "application/x-ndjson")
@@ -43,7 +43,7 @@ func TestChat_BehaviorConformance(t *testing.T) {
 func newOllamaBehaviorChat(t *testing.T, baseURL string) *ollama.Chat {
 	t.Helper()
 	adapter, err := ollama.NewChat(t.Context(), ollama.ChatConfig{
-		DefaultOptions: corechat.Options{Model: "qwen3:8b"},
+		DefaultOptions: chat.Options{Model: "qwen3:8b"},
 		BaseURL:        baseURL,
 	})
 	if err != nil {

@@ -12,10 +12,10 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/perplexity"
 )
 
@@ -36,16 +36,16 @@ func TestAgentResponsesPreservesNativeSearchAndUsage(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	model, err := perplexity.NewResponses(t.Context(), perplexity.ResponsesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "openai/gpt-6-sol"}})
+	model, err := perplexity.NewResponses(t.Context(), perplexity.ResponsesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "openai/gpt-6-sol"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("question"))}, Options: corechat.Options{ReasoningEffort: "low"}}
-	request.Tools = []toolcontract.Definition{{Name: "local", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}, Options: chat.Options{ReasoningEffort: "low"}}
+	request.Tools = []tool.Definition{{Name: "local", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
 	if setErr := request.Options.Extensions.Set(perplexity.RequestExtensionKey, perplexity.RequestOptions{Effort: "ultra@latest", MaxSteps: new(int64(4)), Store: new(false), Tools: []json.RawMessage{json.RawMessage(`{"type":"web_search","filters":{"search_domain_filter":["example.com"]}}`)}}); setErr != nil {
 		t.Fatal(setErr)
 	}
-	var accumulator corechat.ResponseAccumulator
+	var accumulator chat.ResponseAccumulator
 	seenSearch, seenUnknown := false, false
 	for delta, err := range model.Stream(t.Context(), request) {
 		if err != nil {
@@ -87,7 +87,7 @@ func TestAgentResponsesPreservesNativeSearchAndUsage(t *testing.T) {
 		t.Fatalf("tools=%s", wire["tools"])
 	}
 	if _, exists := any(model).(interface {
-		CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error)
+		CountInputTokens(ctx context.Context, req *chat.Request) (int64, error)
 	}); exists {
 		t.Fatal("unsupported token count capability")
 	}
@@ -99,11 +99,11 @@ func TestAgentResponsesRejectsSonarAndDuplicateOwnersBeforeIO(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; http.Error(w, "unexpected", 400) }))
 			defer server.Close()
-			model, err := perplexity.NewResponses(t.Context(), perplexity.ResponsesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "openai/gpt-6-sol"}})
+			model, err := perplexity.NewResponses(t.Context(), perplexity.ResponsesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "openai/gpt-6-sol"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("question"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}
 			if setErr := request.Options.Extensions.Set(perplexity.RequestExtensionKey, options); setErr != nil {
 				t.Fatal(setErr)
 			}
@@ -123,7 +123,7 @@ func TestAgentResponsesRequiresCoreModelBeforeIO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("question"))}}
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}
 	if setErr := request.Options.Extensions.Set(perplexity.RequestExtensionKey, perplexity.RequestOptions{Effort: "high"}); setErr != nil {
 		t.Fatal(setErr)
 	}
@@ -155,11 +155,11 @@ func TestAgentResponsesDistinguishesOmittedAndEmptyTools(t *testing.T) {
 				fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"response-1\",\"status\":\"completed\",\"output\":[]}}\n\n")
 			}))
 			defer server.Close()
-			model, err := perplexity.NewResponses(t.Context(), perplexity.ResponsesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "openai/gpt-6-sol"}})
+			model, err := perplexity.NewResponses(t.Context(), perplexity.ResponsesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "openai/gpt-6-sol"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("question"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}
 			if setErr := request.Options.Extensions.Set(perplexity.RequestExtensionKey, perplexity.RequestOptions{Tools: test.tools}); setErr != nil {
 				t.Fatal(setErr)
 			}

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestToolUsesStrictTypedContract(t *testing.T) {
@@ -23,11 +23,11 @@ func TestToolUsesStrictTypedContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool, err := NewTool(client)
+	requestTool, err := NewTool(client)
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition := tool.Definition()
+	definition := requestTool.Definition()
 	if definition.Name != "http_request" {
 		t.Fatalf("name = %q, want http_request", definition.Name)
 	}
@@ -40,7 +40,7 @@ func TestToolUsesStrictTypedContract(t *testing.T) {
 	if schema.AdditionalProperties {
 		t.Fatalf("schema permits unknown fields: %s", definition.InputSchema.JSON())
 	}
-	binding, err := toolcontract.Bind(tool)
+	binding, err := tool.Bind(requestTool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestToolUsesStrictTypedContract(t *testing.T) {
 		`{"url":"https://example.com","timeout_ms":120001}`,
 		`{"url":"https://example.com","timeout_ms":1.0}`,
 	} {
-		if _, err := binding.Contract().Prepare(toolcontract.Request{Name: definition.Name, Arguments: arguments}, toolcontract.Admission{}); !errors.Is(err, toolcontract.ErrInvalidInvocation) {
+		if _, err := binding.Contract().Prepare(tool.Request{Name: definition.Name, Arguments: arguments}, tool.Admission{}); !errors.Is(err, tool.ErrInvalidInvocation) {
 			t.Errorf("Prepare(%s) = %v, want invalid invocation", arguments, err)
 		}
 	}

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run"
 )
 
 func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
@@ -50,7 +50,7 @@ func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
 func TestDeclarativeGraphRejectsUnownedCallbackConfiguration(t *testing.T) {
 	build := conformancetest.Build
 	child := mustProgram(t, mustDefinition(t, "test.identity", mustTransform(t, "identity", func(value int) (int, error) { return value, nil })), "identity")
-	call, err := Call("child", agentrun.ChildBinding{Program: child})
+	call, err := Call("child", run.ChildBinding{Program: child})
 	if err != nil {
 		t.Fatal(err)
 	}

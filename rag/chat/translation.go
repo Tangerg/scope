@@ -3,7 +3,7 @@ package chat
 import (
 	"context"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/rag"
 )
@@ -18,7 +18,7 @@ Original query: {{.Query}}
 Translated query:`
 
 type TranslationTransformerConfig struct {
-	Model corechat.Model
+	Model chat.Model
 
 	// TargetLanguage names the language to translate to, for example "English".
 	// It is required.

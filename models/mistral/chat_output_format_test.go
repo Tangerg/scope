@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestNewResponseFormat(t *testing.T) {
-	format, err := corechat.NewJSONSchemaOutputFormat(corechat.JSONSchemaConfig{
+	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
 		Name: "answer", Schema: json.RawMessage(`{"type":"object"}`),
 	})
 	if err != nil {

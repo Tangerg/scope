@@ -11,7 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/rerank"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -69,9 +69,9 @@ type embeddingOptions struct {
 type embeddingResponse struct {
 	Object string `json:"object"`
 	Data   []struct {
-		Object    string                          `json:"object"`
-		Embedding corevector.Coordinates[float64] `json:"embedding"`
-		Index     *int                            `json:"index"`
+		Object    string                      `json:"object"`
+		Embedding vector.Coordinates[float64] `json:"embedding"`
+		Index     *int                        `json:"index"`
 	} `json:"data"`
 	Model string `json:"model"`
 	Usage struct {

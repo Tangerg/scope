@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -21,10 +21,10 @@ var (
 )
 
 type indexConnection interface {
-	UpsertVectors(context.Context, []*pineconesdk.Vector) (uint32, error)
-	QueryByVectorValues(context.Context, *pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error)
+	UpsertVectors(context.Context, []*sdkpinecone.Vector) (uint32, error)
+	QueryByVectorValues(context.Context, *sdkpinecone.QueryByVectorValuesRequest) (*sdkpinecone.QueryVectorsResponse, error)
 	DeleteVectorsById(context.Context, []string) error
-	DeleteVectorsByFilter(context.Context, *pineconesdk.MetadataFilter) error
+	DeleteVectorsByFilter(context.Context, *sdkpinecone.MetadataFilter) error
 	Namespace() string
 	Close() error
 }
@@ -43,7 +43,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	index, err := config.Client.Index(pineconesdk.NewIndexConnParams{Host: host, Namespace: config.Namespace})
+	index, err := config.Client.Index(sdkpinecone.NewIndexConnParams{Host: host, Namespace: config.Namespace})
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	points := make([]*pineconesdk.Vector, len(batch.Records))
+	points := make([]*sdkpinecone.Vector, len(batch.Records))
 	for i, record := range batch.Records {
 		point, err := encodeRecord(record.Document)
 		if err != nil {
@@ -122,7 +122,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	native := &pineconesdk.QueryByVectorValuesRequest{Vector: query, TopK: uint32(request.Options.ResultLimit()), IncludeMetadata: true, MetadataFilter: where}
+	native := &sdkpinecone.QueryByVectorValuesRequest{Vector: query, TopK: uint32(request.Options.ResultLimit()), IncludeMetadata: true, MetadataFilter: where}
 	page, err := s.index.QueryByVectorValues(ctx, native)
 	if err != nil {
 		return nil, err

@@ -16,7 +16,7 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2asrv/taskstore"
 
 	"github.com/Tangerg/scope/a2a"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 type echoAgent struct{}
@@ -168,8 +168,8 @@ func TestRoundTrip(t *testing.T) {
 
 	toolSet, err := a2a.OpenToolSet(ctx, a2a.Endpoint{
 		CardURL: ts.URL,
-		Effect:  toolcontract.EffectSafe,
-		ConcurrencyPolicy: func(invocation toolcontract.Invocation) (string, bool) {
+		Effect:  tool.EffectSafe,
+		ConcurrencyPolicy: func(invocation tool.Invocation) (string, bool) {
 			return invocation.Arguments(), true
 		},
 	})
@@ -186,8 +186,8 @@ func TestRoundTrip(t *testing.T) {
 	if len(tools) != 1 {
 		t.Fatalf("ToolSet contains %d tools, want 1", len(tools))
 	}
-	tool := tools[0]
-	if tool.Definition().Effect != toolcontract.EffectSafe {
+	agentTool := tools[0]
+	if agentTool.Definition().Effect != tool.EffectSafe {
 		t.Fatal("host replay guarantee was lost during discovery")
 	}
 	tools[0] = nil
@@ -195,20 +195,20 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal("mutating a ToolSet snapshot changed the owned tool view")
 	}
 
-	if got := tool.Definition().Name; got != "Echo_Agent" {
+	if got := agentTool.Definition().Name; got != "Echo_Agent" {
 		t.Errorf("tool name = %q, want %q (sanitized from card name)", got, "Echo_Agent")
 	}
-	scheduled, ok := tool.(interface {
-		ConcurrencyPolicy() func(toolcontract.Invocation) (string, bool)
+	scheduled, ok := agentTool.(interface {
+		ConcurrencyPolicy() func(tool.Invocation) (string, bool)
 	})
 	if !ok {
 		t.Fatal("remote tool lost its scheduling capability")
 	}
-	binding, err := toolcontract.Bind(tool)
+	binding, err := tool.Bind(agentTool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	invocation, err := binding.Contract().Prepare(toolcontract.Request{Name: binding.Contract().Definition().Name, Arguments: `{"message":"hello"}`}, toolcontract.Admission{})
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: binding.Contract().Definition().Name, Arguments: `{"message":"hello"}`}, tool.Admission{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("endpoint concurrency policy = %q, %v", key, concurrent)
 	}
 
-	out, err := invokeTestTool(ctx, tool, `{"message":"hello"}`)
+	out, err := invokeTestTool(ctx, agentTool, `{"message":"hello"}`)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestRoundTrip(t *testing.T) {
 		"malformed argument": `{"message":`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := invokeTestTool(ctx, tool, arguments); err == nil {
+			if _, err := invokeTestTool(ctx, agentTool, arguments); err == nil {
 				t.Fatal("Call succeeded for arguments outside the declared object schema")
 			}
 		})
@@ -248,14 +248,14 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
-func invokeTestTool(ctx context.Context, executable toolcontract.Tool, arguments string) (toolcontract.Output, error) {
-	binding, err := toolcontract.Bind(executable)
+func invokeTestTool(ctx context.Context, executable tool.Tool, arguments string) (tool.Output, error) {
+	binding, err := tool.Bind(executable)
 	if err != nil {
-		return toolcontract.Output{}, err
+		return tool.Output{}, err
 	}
-	invocation, err := binding.Contract().Prepare(toolcontract.Request{Name: binding.Contract().Definition().Name, Arguments: arguments}, toolcontract.Admission{})
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: binding.Contract().Definition().Name, Arguments: arguments}, tool.Admission{})
 	if err != nil {
-		return toolcontract.Output{}, err
+		return tool.Output{}, err
 	}
 	result, err := binding.Call(ctx, invocation)
 	return result.Output, err

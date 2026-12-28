@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"slices"
 
-	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
+	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 const (
@@ -22,13 +22,13 @@ const (
 
 type messagesDiscovery struct {
 	provider string
-	mode     corechat.ToolDiscoveryMode
+	mode     chat.ToolDiscoveryMode
 	deferred map[string]bool
 	visible  map[string]bool
 	pending  map[string]bool
 }
 
-func newMessagesDiscovery(request *corechat.Request, dialect Dialect) (*messagesDiscovery, error) {
+func newMessagesDiscovery(request *chat.Request, dialect Dialect) (*messagesDiscovery, error) {
 	if request.Discovery == nil {
 		return nil, nil
 	}
@@ -38,20 +38,20 @@ func newMessagesDiscovery(request *corechat.Request, dialect Dialect) (*messages
 	d := &messagesDiscovery{provider: dialect.Provider, mode: request.Discovery.Mode, deferred: make(map[string]bool), visible: make(map[string]bool), pending: make(map[string]bool)}
 	for _, definition := range request.Tools {
 		if definition.Name == protocolSearchName {
-			return nil, fmt.Errorf("%w: reserved search tool name", corechat.ErrInvalidRequest)
+			return nil, fmt.Errorf("%w: reserved search tool name", chat.ErrInvalidRequest)
 		}
 		d.visible[definition.Name] = true
 	}
 	for _, definition := range request.Discovery.Deferred {
 		if definition.Name == protocolSearchName {
-			return nil, fmt.Errorf("%w: reserved search tool name", corechat.ErrInvalidRequest)
+			return nil, fmt.Errorf("%w: reserved search tool name", chat.ErrInvalidRequest)
 		}
 		d.deferred[definition.Name] = true
 	}
 	return d, nil
 }
 
-func (m *messagesDiscovery) tools(request *corechat.Request) ([]anthropicsdk.ToolUnionParam, error) {
+func (m *messagesDiscovery) tools(request *chat.Request) ([]sdkanthropic.ToolUnionParam, error) {
 	eager, err := mapProtocolTools(request.Tools)
 	if err != nil || m == nil {
 		return eager, err
@@ -63,19 +63,19 @@ func (m *messagesDiscovery) tools(request *corechat.Request) ([]anthropicsdk.Too
 	for _, definition := range deferred {
 		definition.OfTool.DeferLoading = param.NewOpt(true)
 	}
-	if m.mode == corechat.ToolDiscoveryClient {
+	if m.mode == chat.ToolDiscoveryClient {
 		return append(eager, deferred...), nil
 	}
-	return append(append(eager, deferred...), anthropicsdk.ToolUnionParam{
-		OfToolSearchToolBm25_20251119: &anthropicsdk.ToolSearchToolBm25_20251119Param{
-			Type: anthropicsdk.ToolSearchToolBm25_20251119TypeToolSearchToolBm25_20251119,
+	return append(append(eager, deferred...), sdkanthropic.ToolUnionParam{
+		OfToolSearchToolBm25_20251119: &sdkanthropic.ToolSearchToolBm25_20251119Param{
+			Type: sdkanthropic.ToolSearchToolBm25_20251119TypeToolSearchToolBm25_20251119,
 		},
 	}), nil
 }
 
 func (m *messagesDiscovery) admitCall(name string) error {
 	if m != nil && !m.visible[name] {
-		return fmt.Errorf("%w: anthropic function %q is unavailable", corechat.ErrInvalidResponse, name)
+		return fmt.Errorf("%w: anthropic function %q is unavailable", chat.ErrInvalidResponse, name)
 	}
 	return nil
 }
@@ -96,50 +96,50 @@ type searchWireBlock struct {
 	} `json:"content"`
 }
 
-func (m *messagesDiscovery) item(raw json.RawMessage) (corechat.ToolDiscoveryItem, error) {
+func (m *messagesDiscovery) item(raw json.RawMessage) (chat.ToolDiscoveryItem, error) {
 	var block searchWireBlock
 	if err := jsonv2.Unmarshal(raw, &block); err != nil {
-		return corechat.ToolDiscoveryItem{}, fmt.Errorf("%w: decode Anthropic search block: %w", corechat.ErrInvalidResponse, err)
+		return chat.ToolDiscoveryItem{}, fmt.Errorf("%w: decode Anthropic search block: %w", chat.ErrInvalidResponse, err)
 	}
-	if m == nil || m.mode != corechat.ToolDiscoveryHosted {
-		return corechat.ToolDiscoveryItem{}, fmt.Errorf("anthropic: %w: content block %q cannot be replayed", errors.ErrUnsupported, block.Type)
+	if m == nil || m.mode != chat.ToolDiscoveryHosted {
+		return chat.ToolDiscoveryItem{}, fmt.Errorf("anthropic: %w: content block %q cannot be replayed", errors.ErrUnsupported, block.Type)
 	}
-	item := corechat.ToolDiscoveryItem{Provider: m.provider, Wire: slices.Clone(raw)}
+	item := chat.ToolDiscoveryItem{Provider: m.provider, Wire: slices.Clone(raw)}
 	switch block.Type {
 	case protocolServerToolUse:
-		item.Kind = corechat.ToolDiscoveryCall
+		item.Kind = chat.ToolDiscoveryCall
 		if block.Name != protocolSearchName {
 			return item, fmt.Errorf("anthropic: %w: server tool %q", errors.ErrUnsupported, block.Name)
 		}
 		if block.ID == "" || m.pending[block.ID] || block.Input.Kind() != jsontext.KindBeginObject {
-			return item, fmt.Errorf("%w: invalid Anthropic server search call", corechat.ErrInvalidResponse)
+			return item, fmt.Errorf("%w: invalid Anthropic server search call", chat.ErrInvalidResponse)
 		}
 	case protocolSearchResult:
-		item.Kind = corechat.ToolDiscoveryOutput
+		item.Kind = chat.ToolDiscoveryOutput
 		if !m.pending[block.ToolUseID] {
-			return item, fmt.Errorf("%w: unpaired Anthropic search result", corechat.ErrInvalidResponse)
+			return item, fmt.Errorf("%w: unpaired Anthropic search result", chat.ErrInvalidResponse)
 		}
 		switch block.Content.Type {
 		case "tool_search_tool_search_result":
 			if block.Content.References == nil {
-				return item, fmt.Errorf("%w: Anthropic search result requires a reference array", corechat.ErrInvalidResponse)
+				return item, fmt.Errorf("%w: Anthropic search result requires a reference array", chat.ErrInvalidResponse)
 			}
 			for _, reference := range block.Content.References {
 				if reference.Type != "tool_reference" || !m.deferred[reference.Name] {
-					return item, fmt.Errorf("%w: Anthropic search returned an unknown deferred tool %q", corechat.ErrInvalidResponse, reference.Name)
+					return item, fmt.Errorf("%w: Anthropic search returned an unknown deferred tool %q", chat.ErrInvalidResponse, reference.Name)
 				}
 				item.Loaded = append(item.Loaded, reference.Name)
 			}
 		case "tool_search_tool_result_error":
 			item.IsError = true
 			if block.Content.ErrorCode == "" || block.Content.References != nil {
-				return item, fmt.Errorf("%w: invalid Anthropic search error", corechat.ErrInvalidResponse)
+				return item, fmt.Errorf("%w: invalid Anthropic search error", chat.ErrInvalidResponse)
 			}
 		default:
-			return item, fmt.Errorf("%w: unsupported Anthropic search result %q", corechat.ErrInvalidResponse, block.Content.Type)
+			return item, fmt.Errorf("%w: unsupported Anthropic search result %q", chat.ErrInvalidResponse, block.Content.Type)
 		}
 	default:
-		return item, fmt.Errorf("%w: unsupported Anthropic search block %q", corechat.ErrInvalidResponse, block.Type)
+		return item, fmt.Errorf("%w: unsupported Anthropic search block %q", chat.ErrInvalidResponse, block.Type)
 	}
 	if err := item.Validate(); err != nil {
 		return item, err
@@ -158,76 +158,76 @@ func (m *messagesDiscovery) track(hosted searchWireBlock) {
 }
 
 // The API rejects a reference to a tool that the request does not define.
-func (m *messagesDiscovery) load(names []string) []anthropicsdk.ToolReferenceBlockParam {
-	references := make([]anthropicsdk.ToolReferenceBlockParam, 0, len(names))
+func (m *messagesDiscovery) load(names []string) []sdkanthropic.ToolReferenceBlockParam {
+	references := make([]sdkanthropic.ToolReferenceBlockParam, 0, len(names))
 	for _, name := range names {
 		if m != nil && m.deferred[name] {
-			references = append(references, anthropicsdk.ToolReferenceBlockParam{ToolName: name})
+			references = append(references, sdkanthropic.ToolReferenceBlockParam{ToolName: name})
 			m.visible[name] = true
 		}
 	}
 	return references
 }
 
-func (m *messagesDiscovery) replay(item *corechat.ToolDiscoveryItem) (anthropicsdk.ContentBlockParamUnion, error) {
+func (m *messagesDiscovery) replay(item *chat.ToolDiscoveryItem) (sdkanthropic.ContentBlockParamUnion, error) {
 	var recorded searchWireBlock
 	if err := jsonv2.Unmarshal(item.Wire, &recorded); err != nil {
-		return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("decode recorded tool search: %w", err)
+		return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("decode recorded tool search: %w", err)
 	}
-	if m != nil && m.mode == corechat.ToolDiscoveryHosted {
+	if m != nil && m.mode == chat.ToolDiscoveryHosted {
 		m.track(recorded)
 	}
 	references := m.load(item.Loaded)
 	if len(references) == len(item.Loaded) {
-		return param.Override[anthropicsdk.ContentBlockParamUnion](item.Wire), nil
+		return param.Override[sdkanthropic.ContentBlockParamUnion](item.Wire), nil
 	}
-	return anthropicsdk.ContentBlockParamUnion{OfToolSearchToolResult: &anthropicsdk.ToolSearchToolResultBlockParam{
+	return sdkanthropic.ContentBlockParamUnion{OfToolSearchToolResult: &sdkanthropic.ToolSearchToolResultBlockParam{
 		ToolUseID: recorded.ToolUseID,
-		Content: anthropicsdk.ToolSearchToolResultBlockParamContentUnion{
-			OfRequestToolSearchToolSearchResultBlock: &anthropicsdk.ToolSearchToolSearchResultBlockParam{ToolReferences: references},
+		Content: sdkanthropic.ToolSearchToolResultBlockParamContentUnion{
+			OfRequestToolSearchToolSearchResultBlock: &sdkanthropic.ToolSearchToolSearchResultBlockParam{ToolReferences: references},
 		},
 	}}, nil
 }
 
 func (m *messagesDiscovery) finishRequest() error {
-	if m != nil && m.mode == corechat.ToolDiscoveryClient && len(m.pending) != 0 {
-		return fmt.Errorf("%w: Anthropic client search has no result", corechat.ErrInvalidRequest)
+	if m != nil && m.mode == chat.ToolDiscoveryClient && len(m.pending) != 0 {
+		return fmt.Errorf("%w: Anthropic client search has no result", chat.ErrInvalidRequest)
 	}
 	return nil
 }
 
 // The API answers a hosted search at the start of the next response if the same
 // turn calls a client tool.
-func (m *messagesDiscovery) finishResponse(reason corechat.FinishReason) error {
-	if m != nil && len(m.pending) != 0 && reason != corechat.FinishReasonToolCalls {
-		return fmt.Errorf("%w: Anthropic hosted search has an unmatched call", corechat.ErrInvalidResponse)
+func (m *messagesDiscovery) finishResponse(reason chat.FinishReason) error {
+	if m != nil && len(m.pending) != 0 && reason != chat.FinishReasonToolCalls {
+		return fmt.Errorf("%w: Anthropic hosted search has an unmatched call", chat.ErrInvalidResponse)
 	}
 	return nil
 }
 
-func (m *messagesDiscovery) bindClientCall(call corechat.ToolCall) error {
-	if m == nil || m.mode != corechat.ToolDiscoveryClient || call.Name != corechat.ToolSearchName {
+func (m *messagesDiscovery) bindClientCall(call chat.ToolCall) error {
+	if m == nil || m.mode != chat.ToolDiscoveryClient || call.Name != chat.ToolSearchName {
 		return nil
 	}
 	if m.pending[call.ID] {
-		return fmt.Errorf("%w: duplicate Anthropic client search identity", corechat.ErrInvalidRequest)
+		return fmt.Errorf("%w: duplicate Anthropic client search identity", chat.ErrInvalidRequest)
 	}
 	m.pending[call.ID] = true
 	return nil
 }
 
-func (m *messagesDiscovery) clientResult(result corechat.ToolResult) (anthropicsdk.ContentBlockParamUnion, error) {
+func (m *messagesDiscovery) clientResult(result chat.ToolResult) (sdkanthropic.ContentBlockParamUnion, error) {
 	if !m.pending[result.ID] {
-		return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("%w: unpaired Anthropic client search result", corechat.ErrInvalidRequest)
+		return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("%w: unpaired Anthropic client search result", chat.ErrInvalidRequest)
 	}
 	delete(m.pending, result.ID)
 	if result.Discovery == nil && !result.IsError {
-		return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("%w: Anthropic client search lacks its disclosure", corechat.ErrInvalidRequest)
+		return sdkanthropic.ContentBlockParamUnion{}, fmt.Errorf("%w: Anthropic client search lacks its disclosure", chat.ErrInvalidRequest)
 	}
-	var content []anthropicsdk.ToolResultBlockParamContentUnion
+	var content []sdkanthropic.ToolResultBlockParamContentUnion
 	if result.Discovery != nil {
 		for _, reference := range m.load(result.Discovery.Loaded) {
-			content = append(content, anthropicsdk.ToolResultBlockParamContentUnion{OfToolReference: &reference})
+			content = append(content, sdkanthropic.ToolResultBlockParamContentUnion{OfToolReference: &reference})
 		}
 	}
 	if len(content) == 0 {
@@ -235,9 +235,9 @@ func (m *messagesDiscovery) clientResult(result corechat.ToolResult) (anthropics
 		if result.IsError {
 			text = "Tool search failed."
 		}
-		content = append(content, anthropicsdk.ToolResultBlockParamContentUnion{OfText: &anthropicsdk.TextBlockParam{Text: text}})
+		content = append(content, sdkanthropic.ToolResultBlockParamContentUnion{OfText: &sdkanthropic.TextBlockParam{Text: text}})
 	}
-	return anthropicsdk.ContentBlockParamUnion{OfToolResult: &anthropicsdk.ToolResultBlockParam{
+	return sdkanthropic.ContentBlockParamUnion{OfToolResult: &sdkanthropic.ToolResultBlockParam{
 		ToolUseID: result.ID, IsError: param.NewOpt(result.IsError), Content: content,
 	}}, nil
 }

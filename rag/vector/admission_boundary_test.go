@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/rag"
-	"github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 type rewritingSource struct{ fakeVectorSearcher }
@@ -22,7 +22,7 @@ func (r *rewritingSource) Query(ctx context.Context, q *vectorstore.Query) (*vec
 
 func TestSourceCannotRedefineTheTenantPredicateForItsReply(t *testing.T) {
 	s := new(rewritingSource)
-	r, err := vector.NewRetriever(vector.RetrieverConfig{Encoder: demoEncoder(), VectorStore: s, FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) { return filter.EQ("tenant", "red"), nil }})
+	r, err := ragvector.NewRetriever(ragvector.RetrieverConfig{Encoder: demoEncoder(), VectorStore: s, FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) { return filter.EQ("tenant", "red"), nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestEncoderKeepsOriginalCardinalityAndOwnsReturnedCoordinates(t *testing.T)
 		}
 		return embedding.NewResponse([]*embedding.Output{{Embedding: coords}}, nil)
 	})
-	e, err := vector.NewEncoder(vector.EncoderConfig{Space: "v1", Documents: embeddingclient.Config{Model: model}, Queries: embeddingclient.Config{Model: model}})
+	e, err := ragvector.NewEncoder(ragvector.EncoderConfig{Space: "v1", Documents: embeddingclient.Config{Model: model}, Queries: embeddingclient.Config{Model: model}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestRetrieverIsolatesPredicateAtEachSourceBoundary(t *testing.T) {
 		if err := source.metadata.Set("tenant", "blue"); err != nil {
 			t.Fatal(err)
 		}
-		r, err := vector.NewRetriever(vector.RetrieverConfig{Encoder: demoEncoder(), VectorStore: source, FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) { return policy, nil }})
+		r, err := ragvector.NewRetriever(ragvector.RetrieverConfig{Encoder: demoEncoder(), VectorStore: source, FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) { return policy, nil }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,7 @@ func TestRetrieverKeepsGrantedFilterThroughEncoding(t *testing.T) {
 		policy = filter.EQ("tenant", "blue")
 		return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{1}}}, nil)
 	})}
-	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: demoSpace, Documents: binding, Queries: binding})
+	encoder, err := ragvector.NewEncoder(ragvector.EncoderConfig{Space: demoSpace, Documents: binding, Queries: binding})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestRetrieverKeepsGrantedFilterThroughEncoding(t *testing.T) {
 	if err = source.metadata.Set("tenant", "blue"); err != nil {
 		t.Fatal(err)
 	}
-	retriever, err := vector.NewRetriever(vector.RetrieverConfig{Encoder: encoder, VectorStore: source, FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) { return policy, nil }})
+	retriever, err := ragvector.NewRetriever(ragvector.RetrieverConfig{Encoder: encoder, VectorStore: source, FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) { return policy, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestEncoderRejectsInvalidHybridTextBeforeEmbedding(t *testing.T) {
 		calls++
 		return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{1}}}, nil)
 	})}
-	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: "fixture", Documents: binding, Queries: binding})
+	encoder, err := ragvector.NewEncoder(ragvector.EncoderConfig{Space: "fixture", Documents: binding, Queries: binding})
 	if err != nil {
 		t.Fatal(err)
 	}

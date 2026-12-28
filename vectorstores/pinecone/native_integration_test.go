@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
+	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -26,14 +26,14 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
 )
 
-func localStore(t *testing.T, metric pineconesdk.IndexMetric) (*Store, *pineconesdk.IndexConnection) {
+func localStore(t *testing.T, metric sdkpinecone.IndexMetric) (*Store, *sdkpinecone.IndexConnection) {
 	t.Helper()
 	endpoint := os.Getenv("SCOPE_PINECONE_LOCAL_ENDPOINT")
 	name := os.Getenv("SCOPE_PINECONE_LOCAL_INDEX_" + strings.ToUpper(string(metric)))
 	if endpoint == "" || name == "" {
 		t.Fatal("Pinecone Local endpoint and preprovisioned 2-dimensional metric index are required")
 	}
-	client, err := pineconesdk.NewClient(pineconesdk.NewClientParams{ApiKey: "local", Host: endpoint})
+	client, err := sdkpinecone.NewClient(sdkpinecone.NewClientParams{ApiKey: "local", Host: endpoint})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func localStore(t *testing.T, metric pineconesdk.IndexMetric) (*Store, *pinecone
 	if schema.metric != metric || schema.dimensions != 2 {
 		t.Fatalf("local fixture policy differs: %+v", schema)
 	}
-	connection, err := client.Index(pineconesdk.NewIndexConnParams{Host: "http://" + host, Namespace: "scope-test-" + rand.Text()})
+	connection, err := client.Index(sdkpinecone.NewIndexConnParams{Host: "http://" + host, Namespace: "scope-test-" + rand.Text()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func localStore(t *testing.T, metric pineconesdk.IndexMetric) (*Store, *pinecone
 }
 
 func TestLocalNativeCoreFilterConformance(t *testing.T) {
-	for _, metric := range []pineconesdk.IndexMetric{pineconesdk.IndexMetricCosine, pineconesdk.IndexMetricDotproduct, pineconesdk.IndexMetricEuclidean} {
+	for _, metric := range []sdkpinecone.IndexMetric{sdkpinecone.IndexMetricCosine, sdkpinecone.IndexMetricDotproduct, sdkpinecone.IndexMetricEuclidean} {
 		t.Run(string(metric), func(t *testing.T) {
 			storetest.FilterConformance(t, storetest.FilterConfig{Unsupported: unsupportedCases(), Query: func(ctx context.Context, docs []*document.Document, predicate filter.Predicate) ([]string, error) {
 				store, _ := localStore(t, metric)
@@ -81,7 +81,7 @@ func TestLocalNativeCoreFilterConformance(t *testing.T) {
 }
 
 func TestLocalNativeExactMetadataAndScores(t *testing.T) {
-	for _, metric := range []pineconesdk.IndexMetric{pineconesdk.IndexMetricCosine, pineconesdk.IndexMetricDotproduct, pineconesdk.IndexMetricEuclidean} {
+	for _, metric := range []sdkpinecone.IndexMetric{sdkpinecone.IndexMetricCosine, sdkpinecone.IndexMetricDotproduct, sdkpinecone.IndexMetricEuclidean} {
 		t.Run(string(metric), func(t *testing.T) {
 			store, native := localStore(t, metric)
 			var facts metadata.Map
@@ -100,7 +100,7 @@ func TestLocalNativeExactMetadataAndScores(t *testing.T) {
 					t.Fatalf("native round trip changed %#v", result.Document)
 				}
 			}
-			page, err := native.QueryByVectorValues(t.Context(), &pineconesdk.QueryByVectorValuesRequest{Vector: []float32{1, 0}, TopK: 3, IncludeMetadata: true, IncludeValues: true})
+			page, err := native.QueryByVectorValues(t.Context(), &sdkpinecone.QueryByVectorValuesRequest{Vector: []float32{1, 0}, TopK: 3, IncludeMetadata: true, IncludeValues: true})
 			if err != nil || len(page.Matches) != 3 {
 				t.Fatalf("raw query=%v error=%v", page, err)
 			}
@@ -118,11 +118,11 @@ func TestLocalNativeExactMetadataAndScores(t *testing.T) {
 
 type changedNativeIndex struct {
 	indexConnection
-	connection  *pineconesdk.IndexConnection
+	connection  *sdkpinecone.IndexConnection
 	afterUpdate func(context.Context) error
 }
 
-func (c *changedNativeIndex) DeleteVectorsByFilter(ctx context.Context, selection *pineconesdk.MetadataFilter) error {
+func (c *changedNativeIndex) DeleteVectorsByFilter(ctx context.Context, selection *sdkpinecone.MetadataFilter) error {
 	facts, err := metadata.FromValues(map[string]string{"value": "b"})
 	if err != nil {
 		return err
@@ -131,7 +131,7 @@ func (c *changedNativeIndex) DeleteVectorsByFilter(ctx context.Context, selectio
 	if err != nil {
 		return err
 	}
-	if err := c.connection.UpdateVector(ctx, &pineconesdk.UpdateVectorRequest{Id: "changed", Metadata: record.Metadata}); err != nil {
+	if err := c.connection.UpdateVector(ctx, &sdkpinecone.UpdateVectorRequest{Id: "changed", Metadata: record.Metadata}); err != nil {
 		return err
 	}
 	if c.afterUpdate != nil {
@@ -143,7 +143,7 @@ func (c *changedNativeIndex) DeleteVectorsByFilter(ctx context.Context, selectio
 }
 
 func TestLocalNativeConditionalDeleteFailureAndStrictSource(t *testing.T) {
-	store, native := localStore(t, pineconesdk.IndexMetricCosine)
+	store, native := localStore(t, sdkpinecone.IndexMetricCosine)
 	facts, err := metadata.FromValues(map[string]any{"value": "a"})
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestLocalNativeConditionalDeleteFailureAndStrictSource(t *testing.T) {
 	if err != nil || len(page.Vectors) != 2 || page.Vectors["changed"] == nil || page.Vectors["unchanged"] == nil || page.Vectors["changed"].Metadata.Fields[metadataField].GetStringValue() != `{"value":"b"}` {
 		t.Fatalf("rejected deletion lost records: %v, %v", page, err)
 	}
-	if err = native.UpdateVector(t.Context(), &pineconesdk.UpdateVectorRequest{Id: "changed", Metadata: &structpb.Struct{Fields: map[string]*structpb.Value{"legacy": structpb.NewStringValue("extra")}}}); err != nil {
+	if err = native.UpdateVector(t.Context(), &sdkpinecone.UpdateVectorRequest{Id: "changed", Metadata: &structpb.Struct{Fields: map[string]*structpb.Value{"legacy": structpb.NewStringValue("extra")}}}); err != nil {
 		t.Fatal(err)
 	}
 	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{MinScore: 1}})
@@ -167,7 +167,7 @@ func TestLocalNativeConditionalDeleteFailureAndStrictSource(t *testing.T) {
 }
 
 func TestLocalNativeMetadataGroupsRetainRanking(t *testing.T) {
-	store, native := localStore(t, pineconesdk.IndexMetricDotproduct)
+	store, native := localStore(t, sdkpinecone.IndexMetricDotproduct)
 	var docs []*document.Document
 	for i := range 101 {
 		facts, err := metadata.FromValues(map[string]any{"value": "a", "unique": i})
@@ -178,7 +178,7 @@ func TestLocalNativeMetadataGroupsRetainRanking(t *testing.T) {
 	}
 	installDocuments(t, store, docs...)
 	for i, doc := range docs {
-		if err := native.UpdateVector(t.Context(), &pineconesdk.UpdateVectorRequest{Id: doc.ID, Values: []float32{float32(i + 40), 0}}); err != nil {
+		if err := native.UpdateVector(t.Context(), &sdkpinecone.UpdateVectorRequest{Id: doc.ID, Values: []float32{float32(i + 40), 0}}); err != nil {
 			t.Fatal(err)
 		}
 	}

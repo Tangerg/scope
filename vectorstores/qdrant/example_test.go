@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	qdrantclient "github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 
 	"github.com/Tangerg/scope/core/document"
 
@@ -16,7 +16,7 @@ import (
 func ExampleNewStore() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	client, err := qdrantclient.NewClient(&qdrantclient.Config{Host: os.Getenv("QDRANT_HOST"), APIKey: os.Getenv("QDRANT_API_KEY")})
+	client, err := sdkqdrant.NewClient(&sdkqdrant.Config{Host: os.Getenv("QDRANT_HOST"), APIKey: os.Getenv("QDRANT_API_KEY")})
 	if err != nil {
 		panic(err)
 	}
@@ -25,7 +25,7 @@ func ExampleNewStore() {
 			panic(closeErr)
 		}
 	}()
-	if err = client.CreateCollection(ctx, &qdrantclient.CreateCollection{CollectionName: "documents", Metadata: map[string]*qdrantclient.Value{qdrant.SpaceMetadataKey: qdrantclient.NewValueString("example-v1")}, VectorsConfig: qdrantclient.NewVectorsConfig(&qdrantclient.VectorParams{Size: 2, Distance: qdrantclient.Distance_Cosine})}); err != nil {
+	if err = client.CreateCollection(ctx, &sdkqdrant.CreateCollection{CollectionName: "documents", Metadata: map[string]*sdkqdrant.Value{qdrant.SpaceMetadataKey: sdkqdrant.NewValueString("example-v1")}, VectorsConfig: sdkqdrant.NewVectorsConfig(&sdkqdrant.VectorParams{Size: 2, Distance: sdkqdrant.Distance_Cosine})}); err != nil {
 		panic(err)
 	}
 	store, err := qdrant.NewStore(ctx, qdrant.StoreConfig{Client: client, CollectionName: "documents", Space: "example-v1"})

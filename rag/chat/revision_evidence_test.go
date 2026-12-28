@@ -11,10 +11,10 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/document"
-	corerank "github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/rag"
 	ragchat "github.com/Tangerg/scope/rag/chat"
-	ragrank "github.com/Tangerg/scope/rag/rerank"
+	ragrerank "github.com/Tangerg/scope/rag/rerank"
 )
 
 func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
@@ -55,19 +55,19 @@ func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
 		return text, nil
 	})
 	wanted := []string{large.Text, current.Text, other.Text, old.Text, local.Text}
-	ranker, rankErr := ragrank.NewRefiner(ragrank.RefinerConfig{Formatter: formatter, Model: corerank.ModelFunc(func(_ context.Context, req *corerank.Request) (*corerank.Response, error) {
+	ranker, rankErr := ragrerank.NewRefiner(ragrerank.RefinerConfig{Formatter: formatter, Model: rerank.ModelFunc(func(_ context.Context, req *rerank.Request) (*rerank.Response, error) {
 		if len(req.Documents) != len(wanted) {
 			return nil, fmt.Errorf("lost a revision or retained a duplicate: %v", req.Documents)
 		}
-		var hits []*corerank.Result
+		var hits []*rerank.Result
 		for i, text := range wanted {
 			j := slices.Index(req.Documents, text)
 			if j < 0 {
 				return nil, fmt.Errorf("missing candidate %q", text)
 			}
-			hits = append(hits, &corerank.Result{Index: j, Score: corerank.Score(1 - float64(i)/10)})
+			hits = append(hits, &rerank.Result{Index: j, Score: rerank.Score(1 - float64(i)/10)})
 		}
-		return corerank.NewResponse(hits, nil)
+		return rerank.NewResponse(hits, nil)
 	})})
 	if rankErr != nil {
 		t.Fatal(rankErr)

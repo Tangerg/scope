@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestDialectBindingOwnsNamespaceAndReasoningIssuer(t *testing.T) {
@@ -31,16 +31,16 @@ func TestDialectBindingOwnsNamespaceAndReasoningIssuer(t *testing.T) {
 		fmt.Fprintf(w, "data: {\"id\":\"response\",\"model\":\"model\",\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{\"content\":\"answer\",%q:\"new reasoning\"}}]}\n\ndata: [DONE]\n\n", field)
 	}))
 	t.Cleanup(server.Close)
-	fields := []openai.TextReasoningField{openai.TextReasoningContent}
-	dialect := openai.DialectConfig{Provider: "first", TokenLimitField: openai.TokenLimitMaxTokens, Reasoning: openai.TextReasoningConfig{Fields: fields, Replay: openai.TextReasoningReplayAlways}}
-	config := openai.ChatModelConfig{APIKey: "key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}
-	first, err := openai.NewChatCompletions(t.Context(), config, dialect)
+	fields := []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoningContent}
+	dialect := openaiprotocol.DialectConfig{Provider: "first", TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: openaiprotocol.TextReasoningConfig{Fields: fields, Replay: openaiprotocol.TextReasoningReplayAlways}}
+	config := openaiprotocol.ChatModelConfig{APIKey: "key", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "model"}}
+	first, err := openaiprotocol.NewChatCompletions(t.Context(), config, dialect)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dialect.Provider = "second"
-	fields[0] = openai.TextReasoning
-	second, err := openai.NewChatCompletions(t.Context(), config, dialect)
+	fields[0] = openaiprotocol.TextReasoning
+	second, err := openaiprotocol.NewChatCompletions(t.Context(), config, dialect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,13 +48,13 @@ func TestDialectBindingOwnsNamespaceAndReasoningIssuer(t *testing.T) {
 	fields[0] = "invalid caller mutation"
 	for _, binding := range []struct {
 		issuer string
-		field  openai.TextReasoningField
-		model  *openai.ChatCompletions
+		field  openaiprotocol.TextReasoningField
+		model  *openaiprotocol.ChatCompletions
 	}{
-		{"first", openai.TextReasoningContent, first}, {"second", openai.TextReasoning, second},
+		{"first", openaiprotocol.TextReasoningContent, first}, {"second", openaiprotocol.TextReasoning, second},
 	} {
 		t.Run(binding.issuer, func(t *testing.T) {
-			prior, err := openai.NewTextReasoningPart(binding.issuer, binding.field, binding.issuer+" history")
+			prior, err := openaiprotocol.NewTextReasoningPart(binding.issuer, binding.field, binding.issuer+" history")
 			if err != nil {
 				t.Fatal(err)
 			}

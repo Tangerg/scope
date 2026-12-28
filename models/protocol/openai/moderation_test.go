@@ -7,7 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/moderation"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const modResponseJSON = `{
@@ -29,7 +29,7 @@ func TestModerationModel_Call_Mock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := openai.NewModerationModel(t.Context(), openai.ModerationModelConfig{
+	m, err := openaiprotocol.NewModerationModel(t.Context(), openaiprotocol.ModerationModelConfig{
 		Provider:       "openai",
 		APIKey:         "test-key",
 		DefaultOptions: opts,

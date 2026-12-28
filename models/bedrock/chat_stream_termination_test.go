@@ -7,7 +7,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func textDeltaEvent(text string) types.ConverseStreamOutput {
@@ -55,8 +55,8 @@ func TestChunkAccumulatorTracksTerminalEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("complete() = %v, want nil", err)
 	}
-	if terminal.FinishReason != corechat.FinishReasonStop || terminal.Metadata.NativeFinishReason != string(types.StopReasonEndTurn) {
-		t.Fatalf("FinishReason = %q (native %q), want %q", terminal.FinishReason, terminal.Metadata.NativeFinishReason, corechat.FinishReasonStop)
+	if terminal.FinishReason != chat.FinishReasonStop || terminal.Metadata.NativeFinishReason != string(types.StopReasonEndTurn) {
+		t.Fatalf("FinishReason = %q (native %q), want %q", terminal.FinishReason, terminal.Metadata.NativeFinishReason, chat.FinishReasonStop)
 	}
 }
 
@@ -87,7 +87,7 @@ func TestChunkAccumulatorRejectsContentAfterMessageStop(t *testing.T) {
 			if _, _, err := accumulator.add(messageStopEvent(types.StopReasonEndTurn)); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := accumulator.add(event); !errors.Is(err, corechat.ErrInvalidResponse) {
+			if _, _, err := accumulator.add(event); !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("%s after messageStop = %v, want ErrInvalidResponse", name, err)
 			}
 		})

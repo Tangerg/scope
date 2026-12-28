@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/agent/toolsearch"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
-	"github.com/Tangerg/scope/rag/vector"
+	ragvector "github.com/Tangerg/scope/rag/vector"
 )
 
 func Example_vectorToolSearch() {
@@ -25,7 +25,7 @@ func Example_vectorToolSearch() {
 		return embedding.NewResponse(outputs, nil)
 	})
 	binding := embeddingclient.Config{Model: model}
-	encoder := must(vector.NewEncoder(vector.EncoderConfig{Space: "tool-purpose", Documents: binding, Queries: binding}))
+	encoder := must(ragvector.NewEncoder(ragvector.EncoderConfig{Space: "tool-purpose", Documents: binding, Queries: binding}))
 	search := must(toolsearch.NewVectorSearcher(toolsearch.VectorSearcherConfig{Encoder: encoder, MinScore: 0.9, Limit: 1}))
 	directory := must(interaction.NewToolDirectory([]interaction.ToolCandidate{
 		{Name: "conditions", Description: "Read the local forecast."},

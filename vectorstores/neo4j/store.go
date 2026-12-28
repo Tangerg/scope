@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	sdkneo4j "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
@@ -29,9 +29,9 @@ const (
 	sessionCloseTimeout      = 10 * time.Second
 )
 
-// Driver is implemented by [neo4j.Driver].
+// Driver is implemented by [sdkneo4j.Driver].
 type Driver interface {
-	NewSession(context.Context, neo4j.SessionConfig) neo4j.Session
+	NewSession(context.Context, sdkneo4j.SessionConfig) sdkneo4j.Session
 }
 
 type SimilarityFunction string
@@ -156,7 +156,7 @@ func (s *Store) constraintName() string {
 
 func (s *Store) createConstraint(ctx context.Context) error {
 	query := fmt.Sprintf("CREATE CONSTRAINT %s IF NOT EXISTS FOR (n:%s) REQUIRE n.%s IS UNIQUE", quoteIdentifier(s.constraintName()), quoteIdentifier(s.label), quoteIdentifier(s.idProperty))
-	_, err := s.transact(ctx, neo4j.AccessModeWrite, func(tx neo4j.ManagedTransaction) (any, error) {
+	_, err := s.transact(ctx, sdkneo4j.AccessModeWrite, func(tx sdkneo4j.ManagedTransaction) (any, error) {
 		result, err := tx.Run(ctx, query, nil)
 		if err != nil {
 			return nil, err
@@ -167,7 +167,7 @@ func (s *Store) createConstraint(ctx context.Context) error {
 }
 
 func (s *Store) verify(ctx context.Context) error {
-	_, err := s.transact(ctx, neo4j.AccessModeRead, func(tx neo4j.ManagedTransaction) (any, error) {
+	_, err := s.transact(ctx, sdkneo4j.AccessModeRead, func(tx sdkneo4j.ManagedTransaction) (any, error) {
 		query := fmt.Sprintf("SHOW NODE UNIQUENESS CONSTRAINTS YIELD name, labelsOrTypes, properties WHERE name = $%s AND labelsOrTypes = [$%s] AND properties = [$%s] RETURN count(*) AS %s", bindingParam, labelParam, propertyParam, countColumn)
 		result, err := tx.Run(ctx, query, map[string]any{bindingParam: s.constraintName(), labelParam: s.label, propertyParam: s.idProperty})
 		if err != nil {
@@ -189,8 +189,8 @@ func (s *Store) verify(ctx context.Context) error {
 	return err
 }
 
-func (s *Store) transact(ctx context.Context, mode neo4j.AccessMode, work neo4j.ManagedTransactionWork) (value any, err error) {
-	session := s.driver.NewSession(ctx, neo4j.SessionConfig{AccessMode: mode, DatabaseName: s.database})
+func (s *Store) transact(ctx context.Context, mode sdkneo4j.AccessMode, work sdkneo4j.ManagedTransactionWork) (value any, err error) {
+	session := s.driver.NewSession(ctx, sdkneo4j.SessionConfig{AccessMode: mode, DatabaseName: s.database})
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionCloseTimeout)
 		defer cancel()
@@ -202,7 +202,7 @@ func (s *Store) transact(ctx context.Context, mode neo4j.AccessMode, work neo4j.
 			err = errors.Join(err, ctx.Err())
 		}
 	}()
-	if mode == neo4j.AccessModeWrite {
+	if mode == sdkneo4j.AccessModeWrite {
 		return session.ExecuteWrite(ctx, work)
 	}
 	return session.ExecuteRead(ctx, work)
@@ -229,7 +229,7 @@ func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) error {
 	query := fmt.Sprintf("UNWIND $%s AS row MERGE (n:%s {%s: row.%s}) SET n = row RETURN vector.similarity.%s(row.%s, row.%s) AS %s",
 		rowsParam, quoteIdentifier(s.label), id, id, s.similarity, embedding, embedding, scoreColumn)
 	committing := false
-	ack, err := s.transact(ctx, neo4j.AccessModeWrite, func(tx neo4j.ManagedTransaction) (any, error) {
+	ack, err := s.transact(ctx, sdkneo4j.AccessModeWrite, func(tx sdkneo4j.ManagedTransaction) (any, error) {
 		for batch := range slices.Chunk(rows, transactionBatchSize) {
 			if err := requireScores(ctx, tx, query, map[string]any{rowsParam: batch}); err != nil {
 				return nil, err
@@ -274,8 +274,8 @@ const (
 	scoreColumn     = "score"
 )
 
-func column[T neo4j.RecordValue](record *neo4j.Record, name string) (T, error) {
-	value, isNull, err := neo4j.GetRecordValue[T](record, name)
+func column[T sdkneo4j.RecordValue](record *sdkneo4j.Record, name string) (T, error) {
+	value, isNull, err := sdkneo4j.GetRecordValue[T](record, name)
 	if err == nil && isNull {
 		err = errors.New("value is null")
 	}
@@ -285,17 +285,17 @@ func column[T neo4j.RecordValue](record *neo4j.Record, name string) (T, error) {
 	return value, nil
 }
 
-func score(record *neo4j.Record) (vectorstore.Score, error) {
+func score(record *sdkneo4j.Record) (vectorstore.Score, error) {
 	value, err := column[float64](record, scoreColumn)
 	return vectorstore.Score(value), err
 }
 
-func (s *Store) requireNativeVector(ctx context.Context, tx neo4j.ManagedTransaction, vector []float64) error {
+func (s *Store) requireNativeVector(ctx context.Context, tx sdkneo4j.ManagedTransaction, vector []float64) error {
 	query := fmt.Sprintf("RETURN vector.similarity.%s($%s, $%s) AS %s", s.similarity, queryParam, queryParam, scoreColumn)
 	return requireScores(ctx, tx, query, map[string]any{queryParam: vector})
 }
 
-func requireScores(ctx context.Context, tx neo4j.ManagedTransaction, query string, params map[string]any) error {
+func requireScores(ctx context.Context, tx sdkneo4j.ManagedTransaction, query string, params map[string]any) error {
 	result, err := tx.Run(ctx, query, params)
 	if err != nil {
 		return err
@@ -312,7 +312,7 @@ func requireScores(ctx context.Context, tx neo4j.ManagedTransaction, query strin
 	return result.Err()
 }
 
-func decodeDocument(record *neo4j.Record) (*document.Document, error) {
+func decodeDocument(record *sdkneo4j.Record) (*document.Document, error) {
 	id, err := column[string](record, idColumn)
 	if err != nil {
 		return nil, err
@@ -335,7 +335,7 @@ func (s *Store) scanStatement(claim, columns string) string {
 		quoteIdentifier(s.label), readLimitParam, claim, quoteIdentifier(s.idProperty), idColumn, quoteIdentifier(s.metadataProperty), metadataColumn, columns)
 }
 
-func (s *Store) scan(tx neo4j.ManagedTransaction, meter *vectorstore.ScanMeter, statement string, params map[string]any, predicate filter.Predicate, visit func(*neo4j.Record, *document.Document) error) error {
+func (s *Store) scan(tx sdkneo4j.ManagedTransaction, meter *vectorstore.ScanMeter, statement string, params map[string]any, predicate filter.Predicate, visit func(*sdkneo4j.Record, *document.Document) error) error {
 	ctx := meter.Context()
 	result, err := tx.Run(ctx, statement, params)
 	if err != nil {
@@ -389,13 +389,13 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	statement := s.scanStatement("", fmt.Sprintf("stored.%s AS %s, vector.similarity.%s(stored.%s, $%s) AS %s",
 		quoteIdentifier(s.textProperty), textColumn, s.similarity, quoteIdentifier(s.embeddingProperty), queryParam, scoreColumn))
 	params := map[string]any{queryParam: []float64(request.Values), readLimitParam: meter.ReadLimit()}
-	response, err := s.transact(ctx, neo4j.AccessModeRead, func(tx neo4j.ManagedTransaction) (any, error) {
+	response, err := s.transact(ctx, sdkneo4j.AccessModeRead, func(tx sdkneo4j.ManagedTransaction) (any, error) {
 		if invalid := s.requireNativeVector(ctx, tx, request.Values); invalid != nil {
 			return nil, invalid
 		}
 		// The driver can run this function more than once.
 		ranking := vectorstore.NewRanking(request.Options)
-		scanErr := s.scan(tx, meter, statement, params, request.Options.Filter, func(record *neo4j.Record, doc *document.Document) error {
+		scanErr := s.scan(tx, meter, statement, params, request.Options.Filter, func(record *sdkneo4j.Record, doc *document.Document) error {
 			text, textErr := column[string](record, textColumn)
 			measured, scoreErr := score(record)
 			if rowErr := errors.Join(textErr, scoreErr); rowErr != nil {
@@ -417,11 +417,11 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 
 // A SET that depends on the property it writes locks the node, before it reads
 // it, until the transaction ends.
-func (s *Store) lockedMatches(tx neo4j.ManagedTransaction, meter *vectorstore.ScanMeter, predicate filter.Predicate, readLimit int) ([]string, error) {
+func (s *Store) lockedMatches(tx sdkneo4j.ManagedTransaction, meter *vectorstore.ScanMeter, predicate filter.Predicate, readLimit int) ([]string, error) {
 	id := quoteIdentifier(s.idProperty)
 	statement := s.scanStatement(fmt.Sprintf(" SET n.%s = n.%s", id, id), "elementId(n) AS "+elementIDColumn)
 	var handles []string
-	err := s.scan(tx, meter, statement, map[string]any{readLimitParam: readLimit}, predicate, func(record *neo4j.Record, _ *document.Document) error {
+	err := s.scan(tx, meter, statement, map[string]any{readLimitParam: readLimit}, predicate, func(record *sdkneo4j.Record, _ *document.Document) error {
 		handle, err := column[string](record, elementIDColumn)
 		if err != nil {
 			return err
@@ -442,7 +442,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
-	_, err = s.transact(ctx, neo4j.AccessModeWrite, func(tx neo4j.ManagedTransaction) (any, error) {
+	_, err = s.transact(ctx, sdkneo4j.AccessModeWrite, func(tx sdkneo4j.ManagedTransaction) (any, error) {
 		handles, scanErr := s.lockedMatches(tx, meter, predicate, meter.ReadLimit())
 		if scanErr != nil {
 			return nil, scanErr
@@ -471,7 +471,7 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 		return err
 	}
 	query := fmt.Sprintf("MATCH (n:%s) WHERE n.%s IN $%s DETACH DELETE n", quoteIdentifier(s.label), quoteIdentifier(s.idProperty), idsParam)
-	_, err = s.transact(ctx, neo4j.AccessModeWrite, func(tx neo4j.ManagedTransaction) (any, error) {
+	_, err = s.transact(ctx, sdkneo4j.AccessModeWrite, func(tx sdkneo4j.ManagedTransaction) (any, error) {
 		result, runErr := tx.Run(ctx, query, map[string]any{idsParam: ids})
 		if runErr != nil {
 			return nil, runErr

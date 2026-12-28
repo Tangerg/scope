@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 )
 
 const redisStartupTimeout = 5 * time.Second
 
 type redisProcess struct {
 	address string
-	admin   *goredis.Client
+	admin   *sdkredis.Client
 }
 
 func newRedisProcess(t *testing.T) *redisProcess {
@@ -61,7 +61,7 @@ func newRedisProcess(t *testing.T) *redisProcess {
 		}
 		_ = process.Wait()
 	})
-	admin := goredis.NewClient(&goredis.Options{Addr: address, Protocol: 2, DisableIdentity: true, MaxRetries: -1, DialTimeout: 100 * time.Millisecond, ReadTimeout: 100 * time.Millisecond, WriteTimeout: 100 * time.Millisecond})
+	admin := sdkredis.NewClient(&sdkredis.Options{Addr: address, Protocol: 2, DisableIdentity: true, MaxRetries: -1, DialTimeout: 100 * time.Millisecond, ReadTimeout: 100 * time.Millisecond, WriteTimeout: 100 * time.Millisecond})
 	t.Cleanup(func() {
 		if err := admin.Close(); err != nil {
 			t.Error(err)

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/core/chat"
-	corejsonschema "github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -63,7 +63,7 @@ type JSONSchemaConfig struct {
 }
 
 func JSONSchema[T any](config JSONSchemaConfig) (Format[T], error) {
-	schema, err := corejsonschema.For[T]()
+	schema, err := jsonschema.For[T]()
 	if err != nil {
 		return Format[T]{}, fmt.Errorf("%w: derive schema: %w", ErrInvalidOutputFormat, err)
 	}

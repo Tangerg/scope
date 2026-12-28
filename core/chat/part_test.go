@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 )
 
@@ -100,23 +100,23 @@ func TestPartRejectsMetadataOnlyTextCarrier(t *testing.T) {
 }
 
 func TestCitationValidate(t *testing.T) {
-	valid := []corecontent.Citation{
-		{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "https://example.com/source"}},
-		{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "document-7"}, Quote: "evidence"},
+	valid := []content.Citation{
+		{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "https://example.com/source"}},
+		{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "document-7"}, Quote: "evidence"},
 	}
 	for _, citation := range valid {
 		if err := citation.Validate(); err != nil {
 			t.Errorf("Validate(%+v): %v", citation, err)
 		}
 	}
-	invalid := []corecontent.Citation{
+	invalid := []content.Citation{
 		{},
-		{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceURI, Value: "/relative"}},
-		{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: " reference "}},
-		{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "reference"}, Title: " title "},
+		{Source: content.CitationSource{Kind: content.CitationSourceURI, Value: "/relative"}},
+		{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: " reference "}},
+		{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "reference"}, Title: " title "},
 	}
 	for _, citation := range invalid {
-		if err := citation.Validate(); !errors.Is(err, corecontent.ErrInvalidCitation) {
+		if err := citation.Validate(); !errors.Is(err, content.ErrInvalidCitation) {
 			t.Errorf("Validate(%+v) error = %v, want ErrInvalidCitation", citation, err)
 		}
 	}
@@ -129,8 +129,8 @@ func TestCitationsBelongOnlyToText(t *testing.T) {
 		chat.NewToolResultPart(chat.ToolResult{ID: "call", Name: "tool"}),
 	} {
 		t.Run(string(part.Kind), func(t *testing.T) {
-			for _, citation := range []corecontent.Citation{{}, {Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "source"}}} {
-				part.Citations = []corecontent.Citation{citation}
+			for _, citation := range []content.Citation{{}, {Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "source"}}} {
+				part.Citations = []content.Citation{citation}
 				if err := part.Validate(); !errors.Is(err, chat.ErrInvalidPart) {
 					t.Fatalf("Validate = %v", err)
 				}

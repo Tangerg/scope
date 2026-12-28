@@ -1,7 +1,7 @@
 package openai
 
 import (
-	openaisdk "github.com/openai/openai-go/v4"
+	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/packages/param"
 	"github.com/openai/openai-go/v4/responses"
 
@@ -93,7 +93,7 @@ func mapResponsesMedia(value *media.Media) (responses.ResponseInputContentUnionP
 		return responses.ResponseInputContentUnionParam{OfInputImage: image}, nil
 	}
 	file := &responses.ResponseInputFileParam{
-		Filename: openaisdk.String(projected.name),
+		Filename: sdkopenai.String(projected.name),
 		FileID:   optionalString(projected.fileID),
 		FileURL:  optionalString(projected.fileURL),
 		FileData: optionalString(projected.fileData),
@@ -115,7 +115,7 @@ func mapResponsesToolMedia(value *media.Media) (responses.ResponseFunctionCallOu
 		return responses.ResponseFunctionCallOutputItemUnionParam{OfInputImage: image}, nil
 	}
 	file := &responses.ResponseInputFileContentParam{
-		Filename: openaisdk.String(projected.name),
+		Filename: sdkopenai.String(projected.name),
 		FileID:   optionalString(projected.fileID),
 		FileURL:  optionalString(projected.fileURL),
 		FileData: optionalString(projected.fileData),
@@ -127,5 +127,5 @@ func optionalString(value string) param.Opt[string] {
 	if value == "" {
 		return param.Opt[string]{}
 	}
-	return openaisdk.String(value)
+	return sdkopenai.String(value)
 }

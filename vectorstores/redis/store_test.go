@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	sdkredis "github.com/redis/go-redis/v9"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
@@ -57,7 +57,7 @@ func fixtureQuery(ctx context.Context, store *Store, q *vectorstore.Query) (*vec
 type protocolFixture struct {
 	mu                         sync.Mutex
 	t                          *testing.T
-	client                     *goredis.Client
+	client                     *sdkredis.Client
 	info                       map[string]any
 	rows                       map[string]map[string]string
 	distances                  map[string]string
@@ -76,7 +76,7 @@ func newProtocolFixture(t *testing.T) *protocolFixture {
 	t.Helper()
 	fixture := &protocolFixture{t: t, rows: make(map[string]map[string]string), distances: make(map[string]string), info: map[string]any{"index_name": "documents", "index_options": []any{}, "index_definition": map[string]any{"key_type": "HASH", "prefixes": []any{fixturePrefix}}, "attributes": []any{map[string]any{"identifier": embeddingField, "attribute": embeddingField, "type": "VECTOR", "data_type": "FLOAT32", "distance_metric": "COSINE", "dim": int64(2)}, map[string]any{"identifier": termsField, "attribute": termsField, "type": "TAG", "SEPARATOR": ","}}}}
 	// go-redis looks up a host name when it creates a client.
-	fixture.client = goredis.NewClient(&goredis.Options{Addr: "127.0.0.1:0"})
+	fixture.client = sdkredis.NewClient(&sdkredis.Options{Addr: "127.0.0.1:0"})
 	fixture.client.AddHook(fixture)
 	t.Cleanup(func() {
 		if err := fixture.client.Close(); err != nil {
@@ -86,11 +86,11 @@ func newProtocolFixture(t *testing.T) *protocolFixture {
 	return fixture
 }
 
-func (p *protocolFixture) DialHook(next goredis.DialHook) goredis.DialHook       { return next }
-func (p *protocolFixture) ProcessHook(_ goredis.ProcessHook) goredis.ProcessHook { return p.process }
+func (p *protocolFixture) DialHook(next sdkredis.DialHook) sdkredis.DialHook       { return next }
+func (p *protocolFixture) ProcessHook(_ sdkredis.ProcessHook) sdkredis.ProcessHook { return p.process }
 
-func (p *protocolFixture) ProcessPipelineHook(_ goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
-	return func(ctx context.Context, commands []goredis.Cmder) error {
+func (p *protocolFixture) ProcessPipelineHook(_ sdkredis.ProcessPipelineHook) sdkredis.ProcessPipelineHook {
+	return func(ctx context.Context, commands []sdkredis.Cmder) error {
 		for _, command := range commands {
 			if err := p.process(ctx, command); err != nil {
 				command.SetErr(err)
@@ -101,7 +101,7 @@ func (p *protocolFixture) ProcessPipelineHook(_ goredis.ProcessPipelineHook) gor
 	}
 }
 
-func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) error {
+func (p *protocolFixture) process(ctx context.Context, command sdkredis.Cmder) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -111,11 +111,11 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 	args := command.Args()
 	switch command.Name() {
 	case "ft.info":
-		command.(*goredis.Cmd).SetVal(p.info)
+		command.(*sdkredis.Cmd).SetVal(p.info)
 	case "scan":
-		command.(*goredis.ScanCmd).SetVal(slices.Sorted(maps.Keys(p.rows)), 0)
+		command.(*sdkredis.ScanCmd).SetVal(slices.Sorted(maps.Keys(p.rows)), 0)
 	case "hgetall":
-		command.(*goredis.MapStringStringCmd).SetVal(maps.Clone(p.rows[args[1].(string)]))
+		command.(*sdkredis.MapStringStringCmd).SetVal(maps.Clone(p.rows[args[1].(string)]))
 	case "eval":
 		script := args[1].(string)
 		if script == scanKeyPage {
@@ -130,9 +130,9 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 				n += len(k)
 			}
 			if len(keys) > args[6].(int) || int64(n) > args[7].(int64) {
-				command.(*goredis.Cmd).SetVal([]any{int64(-1)})
+				command.(*sdkredis.Cmd).SetVal([]any{int64(-1)})
 			} else {
-				command.(*goredis.Cmd).SetVal([]any{"0", keys})
+				command.(*sdkredis.Cmd).SetVal([]any{"0", keys})
 			}
 			return nil
 		}
@@ -144,7 +144,7 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			if exists && size == 0 {
 				size = -1
 			}
-			command.(*goredis.Cmd).SetVal(size)
+			command.(*sdkredis.Cmd).SetVal(size)
 		case readMeasuredMetadata:
 			if p.beforeRead != nil {
 				p.beforeRead()
@@ -152,11 +152,11 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			}
 			value := p.rows[key][args[4].(string)]
 			if int64(len(value)) != args[5].(int64) {
-				command.(*goredis.Cmd).SetVal(int64(-1))
+				command.(*sdkredis.Cmd).SetVal(int64(-1))
 				return nil
 			}
 			p.payloads++
-			command.(*goredis.Cmd).SetVal(value)
+			command.(*sdkredis.Cmd).SetVal(value)
 		case replaceDocumentHash:
 			fields := make(map[string]string)
 			for i := 4; i < len(args); i += 2 {
@@ -180,7 +180,7 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			if p.ackOverride != nil {
 				value = *p.ackOverride
 			}
-			command.(*goredis.Cmd).SetVal(value)
+			command.(*sdkredis.Cmd).SetVal(value)
 		case deleteObservedMetadata:
 			if p.beforeDelete != nil {
 				p.beforeDelete()
@@ -192,7 +192,7 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 				p.deleted++
 				value = 1
 			}
-			command.(*goredis.Cmd).SetVal(value)
+			command.(*sdkredis.Cmd).SetVal(value)
 		default:
 			return errors.New("unexpected native script")
 		}
@@ -206,14 +206,14 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			p.deleted++
 			value = 1
 		}
-		command.(*goredis.IntCmd).SetVal(value)
+		command.(*sdkredis.IntCmd).SetVal(value)
 	case "ft.search":
 		if p.beforeSearch != nil {
 			p.beforeSearch()
 			p.beforeSearch = nil
 		}
 		if p.searchReply != nil {
-			command.(*goredis.Cmd).SetVal(p.searchReply)
+			command.(*sdkredis.Cmd).SetVal(p.searchReply)
 			return nil
 		}
 		var selected []string
@@ -232,7 +232,7 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			}
 		}
 		p.queries = append(p.queries, len(selected))
-		var hits []goredis.Document
+		var hits []sdkredis.Document
 		for key, fields := range p.rows {
 			if base, ok := strings.CutPrefix(args[2].(string), "(@"+termsField+":{"); ok {
 				term, _, _ := strings.Cut(base, "})")
@@ -254,9 +254,9 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 				distance = "0"
 			}
 			copy[distanceFieldName] = distance
-			hits = append(hits, goredis.Document{ID: key, Fields: copy})
+			hits = append(hits, sdkredis.Document{ID: key, Fields: copy})
 		}
-		slices.SortFunc(hits, func(left, right goredis.Document) int {
+		slices.SortFunc(hits, func(left, right sdkredis.Document) int {
 			a, _ := strconv.ParseFloat(left.Fields[distanceFieldName], 64)
 			b, _ := strconv.ParseFloat(right.Fields[distanceFieldName], 64)
 			if a < b {
@@ -276,7 +276,7 @@ func (p *protocolFixture) process(ctx context.Context, command goredis.Cmder) er
 			}
 			results = append(results, map[string]any{"id": hit.ID, "extra_attributes": fields})
 		}
-		command.(*goredis.Cmd).SetVal(map[string]any{"format": "STRING", "warning": []any{}, "total_results": int64(len(hits)), "results": results})
+		command.(*sdkredis.Cmd).SetVal(map[string]any{"format": "STRING", "warning": []any{}, "total_results": int64(len(hits)), "results": results})
 	default:
 		return fmt.Errorf("unexpected native command: %s", command.Name())
 	}
@@ -292,7 +292,7 @@ func returnedFields(args []any) []string {
 	return names
 }
 
-func (p *protocolFixture) scanNodes(ctx context.Context, visit func(context.Context, *goredis.Client) error) error {
+func (p *protocolFixture) scanNodes(ctx context.Context, visit func(context.Context, *sdkredis.Client) error) error {
 	return visit(ctx, p.client)
 }
 

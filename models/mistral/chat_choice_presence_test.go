@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestChatRequiresReportedStreamChoiceIndex(t *testing.T) {
@@ -21,13 +21,13 @@ func TestChatRequiresReportedStreamChoiceIndex(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			model := newIdentityChat(t, fmt.Sprintf(`{"id":"response-1","model":"mistral-actual","choices":[{%s"delta":{"content":"answer"},"finish_reason":"stop"}]}`, sample.index))
-			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 			response, callErr := model.Call(t.Context(), request)
 			if sample.valid {
-				if callErr != nil || response == nil || response.Text() != "answer" || response.FinishReason != corechat.FinishReasonStop {
+				if callErr != nil || response == nil || response.Text() != "answer" || response.FinishReason != chat.FinishReasonStop {
 					t.Fatalf("Call = %#v, %v", response, callErr)
 				}
-			} else if response != nil || !errors.Is(callErr, corechat.ErrInvalidResponse) {
+			} else if response != nil || !errors.Is(callErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Call = %#v, %v; want invalid response", response, callErr)
 			}
 
@@ -44,7 +44,7 @@ func TestChatRequiresReportedStreamChoiceIndex(t *testing.T) {
 				if streamErr != nil || !terminal {
 					t.Fatalf("Stream terminal=%t error=%v", terminal, streamErr)
 				}
-			} else if terminal || !errors.Is(streamErr, corechat.ErrInvalidResponse) {
+			} else if terminal || !errors.Is(streamErr, chat.ErrInvalidResponse) {
 				t.Fatalf("Stream terminal=%t error=%v; want invalid response", terminal, streamErr)
 			}
 		})

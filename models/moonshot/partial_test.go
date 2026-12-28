@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/moonshot"
-	"github.com/Tangerg/scope/models/protocol/openai"
+	openaiprotocol "github.com/Tangerg/scope/models/protocol/openai"
 )
 
 func TestPartialBelongsToFinalAssistantMessage(t *testing.T) {
@@ -32,15 +32,15 @@ func TestPartialBelongsToFinalAssistantMessage(t *testing.T) {
 				fmt.Fprint(w, `data: {"id":"chat-1","model":"kimi-k3","choices":[{"index":0,"finish_reason":"stop","delta":{"role":"assistant","content":"answer"}}],"object":"chat.completion.chunk"}`+"\n\ndata: [DONE]\n\n")
 			}))
 			defer server.Close()
-			model, err := moonshot.NewChatCompletions(t.Context(), moonshot.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: moonshot.ModelK3}})
+			model, err := moonshot.NewChatCompletions(t.Context(), moonshot.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: moonshot.ModelK3}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			thought, err := openai.NewTextReasoningPart("moonshot", openai.TextReasoningContent, "one key")
+			thought, err := openaiprotocol.NewTextReasoningPart("moonshot", openaiprotocol.TextReasoningContent, "one key")
 			if err != nil {
 				t.Fatal(err)
 			}
-			request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("continue JSON")), corechat.NewAssistantMessage(thought, corechat.NewTextPart("{")))
+			request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("continue JSON")), chat.NewAssistantMessage(thought, chat.NewTextPart("{")))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,11 +68,11 @@ func TestPartialRequiresAFinalAssistantMessage(t *testing.T) {
 		http.Error(w, "unexpected call", http.StatusBadRequest)
 	}))
 	defer server.Close()
-	model, err := moonshot.NewChatCompletions(t.Context(), moonshot.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: moonshot.ModelK3}})
+	model, err := moonshot.NewChatCompletions(t.Context(), moonshot.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: moonshot.ModelK3}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("continue"))}}
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("continue"))}}
 	if err := request.Options.Extensions.Set(moonshot.RequestExtensionKey, moonshot.ChatRequestOptions{Partial: new(true)}); err != nil {
 		t.Fatal(err)
 	}

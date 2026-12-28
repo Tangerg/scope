@@ -15,7 +15,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/chat"
-	historyotel "github.com/Tangerg/scope/otel/session"
+	otelsession "github.com/Tangerg/scope/otel/session"
 	"github.com/Tangerg/scope/session"
 )
 
@@ -54,7 +54,7 @@ type telemetryRig struct {
 	reader *sdkmetric.ManualReader
 }
 
-func newHistoryMiddleware(t *testing.T) (historyotel.Middleware, *telemetryRig) {
+func newHistoryMiddleware(t *testing.T) (otelsession.Middleware, *telemetryRig) {
 	t.Helper()
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(recorder))
@@ -64,7 +64,7 @@ func newHistoryMiddleware(t *testing.T) (historyotel.Middleware, *telemetryRig) 
 		_ = provider.Shutdown(context.Background())
 		_ = meters.Shutdown(context.Background())
 	})
-	middleware, err := historyotel.NewMiddleware(historyotel.MiddlewareConfig{
+	middleware, err := otelsession.NewMiddleware(otelsession.MiddlewareConfig{
 		System:         "  PostgreSQL  ",
 		TracerProvider: provider,
 		MeterProvider:  meters,
@@ -76,7 +76,7 @@ func newHistoryMiddleware(t *testing.T) (historyotel.Middleware, *telemetryRig) 
 }
 
 func TestNewMiddlewareAndDecoratorsPreserveOptionalCapabilities(t *testing.T) {
-	if _, err := historyotel.NewMiddleware(historyotel.MiddlewareConfig{}); !errors.Is(err, historyotel.ErrInvalidConfig) {
+	if _, err := otelsession.NewMiddleware(otelsession.MiddlewareConfig{}); !errors.Is(err, otelsession.ErrInvalidConfig) {
 		t.Fatalf("NewHistory() error = %v", err)
 	}
 	middleware, _ := newHistoryMiddleware(t)
@@ -88,8 +88,8 @@ func TestNewMiddlewareAndDecoratorsPreserveOptionalCapabilities(t *testing.T) {
 	if wrapped := middleware.Conversations(lister); wrapped != nil {
 		t.Fatalf("Conversations(nil) = %#v", wrapped)
 	}
-	var zero historyotel.Middleware
-	if _, err := zero.Store(&historyRecorder{}).Read(t.Context(), "conversation"); !errors.Is(err, historyotel.ErrInvalidConfig) {
+	var zero otelsession.Middleware
+	if _, err := zero.Store(&historyRecorder{}).Read(t.Context(), "conversation"); !errors.Is(err, otelsession.ErrInvalidConfig) {
 		t.Fatalf("zero Middleware Store error = %v, want ErrInvalidConfig", err)
 	}
 }

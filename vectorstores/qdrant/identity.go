@@ -5,17 +5,17 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
-	"github.com/qdrant/go-client/qdrant"
+	sdkqdrant "github.com/qdrant/go-client/qdrant"
 )
 
-func parsePointID(id string) (*qdrant.PointId, error) {
+func parsePointID(id string) (*sdkqdrant.PointId, error) {
 	if number, err := strconv.ParseUint(id, 10, 64); err == nil && strconv.FormatUint(number, 10) == id {
-		return qdrant.NewIDNum(number), nil
+		return sdkqdrant.NewIDNum(number), nil
 	}
 	if !isCanonicalUUID(id) {
 		return nil, fmt.Errorf("%w %q: must be a canonical uint64 or lowercase hyphenated UUID", ErrInvalidPointID, id)
 	}
-	return qdrant.NewIDUUID(id), nil
+	return sdkqdrant.NewIDUUID(id), nil
 }
 
 // Qdrant treats every spelling of a UUID as the same point.
@@ -24,14 +24,14 @@ func isCanonicalUUID(id string) bool {
 	return err == nil && parsed.String() == id
 }
 
-func formatPointID(id *qdrant.PointId) (string, error) {
+func formatPointID(id *sdkqdrant.PointId) (string, error) {
 	if id == nil {
 		return "", fmt.Errorf("%w: query result has no point ID", ErrInvalidPointID)
 	}
 	switch value := id.GetPointIdOptions().(type) {
-	case *qdrant.PointId_Num:
+	case *sdkqdrant.PointId_Num:
 		return strconv.FormatUint(value.Num, 10), nil
-	case *qdrant.PointId_Uuid:
+	case *sdkqdrant.PointId_Uuid:
 		if !isCanonicalUUID(value.Uuid) {
 			return "", fmt.Errorf("%w %q: query result UUID must be lowercase and hyphenated", ErrInvalidPointID, value.Uuid)
 		}

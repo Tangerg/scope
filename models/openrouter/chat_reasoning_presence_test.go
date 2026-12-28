@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/models/openrouter"
 )
 
@@ -34,13 +34,13 @@ func TestChatReplaysExplicitEmptyReasoningDetails(t *testing.T) {
 	t.Cleanup(server.Close)
 	model, err := openrouter.NewChatCompletions(t.Context(), openrouter.ChatCompletionsConfig{
 		APIKey: "test-key", BaseURL: server.URL,
-		DefaultOptions: corechat.Options{Model: "model"},
+		DefaultOptions: chat.Options{Model: "model"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := corechat.NewUserMessage(corechat.NewTextPart("solve it"))
-	response, err := model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{user}})
+	user := chat.NewUserMessage(chat.NewTextPart("solve it"))
+	response, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{user}})
 	if err != nil {
 		t.Fatalf("first Call: %v", err)
 	}
@@ -51,12 +51,12 @@ func TestChatReplaysExplicitEmptyReasoningDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var assistant corechat.Message
+	var assistant chat.Message
 	if decodeErr := jsonv2.Unmarshal(raw, &assistant); decodeErr != nil {
 		t.Fatal(decodeErr)
 	}
-	_, err = model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
-		user, assistant, corechat.NewUserMessage(corechat.NewTextPart("continue")),
+	_, err = model.Call(t.Context(), &chat.Request{Messages: []chat.Message{
+		user, assistant, chat.NewUserMessage(chat.NewTextPart("continue")),
 	}})
 	if err != nil {
 		t.Fatalf("replay of an explicit empty reasoning_details array: %v", err)

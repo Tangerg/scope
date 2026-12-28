@@ -7,12 +7,12 @@ import (
 	"iter"
 	"net/http"
 
-	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 )
 
 type ChatConfig struct {
-	DefaultOptions corechat.Options
+	DefaultOptions chat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
 }
@@ -26,13 +26,13 @@ func (c ChatConfig) Validate() error {
 }
 
 var (
-	_ corechat.Model    = (*Chat)(nil)
-	_ corechat.Streamer = (*Chat)(nil)
+	_ chat.Model    = (*Chat)(nil)
+	_ chat.Streamer = (*Chat)(nil)
 )
 
 type Chat struct {
 	api      *api
-	defaults corechat.Options
+	defaults chat.Options
 }
 
 func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {
@@ -46,12 +46,12 @@ func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {
 	return &Chat{api: api, defaults: config.DefaultOptions.Clone()}, nil
 }
 
-func (c *Chat) Call(ctx context.Context, req *corechat.Request) (*corechat.Response, error) {
-	return corechat.Collect(c.Stream(ctx, req))
+func (c *Chat) Call(ctx context.Context, req *chat.Request) (*chat.Response, error) {
+	return chat.Collect(c.Stream(ctx, req))
 }
 
-func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
-	return func(yield func(*corechat.ResponseDelta, error) bool) {
+func (c *Chat) Stream(ctx context.Context, req *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+	return func(yield func(*chat.ResponseDelta, error) bool) {
 		apiReq, err := c.buildProtocolRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
@@ -60,7 +60,7 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 
 		mapper := newProtocolResponseMapper()
 		consumerStopped := false
-		var terminal *corechat.ResponseDelta
+		var terminal *chat.ResponseDelta
 		err = c.api.chat(ctx, *apiReq, func(chunk nativeChatResponse) error {
 			mapped, mapErr := mapper.mapDelta(apiReq.Model, chunk)
 			if mapErr != nil {
@@ -87,14 +87,14 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 			return
 		}
 		if terminal == nil {
-			yield(nil, fmt.Errorf("ollama: stream: %w: missing terminal response", corechat.ErrInvalidResponse))
+			yield(nil, fmt.Errorf("ollama: stream: %w: missing terminal response", chat.ErrInvalidResponse))
 			return
 		}
 		yield(terminal, nil)
 	}
 }
 
-func (c *Chat) buildProtocolRequest(req *corechat.Request) (*nativeChatRequest, error) {
+func (c *Chat) buildProtocolRequest(req *chat.Request) (*nativeChatRequest, error) {
 	if c == nil || c.api == nil {
 		return nil, errors.New("ollama: nil Chat")
 	}

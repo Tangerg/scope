@@ -9,7 +9,7 @@ import (
 	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
 	"github.com/Tangerg/scope/core/media"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 const (
@@ -143,8 +143,8 @@ func (t textProjection) failure(task *sdka2a.Task) error {
 	if detailErr != nil || artifactErr != nil {
 		text += "\nThe task returned content that the text adapter cannot represent."
 	}
-	failure, err := toolcontract.NewFailure(toolcontract.FailureConfig{
-		Kind: toolcontract.FailureKindFailed, Cause: errors.Join(cause, detailErr, artifactErr), Output: toolcontract.NewTextOutput(text),
+	failure, err := tool.NewFailure(tool.FailureConfig{
+		Kind: tool.FailureKindFailed, Cause: errors.Join(cause, detailErr, artifactErr), Output: tool.NewTextOutput(text),
 	})
 	if err != nil {
 		return errors.Join(cause, err)
