@@ -10,8 +10,10 @@ import (
 	"time"
 )
 
-const commandCapacity = 32
-const resultCapacity = 32
+const (
+	commandCapacity = 32
+	resultCapacity  = 32
+)
 
 const (
 	reasonContextCanceled         = "execution context canceled"
@@ -23,18 +25,32 @@ const (
 // across a system sleep, so an alarm is compared with it at least this often.
 const clockCheckInterval = time.Minute
 
+// treeWriter owns the state of one process tree. Only its run goroutine commits
+// records and changes the state; other goroutines reach it through the channels.
 type treeWriter struct {
-	runtime              *Runtime
-	state                *treeState
-	host                 context.Context
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	mu                   sync.RWMutex
-	commands             chan commandRequest
-	results              chan jobResult
+	runtime *Runtime
+
+	// host is the context of the caller, whose end the log records. ctx is
+	// detached from it and carries the steps and the effects.
+	host   context.Context
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	commands     chan commandRequest
+	results      chan jobResult
+	stopRequests chan error
+	done         chan struct{}
+	commits      commitSignal
+
+	// Only the run goroutine changes these fields. It holds mu to change what
+	// other goroutines read, and they hold mu to read it.
+	mu        sync.RWMutex
+	state     *treeState
+	stopCause error
+	failure   error
+
+	// Only the run goroutine uses these fields.
 	events               treeEvents
-	done                 chan struct{}
-	stopRequests         chan error
 	ready                readyQueue
 	jobs                 map[EffectID]*dispatchJob
 	steps                map[*processState]context.CancelFunc
@@ -42,10 +58,7 @@ type treeWriter struct {
 	childStarts          []*childStart
 	preparing            *childPreparation
 	group                commitGroup
-	stopCause            error
-	failure              error
 	stepsSinceCheckpoint uint64
-	commits              commitSignal
 }
 
 func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *treeWriter {
@@ -53,15 +66,15 @@ func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *tre
 	stopRequests := make(chan error, 1)
 	return &treeWriter{
 		runtime:      runtime,
-		state:        state,
 		host:         ctx,
 		ctx:          work,
 		cancel:       func() { cancel(ErrWriterStopped) },
 		commands:     make(chan commandRequest, commandCapacity),
 		results:      make(chan jobResult, resultCapacity),
-		events:       treeEvents{host: ctx.Done(), stop: stopRequests},
-		done:         make(chan struct{}),
 		stopRequests: stopRequests,
+		done:         make(chan struct{}),
+		state:        state,
+		events:       treeEvents{host: ctx.Done(), stop: stopRequests},
 		jobs:         make(map[EffectID]*dispatchJob),
 		steps:        make(map[*processState]context.CancelFunc),
 		alarms:       make(map[*processState]struct{}),

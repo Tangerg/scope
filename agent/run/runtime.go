@@ -12,8 +12,10 @@ import (
 	"github.com/samber/lo"
 )
 
-const defaultCheckpointInterval uint64 = 1024
-const defaultStoreTimeout = 30 * time.Second
+const (
+	defaultCheckpointInterval uint64 = 1024
+	defaultStoreTimeout              = 30 * time.Second
+)
 
 type Config struct {
 	Store           Store
