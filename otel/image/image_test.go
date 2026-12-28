@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/image"
 	otelimage "github.com/Tangerg/scope/otel/image"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 func TestMiddlewarePreservesCallAndDoesNotObservePrompts(t *testing.T) {
@@ -37,10 +38,7 @@ func TestMiddlewarePreservesCallAndDoesNotObservePrompts(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("Call = (%p, %v), want (%p, nil)", got, err, want)
 	}
-	if len(spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := spans.Ended()[0]
+	span := spantest.Only(t, spans)
 	for _, value := range span.Attributes() {
 		if value.Value.AsString() == request.Prompt {
 			t.Fatal("image prompt leaked into telemetry")

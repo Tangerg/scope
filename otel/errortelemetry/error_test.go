@@ -15,6 +15,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 type classifiedError struct{}
@@ -135,11 +137,7 @@ func TestRecordKeepsOnlyStableClassification(t *testing.T) {
 			occurredAt := time.Now()
 			Record(span, Classify(fmt.Errorf("private-wrapper: %w", test.err)), trace.WithTimestamp(occurredAt))
 			span.End()
-			spans := recorder.Ended()
-			if len(spans) != 1 {
-				t.Fatalf("spans = %d, want 1", len(spans))
-			}
-			recorded := spans[0]
+			recorded := spantest.Only(t, recorder)
 			if recorded.Status().Code != codes.Error || recorded.Status().Description != test.want {
 				t.Errorf("status = %v, want Error/%s", recorded.Status(), test.want)
 			}

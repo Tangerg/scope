@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/document"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	otelrag "github.com/Tangerg/scope/otel/rag"
 	"github.com/Tangerg/scope/rag"
 )
@@ -69,10 +70,7 @@ func TestMiddlewareObservesExactRetrievalBoundary(t *testing.T) {
 	if err != nil || len(candidates) != 1 || !inner.observed {
 		t.Fatalf("Retrieve = (%d, %v), context observed = %t", len(candidates), err, inner.observed)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	if span.Name() != "rag.retrieve" || span.SpanKind() != trace.SpanKindInternal {
 		t.Fatalf("span = %q/%v", span.Name(), span.SpanKind())
 	}
@@ -97,10 +95,7 @@ func TestMiddlewareClassifiesWrappedCancellationWithoutChangingError(t *testing.
 	if _, gotErr := wrapped.Retrieve(t.Context(), query); !errors.Is(gotErr, context.Canceled) {
 		t.Fatalf("Retrieve error = %v", gotErr)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	assertString(t, attributeMap(rig.spans.Ended()[0].Attributes()), "error.type", "context.canceled")
+	assertString(t, attributeMap(spantest.Only(t, rig.spans).Attributes()), "error.type", "context.canceled")
 	assertHistogramAttribute(t, durationMetric(t, rig.reader), "error.type", "context.canceled")
 }
 
@@ -118,10 +113,7 @@ func TestMiddlewarePreservesRetrieverCancellationPolicy(t *testing.T) {
 	if _, err := wrapped.Retrieve(ctx, query); !errors.Is(err, want) || !inner.observed {
 		t.Fatalf("Retrieve error = %v, retriever observed = %t", err, inner.observed)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	assertString(t, attributeMap(rig.spans.Ended()[0].Attributes()), "error.type", "context.canceled")
+	assertString(t, attributeMap(spantest.Only(t, rig.spans).Attributes()), "error.type", "context.canceled")
 }
 
 func TestMiddlewareRejectsInvalidConstructionAndRetrievers(t *testing.T) {

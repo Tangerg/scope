@@ -15,6 +15,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	otelvectorstore "github.com/Tangerg/scope/otel/vectorstore"
 )
 
@@ -108,10 +109,7 @@ func TestIndexPreservesNarrowCapabilityAndError(t *testing.T) {
 		t.Fatalf("Upsert() error/span = %v/%t", err, sawSpan)
 	}
 
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	if span.Name() != "upsert knowledge" || span.SpanKind() != trace.SpanKindClient || span.Status().Code != codes.Error {
 		t.Fatalf("span name/kind/status = %q/%v/%v", span.Name(), span.SpanKind(), span.Status())
 	}
@@ -141,10 +139,7 @@ func TestSearchPreservesMatchesAndRecordsCount(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("Query() = %#v, %v", got, err)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	attrs := spanAttributes(t, rig.spans.Ended()[0])
+	attrs := spanAttributes(t, spantest.Only(t, rig.spans))
 	if count := attrs["db.response.returned_rows"].AsInt64(); count != 1 {
 		t.Fatalf("db.response.returned_rows = %d, want 1", count)
 	}

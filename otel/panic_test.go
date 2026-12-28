@@ -19,6 +19,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	oteltool "github.com/Tangerg/scope/otel/tool"
 	otelvectorstore "github.com/Tangerg/scope/otel/vectorstore"
 )
@@ -44,11 +45,7 @@ func TestCapabilityPanicsEndObservationAndPropagateUnchanged(t *testing.T) {
 			if recovered != value {
 				t.Fatalf("panic = %v, want original pointer", recovered)
 			}
-			ended := spans.Ended()
-			if len(ended) != 1 {
-				t.Fatalf("ended spans = %d, want 1 before caller recovery", len(ended))
-			}
-			span := ended[0]
+			span := spantest.Only(t, spans)
 			attributes := attribute.NewSet(span.Attributes()...)
 			classification, _ := attributes.Value("error.type")
 			if classification.AsString() != "panic" || span.Status().Code != codes.Error || span.Status().Description != "panic" {

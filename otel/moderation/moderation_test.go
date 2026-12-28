@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/Tangerg/scope/core/moderation"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	otelmoderation "github.com/Tangerg/scope/otel/moderation"
 )
 
@@ -37,10 +38,7 @@ func TestMiddlewarePreservesCallAndDoesNotObserveContent(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("Call = (%p, %v), want (%p, nil)", got, err, want)
 	}
-	if len(spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := spans.Ended()[0]
+	span := spantest.Only(t, spans)
 	for _, value := range span.Attributes() {
 		if value.Value.AsString() == request.Texts[0] {
 			t.Fatal("moderation input leaked into telemetry")

@@ -26,6 +26,7 @@ import (
 	"github.com/Tangerg/scope/core/transcription"
 	otelembedding "github.com/Tangerg/scope/otel/embedding"
 	otelimage "github.com/Tangerg/scope/otel/image"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	otelmoderation "github.com/Tangerg/scope/otel/moderation"
 	otelrerank "github.com/Tangerg/scope/otel/rerank"
 	otelspeech "github.com/Tangerg/scope/otel/speech"
@@ -127,11 +128,7 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 				if err := call.call(t.Context(), traces, meters, failure); !errors.Is(err, failure) {
 					t.Fatalf("Call error = %v, want %v", err, failure)
 				}
-				ended := spans.Ended()
-				if len(ended) != 1 {
-					t.Fatalf("spans = %d, want 1", len(ended))
-				}
-				span := ended[0]
+				span := spantest.Only(t, spans)
 				if span.Name() != call.operation+" requested" {
 					t.Errorf("span name = %q", span.Name())
 				}
@@ -249,10 +246,7 @@ func TestSpeechStreamRecordsChunkLatency(t *testing.T) {
 				if !closed {
 					t.Error("stream resources were not released synchronously")
 				}
-				if len(spans.Ended()) == 0 {
-					t.Fatal("expected a recorded span")
-				}
-				span := spans.Ended()[0]
+				span := spantest.Only(t, spans)
 				attributes := attribute.NewSet(span.Attributes()...)
 				if value, _ := attributes.Value("gen_ai.request.stream"); !value.AsBool() {
 					t.Error("streaming request not identified")

@@ -19,6 +19,7 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/eval"
 	oteleval "github.com/Tangerg/scope/otel/eval"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 func TestMiddlewareObservesOutcomeWithoutSubject(t *testing.T) {
@@ -51,10 +52,7 @@ func TestMiddlewareObservesOutcomeWithoutSubject(t *testing.T) {
 	if err != nil || got.Metric.String() != want.Metric.String() {
 		t.Fatalf("Evaluate = (%#v, %v)", got, err)
 	}
-	if len(spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := spans.Ended()[0]
+	span := spantest.Only(t, spans)
 	if span.Name() != "eval.evaluate" {
 		t.Fatalf("span name = %q", span.Name())
 	}
@@ -164,10 +162,7 @@ func TestAssessmentIdentityPrecedesEveryOutcome(t *testing.T) {
 			} else if callErr != nil || panicked != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("assessment outcome changed: (%#v, %v, %v)", got, callErr, panicked)
 			}
-			if len(spans.Ended()) != 1 {
-				t.Fatalf("ended spans = %d, want 1", len(spans.Ended()))
-			}
-			span := spans.Ended()[0]
+			span := spantest.Only(t, spans)
 			failed := outcome == "error" || outcome == "panic" || outcome == "invalid_report"
 			if (span.Status().Code == codes.Error) != failed {
 				t.Fatalf("span status = %v, evaluator execution failed = %v", span.Status(), failed)

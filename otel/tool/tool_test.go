@@ -17,6 +17,7 @@ import (
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	oteltool "github.com/Tangerg/scope/otel/tool"
 )
 
@@ -78,10 +79,7 @@ func TestMiddlewareTracesAndMeasuresExactToolBoundary(t *testing.T) {
 	if err != nil || !textOK || text != inner.result || !inner.called {
 		t.Fatalf("Call = (%q, %v), context observed = %t", text, err, inner.called)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	if span.Name() != "execute_tool lookup" || span.SpanKind() != trace.SpanKindInternal {
 		t.Fatalf("span = %q/%v", span.Name(), span.SpanKind())
 	}
@@ -120,10 +118,7 @@ func TestMiddlewareClassifiesWrappedCancellationWithoutChangingError(t *testing.
 	if _, gotErr := binding.Call(t.Context(), invocation); !errors.Is(gotErr, context.Canceled) {
 		t.Fatalf("Call error = %v", gotErr)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	assertString(t, attributeMap(span.Attributes()), "error.type", "context.canceled")
 	assertHistogramAttribute(t, durationMetric(t, rig.reader), "error.type", "context.canceled")
 }

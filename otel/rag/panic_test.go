@@ -7,6 +7,7 @@ import (
 
 	"go.opentelemetry.io/otel/codes"
 
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	"github.com/Tangerg/scope/rag"
 )
 
@@ -28,11 +29,7 @@ func TestRetrievePanicEndsObservationAndPropagates(t *testing.T) {
 	if recovered != value {
 		t.Fatalf("panic = %v, want original pointer", recovered)
 	}
-	ended := rig.spans.Ended()
-	if len(ended) != 1 {
-		t.Fatalf("ended spans = %d, want 1", len(ended))
-	}
-	span := ended[0]
+	span := spantest.Only(t, rig.spans)
 	if got := attributeMap(span.Attributes())["error.type"].AsString(); got != "panic" ||
 		span.Status().Code != codes.Error || span.Status().Description != "panic" {
 		t.Fatalf("classification/status = %q/%v", got, span.Status())

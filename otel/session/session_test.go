@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	otelsession "github.com/Tangerg/scope/otel/session"
 	"github.com/Tangerg/scope/session"
 )
@@ -145,10 +146,7 @@ func TestListerRecordsResultCount(t *testing.T) {
 	if err != nil || len(ids) != 2 {
 		t.Fatalf("Conversations() = %v, %v", ids, err)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	attrs := spanAttributes(t, rig.spans.Ended()[0])
+	attrs := spanAttributes(t, spantest.Only(t, rig.spans))
 	if count := attrs["chat_history.conversation.count"].AsInt64(); count != 2 {
 		t.Fatalf("conversation count = %d, want 2", count)
 	}
@@ -173,7 +171,7 @@ func TestSpanAndDurationMeasureOneInterval(t *testing.T) {
 	if _, err := middleware.Store(&historyRecorder{}).Read(t.Context(), "conversation"); err != nil {
 		t.Fatal(err)
 	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	want := span.EndTime().Sub(span.StartTime()).Seconds()
 	for _, scope := range collectMetrics(t, rig.reader).ScopeMetrics {
 		for _, value := range scope.Metrics {

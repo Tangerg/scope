@@ -28,6 +28,7 @@ import (
 	otelchat "github.com/Tangerg/scope/otel/chat"
 	otelembedding "github.com/Tangerg/scope/otel/embedding"
 	otelimage "github.com/Tangerg/scope/otel/image"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	otelmoderation "github.com/Tangerg/scope/otel/moderation"
 	otelrerank "github.com/Tangerg/scope/otel/rerank"
 	otelspeech "github.com/Tangerg/scope/otel/speech"
@@ -219,11 +220,7 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 					if durations != 1 {
 						t.Fatalf("duration records = %d, want 1", durations)
 					}
-					ended := spans.Ended()
-					if len(ended) != 1 {
-						t.Fatalf("spans = %d, want 1", len(ended))
-					}
-					span := ended[0]
+					span := spantest.Only(t, spans)
 					if strings.Contains(span.Status().Description, "private-provider-payload") {
 						t.Error("raw error leaked through span status")
 					}

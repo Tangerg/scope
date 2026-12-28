@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	oteltranscription "github.com/Tangerg/scope/otel/transcription"
 )
 
@@ -39,10 +40,7 @@ func TestMiddlewarePreservesCallAndDoesNotObserveTranscript(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("Call = (%p, %v), want (%p, nil)", got, err, want)
 	}
-	if len(spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := spans.Ended()[0]
+	span := spantest.Only(t, spans)
 	for _, value := range span.Attributes() {
 		if value.Value.AsString() == want.Output.Text {
 			t.Fatal("transcript leaked into telemetry")

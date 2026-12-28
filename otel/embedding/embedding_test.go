@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	otelembedding "github.com/Tangerg/scope/otel/embedding"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 func TestMiddlewarePreservesCallAndDoesNotObserveContent(t *testing.T) {
@@ -42,10 +43,7 @@ func TestMiddlewarePreservesCallAndDoesNotObserveContent(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("Call = (%p, %v), want (%p, nil)", got, err, want)
 	}
-	if len(spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := spans.Ended()[0]
+	span := spantest.Only(t, spans)
 	if span.Name() != "embeddings requested" {
 		t.Fatalf("span name = %q", span.Name())
 	}

@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/Tangerg/scope/core/speech"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	otelspeech "github.com/Tangerg/scope/otel/speech"
 )
 
@@ -52,18 +53,16 @@ func TestStreamRemainsLazyAndDoesNotObserveContent(t *testing.T) {
 		}
 		break
 	}
-	if !started || len(spans.Ended()) != 1 {
-		t.Fatalf("started/spans = %t/%d", started, len(spans.Ended()))
+	if !started {
+		t.Fatal("iteration did not start the stream")
 	}
-	if len(spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	attributes := attribute.NewSet(spans.Ended()[0].Attributes()...)
+	span := spantest.Only(t, spans)
+	attributes := attribute.NewSet(span.Attributes()...)
 	model, _ := attributes.Value("gen_ai.response.model")
 	if model.AsString() != "served" {
 		t.Fatalf("observed response model = %q, want served", model.AsString())
 	}
-	for _, value := range spans.Ended()[0].Attributes() {
+	for _, value := range span.Attributes() {
 		if value.Value.AsString() == request.Text || value.Value.AsString() == "sensitive audio" {
 			t.Fatal("speech content leaked into telemetry")
 		}
@@ -109,13 +108,10 @@ func TestStreamReportsNilSequenceAsInvalidStreamer(t *testing.T) {
 	if len(yielded) != 1 || !errors.Is(yielded[0], otelspeech.ErrInvalidStreamer) {
 		t.Fatalf("Stream errors = %v, want one ErrInvalidStreamer", yielded)
 	}
-	ended := spans.Ended()
-	if len(ended) != 1 || ended[0].Status().Code != codes.Error {
-		t.Fatalf("ended spans = %d, want one error span", len(ended))
-	}
-	attributes := attribute.NewSet(ended[0].Attributes()...)
+	span := spantest.Only(t, spans)
+	attributes := attribute.NewSet(span.Attributes()...)
 	errorType, _ := attributes.Value("error.type")
-	if errorType.AsString() != "otel.speech.invalid_streamer" {
-		t.Fatalf("error.type = %q, want otel.speech.invalid_streamer", errorType.AsString())
+	if span.Status().Code != codes.Error || errorType.AsString() != "otel.speech.invalid_streamer" {
+		t.Fatalf("status/error.type = %v/%q, want an error of otel.speech.invalid_streamer", span.Status(), errorType.AsString())
 	}
 }

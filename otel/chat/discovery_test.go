@@ -12,6 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	otelchat "github.com/Tangerg/scope/otel/chat"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 type observedDiscoveryModel struct{}
@@ -51,11 +52,8 @@ func TestChatDiscoveryObservationPreservesCapability(t *testing.T) {
 	if _, callErr := wrapped.Call(t.Context(), request); callErr != nil {
 		t.Fatal(callErr)
 	}
-	spans := recorder.Ended()
-	if len(spans) != 1 {
-		t.Fatalf("span count %d", len(spans))
-	}
-	attrs := attribute.NewSet(spans[0].Attributes()...)
+	span := spantest.Only(t, recorder)
+	attrs := attribute.NewSet(span.Attributes()...)
 	for key, want := range map[attribute.Key]int64{
 		"scope.discovery.call.count":     1,
 		"scope.discovery.result.count":   2,

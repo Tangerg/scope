@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 type boundaryFailure struct {
@@ -93,11 +94,7 @@ func TestPhysicalBoundariesCompleteEveryOutcome(t *testing.T) {
 				if !errors.Is(err, test.cause) || reflect.TypeOf(err) != reflect.TypeOf(test.cause) || recovered != test.panicValue || next.calls != 1 {
 					t.Fatalf("error=%v panic=%v calls=%d", err, recovered, next.calls)
 				}
-				spans := h.spans.Ended()
-				if len(spans) != 1 {
-					t.Fatalf("ended spans=%d", len(spans))
-				}
-				span := spans[0]
+				span := spantest.Only(t, h.spans)
 				attributes := attribute.NewSet(span.Attributes()...)
 				classification, _ := attributes.Value("error.type")
 				want := test.classification

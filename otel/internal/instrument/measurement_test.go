@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/otel/errortelemetry"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 func TestMeasurementRecordsOneIntervalAndItsFailure(t *testing.T) {
@@ -30,7 +31,7 @@ func TestMeasurementRecordsOneIntervalAndItsFailure(t *testing.T) {
 		ctx, measurement := StartMeasurement(context.Background(), tracer, "read", trace.SpanKindClient, operation)
 		measurement.End(ctx, duration, errortelemetry.Classify(failure), operation)
 
-		span := spans.Ended()[0]
+		span := spantest.Only(t, spans)
 		var metrics metricdata.ResourceMetrics
 		if err := reader.Collect(context.Background(), &metrics); err != nil {
 			t.Fatal(err)

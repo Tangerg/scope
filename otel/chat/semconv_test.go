@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 func TestCallDoesNotExportErrorText(t *testing.T) {
@@ -25,10 +26,7 @@ func TestCallDoesNotExportErrorText(t *testing.T) {
 	if !errors.Is(err, want) {
 		t.Fatalf("error = %v, want original provider error", err)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	if strings.Contains(span.Status().Description, secret) {
 		t.Error("provider error text leaked through span status")
 	}
@@ -63,10 +61,7 @@ func TestStreamMeasuresEveryReceivedChunk(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if len(rig.spans.Ended()) == 0 {
-			t.Fatal("expected a recorded span")
-		}
-		span := rig.spans.Ended()[0]
+		span := spantest.Only(t, rig.spans)
 		attributes := spanAttributes(t, span)
 		if !attributes["gen_ai.request.stream"].AsBool() {
 			t.Error("streaming request is not identified")
@@ -105,10 +100,7 @@ func TestStreamPreservesKnownUsageWithoutCompleteContent(t *testing.T) {
 	if !errors.Is(received, wantErr) {
 		t.Fatalf("error = %v, want original error", received)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	attributes := spanAttributes(t, rig.spans.Ended()[0])
+	attributes := spanAttributes(t, spantest.Only(t, rig.spans))
 	assertStringAttr(t, attributes, "gen_ai.response.model", "served-model")
 	assertStringAttr(t, attributes, "error.type", "*errors.errorString")
 	if _, found := attributes["gen_ai.response.finish_reasons"]; found {
@@ -173,10 +165,7 @@ func TestCallRecordsRequestedOutputTypeWithoutGuessingResponseModel(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(rig.spans.Ended()) == 0 {
-				t.Fatal("expected a recorded span")
-			}
-			attributes := spanAttributes(t, rig.spans.Ended()[0])
+			attributes := spanAttributes(t, spantest.Only(t, rig.spans))
 			assertStringAttr(t, attributes, "gen_ai.output.type", test.want)
 			metrics := collectMetrics(t, rig.reader)
 			for _, scope := range metrics.ScopeMetrics {

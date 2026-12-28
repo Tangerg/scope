@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/Tangerg/scope/core/rerank"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 	otelrerank "github.com/Tangerg/scope/otel/rerank"
 )
 
@@ -42,10 +43,7 @@ func TestMiddlewarePreservesCallAndDoesNotObserveContent(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("Call = (%p, %v), want (%p, nil)", got, err, want)
 	}
-	if len(spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := spans.Ended()[0]
+	span := spantest.Only(t, spans)
 	if span.Name() != "rerank requested" {
 		t.Fatalf("span name = %q", span.Name())
 	}

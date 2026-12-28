@@ -17,6 +17,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	otelchat "github.com/Tangerg/scope/otel/chat"
+	"github.com/Tangerg/scope/otel/internal/spantest"
 )
 
 type telemetryRig struct {
@@ -104,10 +105,7 @@ func TestNewMiddlewareValidatesAndNormalizesProvider(t *testing.T) {
 	if _, err := wrapped.Call(t.Context(), request("model")); err != nil {
 		t.Fatal(err)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	attrs := spanAttributes(t, rig.spans.Ended()[0])
+	attrs := spanAttributes(t, spantest.Only(t, rig.spans))
 	if got := attrs["gen_ai.provider.name"].AsString(); got != "openai" {
 		t.Fatalf("gen_ai.provider.name = %q, want openai", got)
 	}
@@ -180,11 +178,7 @@ func TestCallRecordsCurrentGenAISemantics(t *testing.T) {
 		t.Fatal("wrapped model did not receive the original request")
 	}
 
-	ended := rig.spans.Ended()
-	if len(ended) != 1 {
-		t.Fatalf("ended spans = %d, want 1", len(ended))
-	}
-	span := ended[0]
+	span := spantest.Only(t, rig.spans)
 	if span.Name() != "chat claude-requested" || span.SpanKind() != trace.SpanKindClient {
 		t.Fatalf("span name/kind = %q/%v", span.Name(), span.SpanKind())
 	}
@@ -246,10 +240,7 @@ func TestStreamingAccountingUsesTheLastReportedSnapshot(t *testing.T) {
 					*delta.Metadata.Usage.CacheReadInputTokens = 1
 				}
 			}
-			if len(rig.spans.Ended()) == 0 {
-				t.Fatal("expected a recorded span")
-			}
-			attrs := spanAttributes(t, rig.spans.Ended()[0])
+			attrs := spanAttributes(t, spantest.Only(t, rig.spans))
 			input, present := attrs["gen_ai.usage.input_tokens"]
 			if present != sample.known || present && input.AsInt64() != sample.input {
 				t.Fatalf("input accounting = %v, present=%v", input, present)
@@ -286,10 +277,7 @@ func TestCallPreservesResponseAndError(t *testing.T) {
 	if gotResponse != wantResponse || !errors.Is(gotErr, wantErr) {
 		t.Fatalf("response/error = %p/%v, want %p/%v", gotResponse, gotErr, wantResponse, wantErr)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	if span.Status().Code != codes.Error || len(span.Events()) != 1 || span.Events()[0].Name != "exception" {
 		t.Fatalf("error span status/events = %v/%v", span.Status(), span.Events())
 	}
@@ -310,7 +298,7 @@ func TestCallOmitsUnusableTokenMeasurements(t *testing.T) {
 	if got, err := model.Call(t.Context(), request("gpt")); got != want || err != nil {
 		t.Fatalf("response/error = %p/%v, want %p/nil", got, err, want)
 	}
-	attrs := spanAttributes(t, rig.spans.Ended()[0])
+	attrs := spanAttributes(t, spantest.Only(t, rig.spans))
 	if input, found := attrs["gen_ai.usage.input_tokens"]; found {
 		t.Errorf("span recorded an unusable input count: %v", input)
 	}
@@ -390,10 +378,7 @@ func TestStreamIsLazyAndObservesMetadata(t *testing.T) {
 	if !called || len(chunks) != 2 || chunks[0].Text() != "hel" || chunks[1].Text() != "lo" {
 		t.Fatalf("stream forwarding = called:%v chunks:%d", called, len(chunks))
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	attrs := spanAttributes(t, span)
 	assertStringAttr(t, attrs, "gen_ai.response.model", "served-model")
 	if got := attrs["gen_ai.usage.output_tokens"].AsInt64(); got != 3 {
@@ -427,16 +412,14 @@ func TestStreamEndsSynchronouslyOnConsumerStop(t *testing.T) {
 		seen++
 		return false
 	})
-	if !released || seen != 1 || len(rig.spans.Ended()) != 1 {
-		t.Fatalf("released/seen/spans = %v/%d/%d", released, seen, len(rig.spans.Ended()))
+	if !released || seen != 1 {
+		t.Fatalf("released/seen = %v/%d, want the stream closed after one chunk", released, seen)
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	if rig.spans.Ended()[0].Status().Code == codes.Error {
+	span := spantest.Only(t, rig.spans)
+	if span.Status().Code == codes.Error {
 		t.Fatal("consumer stop must not be reported as provider failure")
 	}
-	if _, found := spanAttributes(t, rig.spans.Ended()[0])["gen_ai.response.finish_reasons"]; found {
+	if _, found := spanAttributes(t, span)["gen_ai.response.finish_reasons"]; found {
 		t.Fatal("consumer stop must not invent a provider finish reason")
 	}
 }
@@ -458,10 +441,10 @@ func TestStreamConsumerPanicReleasesProviderAndPreservesUsage(t *testing.T) {
 			panic(panicValue)
 		})
 	}()
-	if panicked != panicValue || !released || len(rig.spans.Ended()) != 1 {
-		t.Fatalf("panic/released/spans = %v/%v/%d", panicked, released, len(rig.spans.Ended()))
+	if panicked != panicValue || !released {
+		t.Fatalf("panic/released = %v/%v, want the original panic and a closed stream", panicked, released)
 	}
-	span := rig.spans.Ended()[0]
+	span := spantest.Only(t, rig.spans)
 	attributes := spanAttributes(t, span)
 	assertStringAttr(t, attributes, "error.type", "panic")
 	if span.Status().Code != codes.Error || len(span.Events()) != 1 {
@@ -487,11 +470,9 @@ func TestStreamReportsNilAndProviderErrors(t *testing.T) {
 		for _, err := range middleware.Stream(streamer).Stream(t.Context(), request("gpt")) {
 			got = err
 		}
-		if len(rig.spans.Ended()) == 0 {
-			t.Fatal("expected a recorded span")
-		}
-		if !errors.Is(got, chat.ErrNilStream) || rig.spans.Ended()[0].Status().Code != codes.Error {
-			t.Fatalf("error/status = %v/%v", got, rig.spans.Ended()[0].Status())
+		span := spantest.Only(t, rig.spans)
+		if !errors.Is(got, chat.ErrNilStream) || span.Status().Code != codes.Error {
+			t.Fatalf("error/status = %v/%v", got, span.Status())
 		}
 	})
 
@@ -505,11 +486,9 @@ func TestStreamReportsNilAndProviderErrors(t *testing.T) {
 		for _, err := range middleware.Stream(streamer).Stream(t.Context(), request("gpt")) {
 			got = err
 		}
-		if len(rig.spans.Ended()) == 0 {
-			t.Fatal("expected a recorded span")
-		}
-		if !errors.Is(got, want) || rig.spans.Ended()[0].Status().Code != codes.Error {
-			t.Fatalf("error/status = %v/%v", got, rig.spans.Ended()[0].Status())
+		span := spantest.Only(t, rig.spans)
+		if !errors.Is(got, want) || span.Status().Code != codes.Error {
+			t.Fatalf("error/status = %v/%v", got, span.Status())
 		}
 	})
 
@@ -528,10 +507,7 @@ func TestStreamReportsNilAndProviderErrors(t *testing.T) {
 		if gotResponse != partial || !errors.Is(gotErr, want) {
 			t.Fatalf("response/error = %p/%v, want %p/%v", gotResponse, gotErr, partial, want)
 		}
-		if len(rig.spans.Ended()) == 0 {
-			t.Fatal("expected a recorded span")
-		}
-		span := rig.spans.Ended()[0]
+		span := spantest.Only(t, rig.spans)
 		assertStringAttr(t, spanAttributes(t, span), "gen_ai.response.model", "served-model")
 		if span.Status().Code != codes.Error {
 			t.Fatalf("span status = %v, want error", span.Status())
@@ -555,10 +531,7 @@ func TestStreamForwardsInvalidContentWithoutReassemblingIt(t *testing.T) {
 	if got != invalid {
 		t.Fatal("invalid provider chunk was replaced")
 	}
-	if len(rig.spans.Ended()) == 0 {
-		t.Fatal("expected a recorded span")
-	}
-	events := rig.spans.Ended()[0].Events()
+	events := spantest.Only(t, rig.spans).Events()
 	if len(events) != 0 {
 		t.Fatalf("events = %v", events)
 	}
