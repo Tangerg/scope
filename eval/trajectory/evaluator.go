@@ -79,7 +79,12 @@ func binaryReport(name eval.MetricName, passed bool, feedback string, parameters
 		score = 1
 		verdict = eval.VerdictPass
 	}
-	report := eval.Report{Metric: metric, Decision: &eval.Decision{Policy: eval.Policy{Namespace: policyNamespace, Name: string(name)}, Parameters: parameters, Verdict: verdict}, Score: &score, Feedback: feedback}
+	report := eval.Report{
+		Metric:   metric,
+		Decision: &eval.Decision{Policy: eval.Policy{Namespace: policyNamespace, Name: string(name)}, Parameters: parameters, Verdict: verdict},
+		Score:    &score,
+		Feedback: feedback,
+	}
 	if checkErr := report.Validate(); checkErr != nil {
 		return eval.Report{}, checkErr
 	}

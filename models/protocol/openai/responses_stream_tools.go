@@ -45,7 +45,14 @@ func (r responsesStreamTools) add(event responses.ResponseOutputItemAddedEvent, 
 			return nil, fmt.Errorf("%w: openai: responses: tool identity reused at output index %d", chat.ErrInvalidResponse, event.OutputIndex)
 		}
 	}
-	tool, err := r.bindItemID(event.OutputIndex, responsesStreamTool{callID: call.CallID, name: call.Name, logicalName: logicalName, namespace: call.Namespace, arguments: []byte(call.Arguments), phase: responsesToolStreaming}, call.ID)
+	tool, err := r.bindItemID(event.OutputIndex, responsesStreamTool{
+		callID:      call.CallID,
+		name:        call.Name,
+		logicalName: logicalName,
+		namespace:   call.Namespace,
+		arguments:   []byte(call.Arguments),
+		phase:       responsesToolStreaming,
+	}, call.ID)
 	if err != nil {
 		return nil, err
 	}

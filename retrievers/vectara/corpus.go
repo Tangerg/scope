@@ -42,11 +42,19 @@ func New(ctx context.Context, config Config) (*Corpus, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &Corpus{endpoint: strings.TrimRight(cmp.Or(config.BaseURL, BaseURL), "/"), apiKey: config.APIKey, corpusKey: config.CorpusKey, scope: scope, limit: cmp.Or(config.Limit, DefaultLimit), httpClient: client, maxResponseBytes: cmp.Or(config.MaxResponseBytes, DefaultMaxResponseBytes)}
-	if err := store.verify(ctx); err != nil {
+	corpus := &Corpus{
+		endpoint:         strings.TrimRight(cmp.Or(config.BaseURL, BaseURL), "/"),
+		apiKey:           config.APIKey,
+		corpusKey:        config.CorpusKey,
+		scope:            scope,
+		limit:            cmp.Or(config.Limit, DefaultLimit),
+		httpClient:       client,
+		maxResponseBytes: cmp.Or(config.MaxResponseBytes, DefaultMaxResponseBytes),
+	}
+	if err := corpus.verify(ctx); err != nil {
 		return nil, err
 	}
-	return store, nil
+	return corpus, nil
 }
 
 func (c *Corpus) path() string {

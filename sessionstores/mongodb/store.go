@@ -178,7 +178,15 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 		if gate.NextSequence == math.MaxInt64 {
 			return errors.New("conversation sequence exhausted")
 		}
-		record := appendRecord{ID: id, ConversationID: receipt.ConversationID.String(), Kind: kindAppend, AppendID: receipt.ID.String(), Digest: receipt.Digest, Sequence: gate.NextSequence + 1, Messages: batch.Transcript().JSON()}
+		record := appendRecord{
+			ID:             id,
+			ConversationID: receipt.ConversationID.String(),
+			Kind:           kindAppend,
+			AppendID:       receipt.ID.String(),
+			Digest:         receipt.Digest,
+			Sequence:       gate.NextSequence + 1,
+			Messages:       batch.Transcript().JSON(),
+		}
 		result, err := s.collection.InsertOne(ctx, record)
 		if err != nil {
 			return err

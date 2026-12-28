@@ -125,7 +125,13 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	native := &sdkqdrant.QueryPoints{CollectionName: s.collectionName, Limit: new(uint64(request.Options.ResultLimit())), WithPayload: sdkqdrant.NewWithPayloadInclude(contentField, metadataField), Query: sdkqdrant.NewQueryDense(query), Filter: where}
+	native := &sdkqdrant.QueryPoints{
+		CollectionName: s.collectionName,
+		Limit:          new(uint64(request.Options.ResultLimit())),
+		WithPayload:    sdkqdrant.NewWithPayloadInclude(contentField, metadataField),
+		Query:          sdkqdrant.NewQueryDense(query),
+		Filter:         where,
+	}
 	hits, err := s.client.Query(ctx, native)
 	if err != nil {
 		return nil, err

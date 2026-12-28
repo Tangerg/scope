@@ -47,7 +47,14 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Space.Validate(); err != nil {
 		return nil, err
 	}
-	store := &Store{pool: config.Pool, fullTable: pgx.Identifier{config.SchemaName, config.TableName}.Sanitize(), metadataColumn: pgx.Identifier{config.MetadataColumn}.Sanitize(), metadataName: config.MetadataColumn, space: config.Space, distanceMetric: config.DistanceMetric}
+	store := &Store{
+		pool:           config.Pool,
+		fullTable:      pgx.Identifier{config.SchemaName, config.TableName}.Sanitize(),
+		metadataColumn: pgx.Identifier{config.MetadataColumn}.Sanitize(),
+		metadataName:   config.MetadataColumn,
+		space:          config.Space,
+		distanceMetric: config.DistanceMetric,
+	}
 	width, err := store.readSchema(ctx, config.Pool)
 	if err != nil {
 		return nil, err

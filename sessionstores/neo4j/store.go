@@ -164,7 +164,12 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 		return session.Receipt{}, err
 	}
 	receipt := batch.Receipt()
-	result, err := s.query(ctx, s.appendQuery, map[string]any{fieldConversationID: receipt.ConversationID.String(), fieldAppendID: receipt.ID.String(), fieldDigest: receipt.Digest, fieldMessages: batch.Transcript().JSON()})
+	result, err := s.query(ctx, s.appendQuery, map[string]any{
+		fieldConversationID: receipt.ConversationID.String(),
+		fieldAppendID:       receipt.ID.String(),
+		fieldDigest:         receipt.Digest,
+		fieldMessages:       batch.Transcript().JSON(),
+	})
 	if err != nil {
 		return session.Receipt{}, fmt.Errorf("neo4j: append: %w", err)
 	}

@@ -25,7 +25,13 @@ type ChatCompletionsConfig struct {
 }
 
 func (c ChatCompletionsConfig) protocol() openaiprotocol.ChatModelConfig {
-	return openaiprotocol.ChatModelConfig{APIKey: cmp.Or(c.APIKey, "ollama"), BaseURL: resolveOpenAIBaseURL(c.BaseURL), HTTPClient: c.HTTPClient, DefaultOptions: c.DefaultOptions, MaxRetries: c.MaxRetries}
+	return openaiprotocol.ChatModelConfig{
+		APIKey:         cmp.Or(c.APIKey, "ollama"),
+		BaseURL:        resolveOpenAIBaseURL(c.BaseURL),
+		HTTPClient:     c.HTTPClient,
+		DefaultOptions: c.DefaultOptions,
+		MaxRetries:     c.MaxRetries,
+	}
 }
 
 func (c ChatCompletionsConfig) Validate() error {

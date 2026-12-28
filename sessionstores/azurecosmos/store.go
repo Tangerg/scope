@@ -163,7 +163,16 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err != nil {
 		return session.Receipt{}, err
 	}
-	payload := appendDocument{ID: id, Kind: appendKind, ConversationID: receipt.ConversationID.String(), AppendID: receipt.ID.String(), Digest: receipt.Digest, Messages: batch.Transcript().JSON(), Sequence: formatSequence(0), TTL: permanentTTL}
+	payload := appendDocument{
+		ID:             id,
+		Kind:           appendKind,
+		ConversationID: receipt.ConversationID.String(),
+		AppendID:       receipt.ID.String(),
+		Digest:         receipt.Digest,
+		Messages:       batch.Transcript().JSON(),
+		Sequence:       formatSequence(0),
+		TTL:            permanentTTL,
+	}
 	body, err := jsonv2.Marshal(payload)
 	if err != nil {
 		return session.Receipt{}, fmt.Errorf("azurecosmos: encode append: %w", err)

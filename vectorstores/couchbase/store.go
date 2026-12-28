@@ -213,7 +213,13 @@ func (s *Store) runStatement(ctx context.Context, stmt string, params map[string
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	result, err := s.scope.Query(stmt, &gocb.QueryOptions{Context: ctx, NamedParameters: params, ScanConsistency: gocb.QueryScanConsistencyRequestPlus, UseReplica: gocb.QueryUseReplicaLevelOff, Readonly: true})
+	result, err := s.scope.Query(stmt, &gocb.QueryOptions{
+		Context:         ctx,
+		NamedParameters: params,
+		ScanConsistency: gocb.QueryScanConsistencyRequestPlus,
+		UseReplica:      gocb.QueryUseReplicaLevelOff,
+		Readonly:        true,
+	})
 	if err != nil {
 		return fmt.Errorf("query: %w", errors.Join(err, ctx.Err()))
 	}

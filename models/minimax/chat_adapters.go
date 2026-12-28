@@ -85,7 +85,13 @@ func NewMessages(ctx context.Context, config MessagesConfig) (*chat.StreamModel,
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	protocol, err := anthropicprotocol.NewMessages(ctx, config.protocol(), anthropicprotocol.Dialect{Provider: Provider, Revision: anthropicprotocol.MessagesRevision20230601, APIKeyScheme: anthropicprotocol.APIKeySchemeXAPIKey, SupportsSampling: true, PrepareRequest: prepareAnthropicRequest})
+	protocol, err := anthropicprotocol.NewMessages(ctx, config.protocol(), anthropicprotocol.Dialect{
+		Provider:         Provider,
+		Revision:         anthropicprotocol.MessagesRevision20230601,
+		APIKeyScheme:     anthropicprotocol.APIKeySchemeXAPIKey,
+		SupportsSampling: true,
+		PrepareRequest:   prepareAnthropicRequest,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("minimax: construct Anthropic-compatible chat: %w", err)
 	}

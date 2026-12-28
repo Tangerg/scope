@@ -91,7 +91,12 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	store := &Store{client: config.Client, collectionName: cmp.Or(config.CollectionName, DefaultCollectionName), space: config.Space, maxResponseBytes: cmp.Or(config.MaxResponseBytes, DefaultMaxResponseBytes)}
+	store := &Store{
+		client:           config.Client,
+		collectionName:   cmp.Or(config.CollectionName, DefaultCollectionName),
+		space:            config.Space,
+		maxResponseBytes: cmp.Or(config.MaxResponseBytes, DefaultMaxResponseBytes),
+	}
 	if config.HybridAlpha != nil {
 		store.hybridAlpha = new(*config.HybridAlpha)
 	}

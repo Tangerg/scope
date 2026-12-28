@@ -121,7 +121,12 @@ func newModelProgram(build run.Build) (run.Program[interaction.Input, interactio
 	if err != nil {
 		return run.Program[interaction.Input, interaction.Output]{}, err
 	}
-	return interaction.Compile(build, interaction.Config{Name: "example.composition_model", Description: "Return one deterministic composition response.", MaxModelCalls: run.NewQuota(compositionMaxModelCalls), Model: interaction.CallModel(client)})
+	return interaction.Compile(build, interaction.Config{
+		Name:          "example.composition_model",
+		Description:   "Return one deterministic composition response.",
+		MaxModelCalls: run.NewQuota(compositionMaxModelCalls),
+		Model:         interaction.CallModel(client),
+	})
 }
 
 type compositionInput struct {

@@ -41,7 +41,12 @@ var (
 )
 
 func NewResponses(ctx context.Context, config ResponsesConfig) (*Responses, error) {
-	protocol, err := openaiprotocol.NewResponses(ctx, config.protocol(), openaiprotocol.ResponsesDialect{Provider: Provider, PrepareRequest: prepareRequest, DisableRawRequestExtension: true, PreserveStreamEvents: true})
+	protocol, err := openaiprotocol.NewResponses(ctx, config.protocol(), openaiprotocol.ResponsesDialect{
+		Provider:                   Provider,
+		PrepareRequest:             prepareRequest,
+		DisableRawRequestExtension: true,
+		PreserveStreamEvents:       true,
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -199,7 +199,12 @@ func (c childScenario) bind(t *testing.T) run.Program[run.Payload, run.Payload] 
 		lowest := level == 0
 		definition := newChildDefinition(t, program)
 		definition.duplicate, definition.reuse = lowest && c.Duplicate, lowest && c.Reuse
-		parent, err := conformanceBuild.Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition, Children: []run.Program[run.Payload, run.Payload]{program}, Revision: "one", Configuration: c})
+		parent, err := conformanceBuild.Bind[run.Payload, run.Payload](run.BindingConfig{
+			Definition:    definition,
+			Children:      []run.Program[run.Payload, run.Payload]{program},
+			Revision:      "one",
+			Configuration: c,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
