@@ -224,7 +224,7 @@ func (p patchTargets) add(root *os.Root, path string, allowMissingParents bool) 
 	}
 	for _, previous := range p {
 		if target.overlaps(previous) {
-			return errors.Join(fmt.Errorf("%s and %s name the same file", previous.path, path), target.parent.Close())
+			return errors.Join(invalidInputf("%s and %s name the same file", previous.path, path), target.parent.Close())
 		}
 	}
 	p[path] = target

@@ -259,7 +259,7 @@ func TestGrepTool_FilesWithMatchesMode(t *testing.T) {
 		t.Fatalf("Unmarshal: %v body=%s", err, output.Details)
 	}
 	if len(resp.Files) == 0 {
-		t.Errorf("expected files populated; body=%s", output.Details)
+		t.Errorf("response = %s, want files", output.Details)
 	}
 	if len(resp.Lines) != 0 {
 		t.Errorf("lines must be empty in files mode: %v", resp.Lines)

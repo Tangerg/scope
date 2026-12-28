@@ -80,7 +80,7 @@ func (m *mutationTarget) overlaps(other *mutationTarget) bool {
 func (m *mutationTarget) requireAbsent() error {
 	_, err := m.parent.Stat(m.name)
 	if err == nil {
-		return fmt.Errorf("%s already exists", m.path)
+		return fmt.Errorf("%s: %w", m.path, os.ErrExist)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%s: %w", m.path, err)

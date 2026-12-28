@@ -43,8 +43,8 @@ func TestFileOperationsRejectFIFOWithoutWaitingForIO(t *testing.T) {
 			}()
 			select {
 			case operationErr := <-finished:
-				if operationErr == nil || !strings.Contains(operationErr.Error(), "unsupported file mode") {
-					t.Fatalf("%s error = %v, want non-regular file rejection", operation, operationErr)
+				if operationErr == nil || !strings.Contains(operationErr.Error(), os.ModeNamedPipe.String()) {
+					t.Fatalf("%s error = %v, want one that names the mode %v", operation, operationErr, os.ModeNamedPipe)
 				}
 			case <-ctx.Done():
 				t.Fatal("file operation waited for FIFO data")

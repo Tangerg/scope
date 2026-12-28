@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,7 +69,6 @@ func TestApplyPatch_PureRenameNeedsNoHunk(t *testing.T) {
 }
 
 func TestApplyPatch_MoveRefusesToOverwriteItsDestination(t *testing.T) {
-
 	dir := t.TempDir()
 	from := writeTemp(t, dir, "old.txt", "moving\n")
 	occupied := writeTemp(t, dir, "taken.txt", "do not lose me\n")
@@ -76,11 +76,8 @@ func TestApplyPatch_MoveRefusesToOverwriteItsDestination(t *testing.T) {
 	_, err := mustLocalExecutor(t, dir).ApplyPatch(t.Context(), ApplyPatchRequest{
 		Patch: movePatch("old.txt", "taken.txt", ""),
 	})
-	if err == nil {
-		t.Fatal("expected a refusal")
-	}
-	if !strings.Contains(err.Error(), "already exists") {
-		t.Errorf("error = %v, want it to name the collision", err)
+	if !errors.Is(err, os.ErrExist) {
+		t.Errorf("error = %v, want %v", err, os.ErrExist)
 	}
 	kept, _ := os.ReadFile(occupied)
 	if string(kept) != "do not lose me\n" {
@@ -92,7 +89,6 @@ func TestApplyPatch_MoveRefusesToOverwriteItsDestination(t *testing.T) {
 }
 
 func TestApplyPatch_RefusesTwoPatchesTouchingOneEndpoint(t *testing.T) {
-
 	dir := t.TempDir()
 	writeTemp(t, dir, "target.txt", "one\n")
 	writeTemp(t, dir, "moving.txt", "two\n")
@@ -101,11 +97,8 @@ func TestApplyPatch_RefusesTwoPatchesTouchingOneEndpoint(t *testing.T) {
 		Patch: "--- target.txt\n+++ target.txt\n@@ -1 +1 @@\n-one\n+ONE\n" +
 			movePatch("moving.txt", "target.txt", ""),
 	})
-	if err == nil {
-		t.Fatal("expected a refusal")
-	}
-	if !strings.Contains(err.Error(), "duplicate file patch") {
-		t.Errorf("error = %v, want it to name the duplicate", err)
+	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "target.txt") {
+		t.Errorf("error = %v, want %v for target.txt", err, ErrInvalidInput)
 	}
 }
 
@@ -115,8 +108,8 @@ func TestApplyPatchRejectsAbsoluteAndRelativeAliasesBeforeMutation(t *testing.T)
 	patch := fmt.Sprintf("--- a/file.txt\n+++ b/file.txt\n@@ -1,2 +1,2 @@\n-one\n+ONE\n two\n"+
 		"--- %s\n+++ %s\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n", path, path)
 	response, err := mustLocalExecutor(t, dir).ApplyPatch(t.Context(), ApplyPatchRequest{Patch: patch})
-	if err == nil || !strings.Contains(err.Error(), "duplicate file patch for file.txt") || len(response.Files) != 0 {
-		t.Fatalf("response=%+v error=%v, want duplicate target rejection", response, err)
+	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "file.txt") || len(response.Files) != 0 {
+		t.Fatalf("ApplyPatch() = %+v, %v, want only %v for file.txt", response, err, ErrInvalidInput)
 	}
 	content, err := os.ReadFile(path)
 	if err != nil || string(content) != "one\ntwo\n" {

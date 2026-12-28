@@ -349,11 +349,8 @@ func TestLocalExecutor_ApplyPatch_DuplicateFileRejectedLeavesFileUntouched(t *te
  three
 `
 	_, err := mustLocalExecutor(t, dir).ApplyPatch(t.Context(), ApplyPatchRequest{Patch: patch})
-	if err == nil {
-		t.Fatal("ApplyPatch duplicate file section: want error")
-	}
-	if !strings.Contains(err.Error(), "duplicate file patch") {
-		t.Fatalf("err = %v, want duplicate file patch", err)
+	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "a.txt") {
+		t.Fatalf("error = %v, want %v for a.txt", err, ErrInvalidInput)
 	}
 	got, _ := os.ReadFile(path)
 	if string(got) != "one\ntwo\nthree\n" {
@@ -371,11 +368,8 @@ func TestLocalExecutor_ApplyPatch_InvalidRangeRejected(t *testing.T) {
 +ONE
 `
 	_, err := mustLocalExecutor(t, dir).ApplyPatch(t.Context(), ApplyPatchRequest{Patch: patch})
-	if err == nil {
-		t.Fatal("ApplyPatch invalid range: want error")
-	}
-	if !strings.Contains(err.Error(), "must not be negative") {
-		t.Fatalf("err = %v, want negative hunk position", err)
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("error = %v, want %v", err, ErrInvalidInput)
 	}
 }
 

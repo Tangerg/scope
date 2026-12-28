@@ -133,7 +133,7 @@ func TestApplyPatchPublishedExamples(t *testing.T) {
 	executable := mustApplyPatchTool(t, mustLocalExecutor(t, root))
 	examples := regexp.MustCompile("(?s)```diff\\n(.*?)```").FindAllStringSubmatch(executable.Definition().Description, -1)
 	if len(examples) != 3 {
-		t.Fatal("expected create, modify, and delete examples")
+		t.Fatalf("the description has %d examples, want one to create, one to modify, and one to delete", len(examples))
 	}
 	for index, example := range examples {
 		arguments, err := jsonv2.Marshal(ApplyPatchRequest{Patch: example[1]})
