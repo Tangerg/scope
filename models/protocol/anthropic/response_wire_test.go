@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -41,6 +42,30 @@ func TestMessagesRejectsCoercedWireFields(t *testing.T) {
 			response, err := newLifecycleMessages(t, events).Call(t.Context(), request)
 			if response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
 				t.Fatalf("coerced field reached Core: response=%#v error=%v", response, err)
+			}
+		})
+	}
+}
+
+func TestMessagesRejectsContentWithoutItsValue(t *testing.T) {
+	const start = `{"type":"message_start","message":{"id":"msg-test","type":"message","role":"assistant","model":"claude-test","content":[%s],"usage":{"input_tokens":1,"output_tokens":0}}}`
+	for name, events := range map[string][]string{
+		"thinking of the message":          {fmt.Sprintf(start, `{"type":"thinking","thinking":"","signature":""}`)},
+		"redacted thinking of the message": {fmt.Sprintf(start, `{"type":"redacted_thinking","data":""}`)},
+		"redacted thinking of a block": {
+			fmt.Sprintf(start, ""),
+			`{"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":""}}`,
+		},
+		"source of a citation": {
+			fmt.Sprintf(start, ""),
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"answer"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{"type":"search_result_location","source":"","title":"title","cited_text":"answer","search_result_index":0,"start_block_index":0,"end_block_index":1}}}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
+			if response, err := newLifecycleMessages(t, events).Call(t.Context(), request); response != nil || !errors.Is(err, chat.ErrInvalidResponse) {
+				t.Fatalf("Call() = %#v, %v, want %v", response, err, chat.ErrInvalidResponse)
 			}
 		})
 	}

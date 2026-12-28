@@ -110,6 +110,14 @@ func TestStreamRejectsCompetingToolIdentities(t *testing.T) {
 	}
 }
 
+func TestStreamReportsAnUnsupportedToolType(t *testing.T) {
+	t.Parallel()
+	model := newToolStreamModel(t, []string{`{"index":0,"id":"call-1","type":"custom","custom":{"name":"search","input":"query"}}`})
+	if response, err := chat.Collect(model.Stream(t.Context(), newToolStreamRequest(t))); response != nil || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("Stream() = %#v, %v, want %v", response, err, errors.ErrUnsupported)
+	}
+}
+
 func TestStreamAcceptsRepeatedToolIdentity(t *testing.T) {
 	model := newToolStreamModel(t, []string{
 		`{"index":0,"id":"call-1","function":{"name":"search","arguments":"{\"q\":"}}`,

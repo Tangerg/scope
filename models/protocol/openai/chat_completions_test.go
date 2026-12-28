@@ -3,6 +3,7 @@ package openai_test
 import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -146,8 +147,8 @@ func TestCompatibleChatRejectsMultipleProviderChoices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	if _, err := model.Call(t.Context(), request); err == nil || !strings.Contains(err.Error(), "supports one output") {
-		t.Fatalf("Call error = %v; want multiple-choice rejection", err)
+	if _, err := model.Call(t.Context(), request); !errors.Is(err, chat.ErrInvalidResponse) {
+		t.Fatalf("Call() with two choices = %v, want %v", err, chat.ErrInvalidResponse)
 	}
 }
 

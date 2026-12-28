@@ -47,7 +47,7 @@ func mapProtocolContent(blocks []sdkanthropic.ContentBlockUnion, provider string
 			}
 		case string(ReasoningBlockThinking):
 			if block.Thinking == "" && block.Signature == "" {
-				return nil, fmt.Errorf("anthropic: content[%d]: empty thinking block", i)
+				return nil, fmt.Errorf("%w: anthropic: content[%d]: empty thinking block", chat.ErrInvalidResponse, i)
 			}
 			part := chat.NewReasoningPart(block.Thinking, []byte(block.Signature))
 			if err := setProtocolReasoningState(&part.Metadata, provider, ReasoningBlockThinking); err != nil {
@@ -56,7 +56,7 @@ func mapProtocolContent(blocks []sdkanthropic.ContentBlockUnion, provider string
 			parts = append(parts, part)
 		case string(ReasoningBlockRedacted):
 			if block.Data == "" {
-				return nil, fmt.Errorf("anthropic: content[%d]: empty redacted thinking block", i)
+				return nil, fmt.Errorf("%w: anthropic: content[%d]: empty redacted thinking block", chat.ErrInvalidResponse, i)
 			}
 			part := chat.NewReasoningPart("", []byte(block.Data))
 			if err := setProtocolReasoningState(&part.Metadata, provider, ReasoningBlockRedacted); err != nil {
@@ -119,7 +119,7 @@ func mapProtocolCitation(value any, documents protocolDocumentSources) (content.
 		}, true, nil
 	case sdkanthropic.CitationsSearchResultLocation:
 		if citation.Source == "" {
-			return content.Citation{}, false, errors.New("search result citation lacks source")
+			return content.Citation{}, false, fmt.Errorf("%w: search result citation lacks source", chat.ErrInvalidResponse)
 		}
 		return content.Citation{
 			Source: content.CitationSource{Kind: content.CitationSourceReference, Value: citation.Source},
@@ -514,7 +514,7 @@ func (p *protocolStreamState) mapBlockStart(event sdkanthropic.ContentBlockStart
 		return []chat.PartDelta{part}, nil
 	case string(ReasoningBlockRedacted):
 		if block.Data == "" {
-			return nil, errors.New("anthropic: empty redacted thinking block")
+			return nil, fmt.Errorf("%w: anthropic: stream: content block %d: empty redacted thinking block", chat.ErrInvalidResponse, event.Index)
 		}
 		part := chat.NewReasoningDelta("", []byte(block.Data))
 		part.Index = int(event.Index)

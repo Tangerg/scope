@@ -85,10 +85,13 @@ func TestStreamRejectsMalformedAudio(t *testing.T) {
 		"string":     `"audio"`,
 		"identifier": `{"id":42}`,
 		"data":       `{"data":42}`,
+		"encoding":   `{"data":"%"}`,
 		"transcript": `{"transcript":42}`,
+		"identity":   `{"id":"audio-2"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			adapter := newLifecycleStreamModel(t, []string{
+				`{"index":0,"delta":{"audio":{"id":"audio-1"}}}`,
 				`{"index":0,"delta":{"content":"answer","audio":` + audio + `},"finish_reason":"stop"}`,
 			})
 			request := newToolStreamRequest(t)

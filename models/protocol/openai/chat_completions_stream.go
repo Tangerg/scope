@@ -79,7 +79,7 @@ func (o *openAIStreamState) mapChunk(chunk sdkopenai.ChatCompletionChunk) (*chat
 	}
 	mapped.Metadata.Usage = usage
 	if len(chunk.Choices) > 1 {
-		return nil, fmt.Errorf("openai: stream chunk has %d choices; Core supports one output", len(chunk.Choices))
+		return nil, fmt.Errorf("%w: openai: stream chunk has %d choices; Core supports one output", chat.ErrInvalidResponse, len(chunk.Choices))
 	}
 	if len(chunk.Choices) == 1 {
 		parts, err := o.mapChunkOutput(chunk.Choices[0])
@@ -237,13 +237,13 @@ const chunkAnnotationsField = "annotations"
 func (o *openAIStreamState) accumulateAudio(audio sdkopenai.ChatCompletionChunkChoiceDeltaAudio) error {
 	if audio.ID != "" {
 		if o.audioID != "" && o.audioID != audio.ID {
-			return fmt.Errorf("audio identity changed from %q to %q", o.audioID, audio.ID)
+			return fmt.Errorf("%w: audio identity changed from %q to %q", chat.ErrInvalidResponse, o.audioID, audio.ID)
 		}
 		o.audioID = audio.ID
 	}
 	data, err := base64.StdEncoding.DecodeString(audio.Data)
 	if err != nil {
-		return fmt.Errorf("audio data: %w", err)
+		return fmt.Errorf("%w: audio data: %w", chat.ErrInvalidResponse, err)
 	}
 	o.audio = append(o.audio, data...)
 	o.transcript.WriteString(audio.Transcript)
@@ -285,7 +285,7 @@ func (o *openAIStreamState) mapChunkTool(delta sdkopenai.ChatCompletionChunkChoi
 		return chat.PartDelta{}, false, fmt.Errorf("%w: tool fragment requires a nonnegative index", chat.ErrInvalidResponse)
 	}
 	if delta.Type != "" && delta.Type != string(constant.ValueOf[constant.Function]()) {
-		return chat.PartDelta{}, false, fmt.Errorf("unsupported type %q", delta.Type)
+		return chat.PartDelta{}, false, fmt.Errorf("%w: tool type %q", errors.ErrUnsupported, delta.Type)
 	}
 	state := o.tools[index]
 	if delta.ID != "" {
