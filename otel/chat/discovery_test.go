@@ -4,14 +4,13 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 	otelchat "github.com/Tangerg/scope/otel/chat"
 )
 

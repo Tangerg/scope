@@ -18,7 +18,6 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 

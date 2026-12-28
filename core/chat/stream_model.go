@@ -5,9 +5,9 @@ import (
 	"errors"
 	"iter"
 
-	"github.com/Tangerg/scope/core/invocation"
-
 	"github.com/samber/lo"
+
+	"github.com/Tangerg/scope/core/invocation"
 )
 
 var errMissingStreamer = errors.New("chat: stream model requires a streamer")

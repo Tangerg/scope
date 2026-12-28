@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
@@ -19,6 +17,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestEmptyToolObjectsReachBedrockWire(t *testing.T) {

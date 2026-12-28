@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -19,6 +17,7 @@ import (
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type failingTraceTool struct{}

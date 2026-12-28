@@ -6,12 +6,11 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/scope/tools/internal/toolinput"
-	"github.com/Tangerg/scope/tools/internal/toolresult"
-
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/tools/internal/toolinput"
+	"github.com/Tangerg/scope/tools/internal/toolresult"
 )
 
 const applyPatchToolName = "apply_patch"

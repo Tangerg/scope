@@ -3,14 +3,12 @@ package s3vectors_test
 import (
 	"context"
 	"net/http"
-
 	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/s3vectors"
 )

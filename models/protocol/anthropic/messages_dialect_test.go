@@ -7,12 +7,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestDialectPreparesResolvedRequest(t *testing.T) {

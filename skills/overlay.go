@@ -30,8 +30,10 @@ type OverlaySource struct {
 	sources []ResourceSource
 }
 
-var _ Source = (*OverlaySource)(nil)
-var _ ResourceSource = (*OverlaySource)(nil)
+var (
+	_ Source         = (*OverlaySource)(nil)
+	_ ResourceSource = (*OverlaySource)(nil)
+)
 
 // List fails if a skill that one source lists is invalid in an earlier source.
 func (o *OverlaySource) List(ctx context.Context) ([]Summary, error) {

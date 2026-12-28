@@ -2,7 +2,6 @@ package tool
 
 import (
 	"context"
-
 	"errors"
 	"fmt"
 	"math"

@@ -5,14 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"os"
-
 	"strings"
 	"time"
 
 	sdkopensearch "github.com/opensearch-project/opensearch-go/v5"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/opensearch"
 )

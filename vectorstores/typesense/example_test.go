@@ -4,13 +4,11 @@ import (
 	"context"
 	"net/http"
 	"os"
-
 	"time"
 
 	"github.com/typesense/typesense-go/v3/typesense/api"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/typesense"
 )

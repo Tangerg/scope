@@ -9,9 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Tangerg/scope/core/invocation"
-
 	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/models/cohere"
 	"github.com/Tangerg/scope/models/jina"

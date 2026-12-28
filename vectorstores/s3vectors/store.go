@@ -8,12 +8,10 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
-
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -150,7 +148,12 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (_ []
 	defer func() { err = meter.End(err) }()
 	ctx = meter.Context()
 	var docs []*document.Document
-	pages := sdks3vectors.NewListVectorsPaginator(s.client, &sdks3vectors.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, meter.ReadLimit()))), ReturnMetadata: true})
+	pages := sdks3vectors.NewListVectorsPaginator(s.client, &sdks3vectors.ListVectorsInput{
+		VectorBucketName: aws.String(s.vectorBucketName),
+		IndexName:        aws.String(s.indexName),
+		MaxResults:       aws.Int32(int32(min(1000, meter.ReadLimit()))),
+		ReturnMetadata:   true,
+	})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
@@ -211,7 +214,14 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		return nil, err
 	}
 	ranking := vectorstore.NewRanking(request.Options)
-	pages := sdks3vectors.NewQueryVectorsPaginator(s.client, &sdks3vectors.QueryVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), QueryVector: &types.VectorDataMemberFloat32{Value: query}, TopK: aws.Int32(int32(request.Options.ResultLimit())), ReturnDistance: true, ReturnMetadata: true})
+	pages := sdks3vectors.NewQueryVectorsPaginator(s.client, &sdks3vectors.QueryVectorsInput{
+		VectorBucketName: aws.String(s.vectorBucketName),
+		IndexName:        aws.String(s.indexName),
+		QueryVector:      &types.VectorDataMemberFloat32{Value: query},
+		TopK:             aws.Int32(int32(request.Options.ResultLimit())),
+		ReturnDistance:   true,
+		ReturnMetadata:   true,
+	})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {

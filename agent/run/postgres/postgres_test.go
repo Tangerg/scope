@@ -21,8 +21,10 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-const storageTimeout = 5 * time.Second
-const databaseEnvironment = "SCOPE_RUN_POSTGRES_DSN"
+const (
+	storageTimeout      = 5 * time.Second
+	databaseEnvironment = "SCOPE_RUN_POSTGRES_DSN"
+)
 
 type postgresFixture struct {
 	pool   *pgxpool.Pool

@@ -9,12 +9,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/tools/internal/toolinput"
-
 	"golang.org/x/net/idna"
 
 	"github.com/Tangerg/scope/core/timestamp"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/tools/internal/toolinput"
 )
 
 const (

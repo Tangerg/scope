@@ -7,9 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
-
 	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 )
 
 type responseClient struct {

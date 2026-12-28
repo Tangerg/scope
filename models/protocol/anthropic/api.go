@@ -12,14 +12,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/httpguard"
-
 	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/pagination"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/respjson"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/ssestream"
+
+	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (

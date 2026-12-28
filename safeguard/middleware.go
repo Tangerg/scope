@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"iter"
 
-	"github.com/Tangerg/scope/core/invocation"
-
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 )
 
 // MiddlewareConfig configures a [Middleware]. Matcher is required. OnBlock is

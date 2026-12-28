@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/invocation"
-
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/models/assemblyai"

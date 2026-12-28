@@ -41,7 +41,11 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cha
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	dialect := openaiprotocol.DialectConfig{Provider: Provider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens, Reasoning: openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayAlways}}
+	dialect := openaiprotocol.DialectConfig{
+		Provider:        Provider,
+		TokenLimitField: openaiprotocol.TokenLimitMaxTokens,
+		Reasoning:       openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayAlways},
+	}
 	protocol, err := openaiprotocol.NewChatCompletions(ctx, config.protocol(), dialect)
 	if err != nil {
 		return nil, fmt.Errorf("zhipu: construct OpenAI-compatible chat: %w", err)

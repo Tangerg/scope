@@ -8,14 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"net"
 
 	"github.com/google/uuid"
 	sdkweaviate "github.com/weaviate/weaviate-go-client/v6"

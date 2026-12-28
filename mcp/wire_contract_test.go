@@ -16,13 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"golang.org/x/oauth2"
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/mcp"
 )
 

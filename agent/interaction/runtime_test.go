@@ -22,8 +22,10 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-const interactionTestTimeout = 5 * time.Second
-const objectToolSchema = `{"type":"object","properties":{"call":{"type":"string"}},"additionalProperties":false}`
+const (
+	interactionTestTimeout = 5 * time.Second
+	objectToolSchema       = `{"type":"object","properties":{"call":{"type":"string"}},"additionalProperties":false}`
+)
 
 type scriptTool struct {
 	name       string

@@ -6,13 +6,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type progressTool struct{}

@@ -8,14 +8,13 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Tangerg/scope/httpguard"
-	"github.com/Tangerg/scope/tools/web/internal/googletbs"
-
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 	"github.com/Tangerg/scope/tools/web"
+	"github.com/Tangerg/scope/tools/web/internal/googletbs"
 	"github.com/Tangerg/scope/tools/web/internal/providerio"
 )
 

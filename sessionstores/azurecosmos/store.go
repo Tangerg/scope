@@ -17,8 +17,10 @@ import (
 	"github.com/Tangerg/scope/session"
 )
 
-const PartitionKeyPath = "/conversation_id"
-const requiredConsistency = azcosmos.ConsistencyLevelStrong
+const (
+	PartitionKeyPath    = "/conversation_id"
+	requiredConsistency = azcosmos.ConsistencyLevelStrong
+)
 
 var ErrIncompatibleContainer = errors.New("azurecosmos: container is incompatible")
 

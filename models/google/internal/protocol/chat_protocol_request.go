@@ -11,11 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/scope/core/content"
-
 	"google.golang.org/genai"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/tool"

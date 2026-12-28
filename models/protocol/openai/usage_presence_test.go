@@ -7,10 +7,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Tangerg/scope/core/chat"
-
 	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/responses"
+
+	"github.com/Tangerg/scope/core/chat"
 )
 
 func TestCompletionUsageRequiresReportedTotals(t *testing.T) {

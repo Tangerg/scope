@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/vectorstores/postgres"
-
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Tangerg/scope/core/document"
@@ -21,6 +19,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
+	"github.com/Tangerg/scope/vectorstores/postgres"
 	"github.com/Tangerg/scope/vectorstores/postgres/cockroachdb"
 	"github.com/Tangerg/scope/vectorstores/postgres/pgvector"
 )

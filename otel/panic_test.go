@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
@@ -20,6 +18,7 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/jsonschema"
 	oteltool "github.com/Tangerg/scope/otel/tool"
 	otelvectorstore "github.com/Tangerg/scope/otel/vectorstore"
 )

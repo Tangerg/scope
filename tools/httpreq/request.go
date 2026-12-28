@@ -7,11 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tangerg/scope/tools/internal/toolinput"
-
 	"golang.org/x/net/http/httpguts"
 
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/tools/internal/toolinput"
 )
 
 const authorityHeader = "Host"

@@ -38,7 +38,12 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cha
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	dialect := openaiprotocol.DialectConfig{Provider: Provider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens, SupportsTopK: true, Reasoning: openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoning, openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayAlways}}
+	dialect := openaiprotocol.DialectConfig{
+		Provider:        Provider,
+		TokenLimitField: openaiprotocol.TokenLimitMaxTokens,
+		SupportsTopK:    true,
+		Reasoning:       openaiprotocol.TextReasoningConfig{Fields: []openaiprotocol.TextReasoningField{openaiprotocol.TextReasoning, openaiprotocol.TextReasoningContent}, Replay: openaiprotocol.TextReasoningReplayAlways},
+	}
 	protocol, err := openaiprotocol.NewChatCompletions(ctx,
 		config.protocol(),
 		dialect,

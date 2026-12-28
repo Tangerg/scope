@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tangerg/scope/vectorstores/postgres"
-
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Tangerg/scope/vectorstores/postgres"
 )
 
 func TestConstructionPreservesClosedNativePoolError(t *testing.T) {

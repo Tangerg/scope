@@ -13,7 +13,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-
 	"testing"
 	"time"
 
@@ -22,7 +21,6 @@ import (
 	oratypes "github.com/sijms/go-ora/v3/types"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"

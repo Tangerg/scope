@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	sdkanthropic "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -16,6 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestNativeClaudeSamplingContract(t *testing.T) {

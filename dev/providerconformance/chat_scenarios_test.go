@@ -9,12 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/dev/providerconformance/internal/chatcheck"
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/models/anthropic"
 	"github.com/Tangerg/scope/models/google"
 	"github.com/Tangerg/scope/models/openai"

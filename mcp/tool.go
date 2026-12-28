@@ -8,8 +8,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 
-	"github.com/Tangerg/scope/mcp/internal/elicitation"
-
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
@@ -17,6 +15,7 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/mcp/internal/elicitation"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 

@@ -19,24 +19,18 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/chat"
-	otelchat "github.com/Tangerg/scope/otel/chat"
-
 	"github.com/Tangerg/scope/core/embedding"
-	otelembedding "github.com/Tangerg/scope/otel/embedding"
-
 	"github.com/Tangerg/scope/core/image"
-	otelimage "github.com/Tangerg/scope/otel/image"
-
 	"github.com/Tangerg/scope/core/moderation"
-	otelmoderation "github.com/Tangerg/scope/otel/moderation"
-
 	"github.com/Tangerg/scope/core/rerank"
-	otelrerank "github.com/Tangerg/scope/otel/rerank"
-
 	"github.com/Tangerg/scope/core/speech"
-	otelspeech "github.com/Tangerg/scope/otel/speech"
-
 	"github.com/Tangerg/scope/core/transcription"
+	otelchat "github.com/Tangerg/scope/otel/chat"
+	otelembedding "github.com/Tangerg/scope/otel/embedding"
+	otelimage "github.com/Tangerg/scope/otel/image"
+	otelmoderation "github.com/Tangerg/scope/otel/moderation"
+	otelrerank "github.com/Tangerg/scope/otel/rerank"
+	otelspeech "github.com/Tangerg/scope/otel/speech"
 	oteltranscription "github.com/Tangerg/scope/otel/transcription"
 )
 

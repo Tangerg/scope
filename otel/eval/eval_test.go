@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/samber/lo"
-
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"

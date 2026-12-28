@@ -32,8 +32,10 @@ const (
 	maxKeysPerDelete        = 100
 )
 
-var collectionNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-var ErrIncompatibleCollection = errors.New("typesense: collection is incompatible")
+var (
+	collectionNamePattern     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	ErrIncompatibleCollection = errors.New("typesense: collection is incompatible")
+)
 
 type APIClient interface {
 	GetCollection(context.Context, string, ...api.RequestEditorFn) (*http.Response, error)
@@ -321,7 +323,13 @@ func (s *Store) searchParameters(request *vectorstore.Query, vector []float32) *
 	if request.Options.Mode == vectorstore.SearchModeHybrid {
 		alpha = s.hybridAlpha
 	}
-	params := &searchQuery{MultiSearchCollectionParameters: api.MultiSearchCollectionParameters{Collection: new(s.collectionName), Q: new(wildcardQuery), VectorQuery: new(formatVectorQuery(vector, request.Options.ResultLimit(), alpha)), PerPage: new(min(request.Options.ResultLimit(), MaxResultsPerPage)), IncludeFields: new(returnedFields)}}
+	params := &searchQuery{MultiSearchCollectionParameters: api.MultiSearchCollectionParameters{
+		Collection:    new(s.collectionName),
+		Q:             new(wildcardQuery),
+		VectorQuery:   new(formatVectorQuery(vector, request.Options.ResultLimit(), alpha)),
+		PerPage:       new(min(request.Options.ResultLimit(), MaxResultsPerPage)),
+		IncludeFields: new(returnedFields),
+	}}
 	if request.Options.Mode == vectorstore.SearchModeHybrid {
 		params.Q = new(request.LexicalText)
 		params.QueryBy = new(fieldContent)

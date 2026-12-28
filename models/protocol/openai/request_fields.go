@@ -35,7 +35,11 @@ func validateChatExtraField(name string) error {
 		return errors.New("extra field name is required and must not have surrounding whitespace")
 	}
 	switch name {
-	case chatFieldModel, chatFieldMessages, chatFieldTools, chatFieldFunctions, chatFieldFunctionCall, string(ChatOptionFrequencyPenalty), string(TokenLimitMaxTokens), string(TokenLimitMaxCompletionTokens), chatFieldParallelToolCalls, string(ChatOptionPresencePenalty), string(ChatOptionReasoningEffort), chatFieldResponseFormat, chatFieldStop, chatFieldStream, string(ChatOptionTemperature), chatFieldToolChoice, chatFieldTopK, string(ChatOptionTopP):
+	case chatFieldModel, chatFieldMessages, chatFieldResponseFormat, chatFieldStop, chatFieldStream,
+		chatFieldTools, chatFieldToolChoice, chatFieldParallelToolCalls, chatFieldFunctions, chatFieldFunctionCall,
+		string(TokenLimitMaxTokens), string(TokenLimitMaxCompletionTokens), string(ChatOptionReasoningEffort),
+		string(ChatOptionTemperature), string(ChatOptionTopP), chatFieldTopK,
+		string(ChatOptionFrequencyPenalty), string(ChatOptionPresencePenalty):
 		return fmt.Errorf("extra field %q: %w", name, metadata.ErrCoreOwnedField)
 	case chatFieldOutputCount:
 		return fmt.Errorf("extra field %q is unsupported; Core Chat produces one output", name)

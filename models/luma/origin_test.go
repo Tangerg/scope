@@ -9,7 +9,6 @@ import (
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/httpguard"
-
 	"github.com/Tangerg/scope/models/luma"
 )
 

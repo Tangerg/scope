@@ -6,13 +6,12 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/scope/core/content"
-
 	sdkopenai "github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/responses"
 	"github.com/openai/openai-go/v4/shared"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/tool"
 )

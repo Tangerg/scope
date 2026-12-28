@@ -7,9 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Tangerg/scope/core/invocation"
-
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/safeguard"
 )

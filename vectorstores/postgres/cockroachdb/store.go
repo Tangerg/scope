@@ -6,12 +6,11 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/scope/vectorstores/postgres"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/vectorstores/postgres"
 )
 
 const Provider = "cockroachdb"

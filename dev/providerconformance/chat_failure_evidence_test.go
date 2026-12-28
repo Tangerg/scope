@@ -6,12 +6,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/models/anthropic"
 	"github.com/Tangerg/scope/models/bedrock"
 	"github.com/Tangerg/scope/models/google"

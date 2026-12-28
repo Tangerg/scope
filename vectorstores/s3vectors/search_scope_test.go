@@ -11,10 +11,9 @@ import (
 
 	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 
-	"github.com/Tangerg/scope/core/vectorstore/filter"
-
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 func TestUnfilteredSearchDoesNotRequireListPermission(t *testing.T) {

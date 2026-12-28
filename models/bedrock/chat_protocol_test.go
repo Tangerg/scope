@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
 	sdkdocument "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/document"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
@@ -17,6 +15,7 @@ import (
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestChatBuildConverseStreamInput(t *testing.T) {

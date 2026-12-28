@@ -13,7 +13,6 @@ import (
 	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"

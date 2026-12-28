@@ -18,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 	sdkweaviate "github.com/weaviate/weaviate-go-client/v6"
-
 	"github.com/weaviate/weaviate-go-client/v6/collections"
 	"github.com/weaviate/weaviate-go-client/v6/collections/vectorindex"
 	"github.com/weaviate/weaviate-go-client/v6/modules/selfprovided"

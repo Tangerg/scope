@@ -7,12 +7,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
-
-	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/otel/errortelemetry"

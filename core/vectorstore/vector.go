@@ -25,8 +25,10 @@ type SpaceID string
 // marker of any space in a native schema.
 const SpaceStorageKeyPrefix = "sv_"
 
-var ErrIncompatibleSpace = errors.New("vectorstore: incompatible vector space")
-var ErrUnsupportedFilter = errors.New("vectorstore: metadata predicate cannot be executed natively")
+var (
+	ErrIncompatibleSpace = errors.New("vectorstore: incompatible vector space")
+	ErrUnsupportedFilter = errors.New("vectorstore: metadata predicate cannot be executed natively")
+)
 
 // StorageKey returns a digest of s that is a valid SQL identifier, for a native
 // schema that restricts names.

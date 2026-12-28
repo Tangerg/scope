@@ -3,13 +3,11 @@ package pinecone_test
 import (
 	"context"
 	"os"
-
 	"time"
 
 	sdkpinecone "github.com/pinecone-io/go-pinecone/v8/pinecone"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/pinecone"
 )

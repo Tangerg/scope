@@ -1,10 +1,9 @@
 package weaviate
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
-
-	"encoding/json"
 )
 
 func TestNativeCollectionOwnsMetricWithoutConfiguredCounterpart(t *testing.T) {

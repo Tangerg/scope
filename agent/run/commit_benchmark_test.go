@@ -133,9 +133,11 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 	}
 }
 
-const benchmarkEffectCount = 10_000
-const benchmarkEarlyEffect = 100
-const benchmarkSampleWindow = 40
+const (
+	benchmarkEffectCount  = 10_000
+	benchmarkEarlyEffect  = 100
+	benchmarkSampleWindow = 40
+)
 
 func BenchmarkLongRunEffectCommit(b *testing.B) {
 	var early, late, exactEarly, exactLate []time.Duration

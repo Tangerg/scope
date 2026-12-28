@@ -10,9 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/scope/tools/textread"
-
 	"github.com/Tangerg/scope/tools/content"
+	"github.com/Tangerg/scope/tools/textread"
 )
 
 // Reader is the backend of [NewReadTool].

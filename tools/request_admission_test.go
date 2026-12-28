@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/tool"
-
 	toolfs "github.com/Tangerg/scope/tools/fs"
 	"github.com/Tangerg/scope/tools/httpreq"
 	"github.com/Tangerg/scope/tools/shell"

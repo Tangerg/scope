@@ -146,7 +146,16 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	store := &Store{session: config.Session, fullTable: quoteIdentifier(config.KeyspaceName) + "." + quoteIdentifier(config.TableName), idColumn: config.IDColumn, contentColumn: config.ContentColumn, embeddingColumn: config.EmbeddingColumn, metadataColumn: config.MetadataColumn, space: config.Space, similarity: config.Similarity}
+	store := &Store{
+		session:         config.Session,
+		fullTable:       quoteIdentifier(config.KeyspaceName) + "." + quoteIdentifier(config.TableName),
+		idColumn:        config.IDColumn,
+		contentColumn:   config.ContentColumn,
+		embeddingColumn: config.EmbeddingColumn,
+		metadataColumn:  config.MetadataColumn,
+		space:           config.Space,
+		similarity:      config.Similarity,
+	}
 	if width, creates := config.CreateDimensions.Width(); creates {
 		statements := []string{
 			fmt.Sprintf("CREATE KEYSPACE IF NOT EXISTS %s WITH REPLICATION = %s", quoteIdentifier(config.KeyspaceName), config.KeyspaceReplication),

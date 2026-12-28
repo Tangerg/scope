@@ -56,8 +56,10 @@ func (s SpeechModelConfig) Validate() error {
 	return err
 }
 
-var _ speech.Model = (*SpeechModel)(nil)
-var _ speech.Streamer = (*SpeechModel)(nil)
+var (
+	_ speech.Model    = (*SpeechModel)(nil)
+	_ speech.Streamer = (*SpeechModel)(nil)
+)
 
 type SpeechModel struct {
 	api              *api

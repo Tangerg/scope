@@ -2,6 +2,7 @@ package providerconformance_test
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,8 +10,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	jsonv2 "encoding/json/v2"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/dev/providerconformance/internal/chatcheck"

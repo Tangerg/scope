@@ -35,8 +35,10 @@ type Repository struct {
 	limits repositoryLimits
 }
 
-var _ Source = (*Repository)(nil)
-var _ ResourceSource = (*Repository)(nil)
+var (
+	_ Source         = (*Repository)(nil)
+	_ ResourceSource = (*Repository)(nil)
+)
 
 // NewRepository returns a Repository of the skills whose directories are at the
 // root of fsys.

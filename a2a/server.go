@@ -9,7 +9,6 @@ import (
 	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/a2aproject/a2a-go/v2/a2asrv/taskstore"
-
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/httpguard"

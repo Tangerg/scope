@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/core/chat"
-
 	"github.com/Tangerg/scope/models/catalog"
 )
 

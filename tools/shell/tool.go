@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tangerg/scope/tools/internal/toolinput"
-
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/tools/content"
+	"github.com/Tangerg/scope/tools/internal/toolinput"
 	"github.com/Tangerg/scope/tools/internal/toolresult"
 )
 

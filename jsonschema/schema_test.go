@@ -11,10 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/jsonschema/internal/fixture/chat"
 	"github.com/Tangerg/scope/jsonschema/internal/fixture/speech"
-
-	"github.com/Tangerg/scope/jsonschema"
 )
 
 type enumFixture string

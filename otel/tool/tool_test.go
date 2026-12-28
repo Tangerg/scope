@@ -8,8 +8,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -18,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 	oteltool "github.com/Tangerg/scope/otel/tool"
 )
 

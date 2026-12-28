@@ -111,7 +111,14 @@ func (l *logProjection) startProcess(ctx context.Context, entry run.Entry, fact 
 		ctx = trace.ContextWithSpan(ctx, parent.span)
 	}
 	spanAttributes := append([]attribute.KeyValue{}, attributes...)
-	spanAttributes = append(spanAttributes, processIDAttribute.String(fact.Process.String()), processRootIDAttribute.String(l.root.String()), processDepthAttribute.Int(int(fact.Process.Depth())), programDigestAttribute.String(fact.Program.Digest().String()), uint64Attribute(epochAttribute, uint64(entry.Epoch)), uint64Attribute(lsnAttribute, uint64(entry.LSN)))
+	spanAttributes = append(spanAttributes,
+		processIDAttribute.String(fact.Process.String()),
+		processRootIDAttribute.String(l.root.String()),
+		processDepthAttribute.Int(int(fact.Process.Depth())),
+		programDigestAttribute.String(fact.Program.Digest().String()),
+		uint64Attribute(epochAttribute, uint64(entry.Epoch)),
+		uint64Attribute(lsnAttribute, uint64(entry.LSN)),
+	)
 	if hasParent {
 		spanAttributes = append(spanAttributes, processParentIDAttribute.String(parentID.String()))
 	}
@@ -126,7 +133,12 @@ func (l *logProjection) startEffect(ctx context.Context, entry run.Entry, intent
 	}
 	attributes := []attribute.KeyValue{effectTargetAttribute.String(intent.Effect.Target().String())}
 	spanAttributes := append([]attribute.KeyValue{}, attributes...)
-	spanAttributes = append(spanAttributes, effectIDAttribute.String(intent.ID.String()), processIDAttribute.String(intent.ID.Process.String()), uint64Attribute(epochAttribute, uint64(entry.Epoch)), uint64Attribute(lsnAttribute, uint64(entry.LSN)))
+	spanAttributes = append(spanAttributes,
+		effectIDAttribute.String(intent.ID.String()),
+		processIDAttribute.String(intent.ID.Process.String()),
+		uint64Attribute(epochAttribute, uint64(entry.Epoch)),
+		uint64Attribute(lsnAttribute, uint64(entry.LSN)),
+	)
 	_, span := l.observer.tracer.Start(ctx, "agent.effect", trace.WithTimestamp(at), trace.WithAttributes(spanAttributes...))
 	l.effects[intent.ID] = observedEffect{observedSpan: observedSpan{span: span, at: at, attributes: attributes}}
 }

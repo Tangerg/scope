@@ -10,6 +10,11 @@ import (
 	"net/http"
 	"time"
 
+	sdkopenai "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/ssestream"
+	"github.com/openai/openai-go/v4/responses"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
@@ -18,11 +23,6 @@ import (
 	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/httpguard"
-
-	sdkopenai "github.com/openai/openai-go/v4"
-	"github.com/openai/openai-go/v4/option"
-	"github.com/openai/openai-go/v4/packages/ssestream"
-	"github.com/openai/openai-go/v4/responses"
 )
 
 const (

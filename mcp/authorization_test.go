@@ -6,9 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	sdkmcp "github.com/Tangerg/go-sdk/mcp"
-
 	"github.com/Tangerg/go-sdk/jsonrpc"
+	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Tangerg/scope/core/modeltest"

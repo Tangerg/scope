@@ -14,8 +14,10 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-const kernelTestBuild Build = "kernel-contracts"
-const kernelTestTimeout = 5 * time.Second
+const (
+	kernelTestBuild   Build = "kernel-contracts"
+	kernelTestTimeout       = 5 * time.Second
+)
 
 func kernelRuntime(t testing.TB, config Config) *Runtime {
 	t.Helper()

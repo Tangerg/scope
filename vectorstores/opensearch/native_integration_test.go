@@ -17,17 +17,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
-
 	sdkopensearch "github.com/opensearch-project/opensearch-go/v5"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
+	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 )
 
 func nativeCall(ctx context.Context, client *sdkopensearch.Client, method, path string, body []byte) (err error) {

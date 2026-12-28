@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/samber/lo"
-
 	pb "github.com/weaviate/weaviate/grpc/generated/protocol/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"

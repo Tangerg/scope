@@ -7,7 +7,6 @@ import (
 	"github.com/milvus-io/milvus/client/v3/milvusclient"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/milvus"
 )

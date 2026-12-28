@@ -17,18 +17,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
-
 	"github.com/elastic/elastic-transport-go/v8/elastictransport"
 	sdkelasticsearch "github.com/elastic/go-elasticsearch/v9"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
+	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 )
 
 func liveStore(t *testing.T, metric string) (*elastic.Store, *sdkelasticsearch.Client, string) {

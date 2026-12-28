@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-
 	"strings"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	sdkelasticsearch "github.com/elastic/go-elasticsearch/v9"
 
 	"github.com/Tangerg/scope/core/document"
-
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/vectorstores/elasticsearch"
 )
