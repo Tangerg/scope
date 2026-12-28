@@ -264,8 +264,11 @@ func readXrefTableData(b *buffer, table []xref) ([]xref, error) {
 		}
 		start, ok1 := tok.(int64)
 		n, ok2 := b.readToken().(int64)
-		if !ok1 || !ok2 || start < 0 || n < 0 || start > b.budget.limits.MaxObjects || n > b.budget.limits.MaxObjects-start {
+		if !ok1 || !ok2 || start < 0 || n < 0 {
 			return nil, errors.New("invalid subsection header")
+		}
+		if start > b.budget.limits.MaxObjects || n > b.budget.limits.MaxObjects-start {
+			panic(ErrBudget)
 		}
 		for i := range int(n) {
 			off, ok1 := b.readToken().(int64)

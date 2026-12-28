@@ -55,6 +55,10 @@ func TestXrefSizeIsCheckedBeforeAllocation(t *testing.T) {
 	assertParseBudget(t, payload.Bytes(), pdf.ParseBudget{})
 }
 
+func TestXrefTableEntriesUseTheObjectBudget(t *testing.T) {
+	assertParseBudget(t, testPDF("one page"), pdf.ParseBudget{MaxObjects: 3})
+}
+
 func TestExpandedStreamAndPredictorAllocationAreBounded(t *testing.T) {
 	for _, columns := range []int64{0, 1 << 40} {
 		var compressed bytes.Buffer
