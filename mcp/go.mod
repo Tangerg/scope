@@ -4,10 +4,10 @@ go 1.27.5
 
 require (
 	github.com/Tangerg/go-sdk v1.9.1-scope.16
-	github.com/Tangerg/scope/core v0.87.0
-	github.com/Tangerg/scope/httpguard v0.87.0
-	github.com/Tangerg/scope/jsonschema v0.87.0
-	github.com/Tangerg/scope/otel v0.87.0
+	github.com/Tangerg/scope/core v0.88.0
+	github.com/Tangerg/scope/httpguard v0.88.0
+	github.com/Tangerg/scope/jsonschema v0.88.0
+	github.com/Tangerg/scope/otel v0.88.0
 	github.com/samber/lo v1.53.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
