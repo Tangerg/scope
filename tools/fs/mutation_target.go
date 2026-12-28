@@ -100,8 +100,8 @@ func (m *mutationTarget) readText(ctx context.Context) (sourceText, error) {
 	if err := textread.Validate(data); err != nil {
 		return sourceText{}, ErrBinaryFile
 	}
-	text, hadBOM, hadCRLF := normalizeText(data)
-	return sourceText{text: text, mode: info.Mode().Perm(), hadBOM: hadBOM, hadCRLF: hadCRLF}, nil
+	format := detectTextFormat(data)
+	return sourceText{text: format.normalize(data), mode: info.Mode().Perm(), format: format}, nil
 }
 
 func (m *mutationTarget) write(ctx context.Context, data []byte, preservedMode *os.FileMode) (err error) {
@@ -148,15 +148,14 @@ func (m *mutationTarget) createParents() error {
 }
 
 type sourceText struct {
-	text    string
-	mode    os.FileMode
-	hadBOM  bool
-	hadCRLF bool
+	text   string
+	mode   os.FileMode
+	format textFormat
 }
 
 func (s sourceText) restore(updated string) ([]byte, error) {
 	if err := textread.Validate([]byte(updated)); err != nil {
 		return nil, ErrBinaryFile
 	}
-	return restoreFormat(updated, s.hadBOM, s.hadCRLF), nil
+	return s.format.restore(updated), nil
 }

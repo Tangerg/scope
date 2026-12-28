@@ -205,8 +205,7 @@ func (g *grepSearch) read(path string) (_ string, err error) {
 	if data.Len() > maximumGrepFileBytes {
 		return "", fmt.Errorf("%w: %s exceeds %d bytes", ErrFileTooLarge, path, maximumGrepFileBytes)
 	}
-	text, _, _ := normalizeText(data.Bytes())
-	return text, nil
+	return detectTextFormat(data.Bytes()).normalize(data.Bytes()), nil
 }
 
 func (g *grepSearch) matchedLines(text string) iter.Seq2[int, int] {

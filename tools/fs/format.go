@@ -13,27 +13,32 @@ import (
 
 const utf8BOM = "\ufeff"
 
-func normalizeText(data []byte) (text string, hadBOM, hadCRLF bool) {
-	hadBOM, hadCRLF = detectTextFormat(data)
-	if hadBOM {
+// textFormat is what a file has besides its text. Changing the text keeps it.
+type textFormat struct {
+	bom  bool
+	crlf bool
+}
+
+func detectTextFormat(data []byte) textFormat {
+	return textFormat{bom: bytes.HasPrefix(data, []byte(utf8BOM)), crlf: bytes.Contains(data, []byte("\r\n"))}
+}
+
+func (t textFormat) normalize(data []byte) string {
+	if t.bom {
 		data = data[len(utf8BOM):]
 	}
-	if hadCRLF {
+	if t.crlf {
 		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 	}
-	return string(data), hadBOM, hadCRLF
+	return string(data)
 }
 
-func detectTextFormat(data []byte) (hadBOM, hadCRLF bool) {
-	return bytes.HasPrefix(data, []byte(utf8BOM)), bytes.Contains(data, []byte("\r\n"))
-}
-
-func restoreFormat(text string, hadBOM, hadCRLF bool) []byte {
-	if hadCRLF {
+func (t textFormat) restore(text string) []byte {
+	if t.crlf {
 		text = strings.ReplaceAll(text, "\r\n", "\n")
 		text = strings.ReplaceAll(text, "\n", "\r\n")
 	}
-	if hadBOM && !strings.HasPrefix(text, utf8BOM) {
+	if t.bom && !strings.HasPrefix(text, utf8BOM) {
 		return append([]byte(utf8BOM), text...)
 	}
 	return []byte(text)

@@ -172,10 +172,10 @@ func (l *LocalExecutor) Write(ctx context.Context, in WriteRequest) (_ WriteResp
 	}
 
 	var mode *os.FileMode
-	hadBOM, hadCRLF := false, false
+	var format textFormat
 	if info, statErr := target.parent.Stat(target.name); statErr == nil {
 		mode = new(info.Mode().Perm())
-		hadBOM, hadCRLF, err = detectRootFormat(ctx, target.parent, target.name)
+		format, err = detectRootFormat(ctx, target.parent, target.name)
 		if err != nil {
 			return WriteResponse{}, err
 		}
@@ -183,7 +183,7 @@ func (l *LocalExecutor) Write(ctx context.Context, in WriteRequest) (_ WriteResp
 		return WriteResponse{}, statErr
 	}
 
-	out, err := sourceText{hadBOM: hadBOM, hadCRLF: hadCRLF}.restore(in.Content)
+	out, err := sourceText{format: format}.restore(in.Content)
 	if err != nil {
 		return WriteResponse{}, err
 	}

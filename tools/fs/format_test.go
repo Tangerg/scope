@@ -6,31 +6,29 @@ import (
 	"testing"
 )
 
-func TestRestoreFormat_Roundtrip(t *testing.T) {
+func TestTextFormatRoundtrip(t *testing.T) {
 	cases := []struct {
-		name    string
-		input   []byte
-		hadBOM  bool
-		hadCRLF bool
+		name  string
+		input []byte
+		want  textFormat
 	}{
-		{"plain", []byte("a\nb\n"), false, false},
-		{"crlf only", []byte("a\r\nb\r\n"), false, true},
-		{"bom only", []byte("\xEF\xBB\xBFa\nb\n"), true, false},
-		{"bom + crlf", []byte("\xEF\xBB\xBFa\r\nb\r\n"), true, true},
+		{"plain", []byte("a\nb\n"), textFormat{}},
+		{"crlf only", []byte("a\r\nb\r\n"), textFormat{crlf: true}},
+		{"bom only", []byte("\xEF\xBB\xBFa\nb\n"), textFormat{bom: true}},
+		{"bom + crlf", []byte("\xEF\xBB\xBFa\r\nb\r\n"), textFormat{bom: true, crlf: true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			text, hadBOM, hadCRLF := normalizeText(tc.input)
+			format := detectTextFormat(tc.input)
+			if format != tc.want {
+				t.Errorf("detectTextFormat(%q) = %+v, want %+v", tc.input, format, tc.want)
+			}
+			text := format.normalize(tc.input)
 			if text != "a\nb\n" {
-				t.Errorf("normalized text = %q, want %q", text, "a\nb\n")
+				t.Errorf("normalize(%q) = %q, want %q", tc.input, text, "a\nb\n")
 			}
-			if hadBOM != tc.hadBOM || hadCRLF != tc.hadCRLF {
-				t.Errorf("flags: hadBOM=%v hadCRLF=%v; want hadBOM=%v hadCRLF=%v",
-					hadBOM, hadCRLF, tc.hadBOM, tc.hadCRLF)
-			}
-			got := restoreFormat(text, hadBOM, hadCRLF)
-			if string(got) != string(tc.input) {
-				t.Errorf("restore = %q, want %q", got, tc.input)
+			if got := format.restore(text); string(got) != string(tc.input) {
+				t.Errorf("restore(%q) = %q, want %q", text, got, tc.input)
 			}
 		})
 	}

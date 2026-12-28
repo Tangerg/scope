@@ -65,11 +65,10 @@ func readBoundedRootFile(ctx context.Context, root *os.Root, path string, maxByt
 	return data, nil
 }
 
-func detectRootFormat(ctx context.Context, root *os.Root, path string) (hadBOM, hadCRLF bool, err error) {
+func detectRootFormat(ctx context.Context, root *os.Root, path string) (textFormat, error) {
 	data, err := readBoundedRootFile(ctx, root, path, defaultMutationInputBytes)
 	if err != nil {
-		return false, false, err
+		return textFormat{}, err
 	}
-	hadBOM, hadCRLF = detectTextFormat(data)
-	return hadBOM, hadCRLF, nil
+	return detectTextFormat(data), nil
 }
