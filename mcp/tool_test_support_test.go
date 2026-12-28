@@ -13,6 +13,27 @@ import (
 	"github.com/Tangerg/scope/mcp"
 )
 
+// connectServer returns a client of server that is closed when the test ends.
+func connectServer(t *testing.T, server *sdkmcp.Server) *sdkmcp.ClientSession {
+	t.Helper()
+	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
+	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client"}, nil)
+	session, err := client.Connect(t.Context(), clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := errors.Join(session.Close(), serverSession.Close()); err != nil {
+			t.Error(err)
+		}
+	})
+	return session
+}
+
 // discoverTool returns the tool of a source that has only one.
 func discoverTool(t *testing.T, source mcp.ToolSource, config mcp.ToolDiscoveryConfig) mcp.RemoteTool {
 	t.Helper()

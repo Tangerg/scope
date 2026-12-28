@@ -22,10 +22,7 @@ type concurrencyDeclarer interface {
 	ConcurrencyPolicy() func(tool.Invocation) (key string, concurrent bool)
 }
 
-func startServerWithEcho(t *testing.T, ctx context.Context) (*sdkmcp.ClientSession, *sdkmcp.Server, func()) {
-	t.Helper()
-	srvT, cliT := sdkmcp.NewInMemoryTransports()
-
+func newEchoServer() *sdkmcp.Server {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test-server"}, nil)
 	srv.AddTool(
 		&sdkmcp.Tool{
@@ -48,23 +45,7 @@ func startServerWithEcho(t *testing.T, ctx context.Context) (*sdkmcp.ClientSessi
 			}, nil
 		},
 	)
-
-	ss, err := srv.Connect(ctx, srvT, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cli := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client"}, nil)
-	cs, err := cli.Connect(ctx, cliT, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cleanup := func() {
-		_ = cs.Close()
-		_ = ss.Close()
-	}
-	return cs, srv, cleanup
+	return srv
 }
 
 // discoverNames returns the public names in the order of discovery.
@@ -96,7 +77,7 @@ func TestToolsDefaultNamingPreservesRemoteIdentity(t *testing.T) {
 		srv.AddTool(&sdkmcp.Tool{Name: c.tool, InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 			return &sdkmcp.CallToolResult{}, nil
 		})
-		remote := discoverTool(t, mcp.ToolSource{Name: c.source, Session: connectContentServer(t, srv)}, mcp.ToolDiscoveryConfig{})
+		remote := discoverTool(t, mcp.ToolSource{Name: c.source, Session: connectServer(t, srv)}, mcp.ToolDiscoveryConfig{})
 
 		if source, name := remote.Identity(); source != c.source || name != c.tool {
 			t.Errorf("Identity() = %q, %q, want %q, %q", source, name, c.source, c.tool)
@@ -112,9 +93,7 @@ func TestToolsDefaultNamingPreservesRemoteIdentity(t *testing.T) {
 }
 
 func TestToolsDiscoversAndCallsTool(t *testing.T) {
-	ctx := t.Context()
-	cs, _, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
+	cs := connectServer(t, newEchoServer())
 
 	remote := discoverTool(t, mcp.ToolSource{Name: "primary", Session: cs}, mcp.ToolDiscoveryConfig{})
 
@@ -123,7 +102,7 @@ func TestToolsDiscoversAndCallsTool(t *testing.T) {
 		t.Errorf("definition = %+v, want the remote one under its public name", definition)
 	}
 
-	out, err := invokeTestTool(ctx, remote, `{"text":"hello world"}`)
+	out, err := invokeTestTool(t.Context(), remote, `{"text":"hello world"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,11 +112,8 @@ func TestToolsDiscoversAndCallsTool(t *testing.T) {
 }
 
 func TestToolsTwoSourcesAreNamespaced(t *testing.T) {
-	ctx := t.Context()
-	cs1, _, c1 := startServerWithEcho(t, ctx)
-	defer c1()
-	cs2, _, c2 := startServerWithEcho(t, ctx)
-	defer c2()
+	cs1 := connectServer(t, newEchoServer())
+	cs2 := connectServer(t, newEchoServer())
 
 	names := discoverNames(t, []mcp.ToolSource{
 		{Name: "alpha", Session: cs1},
@@ -149,13 +125,10 @@ func TestToolsTwoSourcesAreNamespaced(t *testing.T) {
 }
 
 func TestToolsFailsOnDuplicateNames(t *testing.T) {
-	ctx := t.Context()
-	cs1, _, c1 := startServerWithEcho(t, ctx)
-	defer c1()
-	cs2, _, c2 := startServerWithEcho(t, ctx)
-	defer c2()
+	cs1 := connectServer(t, newEchoServer())
+	cs2 := connectServer(t, newEchoServer())
 
-	_, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{
+	_, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{
 		{Name: "samename", Session: cs1},
 		{Name: "samename", Session: cs2},
 	}, mcp.ToolDiscoveryConfig{}))
@@ -165,9 +138,7 @@ func TestToolsFailsOnDuplicateNames(t *testing.T) {
 }
 
 func TestToolsCustomNaming(t *testing.T) {
-	ctx := t.Context()
-	cs, _, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
+	cs := connectServer(t, newEchoServer())
 
 	remote := discoverTool(t, mcp.ToolSource{Name: "src", Session: cs}, mcp.ToolDiscoveryConfig{
 		PublicName: func(_, toolName string) string {
@@ -180,9 +151,7 @@ func TestToolsCustomNaming(t *testing.T) {
 }
 
 func TestToolsConcurrencyPolicyReceivesRemoteIdentity(t *testing.T) {
-	ctx := t.Context()
-	cs, _, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
+	cs := connectServer(t, newEchoServer())
 
 	var gotSource, gotTool, gotArguments string
 	remote := discoverTool(t, mcp.ToolSource{Name: "primary", Session: cs}, mcp.ToolDiscoveryConfig{
@@ -215,7 +184,7 @@ func TestToolsConcurrencyPolicyCannotMutateDescriptor(t *testing.T) {
 	}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "stable"}}}, nil
 	})
-	cs := connectContentServer(t, server)
+	cs := connectServer(t, server)
 	var destructive, openWorld []bool
 	remote := discoverTool(t, mcp.ToolSource{Name: "primary", Session: cs}, mcp.ToolDiscoveryConfig{
 		ConcurrencyPolicy: func(_, _ string, annotations sdkmcp.ToolAnnotations, _ tool.Invocation) (string, bool) {
@@ -259,9 +228,7 @@ func TestToolsConcurrencyPolicyCannotMutateDescriptor(t *testing.T) {
 }
 
 func TestToolsDefaultConcurrencyIsExclusive(t *testing.T) {
-	ctx := t.Context()
-	cs, _, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
+	cs := connectServer(t, newEchoServer())
 
 	remote := discoverTool(t, mcp.ToolSource{Name: "primary", Session: cs}, mcp.ToolDiscoveryConfig{})
 
@@ -271,12 +238,10 @@ func TestToolsDefaultConcurrencyIsExclusive(t *testing.T) {
 }
 
 func TestToolsRejectsInvalidPublicName(t *testing.T) {
-	ctx := t.Context()
-	cs, _, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
+	cs := connectServer(t, newEchoServer())
 
 	for _, name := range []string{"", "invalid name"} {
-		_, err := modeltest.Collect(mcp.DiscoverTools(ctx, []mcp.ToolSource{{Name: "src", Session: cs}}, mcp.ToolDiscoveryConfig{
+		_, err := modeltest.Collect(mcp.DiscoverTools(t.Context(), []mcp.ToolSource{{Name: "src", Session: cs}}, mcp.ToolDiscoveryConfig{
 			PublicName: func(string, string) string { return name },
 		}))
 		if !errors.Is(err, tool.ErrInvalidDefinition) {
@@ -286,11 +251,9 @@ func TestToolsRejectsInvalidPublicName(t *testing.T) {
 }
 
 func TestToolsReadsCurrentRemoteList(t *testing.T) {
-	ctx := t.Context()
-	cs, srv, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
+	srv := newEchoServer()
 
-	source := mcp.ToolSource{Name: "p", Session: cs}
+	source := mcp.ToolSource{Name: "p", Session: connectServer(t, srv)}
 	discoverTool(t, source, mcp.ToolDiscoveryConfig{})
 
 	srv.AddTool(
@@ -443,8 +406,7 @@ func TestFormAnswerResumesOnlyOriginalBinding(t *testing.T) {
 }
 
 func TestDiscoveryStopsBeforeNextSource(t *testing.T) {
-	session, _, closeSession := startServerWithEcho(t, t.Context())
-	defer closeSession()
+	session := connectServer(t, newEchoServer())
 	sources := []mcp.ToolSource{{Name: "first", Session: session}, {Name: "second", Session: session}}
 	var visited []string
 	seq := mcp.DiscoverTools(t.Context(), sources, mcp.ToolDiscoveryConfig{

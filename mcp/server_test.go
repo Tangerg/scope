@@ -65,40 +65,18 @@ func (t testTool) Call(ctx context.Context, invocation tool.Invocation) (tool.Re
 	return tool.Result{Output: output}, err
 }
 
-func connectPair(t *testing.T, ctx context.Context, registered ...tool.Tool) (*sdkmcp.ClientSession, func()) {
+func connectPair(t *testing.T, registered ...tool.Tool) *sdkmcp.ClientSession {
 	t.Helper()
-	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "scope-srv"}, nil)
-	if err := registerTestTools(srv, registered...); err != nil {
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "test-server"}, nil)
+	if err := registerTestTools(server, registered...); err != nil {
 		t.Fatal(err)
 	}
-	return connectServer(t, ctx, srv)
-}
-
-func connectServer(t *testing.T, ctx context.Context, srv *sdkmcp.Server) (*sdkmcp.ClientSession, func()) {
-	t.Helper()
-	srvT, cliT := sdkmcp.NewInMemoryTransports()
-
-	ss, err := srv.Connect(ctx, srvT, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cli := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-cli"}, nil)
-	cs, err := cli.Connect(ctx, cliT, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return cs, func() {
-		_ = cs.Close()
-		_ = ss.Close()
-	}
+	return connectServer(t, server)
 }
 
 func TestRegister_RoundTrip(t *testing.T) {
 	ctx := t.Context()
-	cs, cleanup := connectPair(t, ctx, newEchoTool())
-	defer cleanup()
+	cs := connectPair(t, newEchoTool())
 
 	list, err := cs.ListTools(ctx, nil)
 	if err != nil {
@@ -128,8 +106,6 @@ func TestRegister_RoundTrip(t *testing.T) {
 }
 
 func TestRegisterUnknownOutcomeRemainsProtocolError(t *testing.T) {
-	ctx := t.Context()
-
 	failing := testTool{
 		definition: tool.Definition{
 			Name:        "boom",
@@ -141,10 +117,9 @@ func TestRegisterUnknownOutcomeRemainsProtocolError(t *testing.T) {
 		},
 	}
 
-	cs, cleanup := connectPair(t, ctx, failing)
-	defer cleanup()
+	cs := connectPair(t, failing)
 
-	result, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "boom", Arguments: map[string]any{}})
+	result, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "boom", Arguments: map[string]any{}})
 	if result != nil {
 		t.Fatalf("result = %+v, want none", result)
 	}
@@ -154,7 +129,6 @@ func TestRegisterUnknownOutcomeRemainsProtocolError(t *testing.T) {
 }
 
 func TestRegisterInputValidatorDefectStaysInternal(t *testing.T) {
-	ctx := t.Context()
 	var calls atomic.Int32
 	defect := validatingTool{
 		testTool: testTool{
@@ -169,10 +143,9 @@ func TestRegisterInputValidatorDefectStaysInternal(t *testing.T) {
 		},
 		validator: func([]byte) error { panic("validator defect secret diagnostic") },
 	}
-	cs, cleanup := connectPair(t, ctx, defect)
-	defer cleanup()
+	cs := connectPair(t, defect)
 
-	result, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "defective", Arguments: map[string]any{}})
+	result, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "defective", Arguments: map[string]any{}})
 	if result != nil {
 		t.Fatalf("result = %+v, want none", result)
 	}
@@ -185,7 +158,6 @@ func TestRegisterInputValidatorDefectStaysInternal(t *testing.T) {
 }
 
 func TestRegisterInvalidArgumentsStayModelVisible(t *testing.T) {
-	ctx := t.Context()
 	var calls atomic.Int32
 	picky := validatingTool{
 		testTool: testTool{
@@ -206,10 +178,9 @@ func TestRegisterInvalidArgumentsStayModelVisible(t *testing.T) {
 			return fmt.Errorf("private wrapper: %w", rejection)
 		},
 	}
-	cs, cleanup := connectPair(t, ctx, picky)
-	defer cleanup()
+	cs := connectPair(t, picky)
 
-	result, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "picky", Arguments: map[string]any{}})
+	result, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "picky", Arguments: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,8 +207,7 @@ func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
 			return tool.Output{}, failure
 		},
 	}
-	session, cleanup := connectPair(t, t.Context(), executable)
-	defer cleanup()
+	session := connectPair(t, executable)
 	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 	_, err = invokeTestTool(t.Context(), remote, `{}`)
 	received, found := errors.AsType[*tool.Failure](err)
@@ -309,8 +279,7 @@ func TestRegister_RejectsDuplicateBatchAtomically(t *testing.T) {
 	if err = registerTestTools(srv, newConstantTool("after")); err != nil {
 		t.Fatal(err)
 	}
-	client, cleanup := connectServer(t, t.Context(), srv)
-	defer cleanup()
+	client := connectServer(t, srv)
 	listed, err := client.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -327,8 +296,7 @@ func TestRegister_SnapshotsDefinitionOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	client, cleanup := connectServer(t, t.Context(), srv)
-	defer cleanup()
+	client := connectServer(t, srv)
 	result, err := client.CallTool(t.Context(), &sdkmcp.CallToolParams{
 		Name:      "stable",
 		Arguments: map[string]any{},
@@ -386,8 +354,7 @@ func TestDirectRegistrationCannotReplayAContinuationAsANewWrite(t *testing.T) {
 		calls.Add(1)
 		return tool.NewTextOutput("saved"), nil
 	}}
-	cs, done := connectPair(t, t.Context(), native)
-	defer done()
+	cs := connectPair(t, native)
 	out, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "write", Arguments: map[string]any{}, RequestState: "unknown-opaque-state"})
 	if err == nil || out != nil || calls.Load() != 0 {
 		t.Fatalf("call = %v, %v with %d writes, want only an error", out, err, calls.Load())
@@ -437,8 +404,7 @@ func TestRegisterValidatorDiagnosticsNeverBecomeModelFeedback(t *testing.T) {
 				calls.Add(1)
 				return tool.NewTextOutput("unexpected"), nil
 			}}, validator: row.validator}
-			session, cleanup := connectPair(t, t.Context(), executable)
-			defer cleanup()
+			session := connectPair(t, executable)
 			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "checked", Arguments: map[string]any{}})
 			if result != nil {
 				t.Fatalf("result = %+v, want none", result)
@@ -513,8 +479,7 @@ func TestRegisterTypedAdmissionPublishesOnlyExplicitCorrections(t *testing.T) {
 		{executable: correctable, message: "value must select an available option"},
 	} {
 		t.Run(row.executable.Definition().Name, func(t *testing.T) {
-			session, cleanup := connectPair(t, t.Context(), row.executable)
-			defer cleanup()
+			session := connectPair(t, row.executable)
 			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: row.executable.Definition().Name, Arguments: map[string]any{"value": "bad"}})
 			if row.message == "" {
 				if result != nil {
@@ -546,8 +511,7 @@ func TestRegisteredToolTitleReachesDiscovery(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	client, cleanup := connectServer(t, t.Context(), srv)
-	defer cleanup()
+	client := connectServer(t, srv)
 	remote := discoverTool(t, mcp.ToolSource{Name: "docs", Session: client}, mcp.ToolDiscoveryConfig{})
 	if title := remote.Definition().Title; title != "Create a document" {
 		t.Errorf("title = %q, want the registered one", title)

@@ -13,8 +13,7 @@ import (
 	"github.com/Tangerg/scope/mcp"
 )
 
-func startServerWithFailing(t *testing.T, ctx context.Context) (*sdkmcp.ClientSession, func()) {
-	t.Helper()
+func newFailingServer() *sdkmcp.Server {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "fail-srv"}, nil)
 	srv.AddTool(
 		&sdkmcp.Tool{Name: "boom", Description: "always fails", InputSchema: json.RawMessage(`{"type":"object"}`)},
@@ -26,17 +25,15 @@ func startServerWithFailing(t *testing.T, ctx context.Context) (*sdkmcp.ClientSe
 			}, nil
 		},
 	)
-	return connectServer(t, ctx, srv)
+	return srv
 }
 
 func TestTool_IsErrorPreservesCompleteFailure(t *testing.T) {
-	ctx := t.Context()
-	cs, cleanup := startServerWithFailing(t, ctx)
-	defer cleanup()
+	cs := connectServer(t, newFailingServer())
 
 	remote := discoverTool(t, mcp.ToolSource{Name: "s", Session: cs}, mcp.ToolDiscoveryConfig{})
 
-	out, err := invokeTestTool(ctx, remote, "{}")
+	out, err := invokeTestTool(t.Context(), remote, "{}")
 	failure, definite := errors.AsType[*tool.Failure](err)
 	if !definite || len(out.Content) != 0 || len(out.Details) != 0 {
 		t.Fatalf("call = %+v, %v, want only a definite failure", out, err)
@@ -89,13 +86,11 @@ func TestRemoteCallAroundTheEndOfItsSession(t *testing.T) {
 }
 
 func TestTool_EmptyArgumentsAreValidatedAsEmptyObject(t *testing.T) {
-	ctx := t.Context()
-	cs, _, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
+	cs := connectServer(t, newEchoServer())
 
 	remote := discoverTool(t, mcp.ToolSource{Name: "s", Session: cs}, mcp.ToolDiscoveryConfig{})
 
-	if _, err := invokeTestTool(ctx, remote, ""); err == nil {
+	if _, err := invokeTestTool(t.Context(), remote, ""); err == nil {
 		t.Fatal("empty arguments were admitted without the required text")
 	}
 }
@@ -111,7 +106,7 @@ func TestTool_MetaForwardedToServer(t *testing.T) {
 		},
 	)
 	userID := json.RawMessage(`"u-42"`)
-	remote := discoverTool(t, mcp.ToolSource{Name: "src", Session: connectContentServer(t, srv)}, mcp.ToolDiscoveryConfig{
+	remote := discoverTool(t, mcp.ToolSource{Name: "src", Session: connectServer(t, srv)}, mcp.ToolDiscoveryConfig{
 		RequestMeta: func(_ context.Context, invocation tool.Invocation) sdkmcp.Meta {
 			return sdkmcp.Meta{"userId": userID, "tool": json.RawMessage(strconv.Quote(invocation.Definition().Name))}
 		},

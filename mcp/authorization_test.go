@@ -55,8 +55,7 @@ func TestAuthorizationOutcomeSurvivesMCPBoundary(t *testing.T) {
 			if err = mcp.Register(server, binding); err != nil {
 				t.Fatal(err)
 			}
-			session, cleanup := connectServer(t, t.Context(), server)
-			defer cleanup()
+			session := connectServer(t, server)
 			remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 			_, err = invokeTestTool(t.Context(), remote, `{}`)
 			if got := executions.Load(); got != 0 {
@@ -91,13 +90,11 @@ func TestInvalidFailureCannotBecomeRemoteDefiniteOutcome(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		session, cleanup := connectPair(t, t.Context(), executable)
-		remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
+		remote := discoverTool(t, mcp.ToolSource{Session: connectPair(t, executable)}, mcp.ToolDiscoveryConfig{})
 		_, err = invokeTestTool(t.Context(), remote, `{}`)
 		if _, definite := errors.AsType[*tool.Failure](err); definite {
 			t.Fatalf("invalid failure became definite: %v", err)
 		}
 		internalError(t, err)
-		cleanup()
 	}
 }

@@ -21,26 +21,6 @@ import (
 	"github.com/Tangerg/scope/mcp"
 )
 
-func connectContentServer(t *testing.T, server *sdkmcp.Server) *sdkmcp.ClientSession {
-	t.Helper()
-	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
-	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "content-test"}, nil)
-	session, err := client.Connect(t.Context(), clientTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := errors.Join(session.Close(), serverSession.Close()); err != nil {
-			t.Error(err)
-		}
-	})
-	return session
-}
-
 func TestRemoteOutputSchemaAdmission(t *testing.T) {
 	const objectSchema = `{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]}`
 	for _, test := range []struct {
@@ -119,7 +99,7 @@ func TestTypedOutputSchemaSurvivesRegistrationAndDiscovery(t *testing.T) {
 	if err = mcp.Register(server, binding); err != nil {
 		t.Fatal(err)
 	}
-	session := connectContentServer(t, server)
+	session := connectServer(t, server)
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +145,7 @@ func TestMCPContentRoundTripThroughDiscoveryAndRegistration(t *testing.T) {
 	server.AddTool(&sdkmcp.Tool{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		return &sdkmcp.CallToolResult{Content: contents}, nil
 	})
-	session := connectContentServer(t, server)
+	session := connectServer(t, server)
 	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 	output, err := invokeTestTool(t.Context(), remote, `{}`)
 	if err != nil {
@@ -196,7 +176,7 @@ func TestMCPContentRoundTripThroughDiscoveryAndRegistration(t *testing.T) {
 	if err = registerTestTools(proxy, remote); err != nil {
 		t.Fatal(err)
 	}
-	proxySession := connectContentServer(t, proxy)
+	proxySession := connectServer(t, proxy)
 	result, err := proxySession.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "read", Arguments: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +209,7 @@ func TestRetainedLinkSizeUsesTheProtocolIntegerContract(t *testing.T) {
 	if err = registerTestTools(server, contentOutputTool{output: output}); err != nil {
 		t.Fatal(err)
 	}
-	session := connectContentServer(t, server)
+	session := connectServer(t, server)
 	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "content", Arguments: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +235,7 @@ func TestCoreContentMetadataAndCitationsRoundTrip(t *testing.T) {
 	if err := registerTestTools(server, local); err != nil {
 		t.Fatal(err)
 	}
-	session := connectContentServer(t, server)
+	session := connectServer(t, server)
 	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 	got, err := invokeTestTool(t.Context(), remote, `{}`)
 	if err != nil {
@@ -296,7 +276,7 @@ func TestCoreMediaNamesRoundTrip(t *testing.T) {
 	if err = registerTestTools(server, contentOutputTool{output: output}); err != nil {
 		t.Fatal(err)
 	}
-	session := connectContentServer(t, server)
+	session := connectServer(t, server)
 
 	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "content", Arguments: json.RawMessage(`{}`)})
 	if err != nil {
@@ -370,7 +350,7 @@ func TestCoreMediaIdentityAndMetadataRoundTrip(t *testing.T) {
 			if err := registerTestTools(server, local); err != nil {
 				t.Fatal(err)
 			}
-			session := connectContentServer(t, server)
+			session := connectServer(t, server)
 			remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 			got, err := invokeTestTool(t.Context(), remote, `{}`)
 			if name == "failure" {
@@ -429,7 +409,7 @@ func TestMediaReferencesDoNotCrossMCP(t *testing.T) {
 	if err = registerTestTools(server, contentOutputTool{output: output}); err != nil {
 		t.Fatal(err)
 	}
-	session := connectContentServer(t, server)
+	session := connectServer(t, server)
 	remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 	if got, err := invokeTestTool(t.Context(), remote, `{}`); err == nil || len(got.Content) != 0 {
 		t.Fatalf("call = %+v, %v, want an error for a provider reference", got, err)

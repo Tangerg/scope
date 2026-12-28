@@ -20,7 +20,7 @@ func TestToolEffectsRequireAnExplicitHostPolicy(t *testing.T) {
 	}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		return &sdkmcp.CallToolResult{}, nil
 	})
-	source := mcp.ToolSource{Name: "trusted", Session: connectContentServer(t, server)}
+	source := mcp.ToolSource{Name: "trusted", Session: connectServer(t, server)}
 	untrusted := discoverTool(t, source, mcp.ToolDiscoveryConfig{})
 	if effect := untrusted.Definition().Effect; effect != tool.EffectUnsafe {
 		t.Fatalf("effect without a policy = %q, want %q", effect, tool.EffectUnsafe)
@@ -86,7 +86,7 @@ func TestRegistrationPublishesOnlySupportedEffectGuarantees(t *testing.T) {
 			if err = mcp.Register(server, binding); err != nil {
 				t.Fatal(err)
 			}
-			session := connectContentServer(t, server)
+			session := connectServer(t, server)
 			listed, err := session.ListTools(t.Context(), nil)
 			if err != nil {
 				t.Fatal(err)

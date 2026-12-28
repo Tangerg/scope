@@ -164,7 +164,7 @@ func TestServingEmbeddedResourceCannotReclassifyURI(t *testing.T) {
 			if err := registerTestTools(server, executable); err != nil {
 				t.Fatal(err)
 			}
-			session := connectContentServer(t, server)
+			session := connectServer(t, server)
 			if result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "read"}); err == nil {
 				t.Fatalf("URI emitted as inline resource: %+v", result)
 			}

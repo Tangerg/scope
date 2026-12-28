@@ -52,8 +52,7 @@ func TestACallWithoutAResultTellsOnlyTheHostWhy(t *testing.T) {
 			if err := registerTestTools(server, registered); err != nil {
 				t.Fatal(err)
 			}
-			cs, close := connectServer(t, t.Context(), server)
-			defer close()
+			cs := connectServer(t, server)
 			result, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "defective", Arguments: map[string]any{}})
 			public, found := errors.AsType[*jsonrpc.Error](err)
 			if result != nil || !found || public.Code != jsonrpc.CodeInternalError || strings.Contains(err.Error(), private.Error()) || len(public.Data) != 0 {
@@ -89,8 +88,7 @@ func TestRegisterAdmitsAllSDKAnnotationsBeforeCatalogMutation(t *testing.T) {
 		defer func() { defect = recover() }()
 		registrationError = registerTestTools(server, newConstantTool("a_good"), invalid)
 	}()
-	cs, close := connectServer(t, t.Context(), server)
-	defer close()
+	cs := connectServer(t, server)
 	listed, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)

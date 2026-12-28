@@ -357,7 +357,7 @@ func TestWireNativeMetadataThroughDiscoveryAndRegistration(t *testing.T) {
 	if registerErr := registerTestTools(proxy, remote); registerErr != nil {
 		t.Fatal(registerErr)
 	}
-	proxySession := connectContentServer(t, proxy)
+	proxySession := connectServer(t, proxy)
 	result, err := proxySession.CallTool(ctx, &sdkmcp.CallToolParams{Name: "probe", Arguments: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)

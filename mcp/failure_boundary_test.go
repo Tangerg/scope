@@ -43,8 +43,7 @@ func TestMCPPublishesOnlyOneCompleteInvocationFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			session, cleanup := connectPair(t, t.Context(), executable)
-			defer cleanup()
+			session := connectPair(t, executable)
 			remote := discoverTool(t, mcp.ToolSource{Session: session}, mcp.ToolDiscoveryConfig{})
 			result, err := invokeTestTool(t.Context(), remote, `{}`)
 			if err == nil || len(result.Content) != 0 || len(result.Details) != 0 {
