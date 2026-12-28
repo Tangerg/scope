@@ -47,12 +47,12 @@ func (f Frontmatter) Validate() error {
 		{"allowed-tools", f.AllowedTools},
 	} {
 		if !utf8.ValidString(field.value) {
-			errs = append(errs, fmt.Errorf("%w: %s must be valid UTF-8", ErrInvalidSkill, field.name))
+			errs = append(errs, fmt.Errorf("%w: %s must be valid UTF-8", ErrInvalid, field.name))
 		}
 	}
 	for key, value := range f.Metadata {
 		if !utf8.ValidString(key) || !utf8.ValidString(value) {
-			errs = append(errs, fmt.Errorf("%w: metadata keys and values must be valid UTF-8", ErrInvalidSkill))
+			errs = append(errs, fmt.Errorf("%w: metadata keys and values must be valid UTF-8", ErrInvalid))
 		}
 	}
 

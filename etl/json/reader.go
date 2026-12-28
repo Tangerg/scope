@@ -92,7 +92,7 @@ func readValue(dec *jsontext.Decoder, provenance *document.Provenance) (*documen
 	if err != nil {
 		return nil, fmt.Errorf("json: decode value: %w", err)
 	}
-	doc, err := document.NewDocument(string(raw), nil)
+	doc, err := document.New(string(raw), nil)
 	if err != nil {
 		return nil, err
 	}

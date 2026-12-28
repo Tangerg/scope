@@ -14,7 +14,7 @@ func mustParseBinary(t *testing.T, src string) filter.Predicate {
 	if err != nil {
 		t.Fatalf("filter.Parse(%q): %v", src, err)
 	}
-	if !expr.Operator().IsBinaryOperator() {
+	if !expr.Operator().IsBinary() {
 		t.Fatalf("expected binary operator, got %s", expr)
 	}
 	return expr

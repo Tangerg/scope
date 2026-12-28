@@ -117,7 +117,7 @@ func mustPrepare(t *testing.T, preparer *ragchat.Preparer, request *chat.Request
 }
 
 func TestPreparerAugmentsRequestAndOwnsRetrieval(t *testing.T) {
-	doc, _ := document.NewDocument("retrieved info", nil)
+	doc, _ := document.New("retrieved info", nil)
 	retriever := &stubRetriever{docs: rag.Candidates{candidate(doc)}}
 	aug, _ := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{})
 	preparer, err := ragchat.NewPreparer(ragchat.PreparerConfig{
@@ -204,7 +204,7 @@ func TestPreparerPreservesChatExtensionsAndExposesTypedHistory(t *testing.T) {
 }
 
 func TestPreparerStreamAugmentsOnceAndOwnsRetrieval(t *testing.T) {
-	doc, _ := document.NewDocument("streamed context", nil)
+	doc, _ := document.New("streamed context", nil)
 	retriever := &countingRetriever{docs: rag.Candidates{candidate(doc)}}
 	aug, _ := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{})
 	preparer, err := ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: retriever, Augmenter: aug})
@@ -279,7 +279,7 @@ func TestPreparerRejectsInvalidAugmentation(t *testing.T) {
 }
 
 func TestPreparerPreservesPartialModelResponse(t *testing.T) {
-	doc, _ := document.NewDocument("retrieved info", nil)
+	doc, _ := document.New("retrieved info", nil)
 	preparer, err := ragchat.NewPreparer(ragchat.PreparerConfig{
 		Retriever: &stubRetriever{docs: rag.Candidates{candidate(doc)}},
 		Augmenter: rag.IdentityAugmenter(),
@@ -329,7 +329,7 @@ func (e *errorRetriever) Retrieve(_ context.Context, _ rag.Query) (rag.Candidate
 }
 
 func TestPreparerDoesNotMutateCallerMessages(t *testing.T) {
-	doc, _ := document.NewDocument("retrieved info", nil)
+	doc, _ := document.New("retrieved info", nil)
 	retriever := &stubRetriever{docs: rag.Candidates{candidate(doc)}}
 	aug, _ := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{})
 	preparer, err := ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: retriever, Augmenter: aug})

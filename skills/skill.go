@@ -29,7 +29,7 @@ type Skill struct {
 func Parse(content []byte) (*Skill, error) {
 	skill, err := parse(content)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidSkill, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return skill, nil
 }
@@ -111,7 +111,7 @@ func (s *Skill) Validate() error {
 		return ErrNilSkill
 	}
 	if !utf8.ValidString(s.Instructions) {
-		return fmt.Errorf("%w: instructions must be valid UTF-8", ErrInvalidSkill)
+		return fmt.Errorf("%w: instructions must be valid UTF-8", ErrInvalid)
 	}
 	return s.Frontmatter.Validate()
 }

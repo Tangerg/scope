@@ -167,7 +167,7 @@ func TestOverlayDoesNotReplaceBundleMissingMetadata(t *testing.T) {
 		func() error { _, err := source.Load(t.Context(), "shared"); return err },
 		func() error { _, err := source.OpenResource(t.Context(), "shared", "resource.txt"); return err },
 	} {
-		if err := lookup(); !errors.Is(err, ErrInvalidSkill) || errors.Is(err, ErrSkillNotFound) {
+		if err := lookup(); !errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) {
 			t.Fatalf("broken bundle lost ownership: %v", err)
 		}
 	}
@@ -205,14 +205,14 @@ func TestOverlayRejectsInvalidSourceModels(t *testing.T) {
 	t.Run("summary", func(t *testing.T) {
 		source := modelSource{summaries: []Summary{{Name: "broken"}}}
 		_, err := Overlay(source).List(t.Context())
-		if !errors.Is(err, ErrInvalidSkill) || !errors.Is(err, ErrDescriptionEmpty) {
+		if !errors.Is(err, ErrInvalid) || !errors.Is(err, ErrDescriptionEmpty) {
 			t.Fatalf("List error = %v, want invalid empty-description summary", err)
 		}
 	})
 
 	t.Run("nil skill", func(t *testing.T) {
 		_, err := Overlay(modelSource{}).Load(t.Context(), "broken")
-		if !errors.Is(err, ErrInvalidSkill) || !errors.Is(err, ErrNilSkill) {
+		if !errors.Is(err, ErrInvalid) || !errors.Is(err, ErrNilSkill) {
 			t.Fatalf("Load error = %v, want invalid nil skill", err)
 		}
 	})
@@ -222,7 +222,7 @@ func TestOverlayRejectsInvalidSourceModels(t *testing.T) {
 		skill.Frontmatter = Frontmatter{Name: "another", Description: "valid description"}
 		source := modelSource{skill: skill}
 		_, err := Overlay(source).Load(t.Context(), "broken")
-		if !errors.Is(err, ErrInvalidSkill) || !errors.Is(err, ErrNameMismatch) {
+		if !errors.Is(err, ErrInvalid) || !errors.Is(err, ErrNameMismatch) {
 			t.Fatalf("Load error = %v, want invalid mismatched skill", err)
 		}
 	})
@@ -283,17 +283,17 @@ func TestOverlayDoesNotMaskMalformedWinningSkill(t *testing.T) {
 	})
 	for _, source := range []ResourceSource{Overlay(project, global), Overlay(Overlay(project), global)} {
 		summaries, listErr := source.List(t.Context())
-		if len(summaries) != 0 || !errors.Is(listErr, ErrInvalidSkill) || !errors.Is(listErr, ErrDescriptionEmpty) {
+		if len(summaries) != 0 || !errors.Is(listErr, ErrInvalid) || !errors.Is(listErr, ErrDescriptionEmpty) {
 			t.Fatalf("List = %v, %v; want malformed winning skill diagnostic", summaries, listErr)
 		}
-		if _, loadErr := source.Load(t.Context(), "shared"); !errors.Is(loadErr, ErrInvalidSkill) {
+		if _, loadErr := source.Load(t.Context(), "shared"); !errors.Is(loadErr, ErrInvalid) {
 			t.Fatalf("Load = %v; want malformed winning skill", loadErr)
 		}
 	}
 
 	_, _, err := ReadResource(t.Context(), Overlay(project, global), "shared", "references/note.md", DefaultMaxResourceBytes)
-	if !errors.Is(err, ErrInvalidSkill) {
-		t.Fatalf("ReadResource error = %v, want ErrInvalidSkill from project skill", err)
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("ReadResource error = %v, want ErrInvalid from project skill", err)
 	}
 	if !errors.Is(err, ErrDescriptionEmpty) {
 		t.Fatalf("ReadResource error = %v, want ErrDescriptionEmpty from project skill", err)

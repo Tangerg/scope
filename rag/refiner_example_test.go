@@ -9,11 +9,11 @@ import (
 )
 
 func ExampleTopK() {
-	first, err := document.NewDocument("first", nil)
+	first, err := document.New("first", nil)
 	if err != nil {
 		panic(err)
 	}
-	second, err := document.NewDocument("second", nil)
+	second, err := document.New("second", nil)
 	if err != nil {
 		panic(err)
 	}

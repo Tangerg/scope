@@ -172,7 +172,7 @@ func TestNewDocumentLeavesUnspecifiedMetadataAbsent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := document.NewDocument("", inline)
+	doc, err := document.New("", inline)
 	if err != nil {
 		t.Fatal(err)
 	}

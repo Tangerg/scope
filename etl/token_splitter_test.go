@@ -52,7 +52,7 @@ func TestTokenSplitterHonorsTokenAndSentenceBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	splitter := documentSplitter(t, splitterPolicy)
-	doc, _ := document.NewDocument("abcdef.ghijklmnop", nil)
+	doc, _ := document.New("abcdef.ghijklmnop", nil)
 	chunks, err := splitter.Split(t.Context(), []*document.Document{doc})
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestTokenSplitterFailsInsteadOfEmittingOversizedTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	splitter := documentSplitter(t, splitterPolicy)
-	doc, _ := document.NewDocument("abcdefgh", nil)
+	doc, _ := document.New("abcdefgh", nil)
 	if _, err := splitter.Split(t.Context(), []*document.Document{doc}); !errors.Is(err, etl.ErrChunkLimitExceeded) {
 		t.Fatalf("Split() error = %v, want ErrChunkLimitExceeded", err)
 	}

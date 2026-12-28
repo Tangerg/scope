@@ -13,7 +13,7 @@ import (
 
 func ExampleNewRetrieval() {
 	retriever := rag.RetrieverFunc(func(_ context.Context, query rag.Query) (rag.Candidates, error) {
-		doc, err := document.NewDocument(query.Text(), nil)
+		doc, err := document.New(query.Text(), nil)
 		if err != nil {
 			return nil, err
 		}

@@ -54,7 +54,7 @@ var tokenKindNames = [...]string{
 
 func (t tokenKind) string() string {
 	if operator := t.operator(); operator != "" {
-		if operator.IsComparisonOperator() {
+		if operator.IsComparison() {
 			return string(operator)
 		}
 		return operator.Name()

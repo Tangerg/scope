@@ -105,8 +105,8 @@ func TestSearchOptionsZeroValueUsesDefaultLimit(t *testing.T) {
 
 func TestSearchResponseValidate(t *testing.T) {
 	options := vectorstore.SearchOptions{TopK: 2, MinScore: 0.5}
-	first, _ := document.NewDocument("first", nil)
-	second, _ := document.NewDocument("second", nil)
+	first, _ := document.New("first", nil)
+	second, _ := document.New("second", nil)
 	first.ID = "first"
 	second.ID = "second"
 	valid := []vectorstore.SearchResult{{Document: first, Score: 0.9}, {Document: second, Score: 0.5}}

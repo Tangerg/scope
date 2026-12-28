@@ -23,7 +23,7 @@ func TestNewQuery_RequiresText(t *testing.T) {
 }
 
 func TestAugmentationOwnsCitationOrder(t *testing.T) {
-	doc, _ := document.NewDocument("evidence", nil)
+	doc, _ := document.New("evidence", nil)
 	augmentation, err := (rag.Evidence{{Candidate: candidate(doc), Content: doc.Text}}).Augment("answer with ", "")
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestRetrieveValidatesCandidates(t *testing.T) {
 }
 
 func TestRetrieveTransfersOwnedCandidates(t *testing.T) {
-	doc, _ := document.NewDocument("source", nil)
+	doc, _ := document.New("source", nil)
 	retriever := &fakeRetriever{docs: rag.Candidates{candidate(doc, 0.8)}}
 	query, _ := rag.NewQuery("query")
 
@@ -163,7 +163,7 @@ func (f *fakeTransformer) Transform(_ context.Context, q rag.Query) (rag.Query, 
 }
 
 func TestWithTransformersFeedsTransformedQueryToRetriever(t *testing.T) {
-	doc, _ := document.NewDocument("retrieved-doc", nil)
+	doc, _ := document.New("retrieved-doc", nil)
 	retriever := &fakeRetriever{docs: rag.Candidates{candidate(doc)}}
 
 	r, err := rag.Transform(retriever, &fakeTransformer{suffix: "?"})
@@ -186,7 +186,7 @@ func TestWithTransformersFeedsTransformedQueryToRetriever(t *testing.T) {
 }
 
 func TestFusionRejectsPartialResults(t *testing.T) {
-	docA, _ := document.NewDocument("a", nil)
+	docA, _ := document.New("a", nil)
 	r1 := &fakeRetriever{docs: rag.Candidates{candidate(docA)}}
 	r2 := &fakeRetriever{err: errors.New("retriever 2 broken")}
 
@@ -294,7 +294,7 @@ func mustQuery(t *testing.T, text string) rag.Query {
 }
 
 func TestCitationTransportPreservesExactEvidence(t *testing.T) {
-	doc, err := document.NewDocument("evidence", nil)
+	doc, err := document.New("evidence", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

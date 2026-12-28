@@ -10,7 +10,7 @@ import (
 
 func TestTextFormatterRendersTextAndRejectsWhatTextCannotCarry(t *testing.T) {
 	formatter := document.TextFormatter{}
-	doc, err := document.NewDocument("source text", nil)
+	doc, err := document.New("source text", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestTextFormatterRendersTextAndRejectsWhatTextCannotCarry(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"", "supporting text"} {
-		withMedia, err := document.NewDocument(text, payload)
+		withMedia, err := document.New(text, payload)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -164,7 +164,7 @@ func TestSkillPageFailuresAreExplicit(t *testing.T) {
 	}{
 		{"list_skills", `{}`, ErrOutputLimit},
 		{"read_skill_resource", `{"name":"guide","path":"ref.txt"}`, skills.ErrContentTooLarge},
-		{"read_skill_resource", `{"name":"guide","path":"binary"}`, skills.ErrInvalidSkill},
+		{"read_skill_resource", `{"name":"guide","path":"binary"}`, skills.ErrInvalid},
 		{"load_skill", `{"name":"guide","cursor":{"offset":1,"snapshot":"` + strings.Repeat("a", 64) + `"}}`, ErrInvalidCursor},
 	} {
 		_, err := invokeTestTool(t.Context(), tools[test.name], test.args)

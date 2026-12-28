@@ -29,7 +29,7 @@ func (f *fakeVectorSearcher) Query(_ context.Context, req *vectorstore.Query) (*
 	if f.nilResponse {
 		return nil, nil
 	}
-	doc, _ := document.NewDocument("hit", nil)
+	doc, _ := document.New("hit", nil)
 	doc.ID = "hit"
 	doc.Metadata = f.metadata.Clone()
 	return &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{{Document: doc, Score: 0.75}}}, nil

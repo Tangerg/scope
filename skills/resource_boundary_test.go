@@ -76,11 +76,11 @@ func TestResourceAbsenceRetainsSkillOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = repository.OpenResource(t.Context(), "missing", "note")
-	if !errors.Is(err, skills.ErrSkillNotFound) || !errors.Is(err, fs.ErrNotExist) {
+	if !errors.Is(err, skills.ErrNotFound) || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing skill = %v", err)
 	}
 	_, err = repository.OpenResource(t.Context(), "demo", "note")
-	if errors.Is(err, skills.ErrSkillNotFound) || !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, skills.ErrNotFound) || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing resource = %v", err)
 	}
 }
@@ -88,7 +88,7 @@ func TestResourceAbsenceRetainsSkillOwnership(t *testing.T) {
 func TestOverlayDoesNotHideCancellationAsSkillAbsence(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	failure := errors.New("source failed")
-	source := skills.Overlay(canceledSource{cancel: cancel, failure: errors.Join(skills.ErrSkillNotFound, failure)}, skills.Overlay())
+	source := skills.Overlay(canceledSource{cancel: cancel, failure: errors.Join(skills.ErrNotFound, failure)}, skills.Overlay())
 	_, err := source.OpenResource(ctx, "demo", "note")
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, failure) {
 		t.Fatalf("canceled missing-skill lookup = %v", err)
@@ -111,7 +111,7 @@ func TestRepositoryCannotBypassResourceAuthorityThroughFilesystemOpen(t *testing
 	if err := os.Mkdir(bundle, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bundle, skills.SkillFile), []byte("---\nname: guide\ndescription: Guide.\n---\nbody"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(bundle, skills.FileName), []byte("---\nname: guide\ndescription: Guide.\n---\nbody"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	outside := filepath.Join(t.TempDir(), "secret")

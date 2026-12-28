@@ -74,7 +74,7 @@ func TestIDAssignerGrantsOnlyIdentityToGenerator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := document.NewDocument("original", nil)
+	source, err := document.New("original", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

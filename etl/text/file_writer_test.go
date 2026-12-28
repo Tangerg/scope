@@ -20,7 +20,7 @@ func TestFileWriterDefaultsToTextAndSupportsAppend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, _ := document.NewDocument("first", nil)
+	doc, _ := document.New("first", nil)
 	if writeErr := first.Write(t.Context(), []*document.Document{doc}); writeErr != nil {
 		t.Fatal(writeErr)
 	}
@@ -31,7 +31,7 @@ func TestFileWriterDefaultsToTextAndSupportsAppend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, _ = document.NewDocument("second", nil)
+	doc, _ = document.New("second", nil)
 	if writeErr := second.Write(t.Context(), []*document.Document{doc}); writeErr != nil {
 		t.Fatal(writeErr)
 	}
@@ -56,7 +56,7 @@ func TestFileWriterRejectsMediaItCannotWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	figure, err := document.NewDocument("caption", payload)
+	figure, err := document.New("caption", payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func ExampleFileWriter() {
 	if err != nil {
 		panic(err)
 	}
-	doc, err := document.NewDocument("Retrieved evidence.", nil)
+	doc, err := document.New("Retrieved evidence.", nil)
 	if err != nil {
 		panic(err)
 	}
@@ -142,7 +142,7 @@ func TestFileWriterPreservesExistingFileOnRenderFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, _ := document.NewDocument("replacement", nil)
+	doc, _ := document.New("replacement", nil)
 	if writeErr := writer.Write(t.Context(), []*document.Document{doc}); !errors.Is(writeErr, want) {
 		t.Fatalf("Write error = %v", writeErr)
 	}
@@ -223,7 +223,7 @@ func TestFileWriterReplacesAtomicallyAndKeepsPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, _ := document.NewDocument("replacement", nil)
+	doc, _ := document.New("replacement", nil)
 	if err = writer.Write(t.Context(), []*document.Document{doc}); err != nil {
 		t.Fatal(err)
 	}

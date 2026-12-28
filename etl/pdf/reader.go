@@ -173,7 +173,7 @@ func (r *Reader) readWhole(ctx context.Context, pages *parser.Pages, p *document
 	if body.Len() == 0 {
 		return nil, failures.err()
 	}
-	doc, err := document.NewDocument(body.String(), nil)
+	doc, err := document.New(body.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("pdf: build document: %w", err)
 	}
@@ -188,7 +188,7 @@ func (r *Reader) readWhole(ctx context.Context, pages *parser.Pages, p *document
 func (r *Reader) readPages(ctx context.Context, pages *parser.Pages, p *document.Provenance) ([]*document.Document, error) {
 	docs := make([]*document.Document, 0, pages.Count())
 	failures, err := r.pageTexts(ctx, pages, func(page int, text string) error {
-		doc, err := document.NewDocument(text, nil)
+		doc, err := document.New(text, nil)
 		if err != nil {
 			return fmt.Errorf("pdf: page %d build: %w", page, err)
 		}

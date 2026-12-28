@@ -42,40 +42,40 @@ func (o Operator) Name() string {
 	if name, ok := operatorNames[o]; ok {
 		return name
 	}
-	if o.IsBinaryOperator() || o.IsUnaryOperator() {
+	if o.IsBinary() || o.IsUnary() {
 		return strings.ToUpper(string(o))
 	}
 	return "INVALID"
 }
 
-func (o Operator) IsEqualityOperator() bool { return o == OpEqual || o == OpNotEqual }
+func (o Operator) IsEquality() bool { return o == OpEqual || o == OpNotEqual }
 
-func (o Operator) IsOrderingOperator() bool {
+func (o Operator) IsOrdering() bool {
 	return o == OpLess || o == OpLessEqual || o == OpGreater || o == OpGreaterEqual
 }
 
-func (o Operator) IsComparisonOperator() bool {
-	return o.IsEqualityOperator() || o.IsOrderingOperator()
+func (o Operator) IsComparison() bool {
+	return o.IsEquality() || o.IsOrdering()
 }
 
-func (o Operator) IsLogicalOperator() bool { return o == OpAnd || o == OpOr }
+func (o Operator) IsLogical() bool { return o == OpAnd || o == OpOr }
 
-func (o Operator) IsMembershipOperator() bool {
+func (o Operator) IsMembership() bool {
 	return o == OpIn || o == OpHas
 }
 
-func (o Operator) IsMatchingOperator() bool { return o.IsMembershipOperator() || o == OpLike }
-func (o Operator) IsNullOperator() bool     { return o == OpIs }
+func (o Operator) IsMatching() bool { return o.IsMembership() || o == OpLike }
+func (o Operator) IsNull() bool     { return o == OpIs }
 
-func (o Operator) IsBinaryOperator() bool {
-	return o.IsComparisonOperator() || o.IsLogicalOperator() || o.IsMatchingOperator() || o.IsNullOperator()
+func (o Operator) IsBinary() bool {
+	return o.IsComparison() || o.IsLogical() || o.IsMatching() || o.IsNull()
 }
 
-func (o Operator) IsUnaryOperator() bool { return o == OpNot }
+func (o Operator) IsUnary() bool { return o == OpNot }
 
 // LogicalString returns a logical operator in upper case.
 func (o Operator) LogicalString() (string, error) {
-	if !o.IsLogicalOperator() {
+	if !o.IsLogical() {
 		return "", fmt.Errorf("filter: format logical operator: expected logical operator, got %s", o.Name())
 	}
 	return o.Name(), nil

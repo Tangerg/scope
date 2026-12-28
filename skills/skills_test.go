@@ -85,7 +85,7 @@ type countingFS struct {
 }
 
 func (c *countingFS) Open(name string) (fs.File, error) {
-	if strings.HasSuffix(name, "/"+SkillFile) {
+	if strings.HasSuffix(name, "/"+FileName) {
 		c.skillOpens++
 	}
 	file, err := c.ResourceFS.Open(name)
@@ -262,7 +262,7 @@ func TestParseFrontmatterBoundaries(t *testing.T) {
 			}
 		}
 	}
-	if skill, err := Parse([]byte("---\n---\nbody")); skill != nil || !errors.Is(err, ErrInvalidSkill) || !errors.Is(err, ErrNameEmpty) || !errors.Is(err, ErrDescriptionEmpty) {
+	if skill, err := Parse([]byte("---\n---\nbody")); skill != nil || !errors.Is(err, ErrInvalid) || !errors.Is(err, ErrNameEmpty) || !errors.Is(err, ErrDescriptionEmpty) {
 		t.Fatalf("empty metadata = %#v, %v", skill, err)
 	}
 }
@@ -272,8 +272,8 @@ func TestRepositoryResourceRequiresValidOwningSkill(t *testing.T) {
 		"broken/SKILL.md":           {Data: []byte("not frontmatter")},
 		"broken/references/note.md": {Data: []byte("must not escape invalid bundle")},
 	})
-	if _, _, err := ReadResource(t.Context(), repository, "broken", "references/note.md", DefaultMaxResourceBytes); !errors.Is(err, ErrInvalidSkill) {
-		t.Fatalf("ReadResource error = %v, want ErrInvalidSkill", err)
+	if _, _, err := ReadResource(t.Context(), repository, "broken", "references/note.md", DefaultMaxResourceBytes); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("ReadResource error = %v, want ErrInvalid", err)
 	}
 }
 
@@ -431,8 +431,8 @@ func TestLoadClassifiesInvalidSkillAndPreservesCause(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := source.Load(t.Context(), test.name)
-			if !errors.Is(err, ErrInvalidSkill) {
-				t.Fatalf("Load error = %v, want ErrInvalidSkill", err)
+			if !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Load error = %v, want ErrInvalid", err)
 			}
 			if !errors.Is(err, test.cause) {
 				t.Fatalf("Load error = %v, want %v cause", err, test.cause)
@@ -441,8 +441,8 @@ func TestLoadClassifiesInvalidSkillAndPreservesCause(t *testing.T) {
 	}
 
 	_, err := source.Load(t.Context(), "missing")
-	if !errors.Is(err, ErrSkillNotFound) || !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrInvalidSkill) {
-		t.Fatalf("Load missing error = %v, want ErrSkillNotFound", err)
+	if !errors.Is(err, ErrNotFound) || !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrInvalid) {
+		t.Fatalf("Load missing error = %v, want ErrNotFound", err)
 	}
 }
 
@@ -661,7 +661,7 @@ func TestDirRejectsResourceSymlinksEscapingTheSkill(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(
-				filepath.Join(skillDir, SkillFile),
+				filepath.Join(skillDir, FileName),
 				[]byte("---\nname: safe-skill\ndescription: Safe skill.\n---\nbody"),
 				0o600,
 			); err != nil {

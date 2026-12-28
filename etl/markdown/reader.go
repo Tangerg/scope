@@ -95,7 +95,7 @@ func (r *Reader) readWhole(raw []byte, p *document.Provenance) ([]*document.Docu
 	if strings.TrimSpace(body) == "" {
 		return nil, nil
 	}
-	doc, err := document.NewDocument(body, nil)
+	doc, err := document.New(body, nil)
 	if err != nil {
 		return nil, fmt.Errorf("markdown: build document: %w", err)
 	}
@@ -239,7 +239,7 @@ func (s *section) document(facts metadata.Map) (*document.Document, error) {
 			return nil, err
 		}
 	}
-	doc, err := document.NewDocument(body, nil)
+	doc, err := document.New(body, nil)
 	if err != nil {
 		return nil, err
 	}

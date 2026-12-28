@@ -15,9 +15,9 @@ func TestIDAssigner_FillsEmptyOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	withID, _ := document.NewDocument("a", nil)
+	withID, _ := document.New("a", nil)
 	withID.ID = "keep-me"
-	withoutID, _ := document.NewDocument("b", nil)
+	withoutID, _ := document.New("b", nil)
 	_ = withoutID.Metadata.Set("source", "original")
 
 	out, err := assigner.Assign([]*document.Document{withID, withoutID})
@@ -51,7 +51,7 @@ func TestIDAssigner_Overwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	doc, _ := document.NewDocument("a", nil)
+	doc, _ := document.New("a", nil)
 	doc.ID = "old"
 	out, _ := assigner.Assign([]*document.Document{doc})
 	if out[0].ID == "old" || out[0].ID == "" {

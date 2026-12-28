@@ -129,7 +129,7 @@ func (t *toolSet) list(ctx context.Context, request ListSkillsRequest) (ListPage
 	}
 	for _, summary := range summaries {
 		if err = summary.Validate(); err != nil {
-			return ListPage{}, fmt.Errorf("%w: %w", skills.ErrInvalidSkill, err)
+			return ListPage{}, fmt.Errorf("%w: %w", skills.ErrInvalid, err)
 		}
 	}
 	encoded, err := jsonv2.Marshal(summaries)
@@ -191,7 +191,7 @@ func (t *toolSet) readResource(ctx context.Context, request ReadSkillResourceReq
 		return TextPage{}, inputFailure(fmt.Errorf("%w: resource exceeds %d bytes", skills.ErrContentTooLarge, t.maxResourceBytes))
 	}
 	if !utf8.Valid(data) {
-		return TextPage{}, inputFailure(fmt.Errorf("%w: content must be valid UTF-8", skills.ErrInvalidSkill))
+		return TextPage{}, inputFailure(fmt.Errorf("%w: content must be valid UTF-8", skills.ErrInvalid))
 	}
 	page, err := textPage(request.Name, request.Path, string(data), request.Cursor, t.maxOutputBytes)
 	if err != nil {
@@ -203,7 +203,7 @@ func (t *toolSet) readResource(ctx context.Context, request ReadSkillResourceReq
 func sourceFailure(name, path string, err error) error {
 	var reason string
 	switch {
-	case errors.Is(err, skills.ErrSkillNotFound):
+	case errors.Is(err, skills.ErrNotFound):
 		reason = fmt.Sprintf("skill %q does not exist; call %s for the available skills", name, listSkillsToolName)
 	case path != "" && errors.Is(err, fs.ErrNotExist):
 		reason = fmt.Sprintf("resource %q does not exist in skill %q", path, name)

@@ -47,7 +47,7 @@ func TestDefaultFormattersRejectMediaWithoutCallingModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"", "supporting text"} {
-		doc, err := document.NewDocument(text, payload)
+		doc, err := document.New(text, payload)
 		if err != nil {
 			t.Fatal(err)
 		}

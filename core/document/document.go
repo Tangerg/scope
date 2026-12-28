@@ -52,9 +52,9 @@ func (d *Document) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-// NewDocument requires text or media. When both are given, the caller ensures
+// New requires text or media. When both are given, the caller ensures
 // that they describe the same content.
-func NewDocument(text string, payload *media.Media) (*Document, error) {
+func New(text string, payload *media.Media) (*Document, error) {
 	doc := &Document{
 		Text:  text,
 		Media: payload,

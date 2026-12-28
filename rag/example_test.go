@@ -16,7 +16,7 @@ func corpus(texts ...string) rag.RetrieverFunc {
 			if !strings.Contains(text, query.Text()) {
 				continue
 			}
-			found, err := document.NewDocument(text, nil)
+			found, err := document.New(text, nil)
 			if err != nil {
 				return nil, err
 			}

@@ -32,26 +32,26 @@ func TestOperatorVocabulary(t *testing.T) {
 		if got := tt.op.Name(); got != tt.name {
 			t.Errorf("%q.Name() = %q, want %q", tt.op, got, tt.name)
 		}
-		if got := tt.op.IsBinaryOperator(); got != tt.binary {
-			t.Errorf("%q.IsBinaryOperator() = %t, want %t", tt.op, got, tt.binary)
+		if got := tt.op.IsBinary(); got != tt.binary {
+			t.Errorf("%q.IsBinary() = %t, want %t", tt.op, got, tt.binary)
 		}
-		if got := tt.op.IsUnaryOperator(); got != tt.unary {
-			t.Errorf("%q.IsUnaryOperator() = %t, want %t", tt.op, got, tt.unary)
+		if got := tt.op.IsUnary(); got != tt.unary {
+			t.Errorf("%q.IsUnary() = %t, want %t", tt.op, got, tt.unary)
 		}
 		if tt.op.String() != string(tt.op) {
 			t.Errorf("%q string/identity helpers are inconsistent", tt.op)
 		}
 	}
 
-	if !OpEqual.IsEqualityOperator() || !OpLess.IsOrderingOperator() ||
-		!OpGreaterEqual.IsComparisonOperator() || !OpAnd.IsLogicalOperator() ||
-		!OpIn.IsMembershipOperator() || !OpHas.IsMembershipOperator() ||
-		!OpHas.IsMatchingOperator() || !OpIs.IsNullOperator() {
+	if !OpEqual.IsEquality() || !OpLess.IsOrdering() ||
+		!OpGreaterEqual.IsComparison() || !OpAnd.IsLogical() ||
+		!OpIn.IsMembership() || !OpHas.IsMembership() ||
+		!OpHas.IsMatching() || !OpIs.IsNull() {
 		t.Fatal("operator category helper rejected a member")
 	}
-	if OpLike.IsEqualityOperator() || OpOr.IsOrderingOperator() ||
-		OpNot.IsComparisonOperator() || OpEqual.IsLogicalOperator() ||
-		OpAnd.IsMembershipOperator() || OpAnd.IsMatchingOperator() || OpEqual.IsNullOperator() {
+	if OpLike.IsEquality() || OpOr.IsOrdering() ||
+		OpNot.IsComparison() || OpEqual.IsLogical() ||
+		OpAnd.IsMembership() || OpAnd.IsMatching() || OpEqual.IsNull() {
 		t.Fatal("operator category helper accepted a non-member")
 	}
 }

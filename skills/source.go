@@ -13,11 +13,11 @@ type Source interface {
 	// list.
 	List(ctx context.Context) ([]Summary, error)
 	// Lookup returns the summary of one skill without reading its instructions,
-	// so Load may still fail for it. An absent skill is an [ErrSkillNotFound],
-	// and invalid metadata an [ErrInvalidSkill].
+	// so Load may still fail for it. An absent skill is an [ErrNotFound],
+	// and invalid metadata an [ErrInvalid].
 	Lookup(ctx context.Context, name string) (Summary, error)
 	// Load returns one skill, which the caller owns. Only an absent skill is an
-	// [ErrSkillNotFound].
+	// [ErrNotFound].
 	Load(ctx context.Context, name string) (*Skill, error)
 }
 

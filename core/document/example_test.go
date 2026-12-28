@@ -7,7 +7,7 @@ import (
 )
 
 func Example() {
-	doc, err := document.NewDocument("Scope are wild cats.", nil)
+	doc, err := document.New("Scope are wild cats.", nil)
 	if err != nil {
 		panic(err)
 	}

@@ -159,7 +159,7 @@ func TestRetrievalRejectsInvalidOrCanceledResults(t *testing.T) {
 
 func identifiedDocument(t *testing.T, id, text string) *document.Document {
 	t.Helper()
-	doc, err := document.NewDocument(text, nil)
+	doc, err := document.New(text, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

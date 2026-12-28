@@ -110,7 +110,7 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 		if body == "" {
 			continue
 		}
-		d, buildErr := document.NewDocument(body, nil)
+		d, buildErr := document.New(body, nil)
 		if buildErr != nil {
 			return nil, fmt.Errorf("html: build document: %w", buildErr)
 		}

@@ -40,7 +40,7 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 		return nil, nil
 	}
 
-	doc, err := document.NewDocument(text, nil)
+	doc, err := document.New(text, nil)
 	if err != nil {
 		return nil, fmt.Errorf("text: build document: %w", err)
 	}

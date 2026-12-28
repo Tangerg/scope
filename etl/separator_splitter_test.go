@@ -25,7 +25,7 @@ func TestSeparatorSplitterDefaultsToNewline(t *testing.T) {
 		t.Fatalf("SplitText returned %d chunks, want 3", len(texts))
 	}
 
-	doc, _ := document.NewDocument("a\nb\nc", nil)
+	doc, _ := document.New("a\nb\nc", nil)
 	docs, err := splitter.Split(t.Context(), []*document.Document{doc})
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestSeparatorSplitterPreservesMetadata(t *testing.T) {
 	}
 	splitter := documentSplitter(t, splitterPolicy)
 
-	doc, _ := document.NewDocument("a|b", nil)
+	doc, _ := document.New("a|b", nil)
 	_ = doc.Metadata.Set("src", "manual")
 	docs, err := splitter.Split(t.Context(), []*document.Document{doc})
 	if err != nil || len(docs) != 2 {
@@ -61,7 +61,7 @@ func TestSplitterDropsEmptyChunks(t *testing.T) {
 			return []string{"a", "", "b"}, nil
 		}),
 	})
-	doc, _ := document.NewDocument("x", nil)
+	doc, _ := document.New("x", nil)
 
 	docs, _ := splitter.Split(t.Context(), []*document.Document{doc})
 	if len(docs) != 2 {
@@ -91,7 +91,7 @@ func TestSplitterRejectsMediaOnlyDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := document.NewDocument("", content)
+	doc, err := document.New("", content)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestSplitterRejectsMixedContentBeforeCallingSplitPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := document.NewDocument("caption", content)
+	doc, err := document.New("caption", content)
 	if err != nil {
 		t.Fatal(err)
 	}

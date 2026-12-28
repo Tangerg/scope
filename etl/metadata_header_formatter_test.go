@@ -13,7 +13,7 @@ import (
 )
 
 func TestMetadataHeaderFormatterIncludesMetadataByDefault(t *testing.T) {
-	doc, _ := document.NewDocument("body", nil)
+	doc, _ := document.New("body", nil)
 	_ = doc.Metadata.Set("k", "v")
 	formatter := etl.NewMetadataHeaderFormatter(etl.MetadataHeaderFormatterConfig{})
 
@@ -27,7 +27,7 @@ func TestMetadataHeaderFormatterIncludesMetadataByDefault(t *testing.T) {
 }
 
 func TestMetadataHeaderFormatterExcludesConfiguredKeys(t *testing.T) {
-	doc, _ := document.NewDocument("body", nil)
+	doc, _ := document.New("body", nil)
 	_ = doc.Metadata.Set("public", "yes")
 	_ = doc.Metadata.Set("secret", "hidden")
 
@@ -50,7 +50,7 @@ func TestMetadataHeaderFormatterExcludesConfiguredKeys(t *testing.T) {
 }
 
 func TestMetadataHeaderFormatterPreservesTypedMetadataBoundary(t *testing.T) {
-	doc, _ := document.NewDocument("body", nil)
+	doc, _ := document.New("body", nil)
 	doc.Metadata = modeltest.Metadata(t, map[string]any{
 		"null":   json.RawMessage(" null "),
 		"number": json.Number("9007199254740993"),
@@ -76,7 +76,7 @@ func TestFormattersRejectInvalidDocuments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withMedia, err := document.NewDocument("caption", payload)
+	withMedia, err := document.New("caption", payload)
 	if err != nil {
 		t.Fatal(err)
 	}

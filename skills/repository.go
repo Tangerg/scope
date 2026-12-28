@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	SkillFile              = "SKILL.md"
+	FileName               = "SKILL.md"
 	directoryReadBatchSize = 64
 )
 
@@ -171,7 +171,7 @@ func (r *Repository) summaryForEntry(ctx context.Context, entry fs.DirEntry) (Su
 	if err == nil {
 		return summary, true, nil
 	}
-	if errors.Is(err, ErrInvalidSkill) {
+	if errors.Is(err, ErrInvalid) {
 		return Summary{}, false, nil
 	}
 	return Summary{}, false, err
@@ -207,7 +207,7 @@ func (r *Repository) Load(ctx context.Context, name string) (*Skill, error) {
 }
 
 // Lookup reads only the frontmatter. A directory without a valid SKILL.md is an
-// [ErrInvalidSkill] and not an absent skill.
+// [ErrInvalid] and not an absent skill.
 func (r *Repository) Lookup(ctx context.Context, name string) (Summary, error) {
 	if err := r.validate(); err != nil {
 		return Summary{}, err
@@ -262,7 +262,7 @@ func (r *Repository) openSkillFile(ctx context.Context, operation, name string) 
 	if err := contextError(ctx, operation); err != nil {
 		return nil, err
 	}
-	file, err := r.fsys.Open(name + "/" + SkillFile)
+	file, err := r.fsys.Open(name + "/" + FileName)
 	if err != nil {
 		return nil, r.missingSkillFileError(ctx, operation, name, err)
 	}
@@ -271,7 +271,7 @@ func (r *Repository) openSkillFile(ctx context.Context, operation, name string) 
 		return nil, operationError(operation, statErr, file.Close(), contextCause(ctx))
 	}
 	if !info.Mode().IsRegular() {
-		cause := fmt.Errorf("%s must be a regular file: mode %s", SkillFile, info.Mode().Type())
+		cause := fmt.Errorf("%s must be a regular file: mode %s", FileName, info.Mode().Type())
 		if closeErr := errors.Join(file.Close(), contextCause(ctx)); closeErr != nil {
 			return nil, operationError(operation, cause, closeErr)
 		}
@@ -293,7 +293,7 @@ func (r *Repository) missingSkillFileError(ctx context.Context, operation, name 
 			return operationError(operation, err, openErr, ctxErr)
 		}
 		if onlyMissing(openErr) {
-			return errors.Join(ErrSkillNotFound, err, openErr)
+			return errors.Join(ErrNotFound, err, openErr)
 		}
 		return operationError(operation, err, openErr)
 	}

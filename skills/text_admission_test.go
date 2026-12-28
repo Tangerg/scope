@@ -10,7 +10,7 @@ import (
 
 func TestSkillParserRejectsUnencodableInstructions(t *testing.T) {
 	skill, err := skills.Parse([]byte("---\nname: example\ndescription: example\n---\n\xff"))
-	if !errors.Is(err, skills.ErrInvalidSkill) || skill != nil {
+	if !errors.Is(err, skills.ErrInvalid) || skill != nil {
 		t.Fatalf("Parse() = %+v, %v", skill, err)
 	}
 }
@@ -26,11 +26,11 @@ func TestSkillRejectsUnencodableMetadata(t *testing.T) {
 	} {
 		frontmatter := skills.Frontmatter{Name: "example", Description: "example"}
 		mutate(&frontmatter)
-		if validationErr := frontmatter.Validate(); !errors.Is(validationErr, skills.ErrInvalidSkill) {
+		if validationErr := frontmatter.Validate(); !errors.Is(validationErr, skills.ErrInvalid) {
 			t.Fatalf("Validate(%+v) = %v", frontmatter, validationErr)
 		}
 	}
-	if validationErr := (skills.Summary{Name: "example", Description: "\xff"}).Validate(); !errors.Is(validationErr, skills.ErrInvalidSkill) {
+	if validationErr := (skills.Summary{Name: "example", Description: "\xff"}).Validate(); !errors.Is(validationErr, skills.ErrInvalid) {
 		t.Fatalf("Summary.Validate() = %v", validationErr)
 	}
 }

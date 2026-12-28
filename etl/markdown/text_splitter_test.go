@@ -256,7 +256,7 @@ func TestTransformPreservesLineage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := document.NewDocument("abcdefgh", nil)
+	doc, err := document.New("abcdefgh", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

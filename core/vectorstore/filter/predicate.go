@@ -142,7 +142,7 @@ func comparison(selector Selector, op Operator, value Literal, start, end Positi
 		return invalidPredicate(err)
 	}
 	switch {
-	case op.IsOrderingOperator() && !value.IsNumber():
+	case op.IsOrdering() && !value.IsNumber():
 		return invalidPredicate(fmt.Errorf("filter: %s right operand must be numeric at %s", op.Name(), value.Start()))
 	case op == OpLike && !value.IsString():
 		return invalidPredicate(fmt.Errorf("filter: LIKE requires a string pattern at %s", value.Start()))
@@ -308,7 +308,7 @@ func (p Predicate) Inverse() (Predicate, error) {
 		return Predicate{}, err
 	}
 	inverse := fieldPredicate(op, p.field, p.start, p.end)
-	if p.operator.IsOrderingOperator() {
+	if p.operator.IsOrdering() {
 		null := comparison(p.field.selector, OpIs, Literal{kind: LiteralNull, text: string(LiteralNull)}, p.start, p.end)
 		return Or(null, inverse), nil
 	}

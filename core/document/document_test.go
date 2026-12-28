@@ -53,7 +53,7 @@ func TestDocumentClone(t *testing.T) {
 }
 
 func TestNewDocumentReturnsNilOnInvalidMedia(t *testing.T) {
-	doc, err := document.NewDocument("", &media.Media{})
+	doc, err := document.New("", &media.Media{})
 	if err == nil || doc != nil {
 		t.Fatalf("NewDocument() = (%#v, %v), want (nil, error)", doc, err)
 	}

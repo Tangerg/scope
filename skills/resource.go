@@ -15,7 +15,7 @@ import (
 type ResourceOpener interface {
 	// OpenResource opens the regular file at the path resource below the
 	// directory of the skill, and the caller closes it. It refuses a path that
-	// leads out of the directory. An absent skill is an [ErrSkillNotFound], and
+	// leads out of the directory. An absent skill is an [ErrNotFound], and
 	// an absent resource only an [fs.ErrNotExist].
 	OpenResource(ctx context.Context, name, resource string) (fs.File, error)
 }

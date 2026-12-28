@@ -22,7 +22,7 @@ func ExampleRefiner() {
 	if err != nil {
 		panic(err)
 	}
-	doc, err := document.NewDocument("Go favors explicit composition.", nil)
+	doc, err := document.New("Go favors explicit composition.", nil)
 	if err != nil {
 		panic(err)
 	}

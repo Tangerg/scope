@@ -29,7 +29,7 @@ type providerMissing struct{ cause error }
 
 func (p providerMissing) Error() string        { return p.cause.Error() }
 func (p providerMissing) Unwrap() error        { return p.cause }
-func (p providerMissing) Is(target error) bool { return target == ErrSkillNotFound }
+func (p providerMissing) Is(target error) bool { return target == ErrNotFound }
 
 func TestOverlayHonorsSingleScopeAbsenceTranslation(t *testing.T) {
 	noRecord := errors.New("no record in backend")
@@ -60,7 +60,7 @@ func TestOverlayHonorsSingleScopeAbsenceTranslation(t *testing.T) {
 }
 
 func TestIndependentAccessFailurePreventsSkillFallback(t *testing.T) {
-	denied := fmt.Errorf("upstream: %w", errors.Join(ErrSkillNotFound, fs.ErrPermission))
+	denied := fmt.Errorf("upstream: %w", errors.Join(ErrNotFound, fs.ErrPermission))
 	higher := failingLookupSource{ResourceSource: Overlay(), err: denied}
 	lower := mustNewFS(testfs.FS{
 		"demo/SKILL.md": skillFile("demo", "lower", "text"),
@@ -130,7 +130,7 @@ func TestRepositoryRequiresDefiniteAbsence(t *testing.T) {
 			}
 			_, err = repo.Load(ctx, "demo")
 			denied := failurePath == "demo" || failurePath == "demo/SKILL.md"
-			if errors.Is(err, fs.ErrPermission) != denied || errors.Is(err, ErrSkillNotFound) == denied {
+			if errors.Is(err, fs.ErrPermission) != denied || errors.Is(err, ErrNotFound) == denied {
 				t.Fatalf("bundle absence: %v", err)
 			}
 			if !denied {

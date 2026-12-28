@@ -65,7 +65,7 @@ func TestDirectoryMetadataRejectsFIFO(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/writer=%t", operation, writerConnected), func(t *testing.T) {
 				root := t.TempDir()
 				directory := writeSkill(t, root, "fifo-skill")
-				path := filepath.Join(directory, SkillFile)
+				path := filepath.Join(directory, FileName)
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
@@ -116,7 +116,7 @@ func TestDirectoryMetadataRejectsFIFO(t *testing.T) {
 						}
 						return
 					}
-					if !errors.Is(err, ErrInvalidSkill) {
+					if !errors.Is(err, ErrInvalid) {
 						t.Fatalf("metadata error = %v", err)
 					}
 				case <-time.After(time.Second):

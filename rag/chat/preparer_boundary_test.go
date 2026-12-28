@@ -79,7 +79,7 @@ func TestPreparerRejectsRetrievalBeforeAugmentation(t *testing.T) {
 }
 
 func TestPreparerKeepsRetrievalSeparateFromStreamingResponse(t *testing.T) {
-	doc, err := document.NewDocument("evidence", nil)
+	doc, err := document.New("evidence", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

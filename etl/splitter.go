@@ -122,7 +122,7 @@ func (s *Splitter) splitDocument(ctx context.Context, doc *document.Document) ([
 }
 
 func newChunk(source *document.Document, text string, index, total int) (*document.Document, error) {
-	chunk, err := document.NewDocument(text, nil)
+	chunk, err := document.New(text, nil)
 	if err != nil {
 		return nil, err
 	}

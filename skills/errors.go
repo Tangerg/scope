@@ -7,10 +7,10 @@ import (
 )
 
 var (
-	ErrInvalidSkill = errors.New("skills: invalid skill")
-	// ErrSkillNotFound reports an absent skill. It is an [fs.ErrNotExist],
+	ErrInvalid = errors.New("skills: invalid skill")
+	// ErrNotFound reports an absent skill. It is an [fs.ErrNotExist],
 	// which alone reports an absent resource of an existing skill.
-	ErrSkillNotFound      = fmt.Errorf("skills: skill not found: %w", fs.ErrNotExist)
+	ErrNotFound           = fmt.Errorf("skills: skill not found: %w", fs.ErrNotExist)
 	ErrNilSkill           = errors.New("skills: skill must not be nil")
 	ErrNilFilesystem      = errors.New("skills: filesystem must not be nil")
 	ErrNilSource          = errors.New("skills: source must not be nil")
@@ -45,15 +45,15 @@ func operationError(operation string, errs ...error) error {
 }
 
 func invalidSkill(name string, cause error) error {
-	return fmt.Errorf("%w %q: %w", ErrInvalidSkill, name, cause)
+	return fmt.Errorf("%w %q: %w", ErrInvalid, name, cause)
 }
 
 func missingSkill(err error) bool {
-	return errors.Is(err, ErrSkillNotFound) && onlyMissing(err)
+	return errors.Is(err, ErrNotFound) && onlyMissing(err)
 }
 
 func onlyMissing(err error) bool {
-	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrSkillNotFound) {
+	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrNotFound) {
 		return false
 	}
 	for err != nil {

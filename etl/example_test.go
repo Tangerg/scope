@@ -8,7 +8,7 @@ import (
 )
 
 func ExampleMetadataHeaderFormatter() {
-	doc, err := document.NewDocument("Scope keeps document text provider-neutral.", nil)
+	doc, err := document.New("Scope keeps document text provider-neutral.", nil)
 	if err != nil {
 		panic(err)
 	}

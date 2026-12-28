@@ -76,7 +76,7 @@ func (o *OverlaySource) listFirstSeen(ctx context.Context) (map[string]listedSum
 		}
 		for _, summary := range summaries {
 			if err := summary.Validate(); err != nil {
-				return nil, fmt.Errorf("%w summary %q: %w", ErrInvalidSkill, summary.Name, err)
+				return nil, fmt.Errorf("%w summary %q: %w", ErrInvalid, summary.Name, err)
 			}
 			if _, dup := listed[summary.Name]; !dup {
 				listed[summary.Name] = listedSummary{summary: summary, sourceIndex: sourceIndex}
@@ -182,7 +182,7 @@ func (o *OverlaySource) resolve[T any](ctx context.Context, name, operation stri
 		errs = append(errs, err)
 	}
 	if len(errs) == 0 {
-		return zero, fmt.Errorf("%w: skill %q", ErrSkillNotFound, name)
+		return zero, fmt.Errorf("%w: skill %q", ErrNotFound, name)
 	}
 	return zero, errors.Join(errs...)
 }

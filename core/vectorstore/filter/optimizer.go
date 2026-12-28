@@ -12,7 +12,7 @@ func optimize(node Predicate) Predicate {
 		}
 		return negation(right, node.start, node.end)
 	}
-	if !node.operator.IsLogicalOperator() {
+	if !node.operator.IsLogical() {
 		return node
 	}
 	group := logicalGroup{operator: node.operator}

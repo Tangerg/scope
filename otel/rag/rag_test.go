@@ -55,7 +55,7 @@ func newRig(t *testing.T) (otelrag.Middleware, *telemetryRig) {
 
 func TestMiddlewareObservesExactRetrievalBoundary(t *testing.T) {
 	middleware, rig := newRig(t)
-	doc, err := document.NewDocument("sensitive document", nil)
+	doc, err := document.New("sensitive document", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

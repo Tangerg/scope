@@ -52,7 +52,7 @@ func writeSkill(t *testing.T, root, name string) string {
 		t.Fatal(err)
 	}
 	content := "---\nname: " + name + "\ndescription: A skill for tests.\n---\nbody"
-	if err := os.WriteFile(filepath.Join(directory, SkillFile), []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, FileName), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return directory

@@ -80,7 +80,7 @@ func ExampleContextualAugmenter() {
 	if err != nil {
 		panic(err)
 	}
-	doc, err := document.NewDocument("Scope provides AI infrastructure.", nil)
+	doc, err := document.New("Scope provides AI infrastructure.", nil)
 	if err != nil {
 		panic(err)
 	}

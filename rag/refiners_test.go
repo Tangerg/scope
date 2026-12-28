@@ -12,11 +12,11 @@ import (
 func TestDedupKeepsHighestScoreAtFirstIdentityPosition(t *testing.T) {
 	r := rag.Deduplicator{}
 
-	low, _ := document.NewDocument("low", nil)
+	low, _ := document.New("low", nil)
 	low.ID = "1"
-	b, _ := document.NewDocument("b", nil)
+	b, _ := document.New("b", nil)
 	b.ID = "2"
-	high, _ := document.NewDocument("high", nil)
+	high, _ := document.New("high", nil)
 	high.ID = "1"
 
 	got, err := r.Refine(t.Context(), mustQuery(t, "query"), []rag.Candidate{
@@ -39,9 +39,9 @@ func TestDedupKeepsHighestScoreAtFirstIdentityPosition(t *testing.T) {
 }
 
 func TestDedupEqualScoresKeepFirstCandidate(t *testing.T) {
-	first, _ := document.NewDocument("first", nil)
+	first, _ := document.New("first", nil)
 	first.ID = "same"
-	second, _ := document.NewDocument("second", nil)
+	second, _ := document.New("second", nil)
 	second.ID = "same"
 
 	got, err := rag.Deduplicator{}.Refine(t.Context(), mustQuery(t, "query"), []rag.Candidate{
@@ -57,8 +57,8 @@ func TestDedupEqualScoresKeepFirstCandidate(t *testing.T) {
 }
 
 func TestDedupKeepsDocumentsWithoutIdentityDistinct(t *testing.T) {
-	first, _ := document.NewDocument("first", nil)
-	second, _ := document.NewDocument("second", nil)
+	first, _ := document.New("first", nil)
+	second, _ := document.New("second", nil)
 
 	got, err := rag.Deduplicator{}.Refine(t.Context(), mustQuery(t, "query"), []rag.Candidate{
 		candidate(first, 0.8),
@@ -79,9 +79,9 @@ func TestTopKSortsAndCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	aDoc, _ := document.NewDocument("a", nil)
-	bDoc, _ := document.NewDocument("b", nil)
-	cDoc, _ := document.NewDocument("c", nil)
+	aDoc, _ := document.New("a", nil)
+	bDoc, _ := document.New("b", nil)
+	cDoc, _ := document.New("c", nil)
 	a := candidate(aDoc, 0.3)
 	b := candidate(bDoc, 0.9)
 	c := candidate(cDoc, 0.5)
@@ -140,11 +140,11 @@ func TestTopKPreservesDuplicateCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	low, _ := document.NewDocument("duplicate low", nil)
+	low, _ := document.New("duplicate low", nil)
 	low.ID = "a"
-	high, _ := document.NewDocument("duplicate high", nil)
+	high, _ := document.New("duplicate high", nil)
 	high.ID = "a"
-	other, _ := document.NewDocument("other", nil)
+	other, _ := document.New("other", nil)
 	other.ID = "b"
 
 	got, err := r.Refine(t.Context(), mustQuery(t, "query"), []rag.Candidate{
@@ -168,13 +168,13 @@ func TestDedupBeforeTopKKeepsUniqueResultSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, _ := document.NewDocument("first low", nil)
+	first, _ := document.New("first low", nil)
 	first.ID = "a"
-	second, _ := document.NewDocument("second", nil)
+	second, _ := document.New("second", nil)
 	second.ID = "b"
-	best, _ := document.NewDocument("first best", nil)
+	best, _ := document.New("first best", nil)
 	best.ID = "a"
-	third, _ := document.NewDocument("third", nil)
+	third, _ := document.New("third", nil)
 	third.ID = "c"
 	input := []rag.Candidate{
 		candidate(first, 0.85),
@@ -223,8 +223,8 @@ func TestTopKDoesNotMutateInput(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	aDoc, _ := document.NewDocument("a", nil)
-	bDoc, _ := document.NewDocument("b", nil)
+	aDoc, _ := document.New("a", nil)
+	bDoc, _ := document.New("b", nil)
 	a := candidate(aDoc, 0.1)
 	b := candidate(bDoc, 0.9)
 	in := []rag.Candidate{a, b}
