@@ -43,6 +43,8 @@ func TestMalformedSecurityDictionariesDoNotLookLikeWrongPasswords(t *testing.T) 
 
 func TestXrefAndHeaderAdmissionRejectsMalformedDocuments(t *testing.T) {
 	for _, source := range []string{
+		"%!PS-Adobe-3.0\n%%EOF",
+		"%PDF-1.4 \n%%EOF",
 		"%PDF-1.4\ntruncated",
 		"%PDF-1.4\n%%EOF",
 		"%PDF-1.4\nstartxref\nnull\n%%EOF",
@@ -54,6 +56,16 @@ func TestXrefAndHeaderAdmissionRejectsMalformedDocuments(t *testing.T) {
 	} {
 		if reader, err := NewReader(t.Context(), strings.NewReader(source), int64(len(source)), parserBudget(t).limits, nil); reader != nil || err == nil {
 			t.Fatalf("malformed document admitted: %q", source)
+		}
+	}
+}
+
+func TestUnsupportedVersionIsNamed(t *testing.T) {
+	for _, version := range []string{"0.9", "1.8", "2.0"} {
+		source := "%PDF-" + version + "\nstartxref\n0\n%%EOF"
+		_, err := NewReader(t.Context(), strings.NewReader(source), int64(len(source)), parserBudget(t).limits, nil)
+		if err == nil || !strings.Contains(err.Error(), version) {
+			t.Errorf("NewReader of a PDF %s file = %v, want an error that names the version", version, err)
 		}
 	}
 }

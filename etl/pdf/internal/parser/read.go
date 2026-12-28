@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 )
 
 type Reader struct {
@@ -28,18 +29,24 @@ type Reader struct {
 	fonts         map[objptr]*Font
 }
 
+var headerPattern = regexp.MustCompile(`^%PDF-(\d\.\d)[\r\n]`)
+
 func NewReader(ctx context.Context, f io.ReaderAt, size int64, limits Limits, userPassword []byte) (r *Reader, err error) {
 	defer recoverTo(&err, func() { r = nil })
 
 	grant := newBudget(ctx, limits)
 	f = &budgetReaderAt{source: f, budget: grant}
 
-	buf := make([]byte, 10)
+	buf := make([]byte, len("%PDF-1.7\r\n"))
 	if _, readErr := f.ReadAt(buf, 0); readErr != nil {
 		return nil, readErr
 	}
-	if !bytes.HasPrefix(buf, []byte("%PDF-1.")) || buf[7] < '0' || buf[7] > '7' || buf[8] != '\r' && buf[8] != '\n' {
+	header := headerPattern.FindSubmatch(buf)
+	if header == nil {
 		return nil, errors.New("not a PDF file: invalid header")
+	}
+	if version := string(header[1]); version < "1.0" || version > "1.7" {
+		return nil, fmt.Errorf("unsupported PDF: version %s", version)
 	}
 	end := size
 	const endChunk = 100
