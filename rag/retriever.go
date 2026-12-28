@@ -37,20 +37,10 @@ func (p *PipelineRetriever) Retrieve(ctx context.Context, query Query) (Candidat
 	if p == nil || p.run == nil {
 		return nil, ErrNilRetriever
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
-	candidates, err := p.run(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return candidates, nil
+	return p.run(ctx, query)
 }
 
 // Transform returns a [Retriever] that passes the query through each of
