@@ -60,13 +60,17 @@ func newSecurityHandler(encrypt, documentID Value) (securityHandler, error) {
 	if encrypt.Key("Filter").Name() != "Standard" {
 		return securityHandler{}, errors.New("unsupported PDF: encryption filter")
 	}
-	keyBits := cmp.Or(encrypt.Key("Length").Int64(), minKeyBits)
-	if keyBits%8 != 0 || keyBits < minKeyBits || keyBits > maxKeyBits {
-		return securityHandler{}, fmt.Errorf("malformed PDF: %d-bit encryption key", keyBits)
-	}
 	version := encrypt.Key("V").Int64()
 	if version != 1 && version != 2 && (version != 4 || !usesAESV2(encrypt)) {
 		return securityHandler{}, fmt.Errorf("unsupported PDF: encryption version V=%d", version)
+	}
+	keyBits := cmp.Or(encrypt.Key("Length").Int64(), minKeyBits)
+	if version == 4 {
+		// Length belongs to versions 2 and 3. AESV2 has one key size.
+		keyBits = maxKeyBits
+	}
+	if keyBits%8 != 0 || keyBits < minKeyBits || keyBits > maxKeyBits {
+		return securityHandler{}, fmt.Errorf("malformed PDF: %d-bit encryption key", keyBits)
 	}
 	if documentID.Kind() != String {
 		return securityHandler{}, errors.New("malformed PDF: missing ID in trailer")

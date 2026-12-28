@@ -99,6 +99,25 @@ func TestEncryptedDocumentsRequireTheCorrectPassword(t *testing.T) {
 	}
 }
 
+func TestAESDocumentDoesNotNeedAKeyLength(t *testing.T) {
+	payload, err := os.ReadFile("testdata/encrypted-aes128.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	length := []byte("/Length 128\n/P ")
+	if bytes.Count(payload, length) != 1 {
+		t.Fatal("the encryption dictionary of the sample has no Length")
+	}
+	payload = bytes.Replace(payload, length, []byte("            /P "), 1)
+	reader, err := pdf.NewReader(bytes.NewReader(payload), int64(len(payload)), pdf.ReaderConfig{UserPassword: []byte("scope-password")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if docs, err := reader.Read(t.Context()); err != nil || len(docs) != 1 || docs[0].Text != "First page\n\nSecond page" {
+		t.Fatalf("Read = %v, %v, want the text of both pages", docs, err)
+	}
+}
+
 func TestEncodedPasswordIsFrozenAndMetadataFlagParticipatesInDecryption(t *testing.T) {
 	payload, err := os.ReadFile("testdata/encrypted-unencrypted-metadata.pdf")
 	if err != nil {

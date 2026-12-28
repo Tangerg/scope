@@ -19,7 +19,7 @@ func encryptedDocument(encryption string) []byte {
 func TestMalformedSecurityDictionariesDoNotLookLikeWrongPasswords(t *testing.T) {
 	for _, encryption := range []string{
 		"<< /Filter /Other >>",
-		"<< /Filter /Standard /Length 41 >>",
+		"<< /Filter /Standard /V 2 /Length 41 >>",
 		"<< /Filter /Standard /V 5 >>",
 		"<< /Filter /Standard /V 1 /R 1 >>",
 		"<< /Filter /Standard /V 1 /R 5 >>",
