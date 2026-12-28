@@ -34,7 +34,7 @@ func TestToolExpectationTreatsBlankArgumentsAsTheEmptyObject(t *testing.T) {
 		for _, actual := range []string{"", "{}"} {
 			matched, err := expectation.matches(interaction.ToolCall{ToolCallIntent: interaction.ToolCallIntent{Call: chat.ToolCall{ID: "call", Name: "clock", Arguments: actual}}})
 			if err != nil || !matched {
-				t.Fatalf("expected %q against actual %q: matched=%v err=%v", expected, actual, matched, err)
+				t.Fatalf("expectation %q matches arguments %q = %t, %v, want true", expected, actual, matched, err)
 			}
 		}
 	}

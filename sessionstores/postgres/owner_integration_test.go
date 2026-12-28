@@ -454,7 +454,7 @@ func requireReferencedAppend(t *testing.T, err error) {
 	t.Helper()
 	const foreignKeyViolation = "23503"
 	if native, ok := errors.AsType[*pgconn.PgError](err); !ok || native.Code != foreignKeyViolation {
-		t.Fatalf("expected a reference to a stored append, got %v", err)
+		t.Fatalf("error = %v, want SQLSTATE %s from the reference to the append", err, foreignKeyViolation)
 	}
 }
 

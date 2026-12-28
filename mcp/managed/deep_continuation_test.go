@@ -49,7 +49,7 @@ func TestManagedDeepFormCanResumeOverSDK(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !result.NeedsInput() || len(result.RequestState) > 8<<10 {
-		t.Fatalf("expected bounded pending token: %#v", result)
+		t.Fatalf("result = %#v, want a pending one whose token has at most 8 KiB", result)
 	}
 	completed, err := call(ctx, client, result.RequestState, answer("accept", map[string]any{"city": "Paris"}), "audit-order")
 	if err != nil || completed.NeedsInput() {

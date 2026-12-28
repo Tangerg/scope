@@ -410,7 +410,7 @@ func TestDo_ResponseTruncation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !resp.Truncated {
-		t.Error("expected Truncated=true")
+		t.Error("Truncated = false, want true for a body above the limit")
 	}
 	if len(resp.Body.Bytes()) != 100 {
 		t.Errorf("body length = %d, want 100", len(resp.Body.Bytes()))

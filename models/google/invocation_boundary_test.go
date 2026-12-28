@@ -178,7 +178,7 @@ func TestEmbeddingPreservesHTTPFailureEvidence(t *testing.T) {
 			}{{<-done, "3", "first"}, {second, "", ""}} {
 				evidence, ok := errors.AsType[*httpguard.ResponseError](want.err)
 				if !ok || evidence.HTTPStatus() != http.StatusTooManyRequests || evidence.HTTPHeader().Get("Retry-After") != want.delay || evidence.RequestID() != want.id {
-					t.Errorf("expected request %q, retry %q, got %v", want.id, want.delay, want.err)
+					t.Errorf("error = %#v, want status 429 of request %q with retry delay %q", want.err, want.id, want.delay)
 				}
 			}
 			if calls != 2 {

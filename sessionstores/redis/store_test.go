@@ -25,16 +25,11 @@ func TestNewStoreRequiresClient(t *testing.T) {
 	if err := config.Validate(); err == nil {
 		t.Fatal("StoreConfig.Validate should reject a nil Client")
 	}
-	_, err := redis.NewStore(t.Context(), config)
-	if err == nil {
-		t.Fatal("expected error when Client is nil")
-	}
-	if !strings.Contains(err.Error(), "client") {
-		t.Fatalf("err = %v; should mention client", err)
-	}
 	var typedNil *sdkredis.Client
-	if _, err := redis.NewStore(t.Context(), redis.StoreConfig{Client: typedNil}); err == nil {
-		t.Fatal("expected error when Client is a typed nil")
+	for _, config := range []redis.StoreConfig{config, {Client: typedNil}} {
+		if _, err := redis.NewStore(t.Context(), config); err == nil || !strings.Contains(err.Error(), "client") {
+			t.Fatalf("NewStore() with client %#v = %v, want an error that names it", config.Client, err)
+		}
 	}
 }
 
@@ -45,6 +40,6 @@ func TestNewStoreRejectsNegativeTTL(t *testing.T) {
 		TTL:       -1 * time.Second,
 	})
 	if err == nil {
-		t.Fatal("expected error on negative TTL")
+		t.Fatal("NewStore() accepted a negative TTL, want an error")
 	}
 }

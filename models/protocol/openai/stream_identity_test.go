@@ -164,7 +164,7 @@ func TestResponsesRejectsCoercedPositionsAndNeverCitesAnotherItem(t *testing.T) 
 				}
 			}
 			if !errors.Is(got, item.want) {
-				t.Fatalf("expected %v, got %v", item.want, got)
+				t.Fatalf("Stream() error = %v, want %v", got, item.want)
 			}
 		})
 	}

@@ -515,7 +515,7 @@ func TestStoreMutationsHonorBulkAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				if len(index.BulkBodies) != len(docs) {
-					t.Fatalf("expected one complete action per request, got %d requests", len(index.BulkBodies))
+					t.Fatalf("got %d requests, want %d with one complete action each", len(index.BulkBodies), len(docs))
 				}
 				for i, body := range index.BulkBodies {
 					if string(body) != operation.wire(docs[i].ID) || len(body) > limit {

@@ -23,7 +23,7 @@ func TestConfigMetadataAppliedToEveryDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(docs) == 0 {
-		t.Fatal("expected sections")
+		t.Fatal("Read() returned no sections")
 	}
 	for i, d := range docs {
 		source, _ := metadataValue[string](t, d.Metadata, "source")

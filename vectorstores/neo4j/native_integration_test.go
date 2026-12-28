@@ -279,7 +279,7 @@ func TestNativeScanRejectsInvalidMetadataAndPartialReads(t *testing.T) {
 		t.Fatalf("response=%v err=%v", response, err)
 	}
 	if err = store.DeleteMatching(t.Context(), predicate, budget); err == nil || !strings.Contains(err.Error(), last.ID) {
-		t.Fatalf("expected filter failure on %s, got %v", last.ID, err)
+		t.Fatalf("DeleteMatching() = %v, want a failure of the filter on %s", err, last.ID)
 	}
 	if len(f.ids(t)) != len(docs) {
 		t.Fatal("preflight deleted records")

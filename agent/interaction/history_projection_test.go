@@ -68,7 +68,7 @@ func TestHistoryProjectionSeparatesStoresWithIdenticalCoordinates(t *testing.T) 
 	}
 	a, b := history(first), history(second)
 	if a.Root != b.Root || a.Head() != b.Head() || a.Epoch() != b.Epoch() {
-		t.Fatal("expected two independent histories with identical coordinates")
+		t.Fatalf("history coordinates = %v/%d/%v and %v/%d/%v, want them equal", a.Root, a.Head(), a.Epoch(), b.Root, b.Head(), b.Epoch())
 	}
 	for _, test := range []struct {
 		log  run.Log

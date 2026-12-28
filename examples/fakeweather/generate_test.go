@@ -20,12 +20,10 @@ func TestSummerNotFreezing(t *testing.T) {
 				t.Fatalf("generate(%q, %q): %v", loc, d, err)
 			}
 			if resp.Temperature.Value < 5 {
-				t.Errorf("northern-hemisphere summer for %q on %s produced Temperature.Value=%d (< 5°C); expected at least mild",
-					loc, d, resp.Temperature.Value)
+				t.Errorf("generate(%q, %q): temperature = %d °C, want at least 5 °C in a northern summer", loc, d, resp.Temperature.Value)
 			}
 			if resp.Temperature.Min < 0 {
-				t.Errorf("northern-hemisphere summer for %q on %s produced Temperature.Min=%d (< 0°C)",
-					loc, d, resp.Temperature.Min)
+				t.Errorf("generate(%q, %q): minimum = %d °C, want at least 0 °C in a northern summer", loc, d, resp.Temperature.Min)
 			}
 		}
 	}
@@ -37,7 +35,7 @@ func TestKnownSouthernCityFlipsSeasons(t *testing.T) {
 		t.Fatalf("generate: %v", err)
 	}
 	if resp.Temperature.Value > 25 {
-		t.Errorf("Sao Paulo in July (southern winter) produced Temperature.Value=%d, expected < 25°C", resp.Temperature.Value)
+		t.Errorf("Sao Paulo in July: temperature = %d °C, want at most 25 °C in a southern winter", resp.Temperature.Value)
 	}
 
 	resp, err = generate(&Request{Location: "Sao Paulo", Date: "2024-01-15"})
@@ -45,7 +43,7 @@ func TestKnownSouthernCityFlipsSeasons(t *testing.T) {
 		t.Fatalf("generate: %v", err)
 	}
 	if resp.Temperature.Value < 18 {
-		t.Errorf("Sao Paulo in January (southern summer) produced Temperature.Value=%d, expected ≥ 18°C", resp.Temperature.Value)
+		t.Errorf("Sao Paulo in January: temperature = %d °C, want at least 18 °C in a southern summer", resp.Temperature.Value)
 	}
 }
 
@@ -115,9 +113,8 @@ func TestEmptyDateUsesToday(t *testing.T) {
 }
 
 func TestInvalidDateRejected(t *testing.T) {
-	_, err := generate(&Request{Location: "Beijing", Date: "yesterday"})
-	if err == nil {
-		t.Fatal("expected error for malformed date")
+	if resp, err := generate(&Request{Location: "Beijing", Date: "yesterday"}); err == nil {
+		t.Fatalf("generate() with a malformed date = %+v, want an error", resp)
 	}
 }
 

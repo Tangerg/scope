@@ -23,7 +23,7 @@ func TestConfigMetadataAppliedToEveryDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(docs) == 0 {
-		t.Fatal("expected a document")
+		t.Fatal("Read() returned no document")
 	}
 	for i, d := range docs {
 		if metadataValue[string](t, d.Metadata, "source") != "page.html" || metadataValue[string](t, d.Metadata, "tenant") != "acme" {

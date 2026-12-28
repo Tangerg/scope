@@ -193,9 +193,8 @@ func answer(action string, fields map[string]any) sdkmcp.InputResponseMap {
 
 func wantCode(t *testing.T, err error, code int64) {
 	t.Helper()
-	var rpc *jsonrpc.Error
-	if !errors.As(err, &rpc) || rpc.Code != code {
-		t.Fatalf("expected JSON-RPC %d, got %T: %v", code, err, err)
+	if rpc, ok := errors.AsType[*jsonrpc.Error](err); !ok || rpc.Code != code {
+		t.Fatalf("error = %T: %v, want JSON-RPC code %d", err, err, code)
 	}
 }
 

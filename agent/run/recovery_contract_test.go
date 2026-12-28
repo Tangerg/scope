@@ -100,7 +100,7 @@ func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
 		t.Fatalf("load recovery log: found=%t err=%v", found, err)
 	}
 	if checkpoint, ok := cut.Entries[0].Record.(Checkpoint); !ok || len(checkpoint.Processes) != 3 {
-		t.Fatal("expected a checkpoint retaining both children")
+		t.Fatalf("first record = %+v, want a checkpoint of the root and both children", cut.Entries[0].Record)
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
 	var journal dispatchJournal

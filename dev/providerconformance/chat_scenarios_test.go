@@ -41,7 +41,7 @@ func runChatScenario(t *testing.T, entry chatcheck.Entry, scenario chatcheck.Liv
 	}
 	assertion := func(t *testing.T, response *chat.Response) {
 		if response.FinishReason != chat.FinishReasonStop || response.Metadata == nil || response.Metadata.Usage == nil {
-			t.Fatal("expected complete response with reported usage")
+			t.Fatalf("finish reason = %q, want a complete response with reported usage", response.FinishReason)
 		}
 		if scenario == chatcheck.LiveJSONSchema {
 			var value struct {
@@ -148,7 +148,7 @@ func runChatToolRoundTrip(ctx context.Context, t *testing.T, construct func(*tes
 			}
 			response := invoke(request)
 			if response == nil || response.Validate() != nil || response.FinishReason != chat.FinishReasonToolCalls || response.Message == nil {
-				t.Fatal("expected a complete tool proposal")
+				t.Fatal("response is not a complete tool proposal")
 			}
 			var calls []chat.ToolCall
 			for _, part := range response.Message.Parts {
@@ -157,7 +157,7 @@ func runChatToolRoundTrip(ctx context.Context, t *testing.T, construct func(*tes
 				}
 			}
 			if len(calls) != 1 || calls[0].Name != "scope_probe" {
-				t.Fatal("expected exactly the named local tool")
+				t.Fatalf("response calls %d tools, want only scope_probe", len(calls))
 			}
 			var arguments struct {
 				Nonce string `json:"nonce"`

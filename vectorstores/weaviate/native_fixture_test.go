@@ -157,7 +157,7 @@ func (n *nativeFixture) Search(ctx context.Context, req *pb.SearchRequest) (*pb.
 	var terms []string
 	if f := req.Filters; f != nil {
 		if f.Operator != pb.Filters_OPERATOR_CONTAINS_ANY || f.GetTarget().GetProperty() != fieldTerms {
-			n.t.Errorf("expected native ContainsAny over exact terms: %v", f)
+			n.t.Errorf("filter = %v, want ContainsAny over the property %s", f, fieldTerms)
 		}
 		terms = f.GetValueTextArray().GetValues()
 		n.groups = append(n.groups, len(terms))

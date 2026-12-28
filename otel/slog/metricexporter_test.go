@@ -52,7 +52,7 @@ func TestMetricExporter_WritesOneRecordPerMetric(t *testing.T) {
 		})
 	}
 	if !found {
-		t.Fatal("expected a metric record for runs.started")
+		t.Fatalf("records = %v, want one for the metric runs.started", cap.Records())
 	}
 }
 

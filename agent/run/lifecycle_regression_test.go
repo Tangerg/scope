@@ -35,11 +35,11 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 	view := must(runtime.Inspect(ctx, handle.ID()))
 	process, ok := view.Process(handle.ID())
 	if !ok || process.Status != StatusDraining {
-		t.Fatalf("expected draining process: %+v", process)
+		t.Fatalf("process = %+v, want status %v", process, StatusDraining)
 	}
 	answerErr := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42)
 	if !errors.Is(answerErr, ErrProcessFinished) {
-		t.Fatalf("expected unanswerable canceled wait: %v", answerErr)
+		t.Fatalf("Answer() of a canceled wait = %v, want %v", answerErr, ErrProcessFinished)
 	}
 	if len(process.Waits) != 0 {
 		t.Fatalf("inspection advertises %d waits that reject answers with %v", len(process.Waits), answerErr)

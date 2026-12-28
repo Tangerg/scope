@@ -49,7 +49,7 @@ func TestNewStoreRejectsBadIdentifier(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := cassandra.NewStore(t.Context(), tc.config); err == nil {
-				t.Fatal("expected identifier-validation error")
+				t.Fatal("NewStore() accepted an invalid identifier, want an error")
 			}
 		})
 	}

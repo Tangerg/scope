@@ -19,12 +19,8 @@ func TestNewStoreRequiresDriver(t *testing.T) {
 	if err := config.Validate(); err == nil {
 		t.Fatal("StoreConfig.Validate should reject a nil Driver")
 	}
-	_, err := neo4j.NewStore(t.Context(), config)
-	if err == nil {
-		t.Fatal("expected error when Driver is nil")
-	}
-	if !strings.Contains(err.Error(), "driver") {
-		t.Fatalf("err = %v; should mention driver", err)
+	if _, err := neo4j.NewStore(t.Context(), config); err == nil || !strings.Contains(err.Error(), "driver") {
+		t.Fatalf("NewStore() without a driver = %v, want an error that names it", err)
 	}
 }
 
@@ -34,6 +30,6 @@ func TestNewStoreRejectsBadLabel(t *testing.T) {
 		AppendLabel: "Bad-Label",
 	})
 	if err == nil {
-		t.Fatal("expected error on label with hyphen")
+		t.Fatal("NewStore() accepted a label with a hyphen, want an error")
 	}
 }

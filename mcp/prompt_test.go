@@ -83,11 +83,8 @@ func TestPromptMessagesToChatCoversEveryProtocolShape(t *testing.T) {
 				}
 				return
 			}
-			if len(messages) != 1 || len(messages[0].Parts) != 1 {
-				t.Fatalf("expected one message with one part: %#v", messages)
-			}
-			if messages[0].Role != chat.RoleUser || messages[0].Parts[0].Kind != test.kind {
-				t.Fatalf("message = %#v, want user with %s part", messages[0], test.kind)
+			if len(messages) != 1 || messages[0].Role != chat.RoleUser || len(messages[0].Parts) != 1 || messages[0].Parts[0].Kind != test.kind {
+				t.Fatalf("messages = %#v, want one user message with one %s part", messages, test.kind)
 			}
 		})
 	}

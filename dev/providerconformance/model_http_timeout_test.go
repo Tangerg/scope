@@ -82,7 +82,7 @@ func TestProtocolHTTPDefaultsPreserveHeaderDeadline(t *testing.T) {
 					}
 					var timeout net.Error
 					if !errors.As(err, &timeout) || !timeout.Timeout() || ctx.Err() != nil {
-						t.Fatalf("expected transport header timeout before context deadline: %v", err)
+						t.Fatalf("error = %v, context error = %v, want the header timeout of the transport before the deadline", err, ctx.Err())
 					}
 				})
 			})

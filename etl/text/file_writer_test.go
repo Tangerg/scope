@@ -97,7 +97,7 @@ func ExampleFileWriter() {
 
 func TestFileWriterRequiresPath(t *testing.T) {
 	if _, err := text.NewFileWriter(text.FileWriterConfig{}); err == nil {
-		t.Fatal("expected missing path error")
+		t.Fatal("NewFileWriter() accepted an empty path, want an error")
 	}
 }
 
@@ -107,7 +107,7 @@ func TestFileWriterRejectsTypedNilFormatter(t *testing.T) {
 		Path:      filepath.Join(t.TempDir(), "documents.txt"),
 		Formatter: formatter,
 	}); err == nil {
-		t.Fatal("expected typed nil formatter error")
+		t.Fatal("NewFileWriter() accepted a typed nil formatter, want an error")
 	}
 }
 

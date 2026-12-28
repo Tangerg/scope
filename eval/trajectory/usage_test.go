@@ -121,7 +121,7 @@ func TestReplayedToolBillsEachReceiptOnceAndKeepsAttemptsDetached(t *testing.T) 
 	}
 	completed := captureInteraction(t, runtime, handle.ID())
 	if weather.calls.Load() != 2 {
-		t.Fatal("expected two tool attempts")
+		t.Fatalf("tool ran %d times, want 2", weather.calls.Load())
 	}
 	for i, record := range []trajectory.Trajectory{first, completed} {
 		calls := record.ToolCalls()

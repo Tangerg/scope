@@ -220,7 +220,7 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	replica := server(t, reader, p)
 	initial := send(t, primary, message("first", "ask"), false)
 	if initial.Status.State != sdka2a.TaskStateInputRequired || initial.Status.Message == nil {
-		t.Fatalf("expected pending child/parent wait: %+v", initial)
+		t.Fatalf("task = %+v, want one that waits for input with a message", initial)
 	}
 	var pending []struct {
 		Wait string `json:"wait"`

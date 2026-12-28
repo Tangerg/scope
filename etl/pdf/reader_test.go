@@ -21,17 +21,22 @@ func (*pointerReaderAt) ReadAt([]byte, int64) (int, error) { return 0, io.EOF }
 
 func TestNewReaderValidatesInputs(t *testing.T) {
 	var typedNil *pointerReaderAt
-	if _, err := pdf.NewReader(nil, 100, pdf.ReaderConfig{}); err == nil {
-		t.Error("nil src: expected error, got nil")
-	}
-	if _, err := pdf.NewReader(typedNil, 100, pdf.ReaderConfig{}); err == nil {
-		t.Error("typed nil src: expected error, got nil")
-	}
-	if _, err := pdf.NewReader(bytes.NewReader([]byte{}), 0, pdf.ReaderConfig{}); err == nil {
-		t.Error("zero size: expected error, got nil")
-	}
-	if _, err := pdf.NewReader(bytes.NewReader([]byte{}), -1, pdf.ReaderConfig{}); err == nil {
-		t.Error("negative size: expected error, got nil")
+	empty := bytes.NewReader(nil)
+	for _, test := range []struct {
+		name   string
+		source io.ReaderAt
+		size   int64
+	}{
+		{name: "nil source", size: 100},
+		{name: "typed nil source", source: typedNil, size: 100},
+		{name: "zero size", source: empty},
+		{name: "negative size", source: empty, size: -1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := pdf.NewReader(test.source, test.size, pdf.ReaderConfig{}); err == nil {
+				t.Error("NewReader() succeeded, want an error")
+			}
+		})
 	}
 }
 

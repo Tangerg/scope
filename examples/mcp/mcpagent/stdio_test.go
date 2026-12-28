@@ -53,7 +53,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		// The MCP SDK can close the connection if a write is interrupted. The
 		// answer to another request shows that the first write has returned.
 		if status := peer.status(ctx, t); status.Calls != 1 || status.Canceled != 0 {
-			t.Fatalf("expected one in-flight search: %+v", status)
+			t.Fatalf("status = %+v, want one search that is still running", status)
 		}
 		if err := root.Cancel(ctx, run.Cancellation{Target: root.ID(), Reason: "stop the external search"}); err != nil {
 			t.Fatal(err)

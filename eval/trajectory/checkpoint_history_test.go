@@ -61,7 +61,7 @@ func TestCheckpointRecoverySegmentCannotBecomeEvaluationEvidence(t *testing.T) {
 				return
 			}
 		}
-		t.Fatal("expected a checkpoint")
+		t.Fatal("log has no checkpoint to corrupt")
 	}
 	corruptCheckpoint(source.Log)
 	corruptCheckpoint(trajectoryConfig(t, admitted).Log)
