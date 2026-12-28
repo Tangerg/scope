@@ -844,7 +844,7 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	active := must(runtime.Start(ctx, program, request))
-	waitForKernelStep(t, ctx, active, 1)
+	waitForKernelStep(ctx, t, active, 1)
 	reader := kernelRuntime(t, Config{Store: store})
 	cold := must(reader.Start(ctx, lifecycleEchoProgram(t, reader, "test.public.cancel"), request))
 	before := must(runtime.Inspect(ctx, active.ID())).Head

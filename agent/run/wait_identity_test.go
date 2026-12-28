@@ -92,7 +92,7 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if _, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("withdraw")), Payload: must(EncodePayload(0))}))); err != nil {
 		t.Fatal(err)
 	}

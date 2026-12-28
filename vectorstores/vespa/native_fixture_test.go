@@ -38,7 +38,7 @@ func fixtureBatch(docs []*document.Document) *vectorstore.Batch {
 	return b
 }
 
-func fixtureMeter(t *testing.T, ctx context.Context) *vectorstore.ScanMeter {
+func fixtureMeter(ctx context.Context, t *testing.T) *vectorstore.ScanMeter {
 	t.Helper()
 	m, err := fixtureBudget.Begin(ctx)
 	if err != nil {

@@ -120,7 +120,7 @@ func TestDurableRecordCodecsPreserveRuntimeHistories(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			if scenario == "answered wait" {
-				waitForKernelStep(t, ctx, handle, 1)
+				waitForKernelStep(ctx, t, handle, 1)
 				if err := handle.Pause(ctx, "hold before answer"); err != nil {
 					t.Fatal(err)
 				}

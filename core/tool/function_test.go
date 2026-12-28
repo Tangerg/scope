@@ -45,11 +45,11 @@ func TestNewFuncBuildsImmutableTypedTool(t *testing.T) {
 	}
 
 	ctx := context.WithValue(t.Context(), contextKey{}, "value")
-	result, err := call(t, ctx, function, `{"a":2,"b":3}`)
+	result, err := call(ctx, t, function, `{"a":2,"b":3}`)
 	if text, ok := result.Text(); err != nil || !ok || text != "5" {
 		t.Fatalf("Call = %#v, %v", result, err)
 	}
-	if _, err := call(t, t.Context(), function, `{"extra":true}`); err == nil {
+	if _, err := call(t.Context(), t, function, `{"extra":true}`); err == nil {
 		t.Fatal("Call accepted an unknown field")
 	}
 }
@@ -121,13 +121,13 @@ func TestFuncDecodesStrictObjectArguments(t *testing.T) {
 	}
 
 	for _, arguments := range []string{"", "  ", "{}"} {
-		result, err := call(t, t.Context(), function, arguments)
+		result, err := call(t.Context(), t, function, arguments)
 		if text, ok := result.Text(); err != nil || !ok || text != "" {
 			t.Fatalf("Call(%q) = %#v, %v", arguments, result, err)
 		}
 	}
 	for _, arguments := range []string{`null`, `[]`, `"text"`, `{"unknown":true}`, `{"value":"first","value":"second"}`, `{} {}`, `{`} {
-		if _, err := call(t, t.Context(), function, arguments); err == nil {
+		if _, err := call(t.Context(), t, function, arguments); err == nil {
 			t.Errorf("Call(%q) succeeded, want decode error", arguments)
 		}
 	}
@@ -146,7 +146,7 @@ func TestFuncValidatesArgumentsAgainstDerivedSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := call(t, t.Context(), function, `{"query":"valid","limit":3}`); err != nil || mustText(t, got) != "valid" {
+	if got, err := call(t.Context(), t, function, `{"query":"valid","limit":3}`); err != nil || mustText(t, got) != "valid" {
 		t.Fatalf("valid Call = %#v, %v", got, err)
 	}
 	for _, arguments := range []string{
@@ -155,7 +155,7 @@ func TestFuncValidatesArgumentsAgainstDerivedSchema(t *testing.T) {
 		`{"query":"TOO"}`,
 		`{"query":"valid","limit":4}`,
 	} {
-		if _, err := call(t, t.Context(), function, arguments); err == nil || !errors.Is(err, tool.ErrInvalidInvocation) {
+		if _, err := call(t.Context(), t, function, arguments); err == nil || !errors.Is(err, tool.ErrInvalidInvocation) {
 			t.Errorf("Call(%s) error = %v, want schema violation", arguments, err)
 		}
 	}
@@ -170,7 +170,7 @@ func TestFuncResultEncodingAndErrorIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := call(t, t.Context(), function, `{}`); err != nil || mustText(t, got) != "plain" {
+		if got, err := call(t.Context(), t, function, `{}`); err != nil || mustText(t, got) != "plain" {
 			t.Fatalf("Call = %#v, %v", got, err)
 		}
 	})
@@ -185,7 +185,7 @@ func TestFuncResultEncodingAndErrorIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, callErr := call(t, t.Context(), composite, `{}`); callErr != nil || string(got.Details) != `{"ok":true}` || len(got.Content) != 0 {
+		if got, callErr := call(t.Context(), t, composite, `{}`); callErr != nil || string(got.Details) != `{"ok":true}` || len(got.Content) != 0 {
 			t.Fatalf("composite Call = %#v, %v", got, callErr)
 		}
 
@@ -195,7 +195,7 @@ func TestFuncResultEncodingAndErrorIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := call(t, t.Context(), raw, `{}`); err != nil || string(got.Details) != `{"ok":true}` {
+		if got, err := call(t.Context(), t, raw, `{}`); err != nil || string(got.Details) != `{"ok":true}` {
 			t.Fatalf("raw Call = %#v, %v", got, err)
 		}
 	})
@@ -207,7 +207,7 @@ func TestFuncResultEncodingAndErrorIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := call(t, t.Context(), function, `{}`); err != nil || mustText(t, got) != "" {
+		if got, err := call(t.Context(), t, function, `{}`); err != nil || mustText(t, got) != "" {
 			t.Fatalf("Call = %#v, %v", got, err)
 		}
 	})
@@ -220,7 +220,7 @@ func TestFuncResultEncodingAndErrorIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := call(t, t.Context(), function, `{}`); len(got.Content) != 0 || len(got.Details) != 0 || !errors.Is(err, want) {
+		if got, err := call(t.Context(), t, function, `{}`); len(got.Content) != 0 || len(got.Details) != 0 || !errors.Is(err, want) {
 			t.Fatalf("Call = %#v, %v", got, err)
 		}
 	})
@@ -253,7 +253,7 @@ func TestFuncRejectsInvalidTextOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, executable := range []tool.Tool{plain, defined} {
-				output, callErr := call(t, t.Context(), executable, `{}`)
+				output, callErr := call(t.Context(), t, executable, `{}`)
 				if name == "invalid" {
 					if !errors.Is(callErr, tool.ErrInvalidOutput) || output.Content != nil || output.Details != nil {
 						t.Fatalf("invalid text published: output=%#v error=%v", output, callErr)
@@ -286,7 +286,7 @@ func TestFuncCancelledContextDoesNotExecute(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	output, callErr := call(t, ctx, function, `{}`)
+	output, callErr := call(ctx, t, function, `{}`)
 	if !errors.Is(callErr, context.Canceled) || calls != 0 || output.Content != nil || output.Details != nil {
 		t.Fatalf("canceled invocation executed: calls=%d output=%#v error=%v", calls, output, callErr)
 	}
@@ -302,7 +302,7 @@ func TestFuncPreservesCompletedOutputOnCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	output, callErr := call(t, ctx, function, `{}`)
+	output, callErr := call(ctx, t, function, `{}`)
 	if callErr != nil || len(output.Content) != 1 || output.Content[0].Kind != content.Text || output.Content[0].Text != "written" || output.Details != nil {
 		t.Fatalf("completed outcome discarded: output=%#v error=%v", output, callErr)
 	}
@@ -319,7 +319,7 @@ func TestFuncConcurrentCalls(t *testing.T) {
 	var wait sync.WaitGroup
 	for range 32 {
 		wait.Go(func() {
-			if got, err := call(t, t.Context(), function, `{"a":1,"b":2}`); err != nil || mustText(t, got) != "3" {
+			if got, err := call(t.Context(), t, function, `{"a":1,"b":2}`); err != nil || mustText(t, got) != "3" {
 				t.Errorf("Call = %#v, %v", got, err)
 			}
 		})
@@ -459,7 +459,7 @@ func isolatedFunctionContract(t *testing.T) (tool.Contract, weak.Pointer[[1024]b
 	return binding.Contract(), weak.Make(resource)
 }
 
-func call(t *testing.T, ctx context.Context, executable tool.Tool, arguments string) (tool.Output, error) {
+func call(ctx context.Context, t *testing.T, executable tool.Tool, arguments string) (tool.Output, error) {
 	t.Helper()
 	binding, err := tool.Bind(executable)
 	if err != nil {

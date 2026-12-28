@@ -57,7 +57,7 @@ func buildExpert(t *testing.T) expertArtifact {
 	return expertArtifact{binary: binary}
 }
 
-func openExpert(t *testing.T, ctx context.Context, artifact expertArtifact) *stdioPeer {
+func openExpert(ctx context.Context, t *testing.T, artifact expertArtifact) *stdioPeer {
 	t.Helper()
 	p := &stdioPeer{artifact: artifact, events: make(chan string, 8)}
 	var pipes []*os.File
@@ -120,7 +120,7 @@ func openExpert(t *testing.T, ctx context.Context, artifact expertArtifact) *std
 	if err != nil {
 		t.Fatal(err)
 	}
-	status := p.status(t, ctx)
+	status := p.status(ctx, t)
 	if status.PID == os.Getpid() || status.PID <= 0 || status.Calls != 0 {
 		t.Fatalf("expert is not an independent fresh process: %+v", status)
 	}
@@ -141,7 +141,7 @@ func (s *stdioPeer) readEvents(ctx context.Context, reader *os.File) {
 	s.readErr = scanner.Err()
 }
 
-func (s *stdioPeer) await(t *testing.T, ctx context.Context, expected string) {
+func (s *stdioPeer) await(ctx context.Context, t *testing.T, expected string) {
 	t.Helper()
 	select {
 	case event, open := <-s.events:
@@ -153,7 +153,7 @@ func (s *stdioPeer) await(t *testing.T, ctx context.Context, expected string) {
 	}
 }
 
-func (s *stdioPeer) status(t *testing.T, ctx context.Context) expertStatus {
+func (s *stdioPeer) status(ctx context.Context, t *testing.T) expertStatus {
 	t.Helper()
 	result, err := s.session.ReadResource(ctx, &sdkmcp.ReadResourceParams{URI: expertStatusURI})
 	if err != nil {

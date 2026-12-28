@@ -72,7 +72,7 @@ func TestFilesystemEditOutcomeThroughInteraction(t *testing.T) {
 			input := interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("edit"))}}
 			process := must(runtime.Start(ctx, root, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input}))
 			if unknown {
-				committed := awaitContractRecord(t, ctx, runtime, process.ID(), func(record run.Record) bool {
+				committed := awaitContractRecord(ctx, t, runtime, process.ID(), func(record run.Record) bool {
 					settled, ok := record.(run.EffectSettled)
 					return ok && settled.Outcome.Status() == run.SettlementStatusUnknown
 				}).Record.(run.EffectSettled)

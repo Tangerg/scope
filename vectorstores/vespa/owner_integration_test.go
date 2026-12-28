@@ -37,7 +37,7 @@ func liveStore(t *testing.T) *Store {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
 		defer cancel()
-		records, err := store.matching(fixtureMeter(t, ctx), filter.Predicate{})
+		records, err := store.matching(fixtureMeter(ctx, t), filter.Predicate{})
 		if err != nil {
 			t.Error(err)
 			return
@@ -117,7 +117,7 @@ func TestLiveFilterConformance(t *testing.T) {
 		t.Run(fmt.Sprintf("delete=%t", deletion), func(t *testing.T) {
 			store := liveStore(t)
 			storetest.FilterConformance(t, storetest.FilterConfig{Query: func(ctx context.Context, docs []*document.Document, predicate filter.Predicate) ([]string, error) {
-				records, err := store.matching(fixtureMeter(t, ctx), filter.Predicate{})
+				records, err := store.matching(fixtureMeter(ctx, t), filter.Predicate{})
 				if err != nil {
 					return nil, err
 				}
@@ -131,7 +131,7 @@ func TestLiveFilterConformance(t *testing.T) {
 					if err = store.DeleteMatching(ctx, predicate, fixtureBudget); err != nil {
 						return nil, err
 					}
-					remaining, readErr := store.matching(fixtureMeter(t, ctx), filter.Predicate{})
+					remaining, readErr := store.matching(fixtureMeter(ctx, t), filter.Predicate{})
 					if readErr != nil {
 						return nil, readErr
 					}
@@ -184,7 +184,7 @@ func TestLiveExactMetadataAndNamespace(t *testing.T) {
 	if err = store.DeleteMatching(t.Context(), filter.EQ("scope_documentid", "business ID"), fixtureBudget); err != nil {
 		t.Fatal(err)
 	}
-	remaining, err := store.matching(fixtureMeter(t, t.Context()), filter.Predicate{})
+	remaining, err := store.matching(fixtureMeter(t.Context(), t), filter.Predicate{})
 	if err != nil || len(remaining) != len(docs)-1 {
 		t.Fatalf("native literal delete: remaining=%d error=%v", len(remaining), err)
 	}
@@ -198,7 +198,7 @@ func TestLiveMetadataConditionAndGeneratedIdentity(t *testing.T) {
 	}
 	doc := &document.Document{ID: "guard", Text: "text", Metadata: facts}
 	liveIndex(t, store, []*document.Document{doc})
-	records, err := store.matching(fixtureMeter(t, t.Context()), filter.Predicate{})
+	records, err := store.matching(fixtureMeter(t.Context(), t), filter.Predicate{})
 	if err != nil || len(records) != 1 {
 		t.Fatalf("native source: rows=%d error=%v", len(records), err)
 	}
@@ -215,14 +215,14 @@ func TestLiveMetadataConditionAndGeneratedIdentity(t *testing.T) {
 	if err != nil || status != http.StatusPreconditionFailed {
 		t.Fatalf("native metadata guard: status=%d error=%v", status, err)
 	}
-	current, err := store.matching(fixtureMeter(t, t.Context()), filter.Predicate{})
+	current, err := store.matching(fixtureMeter(t.Context(), t), filter.Predicate{})
 	if err != nil || len(current) != 1 {
 		t.Fatalf("changed document lost: rows=%d error=%v", len(current), err)
 	}
 	if err := store.DeleteMatching(t.Context(), filter.EQ("tenant", "new"), fixtureBudget); err != nil {
 		t.Fatal(err)
 	}
-	if remaining, err := store.matching(fixtureMeter(t, t.Context()), filter.Predicate{}); err != nil || len(remaining) != 0 {
+	if remaining, err := store.matching(fixtureMeter(t.Context(), t), filter.Predicate{}); err != nil || len(remaining) != 0 {
 		t.Fatalf("matching native delete: rows=%d error=%v", len(remaining), err)
 	}
 	body := map[string]any{"fields": map[string]any{identityAttribute: "fake"}}

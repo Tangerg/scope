@@ -35,7 +35,7 @@ func TestProcessRejectsInvalidConfig(t *testing.T) {
 
 func TestCloseBeforeStartPreventsCreation(t *testing.T) {
 	directory := t.TempDir()
-	command := newCommand(t, t.Context(), process.Config{
+	command := newCommand(t.Context(), t, process.Config{
 		Argv: []string{"/bin/sh", "-c", "touch started"}, Directory: directory,
 	})
 	if result, err := command.Wait(); result.ExitCode != -1 || !errors.Is(err, process.ErrNotStarted) {
@@ -58,7 +58,7 @@ func TestCloseBeforeStartPreventsCreation(t *testing.T) {
 }
 
 func TestStartFailureIsTerminalAndObservable(t *testing.T) {
-	command := newCommand(t, t.Context(), process.Config{
+	command := newCommand(t.Context(), t, process.Config{
 		Argv: []string{filepath.Join(t.TempDir(), "missing")}, Directory: ".",
 	})
 	startErr := command.Start()
@@ -82,7 +82,7 @@ func TestStartFailureIsTerminalAndObservable(t *testing.T) {
 func TestCancelledBeforeStartDoesNotCreateProcess(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	command := newCommand(t, ctx, process.Config{Argv: []string{"/bin/sh", "-c", "exit 0"}, Directory: "."})
+	command := newCommand(ctx, t, process.Config{Argv: []string{"/bin/sh", "-c", "exit 0"}, Directory: "."})
 	if err := command.Start(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Start = %v, want context.Canceled", err)
 	}
@@ -96,7 +96,7 @@ func TestNaturalExitFreezesObservations(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var stdout, stderr bytes.Buffer
-	command := newCommand(t, ctx, process.Config{
+	command := newCommand(ctx, t, process.Config{
 		Argv:      []string{"/bin/sh", "-c", "printf output; printf error >&2; exit 7"},
 		Directory: ".", Stdout: &stdout, Stderr: &stderr,
 	})
@@ -123,7 +123,7 @@ func TestConfigFreezesArgumentAndEnvironmentSlices(t *testing.T) {
 	argv := []string{"/bin/sh", "-c", `printf '%s' "$PROCESS_VALUE"`}
 	env := []string{"PROCESS_VALUE=original"}
 	var stdout bytes.Buffer
-	command := newCommand(t, t.Context(), process.Config{Argv: argv, Env: env, Directory: ".", Stdout: &stdout})
+	command := newCommand(t.Context(), t, process.Config{Argv: argv, Env: env, Directory: ".", Stdout: &stdout})
 	argv[2] = "exit 9"
 	env[0] = "PROCESS_VALUE=changed"
 	if err := command.Start(); err != nil {
@@ -137,7 +137,7 @@ func TestConfigFreezesArgumentAndEnvironmentSlices(t *testing.T) {
 func TestConcurrentStartCloseAndWaitShareCompletion(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	command := newCommand(t, ctx, process.Config{
+	command := newCommand(ctx, t, process.Config{
 		Argv: []string{"/bin/sh", "-c", "sleep 60"}, Directory: ".",
 	})
 	const callers = 16
@@ -182,14 +182,14 @@ func TestCancellationTerminatesDescendants(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	output := &lineWriter{lines: make(chan string, 1), ctx: ctx}
-	command := newCommand(t, ctx, process.Config{
+	command := newCommand(ctx, t, process.Config{
 		Argv:      []string{"/bin/sh", "-c", "sleep 60 & printf '%s\n' $!; wait"},
 		Directory: ".", Stdout: output,
 	})
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	pid := readPID(t, output.lines, ctx)
+	pid := readPID(ctx, t, output.lines)
 	defer syscall.Kill(pid, syscall.SIGKILL)
 	cancel()
 	result, err := command.Wait()
@@ -203,14 +203,14 @@ func TestNaturalExitBoundsInheritedPipesAndCleansGroup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	output := &lineWriter{lines: make(chan string, 1), ctx: ctx}
-	command := newCommand(t, ctx, process.Config{
+	command := newCommand(ctx, t, process.Config{
 		Argv:      []string{"/bin/sh", "-c", "sleep 60 & printf '%s\n' $!"},
 		Directory: ".", Stdout: output, WaitDelay: 20 * time.Millisecond,
 	})
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	pid := readPID(t, output.lines, ctx)
+	pid := readPID(ctx, t, output.lines)
 	defer syscall.Kill(pid, syscall.SIGKILL)
 	result, err := command.Wait()
 	if result != (process.Result{ExitCode: 0}) || !errors.Is(err, exec.ErrWaitDelay) {
@@ -224,7 +224,7 @@ func TestNaturalExitBoundsInheritedPipesAndCleansGroup(t *testing.T) {
 
 func TestOutputCollectionFailureRemainsObservable(t *testing.T) {
 	failure := errors.New("output unavailable")
-	command := newCommand(t, t.Context(), process.Config{
+	command := newCommand(t.Context(), t, process.Config{
 		Argv: []string{"/bin/sh", "-c", "printf output"}, Directory: ".", Stdout: &failedWriter{err: failure},
 	})
 	if err := command.Start(); err != nil {
@@ -237,7 +237,7 @@ func TestOutputCollectionFailureRemainsObservable(t *testing.T) {
 
 func TestInputFailureRemainsObservable(t *testing.T) {
 	failure := errors.New("input unavailable")
-	command := newCommand(t, t.Context(), process.Config{
+	command := newCommand(t.Context(), t, process.Config{
 		Argv: []string{"/bin/sh", "-c", "cat >/dev/null"}, Directory: ".", Stdin: &failedReader{err: failure},
 	})
 	if err := command.Start(); err != nil {
@@ -248,7 +248,7 @@ func TestInputFailureRemainsObservable(t *testing.T) {
 	}
 }
 
-func newCommand(t *testing.T, ctx context.Context, config process.Config) *process.Process {
+func newCommand(ctx context.Context, t *testing.T, config process.Config) *process.Process {
 	t.Helper()
 	command, err := process.New(ctx, config)
 	if err != nil {
@@ -287,7 +287,7 @@ type failedReader struct{ err error }
 
 func (f *failedReader) Read([]byte) (int, error) { return 0, f.err }
 
-func readPID(t *testing.T, lines <-chan string, ctx context.Context) int {
+func readPID(ctx context.Context, t *testing.T, lines <-chan string) int {
 	t.Helper()
 	select {
 	case line := <-lines:
@@ -338,7 +338,7 @@ func TestLongRunningStdioExchangesBeforeShutdown(t *testing.T) {
 	defer input.Close()
 	defer requests.Close()
 	responses := &lineWriter{ctx: ctx, lines: make(chan string, 1)}
-	command := newCommand(t, ctx, process.Config{
+	command := newCommand(ctx, t, process.Config{
 		Argv:      []string{"/bin/sh", "-c", `while IFS= read -r request; do printf '%s\n' "$request"; done`},
 		Directory: ".", Stdin: input, Stdout: responses,
 	})

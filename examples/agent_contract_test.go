@@ -40,7 +40,7 @@ func contractToolCall(name, arguments string) *chat.Response {
 	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: name, Arguments: arguments}))), FinishReason: chat.FinishReasonToolCalls}
 }
 
-func awaitContractRecord(t *testing.T, ctx context.Context, runtime *run.Runtime, root run.ProcessID, matches func(run.Record) bool) run.Entry {
+func awaitContractRecord(ctx context.Context, t *testing.T, runtime *run.Runtime, root run.ProcessID, matches func(run.Record) bool) run.Entry {
 	t.Helper()
 	for entry, err := range runtime.Follow(ctx, root, 0) {
 		if err != nil {
@@ -116,11 +116,11 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 				input = must(run.EncodePayload(struct{}{}))
 			}
 			handle := must(runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input}))
-			unknown := awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
+			unknown := awaitContractRecord(ctx, t, runtime, handle.ID(), func(record run.Record) bool {
 				settled, ok := record.(run.EffectSettled)
 				return ok && settled.Outcome.Status() == run.SettlementStatusUnknown
 			}).Record.(run.EffectSettled)
-			awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
+			awaitContractRecord(ctx, t, runtime, handle.ID(), func(record run.Record) bool {
 				step, ok := record.(run.Stepped)
 				return ok && len(step.Transition.Waits()) > 0
 			})
@@ -136,7 +136,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 				}
 			}
 			lost, _ := unknown.ID.Process.Parent()
-			awaitContractRecord(t, ctx, runtime, handle.ID(), func(record run.Record) bool {
+			awaitContractRecord(ctx, t, runtime, handle.ID(), func(record run.Record) bool {
 				control, ok := record.(run.ChildCanceled)
 				return ok && control.Process == lost
 			})

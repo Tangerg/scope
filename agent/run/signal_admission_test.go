@@ -26,7 +26,7 @@ func TestSignalAdmissionReachesStep(t *testing.T) {
 	}}
 	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "test"}))
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if err := handle.Pause(ctx, "collect both signals"); err != nil {
 		t.Fatal(err)
 	}

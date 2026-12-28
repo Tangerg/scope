@@ -135,7 +135,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("confirmed tool result missing", ctx.Err())
 	}
-	awaitRecoveryState(t, ctx, runtime, root.ID(), "the confirmed tool outcome to become unknown", func(view run.TreeInspection) bool {
+	awaitRecoveryState(ctx, t, runtime, root.ID(), "the confirmed tool outcome to become unknown", func(view run.TreeInspection) bool {
 		process, ok := view.Process(root.ID())
 		if !ok {
 			return false
@@ -242,7 +242,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	}
 }
 
-func awaitRecoveryState(t *testing.T, ctx context.Context, runtime *run.Runtime, root run.ProcessID, phase string, ready func(run.TreeInspection) bool) {
+func awaitRecoveryState(ctx context.Context, t *testing.T, runtime *run.Runtime, root run.ProcessID, phase string, ready func(run.TreeInspection) bool) {
 	t.Helper()
 	for view, err := range runtime.Watch(ctx, root) {
 		if err != nil {

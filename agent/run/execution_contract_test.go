@@ -102,7 +102,7 @@ func TestDispatchDefectsRemainUncertainUntilExplicitResolution(t *testing.T) {
 			handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
-			id := lifecycleUnknown(t, ctx, handle)
+			id := lifecycleUnknown(ctx, t, handle)
 			inspection := must(runtime.Inspect(ctx, handle.ID()))
 			process, found := inspection.Process(handle.ID())
 			if !found || process.Status.Terminal() || len(process.PendingEffects) != 1 || process.Usage.AcceptedMessages != 0 {
@@ -157,7 +157,7 @@ func TestRecoveryUsesTheCommittedReplayPolicy(t *testing.T) {
 			wantDispatches := int32(2)
 			if replay == ReplayPolicyNever {
 				wantDispatches = 1
-				id := lifecycleUnknown(t, ctx, recovered)
+				id := lifecycleUnknown(ctx, t, recovered)
 				if err := recovered.ResolveUnknownEffect(ctx, id, must(NewSettlement(SettlementStatusSucceeded, must(ParsePayload([]byte(`7`)))))); err != nil {
 					t.Fatal(err)
 				}
@@ -180,7 +180,7 @@ func TestRepeatedUnknownReplayDoesNotResolveItself(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	id := lifecycleUnknown(t, ctx, handle)
+	id := lifecycleUnknown(ctx, t, handle)
 	if err := handle.ReplayUnknownEffect(ctx, id); !errors.Is(err, ErrEffectOutcomeUnknown) || calls.Load() != 2 {
 		t.Fatalf("unknown replay acknowledgment=%v calls=%d", err, calls.Load())
 	}

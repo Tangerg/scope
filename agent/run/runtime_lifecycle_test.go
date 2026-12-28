@@ -43,7 +43,7 @@ func lifecycleCallProgram(t testing.TB, runtime *Runtime, policy EffectPolicy, d
 	return must(runtime.Build().Bind[int, int](BindingConfig{Definition: lifecycleCallDefinition(t, policy), Dispatcher: dispatcher, Revision: "one"}))
 }
 
-func lifecycleUnknown(t *testing.T, ctx context.Context, handle *Handle[int]) EffectID {
+func lifecycleUnknown(ctx context.Context, t *testing.T, handle *Handle[int]) EffectID {
 	t.Helper()
 	for entry, err := range handle.runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
@@ -98,7 +98,7 @@ func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	effect := lifecycleUnknown(t, ctx, handle)
+	effect := lifecycleUnknown(ctx, t, handle)
 	if err := handle.Kill(ctx, "kill requested"); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 				t.Fatal(observation.Err())
 			}
 			observer := &Handle[int]{runtime: runtime, id: root}
-			waitForKernelStep(t, observation, observer, 1)
+			waitForKernelStep(observation, t, observer, 1)
 			if !deadline {
 				cancel()
 			}
@@ -224,7 +224,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			observation, observationCancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer observationCancel()
-			waitForKernelStep(t, observation, handle, 1)
+			waitForKernelStep(observation, t, handle, 1)
 			if !deadline {
 				cancel()
 			}
@@ -419,7 +419,7 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, request))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	writer := runtime.writers.lookup(handle.ID())
 	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatal(err)
@@ -648,7 +648,7 @@ func TestWriterErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T) 
 			replacement := kernelRuntime(t, Config{Store: store})
 			recovered := must(replacement.Recover(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), handle.ID()))
 			if !commitFirst {
-				id := lifecycleUnknown(t, ctx, recovered)
+				id := lifecycleUnknown(ctx, t, recovered)
 				process, _ := must(replacement.Inspect(ctx, handle.ID())).Process(handle.ID())
 				if failure, _ := process.PendingEffects[0].Outcome.Interruption(); failure.Classification() != ErrEffectOutcomeUnknown.Classification() {
 					t.Fatalf("an unrepeatable effect was interrupted by %+v", failure)
@@ -674,7 +674,7 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	before := must(runtime.Inspect(ctx, handle.ID())).Head
 	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); !errors.Is(err, cause) {
 		t.Fatalf("failed acknowledgment lost its storage cause: %v", err)
@@ -971,7 +971,7 @@ func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	before := must(runtime.Inspect(ctx, handle.ID())).Head
 	for _, test := range []struct {
 		name  string
@@ -1029,7 +1029,7 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	effect := lifecycleUnknown(t, ctx, handle)
+	effect := lifecycleUnknown(ctx, t, handle)
 	replayed := make(chan error, 1)
 	go func() { replayed <- handle.ReplayUnknownEffect(ctx, effect) }()
 	select {

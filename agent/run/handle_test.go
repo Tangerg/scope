@@ -16,11 +16,11 @@ func TestCommandsWithoutAWriterGetTheVerdictOfTheLog(t *testing.T) {
 	handle := must(runtime.Start(ctx, treeFixtureParent(t, runtime, false, Budget{}, echo, echo), StartRequest[int]{ID: hostStartID()}))
 	child := func(name string) ProcessID { return must(handle.ID().Child(must(ParseChildKey(name)))) }
 	reaped, live, absent := child("child-0"), child("child-1"), child("never-started")
-	waitForWaits(t, ctx, runtime, handle.ID(), reaped, live)
+	waitForWaits(ctx, t, runtime, handle.ID(), reaped, live)
 	if err := runtime.Process(reaped).Answer(ctx, kernelWait().Key.ID(reaped), 42); err != nil {
 		t.Fatal(err)
 	}
-	waitForReap(t, ctx, runtime, reaped)
+	waitForReap(ctx, t, runtime, reaped)
 
 	fresh := must(NewSignal(SignalConfig{ID: must(ParseSignalID("fresh")), Payload: must(EncodePayload(1))}))
 	stop := func(process *Handle[Payload]) error {
@@ -80,7 +80,7 @@ func TestAnswerReachesTheAddressedProcessInTheSubtree(t *testing.T) {
 	defer cancel()
 	root := must(runtime.Start(ctx, treeFixtureParent(t, runtime, true, Budget{}, echo, echo), StartRequest[int]{ID: hostStartID()}))
 	first, second := fixtureChild(root.ID(), "child-0"), fixtureChild(root.ID(), "child-1")
-	waitForWaits(t, ctx, runtime, root.ID(), first, second)
+	waitForWaits(ctx, t, runtime, root.ID(), first, second)
 	before, wait := must(runtime.Inspect(ctx, root.ID())).Head, kernelWait().Key.ID(second)
 	if err := runtime.Process(first).Answer(ctx, wait, 42); !errors.Is(err, ErrWaitNotPending) {
 		t.Fatalf("a process answered its sibling: %v", err)
@@ -122,7 +122,7 @@ func TestAwaitReadsAReapedProcessFromTheLog(t *testing.T) {
 	var members []*processState
 	for index, name := range leaves {
 		leaf := fixtureChild(middle, name)
-		waitForWaits(t, ctx, runtime, handle.ID(), leaf)
+		waitForWaits(ctx, t, runtime, handle.ID(), leaf)
 		members = append(members, writer.process(leaf))
 		if index == 0 {
 			members = append(members, writer.process(middle))
@@ -131,7 +131,7 @@ func TestAwaitReadsAReapedProcessFromTheLog(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	waitForReap(t, ctx, runtime, middle)
+	waitForReap(ctx, t, runtime, middle)
 	for _, member := range members {
 		<-member.done
 		writer.mu.RLock()
@@ -200,7 +200,7 @@ func TestHandleOutlivesItsRuntime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if err := runtime.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestAnswerIsConfirmedWhenItsAcknowledgmentIsLost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if err := handle.Answer(ctx, kernelWait().Key.ID(handle.ID()), 42); err != nil {
 		t.Fatalf("the log holds the answer: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestAnswerIsConfirmedWhenItsAcknowledgmentIsLost(t *testing.T) {
 	}
 }
 
-func waitForWaits(t *testing.T, ctx context.Context, runtime *Runtime, root ProcessID, processes ...ProcessID) {
+func waitForWaits(ctx context.Context, t *testing.T, runtime *Runtime, root ProcessID, processes ...ProcessID) {
 	t.Helper()
 	for view, err := range runtime.Watch(ctx, root) {
 		if err != nil {
@@ -262,7 +262,7 @@ func waitForWaits(t *testing.T, ctx context.Context, runtime *Runtime, root Proc
 	t.Fatal("the tree exited before every process waited")
 }
 
-func waitForReap(t *testing.T, ctx context.Context, runtime *Runtime, id ProcessID) {
+func waitForReap(ctx context.Context, t *testing.T, runtime *Runtime, id ProcessID) {
 	t.Helper()
 	for view, err := range runtime.Watch(ctx, id.Root()) {
 		if err != nil {

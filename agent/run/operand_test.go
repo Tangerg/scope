@@ -69,7 +69,7 @@ func TestDispatchReceivesItsOperandWithoutRecordingIt(t *testing.T) {
 				received <- request.Operand()
 				return unknownDispatch(ctx, request, emit)
 			}), StartRequest[int]{ID: hostStartID()}))
-			effect := lifecycleUnknown(t, ctx, handle)
+			effect := lifecycleUnknown(ctx, t, handle)
 			if err := first.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -127,7 +127,7 @@ func TestATerminatedProcessKeepsNoOperand(t *testing.T) {
 			return succeeded, nil
 		})}))
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	effect := lifecycleUnknown(t, ctx, handle)
+	effect := lifecycleUnknown(ctx, t, handle)
 	close(release[completes])
 	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {

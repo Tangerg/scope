@@ -29,7 +29,7 @@ func TestAnswerWithoutAWriterConfirmsOnlyTheAdmittedAnswer(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-			waitForKernelStep(t, ctx, handle, 1)
+			waitForKernelStep(ctx, t, handle, 1)
 			remote := kernelRuntime(t, Config{Store: store}).Process(handle.ID())
 			wait, payload := kernelWait().Key, must(EncodePayload(42))
 			if err := remote.Answer(ctx, wait.ID(remote.ID()), 42); !errors.Is(err, ErrProcessNotActive) {
@@ -83,7 +83,7 @@ func TestAnswerConfirmsCustomSignalAcrossConsumptionAndExit(t *testing.T) {
 	runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
 	program := lifecycleEchoProgram(t, runtime, "test.answer_by_wait")
 	handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if err := handle.Pause(ctx, "hold answer in inbox"); err != nil {
 		t.Fatal(err)
 	}

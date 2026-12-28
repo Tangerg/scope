@@ -109,7 +109,7 @@ func TestDispatchMiddlewareDecoratesRecoveryAndReplay(t *testing.T) {
 		handle := must(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher), StartRequest[int]{ID: hostStartID()}))
 		ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 		defer cancel()
-		id := lifecycleUnknown(t, ctx, handle)
+		id := lifecycleUnknown(ctx, t, handle)
 		if err := handle.ReplayUnknownEffect(ctx, id); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestDispatchMiddlewareOutcomesAreAdmittedLikeADispatchers(t *testing.T) {
 			handle := must(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replayNever, dispatcher), StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
-			lifecycleUnknown(t, ctx, handle)
+			lifecycleUnknown(ctx, t, handle)
 			process, found := must(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 			if !found || len(process.PendingEffects) != 1 || calls.Load() != 0 {
 				t.Fatalf("middleware outcome was not left Unknown: %+v calls=%d", process, calls.Load())

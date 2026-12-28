@@ -20,7 +20,7 @@ func TestObservationFollowsTakeoverWhileOldWriterIsIdle(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 		defer cancel()
 		handle := must(original.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-		waitForKernelStep(t, ctx, handle, 1)
+		waitForKernelStep(ctx, t, handle, 1)
 		head := must(original.Inspect(ctx, handle.ID())).Head
 		observed := make(chan error, 1)
 		go func() {
@@ -182,7 +182,7 @@ func TestActiveObservationDeliversTheWholeTerminalSnapshot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := must(original.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	replacement := kernelRuntime(t, Config{Store: store})
 	var head LSN
 	store.read = func(readContext context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
@@ -295,7 +295,7 @@ func TestObservationCancellationAtAnEmptyTailDoesNotStopTheWriter(t *testing.T) 
 				program := lifecycleEchoProgram(t, writer, "test.observation_cancel")
 				request := StartRequest[int]{ID: hostStartID()}
 				owned := must(writer.Start(t.Context(), program, request))
-				waitForKernelStep(t, t.Context(), owned, 1)
+				waitForKernelStep(t.Context(), t, owned, 1)
 				reader := writer
 				if !test.local {
 					reader = kernelRuntime(t, Config{Store: store})
@@ -386,7 +386,7 @@ func TestAnotherRuntimeAwaitsTheCommittedExit(t *testing.T) {
 		program := lifecycleEchoProgram(t, writer, "test.remote_await")
 		request := StartRequest[int]{ID: hostStartID()}
 		owned := must(writer.Start(t.Context(), program, request))
-		waitForKernelStep(t, t.Context(), owned, 1)
+		waitForKernelStep(t.Context(), t, owned, 1)
 		reader := kernelRuntime(t, Config{Store: store})
 		observer := must(reader.Start(t.Context(), program, request))
 		polled := make(chan struct{})
@@ -495,7 +495,7 @@ func TestWatchProjectsEachCommittedSnapshotOnceAcrossWriters(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	root := must(writer.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, root, 1)
+	waitForKernelStep(ctx, t, root, 1)
 	loads := 0
 	source := &publicObservationStore{store: store, load: func(ctx context.Context, id ProcessID) (Log, bool, error) {
 		loads++
@@ -594,7 +594,7 @@ func TestIdleWatchBoundsStoreReads(t *testing.T) {
 				writer := kernelRuntime(t, Config{Store: store})
 				program := lifecycleEchoProgram(t, writer, "test.local_watch")
 				h := must(writer.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
-				waitForKernelStep(t, t.Context(), h, 1)
+				waitForKernelStep(t.Context(), t, h, 1)
 				reader := writer
 				if source == "remote" {
 					reader = kernelRuntime(t, Config{Store: store})
@@ -628,7 +628,7 @@ func TestWatchWakesAllLocalReadersWithoutPolling(t *testing.T) {
 		writer := kernelRuntime(t, Config{Store: NewMemoryStore()})
 		program := lifecycleEchoProgram(t, writer, "test.wake_watchers")
 		h := must(writer.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
-		waitForKernelStep(t, t.Context(), h, 1)
+		waitForKernelStep(t.Context(), t, h, 1)
 		ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 		defer cancel()
 		const readers = 3

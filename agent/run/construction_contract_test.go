@@ -237,7 +237,7 @@ func TestRecoveryCannotReplaceTheAcceptedProgram(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: id}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if err := runtime.Close(ctx); err != nil {
 		t.Fatal(err)
 	}

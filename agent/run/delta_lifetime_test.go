@@ -17,7 +17,7 @@ func TestReapedUnknownKeepsEvidenceWithoutDeltaStream(t *testing.T) {
 	}))
 	parent := treeFixtureParent(t, rt, true, Budget{}, child.Erase())
 	handle := must(rt.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
-	id := lifecycleUnknown(t, ctx, handle)
+	id := lifecycleUnknown(ctx, t, handle)
 	writer := rt.writers.lookup(handle.ID())
 	writer.mu.RLock()
 	stream := weak.Make(writer.state.lookup(id.Process).pending[id.Position()].dispatch.stream)

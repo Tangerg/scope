@@ -62,7 +62,7 @@ func TestOrdinaryBindingOutputHasNoOpaqueReplayState(t *testing.T) {
 				writeChatBindingFixture(w, sample.binding, "answer", sample.kind == chat.PartToolCall)
 			}))
 			t.Cleanup(server.Close)
-			model, _ := newChatBinding(t, t.Context(), chatcheck.Entry{ID: sample.binding, BaseURL: server.URL}, server.Client(), "test-key", "test-model")
+			model, _ := newChatBinding(t.Context(), t, chatcheck.Entry{ID: sample.binding, BaseURL: server.URL}, server.Client(), "test-key", "test-model")
 			response, err := model.Call(t.Context(), chatScenarioRequest(t, sample.scenario))
 			if err != nil {
 				t.Fatal(err)

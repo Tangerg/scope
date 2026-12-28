@@ -25,14 +25,14 @@ func TestEscapedDescendantCannotHoldCommandPipesOpen(t *testing.T) {
 	defer stdin.Close()
 	defer release.Close()
 	output := &lineWriter{ctx: ctx, lines: make(chan string, 1)}
-	command := newCommand(t, ctx, process.Config{
+	command := newCommand(ctx, t, process.Config{
 		Argv:      []string{"/bin/sh", "-c", `setsid /bin/sh -c 'sleep 0.1; printf "%s\n" $$; exec sleep 60' & read ready`},
 		Directory: ".", Stdin: stdin, Stdout: output, WaitDelay: 20 * time.Millisecond,
 	})
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	pid := readPID(t, output.lines, ctx)
+	pid := readPID(ctx, t, output.lines)
 	defer syscall.Kill(pid, syscall.SIGKILL)
 	if _, writeErr := release.WriteString("ready\n"); writeErr != nil {
 		t.Fatal(writeErr)

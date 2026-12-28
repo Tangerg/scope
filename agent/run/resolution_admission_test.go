@@ -61,7 +61,7 @@ func TestResolutionIsValidatedOnceBeforeItCommits(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-			id := lifecycleUnknown(t, ctx, handle)
+			id := lifecycleUnknown(ctx, t, handle)
 			var err error
 			if origin == "host" {
 				err = handle.ResolveUnknownEffect(ctx, id, definite)

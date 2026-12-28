@@ -13,7 +13,7 @@ func TestRuntimeRecoversATreeItWasFencedFrom(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := must(first.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	must(second.Recover(ctx, program, handle.ID()))
 	if err := second.Close(ctx); err != nil {
 		t.Fatal(err)

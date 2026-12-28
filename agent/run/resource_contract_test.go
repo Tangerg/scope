@@ -62,7 +62,7 @@ func TestExternalSignalCannotConsumeAReservedCompletionSlot(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	view := must(runtime.Inspect(ctx, handle.ID()))
 	before := view.Head
 	if accepted, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("extra")), Payload: must(EncodePayload(2))}))); accepted || !errors.Is(err, ErrResourceLimitExceeded) {
@@ -381,7 +381,7 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 	})
 	t.Run("settlement", func(t *testing.T) {
 		handle := must(runtime.Start(ctx, call("test.oversized_settlement", nullPayload, succeeded(oversized)), StartRequest[int]{ID: hostStartID()}))
-		effect := lifecycleUnknown(t, ctx, handle)
+		effect := lifecycleUnknown(ctx, t, handle)
 		process, _ := must(runtime.Inspect(ctx, handle.ID())).Process(handle.ID())
 		if failure, _ := process.PendingEffects[0].Outcome.Interruption(); failure.Classification() != ErrResourceLimitExceeded.Classification() {
 			t.Fatalf("an oversized outcome was interrupted by %+v", failure)

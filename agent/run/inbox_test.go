@@ -82,7 +82,7 @@ func TestABatchIsAdmittedWholeOrNotAtAll(t *testing.T) {
 	defer cancel()
 	kernel := kernelRuntime(t, Config{})
 	handle := must(kernel.Start(ctx, lifecycleEchoProgram(t, kernel, "test.batch"), StartRequest[int]{ID: hostStartID()}))
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if err := handle.Pause(ctx, "hold the signals"); err != nil {
 		t.Fatal(err)
 	}

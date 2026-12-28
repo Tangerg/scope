@@ -342,7 +342,7 @@ func TestHostContextValuesCannotChangeLiveOrRecoveredSteps(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), contextValueKey{}, "first host"), kernelTestTimeout)
 			defer cancel()
 			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-			waitForKernelStep(t, ctx, handle, 1)
+			waitForKernelStep(ctx, t, handle, 1)
 			if err := runtime.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -576,7 +576,7 @@ func TestRecoveryActivationFailureDoesNotPublishAWriter(t *testing.T) {
 			handle := must(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
-			waitForKernelStep(t, ctx, handle, 1)
+			waitForKernelStep(ctx, t, handle, 1)
 			if err := original.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -621,7 +621,7 @@ func TestConcurrentRecoveriesElectOneWriter(t *testing.T) {
 	handle := must(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if err := original.Close(ctx); err != nil {
 		t.Fatal(err)
 	}

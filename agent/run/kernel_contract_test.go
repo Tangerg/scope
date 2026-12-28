@@ -185,7 +185,7 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 				Definition: echoResolutionDefinition{base.Definition()}, Dispatcher: dispatcher, Revision: "echo",
 			}))
 			handle := must(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-			id := lifecycleUnknown(t, ctx, handle)
+			id := lifecycleUnknown(ctx, t, handle)
 			correct := must(NewSettlement(SettlementStatusSucceeded, must(EncodePayload(0))))
 			head := must(runtime.Inspect(ctx, handle.ID())).Head
 			reply := make(chan error, 1)
@@ -279,11 +279,11 @@ func TestYieldDoesNotSpinOnQueuedSignals(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if _, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("first")), Payload: must(EncodePayload(1))}))); err != nil {
 		t.Fatal(err)
 	}
-	waitForKernelStep(t, ctx, handle, 2)
+	waitForKernelStep(ctx, t, handle, 2)
 	const quietWindow = 30 * time.Millisecond
 	select {
 	case <-unexpectedStep:
@@ -323,7 +323,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, handle, 1)
+	waitForKernelStep(ctx, t, handle, 1)
 	if _, err := handle.DeliverSignals(ctx, must(NewSignal(SignalConfig{ID: must(ParseSignalID("steering")), Payload: must(EncodePayload(0))}))); err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 	}
 }
 
-func waitForKernelStep(t *testing.T, ctx context.Context, handle *Handle[int], step uint64) {
+func waitForKernelStep(ctx context.Context, t *testing.T, handle *Handle[int], step uint64) {
 	t.Helper()
 	for entry, err := range handle.runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {

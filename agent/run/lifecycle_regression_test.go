@@ -164,7 +164,7 @@ func TestForegroundRunRetainsIdentityWhenTheInitialCommitAcknowledgmentIsLost(t 
 	recovered := must(runtime.Recover(t.Context(), program, interrupted.Root()))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	waitForKernelStep(t, ctx, recovered, 1)
+	waitForKernelStep(ctx, t, recovered, 1)
 	if err := recovered.Answer(ctx, kernelWait().Key.ID(recovered.ID()), 42); err != nil {
 		t.Fatal(err)
 	}

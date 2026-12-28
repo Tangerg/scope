@@ -318,7 +318,7 @@ func TestVisitRejectsForeignIdentities(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store, fixture := newFixtureStore(t, StoreConfig{})
 			fixture.visitResponse = func(*http.Request) any { return response }
-			if _, err := store.matching(fixtureMeter(t, t.Context()), filter.Predicate{}); err == nil {
+			if _, err := store.matching(fixtureMeter(t.Context(), t), filter.Predicate{}); err == nil {
 				t.Fatal("malformed visit accepted")
 			}
 		})

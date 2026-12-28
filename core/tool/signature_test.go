@@ -53,7 +53,7 @@ func TestSignaturePreservesRawOutputInsteadOfEncodingItsWrapper(t *testing.T) {
 	if len(executable.Definition().OutputSchema.JSON()) != 0 {
 		t.Fatal("raw output advertised the Go wrapper as its Details schema")
 	}
-	output, err := call(t, t.Context(), executable, `{}`)
+	output, err := call(t.Context(), t, executable, `{}`)
 	if err != nil || string(output.Details) != `[1,null]` || mustText(t, output) != "visible" {
 		t.Fatalf("output was re-encoded: %#v, %v", output, err)
 	}
@@ -67,7 +67,7 @@ func TestSignatureTextDoesNotAdvertiseAStructuredOutputItDoesNotProduce(t *testi
 	if len(executable.Definition().OutputSchema.JSON()) != 0 {
 		t.Fatal("text-only codec advertised a Details contract")
 	}
-	output, err := call(t, t.Context(), executable, `{}`)
+	output, err := call(t.Context(), t, executable, `{}`)
 	if err != nil || len(output.Details) != 0 || len(output.Content) != 0 {
 		t.Fatalf("empty text changed meaning: %#v, %v", output, err)
 	}
@@ -101,7 +101,7 @@ func TestInterfaceOutputAlwaysUsesItsDeclaredJSONCodec(t *testing.T) {
 		if len(executable.Definition().OutputSchema.JSON()) == 0 {
 			t.Fatal("interface output lost its JSON contract")
 		}
-		output, err := call(t, t.Context(), executable, `{}`)
+		output, err := call(t.Context(), t, executable, `{}`)
 		if err != nil || string(output.Details) != sample.wire {
 			t.Fatalf("runtime type changed the declared codec: output=%s error=%v", output.Details, err)
 		}

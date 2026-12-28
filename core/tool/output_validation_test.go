@@ -87,7 +87,7 @@ func TestToolBindingRejectsPresentEmptyDetailsBeforeReturning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call(t, t.Context(), function, `{}`); err == nil {
+	if _, err := call(t.Context(), t, function, `{}`); err == nil {
 		t.Fatalf("invalid details escaped the tool boundary: %v", err)
 	}
 }

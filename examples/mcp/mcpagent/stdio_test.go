@@ -19,24 +19,24 @@ func TestMCPProcessBoundary(t *testing.T) {
 	t.Run("authorized result and refusal", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
-		peer := openExpert(t, ctx, binary)
+		peer := openExpert(ctx, t, binary)
 		prompt, err := fetchSystemPrompt(ctx, peer.session, briefingTopic)
 		if err != nil || !strings.Contains(prompt, "Independent research") {
 			t.Fatalf("external prompt=%q error=%v", prompt, err)
 		}
 		for _, permit := range []bool{false, true} {
 			runtime := managedRuntime(t, run.NewMemoryStore())
-			program := peerProgram(t, ctx, runtime.Build(), peer, permit, briefingQuery)
+			program := peerProgram(ctx, t, runtime.Build(), peer, permit, briefingQuery)
 			brief, err := runBriefing(ctx, runtime, program, prompt, briefingTopic)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if permit {
-				peer.await(t, ctx, expertStarted)
-				if !slices.Equal(brief.Sources, []string{expertSourceURL}) || brief.ToolError != "" || peer.status(t, ctx).Calls != 1 {
+				peer.await(ctx, t, expertStarted)
+				if !slices.Equal(brief.Sources, []string{expertSourceURL}) || brief.ToolError != "" || peer.status(ctx, t).Calls != 1 {
 					t.Fatalf("authorized brief=%+v", brief)
 				}
-			} else if len(brief.Sources) != 0 || !strings.Contains(brief.ToolError, "not authorized") || peer.status(t, ctx).Calls != 0 {
+			} else if len(brief.Sources) != 0 || !strings.Contains(brief.ToolError, "not authorized") || peer.status(ctx, t).Calls != 0 {
 				t.Fatalf("refused brief=%+v", brief)
 			}
 		}
@@ -44,51 +44,51 @@ func TestMCPProcessBoundary(t *testing.T) {
 	t.Run("cancellation reaches the peer without closing its session", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
-		peer := openExpert(t, ctx, binary)
+		peer := openExpert(ctx, t, binary)
 		store := run.NewMemoryStore()
 		runtime := managedRuntime(t, store)
-		program := peerProgram(t, ctx, runtime.Build(), peer, true, expertWaitQuery)
-		root := startManagedBriefing(t, ctx, runtime, program)
-		peer.await(t, ctx, expertStarted)
+		program := peerProgram(ctx, t, runtime.Build(), peer, true, expertWaitQuery)
+		root := startManagedBriefing(ctx, t, runtime, program)
+		peer.await(ctx, t, expertStarted)
 		// The MCP SDK can close the connection if a write is interrupted. The
 		// answer to another request shows that the first write has returned.
-		if status := peer.status(t, ctx); status.Calls != 1 || status.Canceled != 0 {
+		if status := peer.status(ctx, t); status.Calls != 1 || status.Canceled != 0 {
 			t.Fatalf("expected one in-flight search: %+v", status)
 		}
 		if err := root.Cancel(ctx, run.Cancellation{Target: root.ID(), Reason: "stop the external search"}); err != nil {
 			t.Fatal(err)
 		}
-		peer.await(t, ctx, expertCanceled)
-		awaitUnknown(t, ctx, runtime, root.ID())
+		peer.await(ctx, t, expertCanceled)
+		awaitUnknown(ctx, t, runtime, root.ID())
 		if _, err := root.Await(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if status := peer.status(t, ctx); status.Calls != 1 || status.Canceled != 1 {
+		if status := peer.status(ctx, t); status.Calls != 1 || status.Canceled != 1 {
 			t.Fatalf("peer cancellation=%+v", status)
 		}
-		assertCanceledWithUnknown(t, loadLog(t, ctx, store, root.ID()))
+		assertCanceledWithUnknown(t, loadLog(ctx, t, store, root.ID()))
 	})
 	t.Run("reconnection cannot replay or settle an uncertain call", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
-		peer := openExpert(t, ctx, binary)
+		peer := openExpert(ctx, t, binary)
 		store := run.NewMemoryStore()
 		runtime := managedRuntime(t, store)
-		program := peerProgram(t, ctx, runtime.Build(), peer, true, expertDisconnectQuery)
-		root := startManagedBriefing(t, ctx, runtime, program)
-		peer.await(t, ctx, expertStarted)
-		awaitUnknown(t, ctx, runtime, root.ID())
+		program := peerProgram(ctx, t, runtime.Build(), peer, true, expertDisconnectQuery)
+		root := startManagedBriefing(ctx, t, runtime, program)
+		peer.await(ctx, t, expertStarted)
+		awaitUnknown(ctx, t, runtime, root.ID())
 		if result, err := peer.command.Wait(); err != nil || result.ExitCode != expertExitCode {
 			t.Fatalf("expert exit=%+v error=%v", result, err)
 		}
 		if err := runtime.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
-		before := loadLog(t, ctx, store, root.ID())
+		before := loadLog(ctx, t, store, root.ID())
 		original := unknownRequest(t, before)
-		reconnected := openExpert(t, ctx, binary)
+		reconnected := openExpert(ctx, t, binary)
 		replacement := managedRuntime(t, store)
-		revoked := peerProgram(t, ctx, replacement.Build(), reconnected, false, expertDisconnectQuery)
+		revoked := peerProgram(ctx, t, replacement.Build(), reconnected, false, expertDisconnectQuery)
 		if revoked.Ref() != program.Ref() {
 			t.Fatal("an Effect-side change altered the Program binding")
 		}
@@ -96,10 +96,10 @@ func TestMCPProcessBoundary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if current := unknownRequest(t, loadLog(t, ctx, store, before.Root)); current.ID() != original.ID() {
+		if current := unknownRequest(t, loadLog(ctx, t, store, before.Root)); current.ID() != original.ID() {
 			t.Fatal("reconnection changed the uncertain Effect identity")
 		}
-		if status := reconnected.status(t, ctx); status.Calls != 0 {
+		if status := reconnected.status(ctx, t); status.Calls != 0 {
 			t.Fatalf("recovery replayed an uncertain call: %+v", status)
 		}
 		if cancelErr := restored.Cancel(ctx, run.Cancellation{Target: restored.ID(), Reason: "leave the remote outcome unresolved"}); cancelErr != nil {
@@ -108,26 +108,26 @@ func TestMCPProcessBoundary(t *testing.T) {
 		if _, awaitErr := restored.Await(ctx); awaitErr != nil {
 			t.Fatal(awaitErr)
 		}
-		unresolved := loadLog(t, ctx, store, before.Root)
+		unresolved := loadLog(ctx, t, store, before.Root)
 		if assertCanceledWithUnknown(t, unresolved).ID() != original.ID() {
 			t.Fatal("cancellation erased uncertainty")
 		}
-		fresh := peerProgram(t, ctx, replacement.Build(), reconnected, true, briefingQuery)
+		fresh := peerProgram(ctx, t, replacement.Build(), reconnected, true, briefingQuery)
 		brief, err := runBriefing(ctx, replacement, fresh, "Use the external expert.", briefingTopic)
 		if err != nil || !slices.Equal(brief.Sources, []string{expertSourceURL}) {
 			t.Fatalf("fresh task after reconnect=%+v error=%v", brief, err)
 		}
-		reconnected.await(t, ctx, expertStarted)
-		if status := reconnected.status(t, ctx); status.Calls != 1 {
+		reconnected.await(ctx, t, expertStarted)
+		if status := reconnected.status(ctx, t); status.Calls != 1 {
 			t.Fatalf("fresh task calls=%+v", status)
 		}
-		if loadLog(t, ctx, store, before.Root).Head() != unresolved.Head() {
+		if loadLog(ctx, t, store, before.Root).Head() != unresolved.Head() {
 			t.Fatal("a fresh task advanced the unresolved execution")
 		}
 	})
 }
 
-func peerProgram(t *testing.T, ctx context.Context, build run.Build, peer *stdioPeer, permit bool, query string) run.Program[interaction.Input, interaction.Output] {
+func peerProgram(ctx context.Context, t *testing.T, build run.Build, peer *stdioPeer, permit bool, query string) run.Program[interaction.Input, interaction.Output] {
 	t.Helper()
 	program, err := newBriefingProgram(ctx, build, briefingConfig{Session: peer.session, AllowSearch: permit, Query: query})
 	if err != nil {
@@ -152,7 +152,7 @@ func managedRuntime(t *testing.T, store *run.MemoryStore) *run.Runtime {
 	return runtime
 }
 
-func startManagedBriefing(t *testing.T, ctx context.Context, runtime *run.Runtime, program run.Program[interaction.Input, interaction.Output]) *run.Handle[interaction.Output] {
+func startManagedBriefing(ctx context.Context, t *testing.T, runtime *run.Runtime, program run.Program[interaction.Input, interaction.Output]) *run.Handle[interaction.Output] {
 	t.Helper()
 	input, err := briefingInput("Use the external expert.", briefingTopic)
 	if err != nil {
@@ -165,7 +165,7 @@ func startManagedBriefing(t *testing.T, ctx context.Context, runtime *run.Runtim
 	return root
 }
 
-func awaitUnknown(t *testing.T, ctx context.Context, runtime *run.Runtime, root run.ProcessID) {
+func awaitUnknown(ctx context.Context, t *testing.T, runtime *run.Runtime, root run.ProcessID) {
 	t.Helper()
 	for entry, err := range runtime.Follow(ctx, root, 0) {
 		if err != nil {
@@ -178,7 +178,7 @@ func awaitUnknown(t *testing.T, ctx context.Context, runtime *run.Runtime, root 
 	t.Fatal("interaction exited without preserving its uncertain call")
 }
 
-func loadLog(t *testing.T, ctx context.Context, store run.Store, root run.ProcessID) run.Log {
+func loadLog(ctx context.Context, t *testing.T, store run.Store, root run.ProcessID) run.Log {
 	t.Helper()
 	log, found, err := store.Load(ctx, root)
 	if err != nil || !found {

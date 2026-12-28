@@ -33,10 +33,10 @@ func runChatScenario(t *testing.T, entry chatcheck.Entry, scenario chatcheck.Liv
 	defer cancel()
 	client := newLiveHTTPClient(t, entry.BaseURL, budget)
 	construct := func(t *testing.T) (chat.Model, chat.Streamer) {
-		return newChatBinding(t, ctx, entry, client, key, modelID)
+		return newChatBinding(ctx, t, entry, client, key, modelID)
 	}
 	if scenario == chatcheck.LiveToolRoundTrip {
-		runChatToolRoundTrip(t, ctx, construct)
+		runChatToolRoundTrip(ctx, t, construct)
 		return
 	}
 	assertion := func(t *testing.T, response *chat.Response) {
@@ -61,7 +61,7 @@ func runChatScenario(t *testing.T, entry chatcheck.Entry, scenario chatcheck.Liv
 	})
 }
 
-func newChatBinding(t *testing.T, ctx context.Context, entry chatcheck.Entry, client *http.Client, key, modelID string) (chat.Model, chat.Streamer) {
+func newChatBinding(ctx context.Context, t *testing.T, entry chatcheck.Entry, client *http.Client, key, modelID string) (chat.Model, chat.Streamer) {
 	t.Helper()
 	var err error
 	var model chat.Model
@@ -117,7 +117,7 @@ func chatScenarioRequest(t *testing.T, scenario chatcheck.LiveScenario) *chat.Re
 	return request
 }
 
-func runChatToolRoundTrip(t *testing.T, ctx context.Context, construct func(*testing.T) (chat.Model, chat.Streamer)) {
+func runChatToolRoundTrip(ctx context.Context, t *testing.T, construct func(*testing.T) (chat.Model, chat.Streamer)) {
 	t.Helper()
 	for _, mode := range []string{"call", "stream"} {
 		t.Run(mode, func(t *testing.T) {
