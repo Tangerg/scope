@@ -132,21 +132,14 @@ func (n *nativeFixture) install(ctx context.Context, s *couchbase.Store, docs []
 	return s.Upsert(ctx, fixtureBatch(docs))
 }
 
-type nativeBatcher struct{}
-
-func (n nativeBatcher) Batch(ctx context.Context, docs []*document.Document) ([][]*document.Document, error) {
-	return [][]*document.Document{docs}, ctx.Err()
-}
-
 func TestNativeDistancesAndFilteredTopK(t *testing.T) {
 	for _, metric := range []couchbase.Similarity{couchbase.SimilarityCosine, couchbase.SimilarityL2Norm, couchbase.SimilarityDotProduct} {
 		t.Run(metric.String(), func(t *testing.T) {
 			f := newNativeFixture(t)
-			s, err := couchbase.NewStore(t.Context(), f.config(metric, true))
-			if err != nil {
+			if _, err := couchbase.NewStore(t.Context(), f.config(metric, true)); err != nil {
 				t.Fatal(err)
 			}
-			s, err = couchbase.NewStore(t.Context(), f.config(metric, false))
+			s, err := couchbase.NewStore(t.Context(), f.config(metric, false))
 			if err != nil {
 				t.Fatal(err)
 			}

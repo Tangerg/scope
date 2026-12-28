@@ -24,12 +24,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
 )
 
-type integrationBatcher struct{}
-
-func (i integrationBatcher) Batch(_ context.Context, docs []*document.Document) ([][]*document.Document, error) {
-	return [][]*document.Document{docs}, nil
-}
-
 func liveStore(t *testing.T, metric sdkqdrant.Distance) (*Store, *sdkqdrant.Client, string) {
 	t.Helper()
 	address := os.Getenv("SCOPE_QDRANT_ADDR")

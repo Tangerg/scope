@@ -136,16 +136,6 @@ func (n *nativeFixture) ids(t *testing.T) []string {
 	return ids
 }
 
-type nativeBatcher struct{}
-
-func (nativeBatcher) Batch(_ context.Context, documents []*document.Document) ([][]*document.Document, error) {
-	var batches [][]*document.Document
-	for chunk := range slices.Chunk(documents, 64) {
-		batches = append(batches, chunk)
-	}
-	return batches, nil
-}
-
 func nativeIndex(t *testing.T, store *Store, docs ...*document.Document) {
 	t.Helper()
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {

@@ -101,11 +101,10 @@ func TestNativeStoreSchemaAndDistances(t *testing.T) {
 	for _, metric := range []clickhouse.DistanceMetric{clickhouse.DistanceCosine, clickhouse.DistanceL2} {
 		t.Run(metric.String(), func(t *testing.T) {
 			f := newNativeFixture(t)
-			store, err := clickhouse.NewStore(t.Context(), f.config(metric, true))
-			if err != nil {
+			if _, err := clickhouse.NewStore(t.Context(), f.config(metric, true)); err != nil {
 				t.Fatalf("construct with native schema initialization: %v", err)
 			}
-			store, err = clickhouse.NewStore(t.Context(), f.config(metric, false))
+			store, err := clickhouse.NewStore(t.Context(), f.config(metric, false))
 			if err != nil {
 				t.Fatalf("reopen initialized native schema: %v", err)
 			}
