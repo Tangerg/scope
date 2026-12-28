@@ -121,6 +121,7 @@ func (r remoteTool) input(invocation tool.Invocation, result *sdkmcp.CallToolRes
 	if initialized := r.session.InitializeResult(); initialized == nil || !elicitation.Supported(initialized.ProtocolVersion) || len(result.InputRequests) != 1 {
 		return tool.Result{}, ErrIncompleteResult
 	}
+	// The map has one entry, because a tool result asks for one input only.
 	for id, req := range result.InputRequests {
 		form, schema, err := admitElicitationForm(id, req)
 		if err != nil {

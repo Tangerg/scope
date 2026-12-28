@@ -1,3 +1,5 @@
+// Package errscope searches the causes of one error without crossing into the
+// independent errors of a join, which [errors.As] and [errors.Is] do.
 package errscope
 
 import (
@@ -23,9 +25,9 @@ func Is(err, target error) bool {
 	if lo.IsNil(target) {
 		return false
 	}
-	comparable := reflect.TypeOf(target).Comparable()
+	isComparable := reflect.TypeOf(target).Comparable()
 	for !lo.IsNil(err) {
-		if comparable && err == target {
+		if isComparable && err == target {
 			return true
 		}
 		if classifier, ok := err.(interface{ Is(error) bool }); ok && classifier.Is(target) {

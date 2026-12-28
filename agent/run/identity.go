@@ -90,6 +90,8 @@ func (p ProcessID) parentEffect(pos EffectPosition) EffectID {
 	return pos.ID(parent)
 }
 
+// Key returns the key that the parent of p started it under. A root has none:
+// its key is the zero ChildKey, which belongs to no child.
 func (p ProcessID) Key() (ChildKey, bool) {
 	_, key, found := strings.CutLast(p.path, pathSeparator)
 	return ChildKey{identity{key}}, found

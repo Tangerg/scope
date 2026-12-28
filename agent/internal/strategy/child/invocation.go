@@ -1,3 +1,5 @@
+// Package child tracks the child processes that a strategy started: an
+// [Invocation] is open until the exit or the rejection of its child arrives.
 package child
 
 import (

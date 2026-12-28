@@ -1,3 +1,5 @@
+// Package tokenwindow finds a long prefix of a text that fits a token limit once
+// it is rendered, and bounds the work that the search may do.
 package tokenwindow
 
 import (

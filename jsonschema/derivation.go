@@ -31,6 +31,8 @@ type derivation struct {
 }
 
 func reflectType(typeOf reflect.Type) (definition *reflection.Schema, err error) {
+	// The reflector and its hooks have no error result, so both panic for a
+	// type that they cannot describe.
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			if cause, ok := recovered.(error); ok {

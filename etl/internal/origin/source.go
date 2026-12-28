@@ -1,3 +1,5 @@
+// Package origin reads a source once, within its budget, and records in the
+// provenance of each document which bytes of the source it came from.
 package origin
 
 import (
