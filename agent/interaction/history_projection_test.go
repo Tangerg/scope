@@ -121,7 +121,7 @@ func TestHistoryProjectionAttributesEachToolEffectToItsProposal(t *testing.T) {
 			attributed = append(attributed, fmt.Sprintf("%d:%s", attribution.ModelCallSequence(), attribution.ToolCall().ID))
 		}
 	}
-	if want := []string{"1:call-1", "2:call-2"}; !reflect.DeepEqual(attributed, want) {
+	if want := []string{"1:call-1", "2:call-2"}; !slices.Equal(attributed, want) {
 		t.Fatalf("attributions = %v, want %v", attributed, want)
 	}
 }

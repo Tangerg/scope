@@ -3,7 +3,7 @@ package eval_test
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -60,7 +60,7 @@ func TestSuiteCollectPreservesIndependentSuccessAndFailure(t *testing.T) {
 			t.Fatalf("same metric from distinct assessments was merged: %#v", summary.Metrics)
 		}
 		want := []eval.AssessmentSummary{{ID: "quality", Completed: 1}, {ID: "judge", Failed: 1}, {ID: "independent", Completed: 1}}
-		if !reflect.DeepEqual(summary.Assessments, want) {
+		if !slices.Equal(summary.Assessments, want) {
 			t.Fatalf("assessment coverage = %#v, want %#v", summary.Assessments, want)
 		}
 	}

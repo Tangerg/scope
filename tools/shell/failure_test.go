@@ -43,7 +43,7 @@ func TestToolPreservesUnknownExecutionEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Response{Stdout: content.New([]byte("file written")), Stderr: content.New([]byte("partial stderr")), ExitCode: -1, Duration: "1s", CancellationObserved: true, StdoutDroppedBytes: 1}
-	if !reflect.DeepEqual(response, want) {
+	if response != want {
 		t.Fatalf("response = %#v, want %#v", response, want)
 	}
 }

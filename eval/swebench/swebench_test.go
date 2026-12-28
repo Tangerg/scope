@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -92,7 +91,7 @@ func TestSelectionIdentityAndOwnership(t *testing.T) {
 	}
 	returned := selection.Tasks()
 	returned[0].InstanceID = "mutated"
-	if selection.Digest() != wantDigest || !reflect.DeepEqual(selection.Tasks(), wantTasks) {
+	if selection.Digest() != wantDigest || !slices.Equal(selection.Tasks(), wantTasks) {
 		t.Fatal("caller mutation changed frozen selection")
 	}
 	for name, change := range map[string]func(*swebench.SelectionConfig){

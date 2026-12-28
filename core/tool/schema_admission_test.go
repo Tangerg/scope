@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"net"
-	"reflect"
 	"testing"
 	"time"
 
@@ -82,7 +81,7 @@ func TestEmbeddedToolContractAdmitsTheActualWire(t *testing.T) {
 		t.Fatal("tool admitted the obsolete nested layout")
 	}
 	var decoded input
-	if err := jsonv2.Unmarshal([]byte(`{"id":"chosen"}`), &decoded); err != nil || !reflect.DeepEqual(decoded, input{Value: EmbeddedText{ID: "chosen"}}) {
+	if err := jsonv2.Unmarshal([]byte(`{"id":"chosen"}`), &decoded); err != nil || decoded != (input{Value: EmbeddedText{ID: "chosen"}}) {
 		t.Fatalf("codec changed the projected value: %#v, %v", decoded, err)
 	}
 }

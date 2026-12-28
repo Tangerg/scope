@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	sdkredis "github.com/redis/go-redis/v9"
@@ -63,7 +64,7 @@ func TestAppendProjectsOnlyAcknowledgedReceipts(t *testing.T) {
 				t.Fatalf("receipt=%+v error=%v", receipt, err)
 			}
 			want := []any{operationAppend, batch.Receipt().ID.String(), batch.Receipt().Digest, batch.Transcript().JSON(), int64(0)}
-			if client.calls != 1 || !reflect.DeepEqual(client.keys, store.scriptKeys(batch.Receipt().ConversationID)) || !reflect.DeepEqual(client.arguments, want) {
+			if client.calls != 1 || !slices.Equal(client.keys, store.scriptKeys(batch.Receipt().ConversationID)) || !reflect.DeepEqual(client.arguments, want) {
 				t.Fatalf("calls=%d keys=%v arguments=%v", client.calls, client.keys, client.arguments)
 			}
 		})

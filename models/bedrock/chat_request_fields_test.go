@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -61,7 +62,7 @@ func TestChatSendsModelFieldsBesideCoreOptions(t *testing.T) {
 			}
 			body := <-captured
 			inference := body.InferenceConfig
-			if inference.Temperature != 0.25 || inference.TopP != 0.75 || inference.MaxTokens != 64 || !reflect.DeepEqual(inference.StopSequences, []string{"END"}) {
+			if inference.Temperature != 0.25 || inference.TopP != 0.75 || inference.MaxTokens != 64 || !slices.Equal(inference.StopSequences, []string{"END"}) {
 				t.Fatalf("Core inference projection=%+v", inference)
 			}
 			got, err := body.AdditionalModelRequestFields.Values()

@@ -9,7 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -201,7 +201,7 @@ func TestDeleteAddressesOnlyOneEscapedIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !reflect.DeepEqual(paths, []string{"/v2/corpora/manuals/documents/%2E%2E", "/v2/corpora/manuals/documents/a%2Fb"}) {
+	if !slices.Equal(paths, []string{"/v2/corpora/manuals/documents/%2E%2E", "/v2/corpora/manuals/documents/a%2Fb"}) {
 		t.Fatal(paths)
 	}
 }

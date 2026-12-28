@@ -4,6 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
@@ -21,7 +22,7 @@ func TestProvenanceTracksOriginalAcrossTransforms(t *testing.T) {
 	part := origin.Split("page-2", 1, 3)
 	nested := part.Split("section", 0, 2)
 	if nested.Source != source || nested.Revision != origin.Revision || nested.Page != 2 || nested.Bytes != nil ||
-		!reflect.DeepEqual(nested.Chunks, []document.Chunk{{Parent: "page-2", Index: 1, Total: 3}, {Parent: "section", Index: 0, Total: 2}}) {
+		!slices.Equal(nested.Chunks, []document.Chunk{{Parent: "page-2", Index: 1, Total: 3}, {Parent: "section", Index: 0, Total: 2}}) {
 		t.Fatalf("derived evidence = %+v", nested)
 	}
 	base := &document.Document{Text: "é", Provenance: origin}

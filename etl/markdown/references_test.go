@@ -2,7 +2,7 @@ package markdown_test
 
 import (
 	"errors"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,7 +63,7 @@ func TestReferencesRemainSelfContainedAcrossSections(t *testing.T) {
 				got = append(got, linksIn(chunk)...)
 				assertWithinLimit(t, chunk, 1000)
 			}
-			if !reflect.DeepEqual(got, want) {
+			if !slices.Equal(got, want) {
 				t.Fatalf("links = %#v; want %#v; chunks = %q", got, want, chunks)
 			}
 		})
@@ -80,7 +80,7 @@ func TestReferencesRemainSelfContainedAcrossSections(t *testing.T) {
 			for _, doc := range docs {
 				got = append(got, linksIn(doc.Text)...)
 			}
-			if !reflect.DeepEqual(got, want) {
+			if !slices.Equal(got, want) {
 				t.Fatalf("links = %#v; want %#v; docs = %v", got, want, docs)
 			}
 		})
@@ -99,7 +99,7 @@ func TestReferenceDestinationCountsAgainstChunkBudget(t *testing.T) {
 		assertWithinLimit(t, chunk, 60)
 		links = append(links, linksIn(chunk)...)
 	}
-	if !reflect.DeepEqual(links, linksIn(source)) {
+	if !slices.Equal(links, linksIn(source)) {
 		t.Fatalf("reference was severed: chunks = %q", chunks)
 	}
 

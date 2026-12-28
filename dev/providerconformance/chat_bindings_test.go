@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,7 +163,7 @@ func assertBindingSchema(t *testing.T, entry string, body []byte) {
 		t.Error(err)
 		return
 	}
-	if schema.Type != "object" || len(schema.Properties) != 1 || schema.Properties["answer"].Type != "string" || !reflect.DeepEqual(schema.Required, []string{"answer"}) || schema.AdditionalProperties == nil || *schema.AdditionalProperties {
+	if schema.Type != "object" || len(schema.Properties) != 1 || schema.Properties["answer"].Type != "string" || !slices.Equal(schema.Required, []string{"answer"}) || schema.AdditionalProperties == nil || *schema.AdditionalProperties {
 		t.Errorf("native schema changed: %s", encoded)
 	}
 }

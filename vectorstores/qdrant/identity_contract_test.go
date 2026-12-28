@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"net"
-	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -215,7 +214,7 @@ func TestIndexAndSearchPreserveCanonicalPointIDs(t *testing.T) {
 		"18446744073709551615":                 "maximum uint64",
 		"f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4": "uuid",
 	}
-	if !reflect.DeepEqual(got, want) {
+	if !maps.Equal(got, want) {
 		t.Fatalf("Search documents = %v, want %v", got, want)
 	}
 	if deleteErr := store.DeleteIDs(t.Context(), []string{"0", "18446744073709551615", "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4"}); deleteErr != nil {

@@ -3,7 +3,7 @@ package markdown_test
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,7 +76,7 @@ func TestReferenceBudgetUsesEscapedBytesAndPreservesSourceEvidence(t *testing.T)
 		if readErr != nil || splitErr != nil || len(docs) != 1 || len(chunks) != 1 || chunks[0] != body || docs[0].Text != body {
 			t.Fatalf("exact limit: docs=%v chunks=%q read=%v split=%v", docs, chunks, readErr, splitErr)
 		}
-		if !reflect.DeepEqual(linksIn(docs[0].Text), wantLinks) {
+		if !slices.Equal(linksIn(docs[0].Text), wantLinks) {
 			t.Fatalf("link meaning changed: %v", linksIn(docs[0].Text))
 		}
 		origin := document.NewProvenance("reference.md", []byte(source))

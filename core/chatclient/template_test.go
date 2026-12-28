@@ -2,7 +2,6 @@ package chatclient
 
 import (
 	"errors"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -165,7 +164,7 @@ func TestTemplateSupportsConcurrentPerRenderData(t *testing.T) {
 	}
 	for i, result := range results {
 		want := string(rune('A' + i%26))
-		if !reflect.DeepEqual(result, want) {
+		if result != want {
 			t.Fatalf("result[%d] = %q, want %q", i, result, want)
 		}
 	}

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,7 +62,7 @@ func TestOutputDownloadChecksEveryOrigin(t *testing.T) {
 			if (err != nil) != test.wantError || test.wantError && !errors.Is(err, httpguard.ErrOriginNotAllowed) {
 				t.Fatalf("data=%q error=%v", data, err)
 			}
-			if !reflect.DeepEqual(transport.requests, test.requests) || !reflect.DeepEqual(transport.authorization, test.authorization) {
+			if !slices.Equal(transport.requests, test.requests) || !slices.Equal(transport.authorization, test.authorization) {
 				t.Fatalf("requests=%v authorization=%v", transport.requests, transport.authorization)
 			}
 		})

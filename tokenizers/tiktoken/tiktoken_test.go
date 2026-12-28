@@ -3,7 +3,7 @@ package tiktoken_test
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -54,7 +54,7 @@ func TestEmbeddedVocabulariesHaveExactTokenIDs(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := codec.Encode(t.Context(), "hello world")
-			if err != nil || !reflect.DeepEqual(got, test.want) {
+			if err != nil || !slices.Equal(got, test.want) {
 				t.Fatalf("Encode = %v, %v; want %v", got, err, test.want)
 			}
 			decoded, err := codec.Decode(t.Context(), test.reserved)

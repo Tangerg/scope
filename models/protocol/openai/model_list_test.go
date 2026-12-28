@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -52,7 +51,7 @@ func TestListModelsUsesTheBoundProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"model-b", "model-a", "model-b"}; !reflect.DeepEqual(ids, want) {
+	if want := []string{"model-b", "model-a", "model-b"}; !slices.Equal(ids, want) {
 		t.Fatalf("IDs = %v; want %v", ids, want)
 	}
 	if calls.Load() != 1 {
@@ -118,7 +117,7 @@ func TestListModelsEnforcesBudgets(t *testing.T) {
 		t.Fatal("invalid budgets performed HTTP I/O")
 	}
 	ids, err := model.ListModels(t.Context(), 2, int64(len(body)))
-	if err != nil || !reflect.DeepEqual(ids, []string{"first", "second"}) {
+	if err != nil || !slices.Equal(ids, []string{"first", "second"}) {
 		t.Fatalf("exact budgets: IDs = %v, error = %v", ids, err)
 	}
 	ids, err = model.ListModels(t.Context(), 2, int64(len(body)-1))

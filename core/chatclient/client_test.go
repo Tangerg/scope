@@ -1,10 +1,10 @@
 package chatclient
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"iter"
-	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -179,13 +179,13 @@ func assertCallerRequestUnchanged(t *testing.T, request *chat.Request, callerMax
 	if got := request.Messages[0].Metadata.Raw("turn"); string(got) != "1" {
 		t.Fatalf("caller message metadata mutated: %s", got)
 	}
-	if got := request.Messages[0].Parts[0].Media.Source.Bytes; !reflect.DeepEqual(got, []byte{1, 2, 3}) {
+	if got := request.Messages[0].Parts[0].Media.Source.Bytes; !bytes.Equal(got, []byte{1, 2, 3}) {
 		t.Fatalf("caller media bytes mutated: %v", got)
 	}
 	if got := request.Messages[0].Parts[0].Media.Metadata.Raw("origin"); string(got) != `"caller"` {
 		t.Fatalf("caller media metadata mutated: %s", got)
 	}
-	if got := request.Messages[1].Parts[0].ReasoningState; !reflect.DeepEqual(got, []byte{4, 5}) {
+	if got := request.Messages[1].Parts[0].ReasoningState; !bytes.Equal(got, []byte{4, 5}) {
 		t.Fatalf("caller reasoning signature mutated: %v", got)
 	}
 	if got := request.Messages[1].Parts[1].ToolCall.Name; got != "weather" {

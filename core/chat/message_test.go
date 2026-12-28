@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -172,7 +173,7 @@ func TestMessageToolCallsAreUniquelyIdentified(t *testing.T) {
 	if !assistant.HasToolCalls() {
 		t.Fatal("missed calls after assistant text")
 	}
-	if got := assistant.ToolCalls(); !reflect.DeepEqual(got, []chat.ToolCall{first, second}) {
+	if got := assistant.ToolCalls(); !slices.Equal(got, []chat.ToolCall{first, second}) {
 		t.Fatalf("ToolCalls() = %+v", got)
 	}
 	user := chat.NewUserMessage(chat.NewTextPart("hi"))

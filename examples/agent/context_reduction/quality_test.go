@@ -182,7 +182,7 @@ func TestContextReductionPairedQualityAndSize(t *testing.T) {
 		}
 		for position, call := range candidate.ToolCalls() {
 			original := baseline.ToolCalls()[position]
-			if !reflect.DeepEqual(call.Call, original.Call) || !reflect.DeepEqual(call.Settlement.Result, original.Settlement.Result) {
+			if call.Call != original.Call || !reflect.DeepEqual(call.Settlement.Result, original.Settlement.Result) {
 				t.Fatal("context projection rewrote actual Tool receipts")
 			}
 		}

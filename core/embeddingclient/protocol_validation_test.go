@@ -3,7 +3,7 @@ package embeddingclient_test
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,7 +26,7 @@ func TestClientRejectsUnencodableInputBeforeCallingModel(t *testing.T) {
 		t.Fatalf("invalid batch = %v, %v; model calls = %d", vectors, callErr, calls)
 	}
 	texts := []string{"值\x00", "text"}
-	if vectors, callErr := client.EmbedTexts(t.Context(), texts); callErr != nil || len(vectors) != 2 || calls != 1 || !reflect.DeepEqual(received, texts) {
+	if vectors, callErr := client.EmbedTexts(t.Context(), texts); callErr != nil || len(vectors) != 2 || calls != 1 || !slices.Equal(received, texts) {
 		t.Fatalf("valid batch = %v, %v; model calls = %d, texts = %q", vectors, callErr, calls, received)
 	}
 }

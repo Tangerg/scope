@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -530,7 +529,7 @@ func TestLocalExecutor_Grep_AsymmetricContext(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(out.Lines, test.want) || out.Truncated {
+			if !slices.Equal(out.Lines, test.want) || out.Truncated {
 				t.Fatalf("Grep = %#v, want %#v without truncation", out, test.want)
 			}
 		})

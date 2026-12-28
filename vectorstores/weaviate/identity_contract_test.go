@@ -2,7 +2,7 @@ package weaviate
 
 import (
 	"errors"
-	"reflect"
+	"maps"
 	"testing"
 
 	pb "github.com/weaviate/weaviate/grpc/generated/protocol/v1"
@@ -88,7 +88,7 @@ func TestIndexAndSearchPreserveCanonicalObjectIDs(t *testing.T) {
 		got[hit.Document.ID] = hit.Document.Text
 	}
 	want := map[string]string{"12345678-1234-1234-1234-123456789012": "first", "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4": "second"}
-	if !reflect.DeepEqual(got, want) {
+	if !maps.Equal(got, want) {
 		t.Fatalf("Search documents = %v, want %v", got, want)
 	}
 	if deleteErr := store.DeleteIDs(t.Context(), []string{"12345678-1234-1234-1234-123456789012", "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4"}); deleteErr != nil {

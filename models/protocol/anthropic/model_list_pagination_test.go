@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -44,10 +44,10 @@ func TestListModelsUsesSDKPaginationAndTotalBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, err := model.ListModels(t.Context(), 2, int64(len(first)+len(second)))
-	if err != nil || !reflect.DeepEqual(ids, []string{"first", "second"}) {
+	if err != nil || !slices.Equal(ids, []string{"first", "second"}) {
 		t.Fatalf("paginated list: IDs = %v, error = %v", ids, err)
 	}
-	if got, want := []string{<-cursors, <-cursors}, []string{"", "first"}; !reflect.DeepEqual(got, want) {
+	if got, want := []string{<-cursors, <-cursors}, []string{"", "first"}; !slices.Equal(got, want) {
 		t.Fatalf("cursors = %v; want %v", got, want)
 	}
 	ids, err = model.ListModels(t.Context(), 2, int64(len(first)+len(second)-1))

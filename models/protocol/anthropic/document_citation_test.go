@@ -3,7 +3,7 @@ package anthropic
 import (
 	"errors"
 	"fmt"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,7 +52,7 @@ func TestDocumentCitationsUseRequestSourcesAcrossMessageAndStreamContent(t *test
 					t.Fatalf("response=%#v error=%v", response, err)
 				}
 				got := response.Message.Parts[0].Citations
-				if !reflect.DeepEqual(got, want) {
+				if !slices.Equal(got, want) {
 					t.Fatalf("citations=%#v, want %#v", got, want)
 				}
 			})

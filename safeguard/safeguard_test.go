@@ -5,6 +5,7 @@ import (
 	"errors"
 	"iter"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -169,7 +170,7 @@ func TestCallBlocksInputBeforeModelAndReportsBlock(t *testing.T) {
 	if !errors.As(err, &unsafe) || unsafe.Block.Direction != safeguard.DirectionInput || unsafe.Block.Term != "secret" {
 		t.Fatalf("unsafe error = %#v", unsafe)
 	}
-	if called || !reflect.DeepEqual(blocks, []safeguard.Block{{Direction: safeguard.DirectionInput, Term: "secret"}}) {
+	if called || !slices.Equal(blocks, []safeguard.Block{{Direction: safeguard.DirectionInput, Term: "secret"}}) {
 		t.Fatalf("called=%v blocks=%#v", called, blocks)
 	}
 }
@@ -251,7 +252,7 @@ func TestStreamDetectsMatchesSplitAcrossChunksBeforeYieldingTrigger(t *testing.T
 		}
 		texts = append(texts, response.Text())
 	}
-	if !closed || !reflect.DeepEqual(texts, []string{"se"}) || !errors.Is(gotErr, safeguard.ErrUnsafeContent) || invocation.ClassifyFailure(gotErr) != invocation.FailureFailed {
+	if !closed || !slices.Equal(texts, []string{"se"}) || !errors.Is(gotErr, safeguard.ErrUnsafeContent) || invocation.ClassifyFailure(gotErr) != invocation.FailureFailed {
 		t.Fatalf("stream result closed=%v texts=%v error=%v", closed, texts, gotErr)
 	}
 }
