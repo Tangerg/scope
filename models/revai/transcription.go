@@ -99,7 +99,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if final.Status == jobStatusFailed {
 		return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: fmt.Errorf("revai: transcription failed: %s", final.FailureReason)}
 	}
-	text, err := t.api.getTranscriptText(ctx, final.ID)
+	text, err := t.api.fetchTranscriptText(ctx, final.ID)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
@@ -128,7 +128,7 @@ func newResponse(final *job, text, transcriber string) (*transcription.Response,
 
 func (t *TranscriptionModel) pollUntilDone(ctx context.Context, id string) (*job, error) {
 	return t.polling.Poll(ctx, func(ctx context.Context) (*job, bool, error) {
-		resp, err := t.api.getJob(ctx, id)
+		resp, err := t.api.fetchJob(ctx, id)
 		if err != nil {
 			return nil, false, err
 		}

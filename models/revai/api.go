@@ -137,7 +137,7 @@ func submitJob(request *resty.Request) (*job, error) {
 	return out, nil
 }
 
-func (a *api) getJob(ctx context.Context, id string) (*job, error) {
+func (a *api) fetchJob(ctx context.Context, id string) (*job, error) {
 	request := a.http.R().SetContext(ctx)
 	out, _, err := restapi.Exchange[job](request, http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id), transcription.ErrInvalidResponse)
 	if err != nil {
@@ -149,7 +149,7 @@ func (a *api) getJob(ctx context.Context, id string) (*job, error) {
 	return out, nil
 }
 
-func (a *api) getTranscriptText(ctx context.Context, id string) (string, error) {
+func (a *api) fetchTranscriptText(ctx context.Context, id string) (string, error) {
 	request := a.http.R().SetContext(ctx).SetHeader(headerAccept, mediaTypeText)
 	body, _, err := restapi.Read(request, http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id)+pathTranscriptSuffix, httpguard.DefaultMaxJSONResponseBytes)
 	if err != nil {

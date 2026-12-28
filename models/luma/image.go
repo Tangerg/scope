@@ -189,7 +189,7 @@ func rejectUnsupportedOptions(options image.Options) error {
 
 func (i *ImageModel) pollUntilDone(ctx context.Context, generationID string) (*lumaagents.Generation, error) {
 	return i.polling.Poll(ctx, func(ctx context.Context) (*lumaagents.Generation, bool, error) {
-		generation, err := i.api.getGeneration(ctx, generationID)
+		generation, err := i.api.fetchGeneration(ctx, generationID)
 		if err != nil {
 			return nil, false, fmt.Errorf("luma: get generation %q: %w", generationID, err)
 		}

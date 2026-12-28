@@ -171,7 +171,7 @@ func mapImageResponse(value *media.Media, async *asyncResponse, final *pollResul
 
 func (i *ImageModel) pollUntilDone(ctx context.Context, submitted *asyncResponse) (*pollResult, error) {
 	return i.polling.Poll(ctx, func(ctx context.Context) (*pollResult, bool, error) {
-		resp, err := i.api.getResult(ctx, submitted.PollingURL)
+		resp, err := i.api.fetchResult(ctx, submitted.PollingURL)
 		if err != nil {
 			return nil, false, err
 		}

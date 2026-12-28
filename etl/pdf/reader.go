@@ -125,7 +125,7 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 		source = bytes.NewReader(raw)
 		p = originInfo
 	}
-	pdfReader, err := r.openReader(ctx, source)
+	pdfReader, err := r.open(ctx, source)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	return r.readWhole(ctx, pages, p)
 }
 
-func (r *Reader) openReader(ctx context.Context, source io.ReaderAt) (*parser.Reader, error) {
+func (r *Reader) open(ctx context.Context, source io.ReaderAt) (*parser.Reader, error) {
 	pdfReader, err := parser.NewReader(ctx, source, r.size, r.parseLimits, r.userPassword)
 	if err != nil {
 		return nil, fmt.Errorf("pdf: open: %w", err)

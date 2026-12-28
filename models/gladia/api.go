@@ -156,7 +156,7 @@ func (a *api) createTranscription(ctx context.Context, req transcriptionRequest)
 	return out, nil
 }
 
-func (a *api) getTranscription(ctx context.Context, id string) (*transcriptionResult, error) {
+func (a *api) fetchTranscription(ctx context.Context, id string) (*transcriptionResult, error) {
 	request := a.http.R().SetContext(ctx)
 	out, raw, err := restapi.Exchange[transcriptionResult](request, http.MethodGet, pathTranscriptionPrefix+httpguard.PathSegment(id), transcription.ErrInvalidResponse)
 	if err != nil {

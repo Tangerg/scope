@@ -64,7 +64,7 @@ func (a *api) createGeneration(ctx context.Context, params lumaagents.Generation
 	return generation, nil
 }
 
-func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagents.Generation, error) {
+func (a *api) fetchGeneration(ctx context.Context, generationID string) (*lumaagents.Generation, error) {
 	generation, err := a.exchange(func(options ...lumaoption.RequestOption) error {
 		_, err := a.client.Generations.Get(ctx, httpguard.PathSegment(generationID), options...)
 		return err

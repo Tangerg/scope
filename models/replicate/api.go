@@ -69,7 +69,7 @@ func (p predictionRunner) poll(ctx context.Context, submitted *predictionRespons
 		return submitted, err
 	}
 	return p.polling.Poll(ctx, func(ctx context.Context) (*predictionResponse, bool, error) {
-		response, err := p.api.getPrediction(ctx, submitted.ID, p.invalidResponse)
+		response, err := p.api.fetchPrediction(ctx, submitted.ID, p.invalidResponse)
 		if err != nil {
 			return nil, false, err
 		}
@@ -219,7 +219,7 @@ func (a *api) createPrediction(ctx context.Context, request *predictionRequest, 
 	return out, nil
 }
 
-func (a *api) getPrediction(ctx context.Context, id string, invalid error) (*predictionResponse, error) {
+func (a *api) fetchPrediction(ctx context.Context, id string, invalid error) (*predictionResponse, error) {
 	request := a.http.R().SetContext(ctx)
 	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodGet, pathPredictionPrefix+httpguard.PathSegment(id), invalid)
 	if err != nil {

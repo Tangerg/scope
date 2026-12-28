@@ -129,7 +129,7 @@ func newResponse(final *transcriptionResult, model string) (*transcription.Respo
 
 func (t *TranscriptionModel) pollUntilDone(ctx context.Context, id string) (*transcriptionResult, error) {
 	return t.polling.Poll(ctx, func(ctx context.Context) (*transcriptionResult, bool, error) {
-		resp, err := t.api.getTranscription(ctx, id)
+		resp, err := t.api.fetchTranscription(ctx, id)
 		if err != nil {
 			return nil, false, err
 		}

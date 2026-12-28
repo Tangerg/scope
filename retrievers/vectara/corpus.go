@@ -43,7 +43,7 @@ func New(ctx context.Context, config Config) (*Corpus, error) {
 		return nil, err
 	}
 	store := &Corpus{endpoint: strings.TrimRight(cmp.Or(config.BaseURL, BaseURL), "/"), apiKey: config.APIKey, corpusKey: config.CorpusKey, scope: scope, limit: cmp.Or(config.Limit, DefaultLimit), httpClient: client, maxResponseBytes: cmp.Or(config.MaxResponseBytes, DefaultMaxResponseBytes)}
-	if err := store.readCorpus(ctx); err != nil {
+	if err := store.verify(ctx); err != nil {
 		return nil, err
 	}
 	return store, nil
@@ -119,7 +119,7 @@ func (c *Corpus) DeleteDocument(ctx context.Context, id string) error {
 	return err
 }
 
-func (c *Corpus) readCorpus(ctx context.Context) error {
+func (c *Corpus) verify(ctx context.Context) error {
 	raw, err := c.sendJSON(ctx, http.MethodGet, c.path(), nil, http.StatusOK)
 	if err != nil {
 		return err

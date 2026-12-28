@@ -188,7 +188,7 @@ func (a *api) generate(ctx context.Context, model string, req generateRequest) (
 	return out, nil
 }
 
-func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, error) {
+func (a *api) fetchResult(ctx context.Context, pollingURL string) (*pollResult, error) {
 	endpoint, err := httpguard.ParseEndpoint(pollingURL)
 	if err != nil {
 		return nil, fmt.Errorf("blackforestlabs: invalid polling URL: %w", err)
