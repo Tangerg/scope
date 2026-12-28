@@ -1,8 +1,6 @@
 package parser
 
-import (
-	"fmt"
-)
+import "fmt"
 
 type contentOperator string
 
@@ -130,24 +128,24 @@ func (t *textInterpreter) showTextArray(state *textState, values Value) {
 func (t *textInterpreter) paintXObject(state *textState, name string) {
 	object := state.resources.Key("XObject").Key(name)
 	if object.Kind() != Stream {
-		panic(fmt.Errorf("missing XObject stream %q", name))
+		panic(fmt.Sprintf("missing XObject stream %q", name))
 	}
 	switch object.Key("Subtype").Name() {
 	case "Image":
 		return
 	case "Form":
 	default:
-		panic(fmt.Errorf("unsupported XObject subtype for %q", name))
+		panic(fmt.Errorf("unsupported PDF: subtype of XObject %q", name))
 	}
 	if t.activeForms[object.ptr] {
-		panic(fmt.Errorf("cyclic Form XObject %q (%d %d R)", name, object.ptr.id, object.ptr.gen))
+		panic(fmt.Sprintf("cyclic Form XObject %q (%d %d R)", name, object.ptr.id, object.ptr.gen))
 	}
 	resources := object.Key("Resources")
 	if resources.IsNull() {
 		// Legacy forms without Resources use the page, not a containing form.
 		resources = t.pageResources
 	} else if resources.Kind() != Dict {
-		panic(fmt.Errorf("invalid Form Resources for %q", name))
+		panic(fmt.Sprintf("invalid Form Resources for %q", name))
 	}
 	t.activeForms[object.ptr] = true
 	defer delete(t.activeForms, object.ptr)
@@ -156,12 +154,12 @@ func (t *textInterpreter) paintXObject(state *textState, name string) {
 
 func requireOperands(operation contentOperator, args []Value, kinds ...ValueKind) {
 	if len(args) != len(kinds) {
-		panic(fmt.Errorf("invalid %s operands", operation))
+		panic(fmt.Sprintf("invalid %s operands", operation))
 	}
 	for index, kind := range kinds {
 		actual := args[index].Kind()
 		if actual != kind && (kind != Real || actual != Integer) {
-			panic(fmt.Errorf("invalid %s operand %d", operation, index+1))
+			panic(fmt.Sprintf("invalid %s operand %d", operation, index+1))
 		}
 	}
 }

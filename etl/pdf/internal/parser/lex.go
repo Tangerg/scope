@@ -10,7 +10,7 @@ import (
 	"strconv"
 )
 
-type token interface{}
+type token any
 
 func isEOF(value token) bool {
 	err, ok := value.(error)
@@ -63,10 +63,6 @@ func (b *buffer) readByte() byte {
 	return c
 }
 
-func (b *buffer) errorf(format string, args ...interface{}) {
-	panic(fmt.Errorf(format, args...))
-}
-
 func (b *buffer) reload() bool {
 	b.buf = b.buf[:0]
 	b.pos = 0
@@ -85,8 +81,7 @@ func (b *buffer) reload() bool {
 		b.eof = true
 		return false
 	}
-	b.errorf("malformed PDF: reading at offset %d: %w", b.offset, b.readErr)
-	return false
+	panic(fmt.Errorf("malformed PDF: reading at offset %d: %w", b.offset, b.readErr))
 }
 
 func (b *buffer) readOffset() int64 {
@@ -153,8 +148,7 @@ func (b *buffer) readToken() token {
 
 	default:
 		if isDelim(c) {
-			b.errorf("unexpected delimiter %#q", rune(c))
-			return nil
+			panic(fmt.Sprintf("unexpected delimiter %#q", rune(c)))
 		}
 		b.unreadByte()
 		return b.readKeyword()
@@ -167,7 +161,7 @@ func (b *buffer) readHexString() token {
 	for {
 		next := b.readByte()
 		if b.eof {
-			b.errorf("unterminated hexadecimal string")
+			panic("unterminated hexadecimal string")
 		}
 		if isSpace(next) {
 			continue
@@ -181,7 +175,7 @@ func (b *buffer) readHexString() token {
 		}
 		digit := unhex(next)
 		if digit < 0 {
-			b.errorf("invalid hexadecimal digit")
+			panic("invalid hexadecimal digit")
 		}
 		if high < 0 {
 			high = digit
@@ -250,7 +244,7 @@ Loop:
 			case '\n':
 			case '0', '1', '2', '3', '4', '5', '6', '7':
 				x := int(c - '0')
-				for i := 0; i < 2; i++ {
+				for range 2 {
 					c = b.readByte()
 					if c < '0' || c > '7' {
 						b.unreadByte()
@@ -263,7 +257,7 @@ Loop:
 		}
 	}
 	if depth != 0 {
-		b.errorf("unterminated literal string")
+		panic("unterminated literal string")
 	}
 	b.tmp = tmp
 	return string(tmp)
@@ -280,7 +274,7 @@ func (b *buffer) readName() token {
 		if c == '#' {
 			x := unhex(b.readByte())<<4 | unhex(b.readByte())
 			if x < 0 {
-				b.errorf("malformed name")
+				panic("invalid name escape")
 			}
 			tmp = append(tmp, byte(x))
 			continue
@@ -311,13 +305,13 @@ func (b *buffer) readKeyword() token {
 	case isInteger(s):
 		x, err := strconv.ParseInt(s, 10, 64)
 		if err != nil {
-			b.errorf("invalid integer %s", s)
+			panic("invalid integer " + s)
 		}
 		return x
 	case isReal(s):
 		x, err := strconv.ParseFloat(s, 64)
 		if err != nil {
-			b.errorf("invalid real %s", s)
+			panic("invalid real " + s)
 		}
 		return x
 	}
@@ -359,7 +353,7 @@ func isReal(s string) bool {
 	return ndot == 1
 }
 
-type object interface{}
+type object any
 
 type dict map[name]object
 
@@ -398,8 +392,7 @@ func (b *buffer) readObject() object {
 		case ">>", "]":
 			return nil
 		}
-		b.errorf("unexpected keyword %q parsing object", kw)
-		return nil
+		panic(fmt.Sprintf("unexpected keyword %q in place of an object", kw))
 	}
 
 	if str, ok := tok.(string); ok && b.key != nil && b.objptr.id != 0 {
@@ -424,7 +417,7 @@ func (b *buffer) readObject() object {
 				if _, ok := obj.(stream); !ok {
 					tok4 := b.readToken()
 					if tok4 != keyword("endobj") {
-						b.errorf("missing endobj after indirect object definition")
+						panic("missing endobj after indirect object definition")
 					}
 				}
 				b.objptr = old
@@ -442,7 +435,7 @@ func (b *buffer) readArray() object {
 	for {
 		next := b.readToken()
 		if isEOF(next) {
-			b.errorf("unterminated array")
+			panic("unterminated array")
 		}
 		if next == keyword("]") {
 			return values
@@ -460,11 +453,11 @@ func (b *buffer) readDict() object {
 			break
 		}
 		if isEOF(tok) {
-			b.errorf("unterminated dictionary")
+			panic("unterminated dictionary")
 		}
 		n, ok := tok.(name)
 		if !ok {
-			b.errorf("unexpected non-name key %T(%v) parsing dictionary", tok, tok)
+			panic(fmt.Sprintf("dictionary key %v is not a name", tok))
 		}
 		x[n] = b.readObject()
 	}
@@ -486,7 +479,7 @@ func (b *buffer) readDict() object {
 		}
 	case '\n':
 	default:
-		b.errorf("stream keyword not followed by newline")
+		panic("stream keyword not followed by newline")
 	}
 
 	return stream{x, b.objptr, b.readOffset()}

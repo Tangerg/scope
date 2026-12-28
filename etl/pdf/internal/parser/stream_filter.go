@@ -42,10 +42,10 @@ func (s streamFilter) decode(rd io.Reader, param Value, grant *budget, closers *
 		case predictorPNGUp:
 			return &budgetReader{source: newPNGUpReader(decoded, param, grant), budget: grant}
 		default:
-			panic(fmt.Errorf("unsupported PDF predictor %d", predictor))
+			panic(fmt.Errorf("unsupported PDF: predictor %d", predictor))
 		}
 	case filterASCII85:
-		if len(param.Keys()) != 0 {
+		if parameters, _ := param.data.(dict); len(parameters) != 0 {
 			panic(errors.New("unsupported PDF: DecodeParms for ASCII85"))
 		}
 		return &budgetReader{source: ascii85.NewDecoder(newASCII85PayloadReader(rd)), budget: grant}

@@ -9,7 +9,7 @@ import (
 	"fmt"
 )
 
-var ErrUnsupportedFontEncoding = errors.New("pdf: unsupported font encoding")
+var ErrUnsupportedFontEncoding = errors.New("unsupported font encoding")
 
 type fontEncoding string
 
@@ -69,11 +69,7 @@ func (f *Font) readDecoder() textDecoder {
 		if toUnicode.Kind() != Stream {
 			panic("invalid ToUnicode stream")
 		}
-		mapping := readCmap(toUnicode)
-		if mapping == nil {
-			panic("invalid ToUnicode CMap")
-		}
-		return mapping
+		return readCmap(toUnicode)
 	}
 	encoding := f.V.Key(fontEncodingKey)
 	switch encoding.Kind() {

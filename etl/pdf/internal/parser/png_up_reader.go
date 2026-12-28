@@ -27,7 +27,7 @@ func newPNGUpReader(source io.Reader, parameters Value, grant *budget) *pngUpRea
 	switch bits {
 	case 1, 2, 4, 8, 16:
 	default:
-		panic(fmt.Errorf("unsupported PNG component width %d", bits))
+		panic(fmt.Sprintf("invalid BitsPerComponent %d", bits))
 	}
 	if columns > math.MaxInt64/colors || columns*colors > (math.MaxInt64-bitsPerByte+1)/bits {
 		panic(ErrBudget)
@@ -54,7 +54,7 @@ func (p *pngUpReader) Read(data []byte) (int, error) {
 			return n, err
 		}
 		if p.tmp[0] != pngFilterUp {
-			return n, fmt.Errorf("malformed PNG-Up encoding")
+			return n, fmt.Errorf("unsupported PDF: PNG row filter %d", p.tmp[0])
 		}
 		for index := 1; index < len(p.tmp); index++ {
 			p.hist[index] += p.tmp[index]
@@ -70,7 +70,7 @@ func positiveDecodeParameter(parameters Value, key string, fallback int64) int64
 		return fallback
 	}
 	if value.Kind() != Integer || value.Int64() <= 0 {
-		panic(fmt.Errorf("malformed PDF: invalid %s", key))
+		panic("invalid " + key)
 	}
 	return value.Int64()
 }

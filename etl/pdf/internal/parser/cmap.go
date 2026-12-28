@@ -109,13 +109,10 @@ func readCmap(toUnicode Value) *cmap {
 	if !toUnicode.Key("UseCMap").IsNull() {
 		panic(fmt.Errorf("%w: inherited ToUnicode CMap", ErrUnsupportedFontEncoding))
 	}
-	n := -1
-	m := cmap{budget: toUnicode.r.budget, bfchar: make(map[string]string)}
-	ok := true
+	m := &cmap{budget: toUnicode.r.budget, bfchar: make(map[string]string)}
+	// count is the operand of the last begin operator.
+	count := -1
 	Interpret(toUnicode, Value{}, func(stk *Stack, op string) {
-		if !ok {
-			return
-		}
 		switch op {
 		case "findresource":
 			stk.Pop()
@@ -125,69 +122,70 @@ func readCmap(toUnicode Value) *cmap {
 			stk.Push(newDict())
 		case "endcmap":
 			stk.Pop()
-		case "begincodespacerange":
-			n = int(stk.Pop().Int64())
-			m.budget.step(int64(n))
+		case "begincodespacerange", "beginbfchar", "beginbfrange":
+			count = int(stk.Pop().Int64())
+			m.budget.step(int64(count))
 		case "endcodespacerange":
-			if n < 0 {
-				ok = false
-				return
-			}
-			for i := 0; i < n; i++ {
-				m.budget.objects(1)
-				hi, lo := stk.Pop().RawString(), stk.Pop().RawString()
-				if len(lo) == 0 || len(lo) > len(m.space) || len(lo) != len(hi) {
-					ok = false
-					return
-				}
-				m.space[len(lo)-1] = append(m.space[len(lo)-1], byteRange{lo, hi})
-			}
-			n = -1
-		case "beginbfchar":
-			n = int(stk.Pop().Int64())
-			m.budget.step(int64(n))
+			m.addCodespaceRanges(stk, count)
+			count = -1
 		case "endbfchar":
-			if n < 0 {
-				panic("missing beginbfchar")
-			}
-			for i := 0; i < n; i++ {
-				m.budget.objects(1)
-				repl, orig := stk.Pop().RawString(), stk.Pop().RawString()
-				if _, defined := m.bfchar[orig]; !defined {
-					m.bfchar[orig] = repl
-				}
-			}
-		case "beginbfrange":
-			n = int(stk.Pop().Int64())
-			m.budget.step(int64(n))
+			m.addCharacters(stk, count)
 		case "endbfrange":
-			if n < 0 {
-				panic("missing beginbfrange")
-			}
-			for i := 0; i < n; i++ {
-				m.budget.objects(1)
-				dst, srcHi, srcLo := stk.Pop(), stk.Pop().RawString(), stk.Pop().RawString()
-				m.bfrange = append(m.bfrange, bfrange{lo: srcLo, hi: srcHi, dst: dst})
-			}
+			m.addRanges(stk, count)
 		case "defineresource":
-			stk.Pop().Name()
+			stk.Pop()
 			value := stk.Pop()
-			stk.Pop().Name()
+			stk.Pop()
 			stk.Push(value)
 		default:
 			panic(fmt.Errorf("%w: ToUnicode CMap operator %q", ErrUnsupportedFontEncoding, op))
 		}
 	})
-	if !ok {
-		return nil
-	}
 	m.orderRanges()
-	return &m
+	return m
+}
+
+func (c *cmap) addCodespaceRanges(stk *Stack, count int) {
+	if count < 0 {
+		panic("missing begincodespacerange")
+	}
+	for range count {
+		c.budget.objects(1)
+		high, low := stk.Pop().RawString(), stk.Pop().RawString()
+		if len(low) == 0 || len(low) > len(c.space) || len(low) != len(high) {
+			panic("invalid ToUnicode codespace range")
+		}
+		c.space[len(low)-1] = append(c.space[len(low)-1], byteRange{low: low, high: high})
+	}
+}
+
+func (c *cmap) addCharacters(stk *Stack, count int) {
+	if count < 0 {
+		panic("missing beginbfchar")
+	}
+	for range count {
+		c.budget.objects(1)
+		mapped, code := stk.Pop().RawString(), stk.Pop().RawString()
+		if _, defined := c.bfchar[code]; !defined {
+			c.bfchar[code] = mapped
+		}
+	}
+}
+
+func (c *cmap) addRanges(stk *Stack, count int) {
+	if count < 0 {
+		panic("missing beginbfrange")
+	}
+	for range count {
+		c.budget.objects(1)
+		dst, hi, lo := stk.Pop(), stk.Pop().RawString(), stk.Pop().RawString()
+		c.bfrange = append(c.bfrange, bfrange{lo: lo, hi: hi, dst: dst})
+	}
 }
 
 func beUint(s string) uint32 {
 	var v uint32
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		v = v<<8 | uint32(s[i])
 	}
 	return v

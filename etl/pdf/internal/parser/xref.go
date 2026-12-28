@@ -73,7 +73,7 @@ func (x *xrefLoader) load(start int64) ([]xref, objptr, dict, error) {
 		if token == keyword("xref") {
 			x.table, err = readXrefTableData(input, x.table)
 			if err != nil {
-				return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %w", err)
+				return nil, objptr{}, nil, fmt.Errorf("malformed PDF: read xref table: %w", err)
 			}
 			var ok bool
 			current, ok = input.readObject().(dict)
@@ -170,23 +170,23 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 		index = array{int64(0), size}
 	}
 	if len(index)%2 != 0 {
-		return nil, errors.New("malformed PDF: invalid Index array")
+		return nil, errors.New("invalid Index array")
 	}
 	ww, ok := strm.hdr["W"].(array)
 	if !ok {
-		return nil, fmt.Errorf("xref stream missing W array")
+		return nil, errors.New("missing W array")
 	}
 
 	var w []int
 	for _, x := range ww {
 		i, ok := x.(int64)
 		if !ok || i < 0 || i > maxXrefFieldWidth {
-			return nil, errors.New("malformed PDF: invalid W array")
+			return nil, errors.New("invalid W array")
 		}
 		w = append(w, int(i))
 	}
 	if len(w) != xrefFieldCount {
-		return nil, errors.New("malformed PDF: invalid W array")
+		return nil, errors.New("invalid W array")
 	}
 
 	v := Value{r, objptr{}, strm}
@@ -201,14 +201,13 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 		start, ok1 := index[0].(int64)
 		n, ok2 := index[1].(int64)
 		if !ok1 || !ok2 || start < 0 || n < 0 || start > size || n > size-start {
-			return nil, errors.New("malformed PDF: invalid Index pair")
+			return nil, errors.New("invalid Index pair")
 		}
 		index = index[2:]
-		for i := 0; i < int(n); i++ {
+		for i := range int(n) {
 			r.budget.step(1)
-			_, err := io.ReadFull(data, buf)
-			if err != nil {
-				return nil, fmt.Errorf("error reading xref stream: %w", err)
+			if _, err := io.ReadFull(data, buf); err != nil {
+				return nil, err
 			}
 			v1 := decodeUint(buf[0:w[0]])
 			if w[0] == 0 {
@@ -221,12 +220,12 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 			switch v1 {
 			case xrefStreamUncompressed:
 				if v2 > math.MaxInt64 || v3 > math.MaxUint16 {
-					return nil, errors.New("malformed PDF: invalid uncompressed xref entry")
+					return nil, fmt.Errorf("invalid uncompressed entry %d", x)
 				}
 				table[x].admit(xref{kind: xrefUncompressed, ptr: objptr{uint32(x), uint16(v3)}, offset: int64(v2)})
 			case xrefStreamCompressed:
 				if v2 > math.MaxUint32 || v3 > math.MaxInt64 {
-					return nil, errors.New("malformed PDF: invalid compressed xref entry")
+					return nil, fmt.Errorf("invalid compressed entry %d", x)
 				}
 				table[x].admit(xref{kind: xrefCompressed, ptr: objptr{uint32(x), 0}, stream: objptr{uint32(v2), 0}, offset: int64(v3)})
 			default:
@@ -248,7 +247,7 @@ func decodeUint(b []byte) uint64 {
 
 func ensureXrefLen(grant *budget, table []xref, x int) []xref {
 	if x < 0 {
-		panic(fmt.Errorf("malformed PDF: negative object index"))
+		panic("negative object index")
 	}
 	if x < len(table) {
 		return table
@@ -266,14 +265,14 @@ func readXrefTableData(b *buffer, table []xref) ([]xref, error) {
 		start, ok1 := tok.(int64)
 		n, ok2 := b.readToken().(int64)
 		if !ok1 || !ok2 || start < 0 || n < 0 || start > b.budget.limits.MaxObjects || n > b.budget.limits.MaxObjects-start {
-			return nil, fmt.Errorf("malformed xref table")
+			return nil, errors.New("invalid subsection header")
 		}
-		for i := 0; i < int(n); i++ {
+		for i := range int(n) {
 			off, ok1 := b.readToken().(int64)
 			gen, ok2 := b.readToken().(int64)
 			alloc, ok3 := b.readToken().(keyword)
 			if !ok1 || !ok2 || !ok3 || off < 0 || gen < 0 || gen > math.MaxUint16 || alloc != keyword("f") && alloc != keyword("n") {
-				return nil, fmt.Errorf("malformed xref table")
+				return nil, fmt.Errorf("invalid entry %d", start+int64(i))
 			}
 			x := int(start) + i
 			table = ensureXrefLen(b.budget, table, x)

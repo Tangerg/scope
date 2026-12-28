@@ -9,7 +9,7 @@ import (
 
 const maxNestingDepth = 1000
 
-var ErrBudget = errors.New("pdf: parser resource budget exhausted")
+var ErrBudget = errors.New("parser resource budget exhausted")
 
 type Limits struct {
 	MaxWork         int64

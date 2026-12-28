@@ -184,7 +184,7 @@ func (i *inlineImage) colorComponents(color Value) int64 {
 		default:
 			resource := i.resources.Key("ColorSpace").Key(color.Name())
 			if resource.IsNull() {
-				panic(fmt.Errorf("malformed PDF: missing inline image color space %q", color.Name()))
+				panic(fmt.Sprintf("missing inline image color space %q", color.Name()))
 			}
 			return i.colorComponents(resource)
 		}

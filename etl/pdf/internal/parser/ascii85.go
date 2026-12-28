@@ -2,7 +2,7 @@ package parser
 
 import (
 	"bufio"
-	"fmt"
+	"errors"
 	"io"
 )
 
@@ -37,13 +37,13 @@ func (a *ascii85PayloadReader) Read(data []byte) (int, error) {
 		if next == '~' {
 			end, readErr := a.source.ReadByte()
 			if readErr != nil || end != '>' {
-				return count, fmt.Errorf("malformed PDF: incomplete ASCII85 terminator")
+				return count, errors.New("malformed PDF: incomplete ASCII85 terminator")
 			}
 			a.done = true
 			return count, io.EOF
 		}
 		if next != 'z' && (next < '!' || next > 'u') {
-			return count, fmt.Errorf("malformed PDF: invalid ASCII85 character")
+			return count, errors.New("malformed PDF: invalid ASCII85 character")
 		}
 		data[count] = next
 		count++

@@ -223,7 +223,7 @@ func (r *Reader) pageTexts(ctx context.Context, pages *parser.Pages, visit func(
 		}
 		if err != nil {
 			if errors.Is(err, ErrParseBudget) {
-				return nil, err
+				return nil, fmt.Errorf("pdf: %w", err)
 			}
 			failures = append(failures, err)
 			continue
