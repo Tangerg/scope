@@ -265,7 +265,7 @@ func TestBatchSchemaRequiresNonemptyInputsAndOutputs(t *testing.T) {
 		}
 		for _, wire := range test.invalid {
 			if err := test.schema.Validate([]byte(wire)); !errors.Is(err, jsonschema.ErrValidation) {
-				t.Errorf("expected rejection of %s, got %v", wire, err)
+				t.Errorf("Validate(%s) error = %v, want %v", wire, err, jsonschema.ErrValidation)
 			}
 		}
 	}

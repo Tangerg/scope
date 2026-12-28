@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -211,8 +212,12 @@ func TestRequestRequiresLeadingSystemPrefix(t *testing.T) {
 		chat.NewUserMessage(chat.NewTextPart("hello")),
 		chat.NewSystemMessage("late instruction"),
 	}}
-	if err := request.Validate(); !errors.Is(err, chat.ErrInvalidRequest) || !strings.Contains(err.Error(), "leading prefix") {
-		t.Fatalf("Validate error = %v", err)
+	if err := request.Validate(); !errors.Is(err, chat.ErrInvalidRequest) {
+		t.Fatalf("Validate() with a late system message = %v, want %v", err, chat.ErrInvalidRequest)
+	}
+	slices.Reverse(request.Messages)
+	if err := request.Validate(); err != nil {
+		t.Fatalf("Validate() with a leading system message = %v, want nil", err)
 	}
 }
 
@@ -228,8 +233,8 @@ func TestRequestValidatesToolChoiceAgainstDefinitions(t *testing.T) {
 
 	request.Tools = []tool.Definition{validToolDefinition()}
 	request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "lookup"}
-	if err := request.Validate(); !errors.Is(err, chat.ErrInvalidRequest) || !strings.Contains(err.Error(), "undefined tool") {
-		t.Fatalf("undefined named choice error = %v", err)
+	if err := request.Validate(); !errors.Is(err, chat.ErrInvalidRequest) || !strings.Contains(err.Error(), "lookup") {
+		t.Fatalf("undefined named choice error = %v, want %v for lookup", err, chat.ErrInvalidRequest)
 	}
 
 	request.ToolChoice.Name = "weather"

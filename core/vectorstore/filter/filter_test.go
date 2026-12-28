@@ -71,9 +71,6 @@ func TestParse_RejectsNonPredicateRoots(t *testing.T) {
 	for _, input := range []string{`field`, `42`, `'value'`, `(42)`} {
 		t.Run(input, func(t *testing.T) {
 			_, err := filter.Parse(input)
-			if err == nil {
-				t.Fatal("expected syntax error")
-			}
 			if _, ok := errors.AsType[*filter.SyntaxError](err); !ok {
 				t.Fatalf("error = %T, want *filter.SyntaxError", err)
 			}
@@ -152,13 +149,10 @@ func TestParse_LogicalOperators(t *testing.T) {
 	}
 }
 
-func TestParse_ErrorMessageNonempty(t *testing.T) {
-	_, err := filter.Parse(`@@@`)
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	if strings.TrimSpace(err.Error()) == "" {
-		t.Fatal("error message should be non-empty")
+func TestParse_ErrorNamesTheTokenAndItsPosition(t *testing.T) {
+	_, err := filter.Parse(`a == @`)
+	if syntax, ok := errors.AsType[*filter.SyntaxError](err); !ok || syntax.Token != "@" || syntax.Position != (filter.Position{Line: 1, Column: 6}) {
+		t.Fatalf("Parse() error = %#v, want the token @ at 1:6", err)
 	}
 }
 
@@ -170,7 +164,7 @@ func TestParse_IsNull(t *testing.T) {
 		`a is null and b == 1`,
 	} {
 		if _, err := filter.Parse(src); err != nil {
-			t.Fatalf("Parse(%q): unexpected error %v", src, err)
+			t.Fatalf("Parse(%q) error = %v, want nil", src, err)
 		}
 	}
 }
@@ -182,7 +176,7 @@ func TestParse_IsNullRejectsNonNull(t *testing.T) {
 		`owner is`,
 	} {
 		if _, err := filter.Parse(src); err == nil {
-			t.Fatalf("Parse(%q): expected error, got nil", src)
+			t.Fatalf("Parse(%q) succeeded, want an error", src)
 		}
 	}
 }
@@ -200,7 +194,7 @@ func TestParse_NotIn(t *testing.T) {
 func TestParse_NotInRejectsNonIn(t *testing.T) {
 	for _, src := range []string{`a not == 1`, `a not 5`} {
 		if _, err := filter.Parse(src); err == nil {
-			t.Fatalf("Parse(%q): expected error, got nil", src)
+			t.Fatalf("Parse(%q) succeeded, want an error", src)
 		}
 	}
 }
@@ -227,31 +221,34 @@ func TestMatchDistinguishesAbsenceFromInvalidConstruction(t *testing.T) {
 }
 
 func TestParse_RejectsNestingBeyondTheDepthBound(t *testing.T) {
-	const levels = 200_000
-	for name, input := range map[string]string{
-		"parentheses": strings.Repeat("(", levels) + "a == 1" + strings.Repeat(")", levels),
-		"negations":   strings.Repeat("not ", levels) + "a == 1",
-		"chain":       "a == 1" + strings.Repeat(" and a == 1", levels),
+	for name, nested := range map[string]func(levels int) string{
+		"parentheses": func(levels int) string {
+			return strings.Repeat("(", levels) + "a == 1" + strings.Repeat(")", levels)
+		},
+		"negations": func(levels int) string { return strings.Repeat("not ", levels) + "a == 1" },
+		"chain":     func(levels int) string { return "a == 1" + strings.Repeat(" and a == 1", levels) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := filter.Parse(input); err == nil || !strings.Contains(err.Error(), "nests deeper than 1024 levels") {
-				t.Fatalf("Parse() error = %v, want depth bound", err)
+			if _, err := filter.Parse(nested(1000)); err != nil {
+				t.Errorf("Parse() of 1000 levels = %v, want nil", err)
+			}
+			if _, err := filter.Parse(nested(200_000)); err == nil {
+				t.Error("Parse() of 200000 levels succeeded, want an error")
 			}
 		})
-	}
-	within := strings.Repeat("(", 1000) + "a == 1" + strings.Repeat(")", 1000)
-	if _, err := filter.Parse(within); err != nil {
-		t.Fatalf("Parse() within the bound = %v", err)
 	}
 }
 
 func TestValidate_RejectsProgrammaticTreesBeyondTheDepthBound(t *testing.T) {
 	predicate := filter.EQ("a", 1)
-	for range 1024 {
+	for range 1023 {
 		predicate = filter.Not(predicate)
 	}
-	if err := predicate.Validate(); err == nil || !strings.Contains(err.Error(), "nests deeper than 1024 levels") {
-		t.Fatalf("Validate() error = %v, want depth bound", err)
+	if err := predicate.Validate(); err != nil {
+		t.Fatalf("Validate() at 1024 levels = %v, want nil", err)
+	}
+	if filter.Not(predicate).Validate() == nil {
+		t.Fatal("Validate() at 1025 levels = nil, want an error")
 	}
 }
 

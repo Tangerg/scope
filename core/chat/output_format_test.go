@@ -132,7 +132,7 @@ func TestOutputSchemaWireProjectionIsIndependent(t *testing.T) {
 	}
 	raw[0] = '['
 	if validationErr := format.Schema.Validate([]byte("18446744073709551616")); !errors.Is(validationErr, jsonschema.ErrValidation) {
-		t.Fatalf("expected maximum to be enforced: %v", validationErr)
+		t.Fatalf("Validate() above the maximum = %v, want %v", validationErr, jsonschema.ErrValidation)
 	}
 	data, err := jsonv2.Marshal(format)
 	if err != nil {

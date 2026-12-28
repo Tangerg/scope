@@ -329,7 +329,7 @@ func TestStore_SearchMinScoreFilters(t *testing.T) {
 	}
 
 	if all[0].Document.ID != "1" || all[0].Score <= all[1].Score {
-		t.Fatalf("expected exact match to outscore unrelated, got %v", all)
+		t.Fatalf("results = %v, want the exact match first and with the higher score", all)
 	}
 	tight := queryFor("alpha")
 	tight.Options.MinScore = (all[0].Score + all[1].Score) / 2

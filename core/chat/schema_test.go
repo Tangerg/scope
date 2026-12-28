@@ -27,7 +27,7 @@ func checkWire[T any](t *testing.T, valid string, invalid ...string) {
 	}
 	for _, wire := range invalid {
 		if err := schema.Validate([]byte(wire)); !errors.Is(err, jsonschema.ErrValidation) {
-			t.Errorf("expected rejection of %s, got %v", wire, err)
+			t.Errorf("Validate(%s) error = %v, want %v", wire, err, jsonschema.ErrValidation)
 		}
 	}
 }

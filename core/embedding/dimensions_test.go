@@ -1,6 +1,7 @@
 package embedding_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -52,11 +53,8 @@ func TestValidateForRequiresTheRequestedDimensions(t *testing.T) {
 
 	t.Run("ignored by the model", func(t *testing.T) {
 		err := dimensionResponse(t, 1536).ValidateFor(dimensionRequest(t, 256))
-		if err == nil {
-			t.Fatal("ValidateFor() = nil error, want a dimension mismatch")
-		}
-		if !strings.Contains(err.Error(), "asked for 256") {
-			t.Fatalf("ValidateFor() = %v, want the requested size named", err)
+		if !errors.Is(err, embedding.ErrInvalidResponse) || !strings.Contains(err.Error(), "256") {
+			t.Fatalf("ValidateFor() = %v, want %v that names the requested 256", err, embedding.ErrInvalidResponse)
 		}
 	})
 

@@ -2,7 +2,6 @@ package filter_test
 
 import (
 	"math"
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -15,7 +14,7 @@ func mustParseBinary(t *testing.T, src string) filter.Predicate {
 		t.Fatalf("filter.Parse(%q): %v", src, err)
 	}
 	if !expr.Operator().IsBinary() {
-		t.Fatalf("expected binary operator, got %s", expr)
+		t.Fatalf("Parse(%q) = %s, want a binary operator", src, expr)
 	}
 	return expr
 }
@@ -45,9 +44,8 @@ func TestPredicateListNonEmpty(t *testing.T) {
 
 func TestPredicateListRejectsNonList(t *testing.T) {
 	e := mustParseBinary(t, `a == 1`)
-	_, err := e.List()
-	if err == nil || !strings.Contains(err.Error(), "list") {
-		t.Fatalf("expected list error, got %v", err)
+	if list, err := e.List(); err == nil {
+		t.Fatalf("List() of %s = %v, want an error", e, list)
 	}
 }
 

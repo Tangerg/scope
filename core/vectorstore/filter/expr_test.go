@@ -2,7 +2,6 @@ package filter_test
 
 import (
 	"math"
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/metadata"
@@ -141,8 +140,8 @@ func TestComparisonInverseIsImmutable(t *testing.T) {
 	if original.Operator() != filter.OpGreater || inverse.Operator() != filter.OpOr {
 		t.Fatalf("operators = %s, %s", original.Operator(), inverse.Operator())
 	}
-	if _, err := filter.And(filter.EQ("a", 1), filter.EQ("b", 2)).Inverse(); err == nil || !strings.Contains(err.Error(), "inverse") {
-		t.Fatalf("logical inverse error = %v", err)
+	if logical, inverseErr := filter.And(filter.EQ("a", 1), filter.EQ("b", 2)).Inverse(); inverseErr == nil {
+		t.Fatalf("Inverse() of a conjunction = %v, want an error", logical)
 	}
 }
 

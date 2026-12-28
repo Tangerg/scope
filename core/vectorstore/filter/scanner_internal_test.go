@@ -70,8 +70,8 @@ func TestScannerErrorsAndPositions(t *testing.T) {
 	for _, input := range []string{`=`, `!`, `-x`, `1.`, `1e`, `1e+`, `'unterminated`, `'bad\q'`, `１２`, `@`} {
 		t.Run(input, func(t *testing.T) {
 			scanner := newScanner(input)
-			if _, err := scanner.next(); err == nil {
-				t.Fatal("expected scanner error")
+			if token, err := scanner.next(); err == nil {
+				t.Fatalf("next() = %+v, want an error", token)
 			}
 		})
 	}

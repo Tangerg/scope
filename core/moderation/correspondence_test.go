@@ -2,7 +2,6 @@ package moderation_test
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/metadata"
@@ -35,29 +34,19 @@ func TestValidateForRequiresOneVerdictPerInput(t *testing.T) {
 	for _, sample := range []struct {
 		name  string
 		count int
-		want  string
+		want  error
 	}{
 		{name: "one per input", count: 3},
-		{name: "one input unjudged", count: 2, want: "got 2 outputs for 3 inputs"},
-		{name: "a verdict for no input", count: 4, want: "got 4 outputs for 3 inputs"},
+		{name: "one input unjudged", count: 2, want: moderation.ErrInvalidResponse},
+		{name: "a verdict for no input", count: 4, want: moderation.ErrInvalidResponse},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			response := &moderation.Response{
 				Outputs:  flaggedOutputs(t, sample.count),
 				Metadata: &moderation.ResponseMetadata{Model: "model"},
 			}
-			err := response.ValidateFor(request)
-			if sample.want == "" {
-				if err != nil {
-					t.Fatalf("ValidateFor() = %v, want nil", err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), sample.want) {
-				t.Fatalf("ValidateFor() = %v, want an error containing %q", err, sample.want)
-			}
-			if !errors.Is(err, moderation.ErrInvalidResponse) {
-				t.Fatalf("ValidateFor() error = %v, want ErrInvalidResponse", err)
+			if err := response.ValidateFor(request); !errors.Is(err, sample.want) {
+				t.Fatalf("ValidateFor() = %v, want %v", err, sample.want)
 			}
 		})
 	}

@@ -29,7 +29,7 @@ func TestByteArrayToolAdmitsInputAndOutput(t *testing.T) {
 	_, base64Err := binding.Contract().Prepare(tool.Request{Name: "digest", Arguments: `{"data":"AQI="}`}, tool.Admission{})
 	_, arrayErr := binding.Contract().Prepare(tool.Request{Name: "digest", Arguments: `{"data":[1,2]}`}, tool.Admission{})
 	if base64Err != nil || arrayErr == nil {
-		t.Fatalf("expected base64 admission and numeric-array rejection, base64=%v array=%v", base64Err, arrayErr)
+		t.Fatalf("base64 error = %v, numeric array error = %v, want only the array rejected", base64Err, arrayErr)
 	}
 	outFn, err := tool.NewFunc(tool.FuncConfig{Name: "make_digest", Effect: tool.EffectSafe}, func(_ context.Context, _ struct{}) (digestInput, error) { return digestInput{Data: [2]byte{1, 2}}, nil })
 	if err != nil {

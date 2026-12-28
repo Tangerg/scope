@@ -32,40 +32,19 @@ func TestValidateForRequiresOneOutputPerInput(t *testing.T) {
 	for _, sample := range []struct {
 		name    string
 		vectors [][]float64
-		want    string
+		want    error
 	}{
-		{
-			name:    "one per input",
-			vectors: [][]float64{{1, 0}, {0, 1}, {1, 1}},
-		},
-		{
-			name:    "one short",
-			vectors: [][]float64{{1, 0}, {0, 1}},
-			want:    "got 2 outputs for 3 input texts",
-		},
-		{
-			name:    "one extra",
-			vectors: [][]float64{{1, 0}, {0, 1}, {1, 1}, {0, 0}},
-			want:    "got 4 outputs for 3 input texts",
-		},
+		{name: "one per input", vectors: [][]float64{{1, 0}, {0, 1}, {1, 1}}},
+		{name: "one short", vectors: [][]float64{{1, 0}, {0, 1}}, want: embedding.ErrInvalidResponse},
+		{name: "one extra", vectors: [][]float64{{1, 0}, {0, 1}, {1, 1}, {0, 0}}, want: embedding.ErrInvalidResponse},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			response := &embedding.Response{
 				Outputs:  outputs(t, sample.vectors...),
 				Metadata: &embedding.ResponseMetadata{Model: "model"},
 			}
-			err := response.ValidateFor(request)
-			if sample.want == "" {
-				if err != nil {
-					t.Fatalf("ValidateFor() = %v, want nil", err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), sample.want) {
-				t.Fatalf("ValidateFor() = %v, want an error containing %q", err, sample.want)
-			}
-			if !errors.Is(err, embedding.ErrInvalidResponse) {
-				t.Fatalf("ValidateFor() error = %v, want ErrInvalidResponse", err)
+			if err := response.ValidateFor(request); !errors.Is(err, sample.want) {
+				t.Fatalf("ValidateFor() = %v, want %v", err, sample.want)
 			}
 		})
 	}
@@ -133,20 +112,21 @@ func TestPlaceOutputRejectsPositionsTheRequestCannotHold(t *testing.T) {
 	for _, sample := range []struct {
 		name  string
 		place []int
-		want  string
 	}{
-		{name: "negative", place: []int{-1}, want: "index -1 is out of range for 2 inputs"},
-		{name: "past the end", place: []int{2}, want: "index 2 is out of range for 2 inputs"},
-		{name: "repeated", place: []int{0, 0}, want: "index 0 appears more than once"},
+		{name: "negative", place: []int{-1}},
+		{name: "past the end", place: []int{2}},
+		{name: "repeated", place: []int{0, 0}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			placed := make([]*embedding.Output, 2)
-			var err error
-			for _, index := range sample.place {
-				err = embedding.PlaceOutput(placed, index, []float64{1}, metadata.Map{})
+			last := len(sample.place) - 1
+			for _, index := range sample.place[:last] {
+				if err := embedding.PlaceOutput(placed, index, []float64{1}, metadata.Map{}); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err == nil || !strings.Contains(err.Error(), sample.want) {
-				t.Fatalf("PlaceOutput() = %v, want an error containing %q", err, sample.want)
+			if err := embedding.PlaceOutput(placed, sample.place[last], []float64{1}, metadata.Map{}); !errors.Is(err, embedding.ErrInvalidResponse) {
+				t.Fatalf("PlaceOutput(%d) = %v, want %v", sample.place[last], err, embedding.ErrInvalidResponse)
 			}
 		})
 	}

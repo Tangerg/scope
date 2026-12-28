@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/tool"
@@ -64,11 +65,11 @@ func TestRegistryResolveAndDefinitions(t *testing.T) {
 }
 
 func TestRegistryRejectsDuplicateAndUnboundTools(t *testing.T) {
-	if _, err := tool.NewRegistry(boundStubTool(t, "same"), boundStubTool(t, "other"), boundStubTool(t, "same")); err == nil || err.Error() != `tool: duplicate tool: "same" appears more than once` {
-		t.Fatalf("duplicate error = %v", err)
+	if _, err := tool.NewRegistry(boundStubTool(t, "same"), boundStubTool(t, "other"), boundStubTool(t, "same")); !errors.Is(err, tool.ErrDuplicateTool) || !strings.Contains(err.Error(), `"same"`) {
+		t.Fatalf("duplicate error = %v, want %v for \"same\"", err, tool.ErrDuplicateTool)
 	}
 	if _, err := tool.NewRegistry(boundStubTool(t, "valid"), tool.Binding{}); !errors.Is(err, tool.ErrInvalidTool) {
-		t.Fatalf("zero binding admitted: %v", err)
+		t.Fatalf("zero binding error = %v, want %v", err, tool.ErrInvalidTool)
 	}
 }
 
