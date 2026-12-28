@@ -15,67 +15,133 @@ import (
 )
 
 func TestContinuationSurvivesReconstructionOnlyWithinItsAuthority(t *testing.T) {
-	var endpoint string
-	var calls atomic.Int32
-	var advertisedURL, advertisedTenant atomic.Value
-	advertisedTenant.Store("")
-	var reply atomic.Pointer[continuationReply]
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodGet {
-			_, _ = fmt.Fprintf(w, `{"name":"Stable Agent","supportedInterfaces":[{"url":%q,"tenant":%q,"protocolBinding":"JSONRPC","protocolVersion":"1.0"}],"defaultInputModes":["text/plain"],"defaultOutputModes":["text/plain"]}`, advertisedURL.Load(), advertisedTenant.Load())
-			return
-		}
-		calls.Add(1)
-		var request struct {
-			ID     json.RawMessage `json:"id"`
-			Params struct {
-				Message struct {
-					ID        string `json:"messageId"`
-					TaskID    string `json:"taskId"`
-					ContextID string `json:"contextId"`
-				} `json:"message"`
-			} `json:"params"`
-		}
-		if err := jsonv2.UnmarshalRead(r.Body, &request); err != nil {
-			t.Error(err)
-			return
-		}
-		state := "TASK_STATE_INPUT_REQUIRED"
-		if request.Params.Message.TaskID != "" {
-			if request.Params.Message.TaskID != "task" || request.Params.Message.ContextID != "context" || request.Params.Message.ID == "" {
-				t.Errorf("lost original task identity: %+v", request.Params.Message)
-			}
-			state = "TASK_STATE_COMPLETED"
-			if target := reply.Load(); target != nil {
-				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"message":{"messageId":"reply","taskId":%q,"contextId":%q,"role":"ROLE_AGENT","parts":[{"text":"accepted"}]}}}`, request.ID, target.task, target.context)
-				return
-			}
-		}
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"task":{"id":"task","contextId":"context","status":{"state":%q,"message":{"messageId":"question","role":"ROLE_AGENT","parts":[{"text":"Approve?"}]}}}}}`, request.ID, state)
-	}))
-	defer server.Close()
-	endpoint = server.URL + "/rpc"
-	advertisedURL.Store(endpoint)
-	config := a2a.Endpoint{CardURL: server.URL, HTTPClient: server.Client(), ContinuationIdentity: "principal-a/revision-1"}
-	open := func(t *testing.T, config a2a.Endpoint) (*a2a.ToolSet, tool.Binding) {
-		t.Helper()
-		set, err := a2a.OpenToolSet(t.Context(), config)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if closeErr := set.Close(); closeErr != nil {
-				t.Error(closeErr)
+	agent := newContinuationAgent(t)
+	request, continuation := agent.ask(t)
+	for _, test := range []struct {
+		name   string
+		change func(*a2a.Endpoint)
+		valid  bool
+	}{
+		{"different principal", func(e *a2a.Endpoint) { e.ContinuationIdentity = "principal-b/revision-1" }, false},
+		{"different revision", func(e *a2a.Endpoint) { e.ContinuationIdentity = "principal-a/revision-2" }, false},
+		{"different discovery", func(e *a2a.Endpoint) { e.CardURL += "/other" }, false},
+		{"different tool", func(e *a2a.Endpoint) { e.Name = "other" }, false},
+		{"different remote URL", func(*a2a.Endpoint) { agent.path.Store("/other-rpc") }, false},
+		{"different remote tenant", func(*a2a.Endpoint) { agent.tenant.Store("another-tenant") }, false},
+		{"ephemeral", func(e *a2a.Endpoint) { e.ContinuationIdentity = "" }, false},
+		{"same authority", func(*a2a.Endpoint) {}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			agent.path.Store(continuationPath)
+			agent.tenant.Store("")
+			endpoint := agent.endpoint()
+			test.change(&endpoint)
+			calls, err := agent.answer(t, endpoint, request, continuation)
+			if test.valid {
+				if err != nil || calls != 1 {
+					t.Fatalf("reconstruction did not resume: calls=%d err=%v", calls, err)
+				}
+			} else if !errors.Is(err, a2a.ErrContinuationBinding) || calls != 0 {
+				t.Fatalf("foreign continuation dispatched: calls=%d err=%v", calls, err)
 			}
 		})
-		bound, err := tool.Bind(set.Tools()[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return set, bound
 	}
-	set, bound := open(t, config)
+}
+
+func TestContinuationAcceptsOnlyAReplyOfItsTask(t *testing.T) {
+	agent := newContinuationAgent(t)
+	request, continuation := agent.ask(t)
+	for _, test := range []struct {
+		name  string
+		reply continuationReply
+		want  error
+	}{
+		{"same task and context", continuationReply{"task", "context"}, nil},
+		{"foreign task", continuationReply{"other", "context"}, a2a.ErrContinuationBinding},
+		{"foreign context", continuationReply{"task", "other"}, a2a.ErrContinuationBinding},
+		{"missing task", continuationReply{"", "context"}, a2a.ErrContinuationBinding},
+		{"missing context", continuationReply{"task", ""}, a2a.ErrContinuationBinding},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			agent.reply.Store(&test.reply)
+			if calls, err := agent.answer(t, agent.endpoint(), request, continuation); calls != 1 || !errors.Is(err, test.want) {
+				t.Fatalf("answer to %+v: calls=%d err=%v, want one call and %v", test.reply, calls, err, test.want)
+			}
+		})
+	}
+}
+
+const continuationPath = "/rpc"
+
+type continuationReply struct{ task, context string }
+
+// continuationAgent asks for approval, and completes its task with the answer.
+type continuationAgent struct {
+	t      *testing.T
+	server *httptest.Server
+	calls  atomic.Int32
+
+	// path and tenant are what the agent advertises.
+	path   atomic.Value
+	tenant atomic.Value
+	// reply makes the agent accept the answer with a message instead of its task.
+	reply atomic.Pointer[continuationReply]
+}
+
+func newContinuationAgent(t *testing.T) *continuationAgent {
+	t.Helper()
+	agent := &continuationAgent{t: t}
+	agent.path.Store(continuationPath)
+	agent.tenant.Store("")
+	agent.server = httptest.NewServer(agent)
+	t.Cleanup(agent.server.Close)
+	return agent
+}
+
+func (c *continuationAgent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodGet {
+		_, _ = fmt.Fprintf(w, `{"name":"Stable Agent","supportedInterfaces":[{"url":%q,"tenant":%q,"protocolBinding":"JSONRPC","protocolVersion":"1.0"}],"defaultInputModes":["text/plain"],"defaultOutputModes":["text/plain"]}`, c.server.URL+c.path.Load().(string), c.tenant.Load())
+		return
+	}
+	c.calls.Add(1)
+	var request struct {
+		ID     json.RawMessage `json:"id"`
+		Params struct {
+			Message struct {
+				ID        string `json:"messageId"`
+				TaskID    string `json:"taskId"`
+				ContextID string `json:"contextId"`
+			} `json:"message"`
+		} `json:"params"`
+	}
+	if err := jsonv2.UnmarshalRead(r.Body, &request); err != nil {
+		c.t.Error(err)
+		return
+	}
+	state := "TASK_STATE_INPUT_REQUIRED"
+	if message := request.Params.Message; message.TaskID != "" {
+		if message.TaskID != "task" || message.ContextID != "context" || message.ID == "" {
+			c.t.Errorf("lost original task identity: %+v", message)
+		}
+		if reply := c.reply.Load(); reply != nil {
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"message":{"messageId":"reply","taskId":%q,"contextId":%q,"role":"ROLE_AGENT","parts":[{"text":"accepted"}]}}}`, request.ID, reply.task, reply.context)
+			return
+		}
+		state = "TASK_STATE_COMPLETED"
+	}
+	_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"task":{"id":"task","contextId":"context","status":{"state":%q,"message":{"messageId":"question","role":"ROLE_AGENT","parts":[{"text":"Approve?"}]}}}}}`, request.ID, state)
+}
+
+func (c *continuationAgent) endpoint() a2a.Endpoint {
+	return a2a.Endpoint{CardURL: c.server.URL, HTTPClient: c.server.Client(), ContinuationIdentity: "principal-a/revision-1"}
+}
+
+// ask calls the agent through a tool set that is closed again, and returns the
+// continuation that a caller restores from the saved question.
+func (c *continuationAgent) ask(t *testing.T) (tool.Request, tool.Continuation) {
+	t.Helper()
+	set, bound := openContinuationTool(t, c.endpoint())
 	request := tool.Request{Name: bound.Contract().Name(), Arguments: `{"message":"start"}`}
 	invocation, err := bound.Contract().Prepare(request, tool.Admission{})
 	if err != nil {
@@ -97,68 +163,38 @@ func TestContinuationSurvivesReconstructionOnlyWithinItsAuthority(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, test := range []struct {
-		name   string
-		change func(*a2a.Endpoint)
-		valid  bool
-	}{
-		{"different principal", func(c *a2a.Endpoint) { c.ContinuationIdentity = "principal-b/revision-1" }, false},
-		{"different revision", func(c *a2a.Endpoint) { c.ContinuationIdentity = "principal-a/revision-2" }, false},
-		{"different discovery", func(c *a2a.Endpoint) { c.CardURL += "/other" }, false},
-		{"different tool", func(c *a2a.Endpoint) { c.Name = "other" }, false},
-		{"different remote URL", func(*a2a.Endpoint) { advertisedURL.Store(server.URL + "/other-rpc") }, false},
-		{"different remote tenant", func(*a2a.Endpoint) { advertisedTenant.Store("another-tenant") }, false},
-		{"ephemeral", func(c *a2a.Endpoint) { c.ContinuationIdentity = "" }, false},
-		{"same authority", func(*a2a.Endpoint) {}, true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			advertisedURL.Store(endpoint)
-			advertisedTenant.Store("")
-			candidate := config
-			test.change(&candidate)
-			_, reopened := open(t, candidate)
-			nextRequest := request
-			nextRequest.Name = reopened.Contract().Name()
-			next, err := reopened.Contract().Prepare(nextRequest, tool.Admission{Continuation: &continuation})
-			if err != nil {
-				t.Fatal(err)
-			}
-			before := calls.Load()
-			_, err = reopened.Call(t.Context(), next)
-			if test.valid {
-				if err != nil || calls.Load() != before+1 {
-					t.Fatalf("reconstruction did not resume: calls=%d err=%v", calls.Load(), err)
-				}
-			} else if !errors.Is(err, a2a.ErrContinuationBinding) || calls.Load() != before {
-				t.Fatalf("foreign continuation dispatched: calls=%d err=%v", calls.Load(), err)
-			}
-		})
-	}
-	for _, test := range []struct {
-		name   string
-		target continuationReply
-		valid  bool
-	}{
-		{"same task and context", continuationReply{"task", "context"}, true},
-		{"foreign task", continuationReply{"other", "context"}, false},
-		{"foreign context", continuationReply{"task", "other"}, false},
-		{"missing task", continuationReply{"", "context"}, false},
-		{"missing context", continuationReply{"task", ""}, false},
-	} {
-		t.Run("message/"+test.name, func(t *testing.T) {
-			reply.Store(&test.target)
-			_, reopened := open(t, config)
-			next, err := reopened.Contract().Prepare(request, tool.Admission{Continuation: &continuation})
-			if err != nil {
-				t.Fatal(err)
-			}
-			before := calls.Load()
-			_, err = reopened.Call(t.Context(), next)
-			if calls.Load() != before+1 || test.valid && err != nil || !test.valid && !errors.Is(err, a2a.ErrContinuationBinding) {
-				t.Fatalf("continuation message target=%+v calls=%d error=%v", test.target, calls.Load(), err)
-			}
-		})
-	}
+	return request, continuation
 }
 
-type continuationReply struct{ task, context string }
+// answer continues request through a new tool set, and returns how often that
+// called the agent.
+func (c *continuationAgent) answer(t *testing.T, endpoint a2a.Endpoint, request tool.Request, continuation tool.Continuation) (int32, error) {
+	t.Helper()
+	_, bound := openContinuationTool(t, endpoint)
+	request.Name = bound.Contract().Name()
+	invocation, err := bound.Contract().Prepare(request, tool.Admission{Continuation: &continuation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := c.calls.Load()
+	_, err = bound.Call(t.Context(), invocation)
+	return c.calls.Load() - before, err
+}
+
+func openContinuationTool(t *testing.T, endpoint a2a.Endpoint) (*a2a.ToolSet, tool.Binding) {
+	t.Helper()
+	set, err := a2a.OpenToolSet(t.Context(), endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := set.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	bound, err := tool.Bind(set.Tools()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set, bound
+}

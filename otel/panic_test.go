@@ -8,12 +8,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/metric"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -27,25 +22,18 @@ import (
 func TestCapabilityPanicsEndObservationAndPropagateUnchanged(t *testing.T) {
 	for _, operation := range []string{"tool", "index", "search", "delete_ids", "delete_where"} {
 		t.Run(operation, func(t *testing.T) {
-			spans := tracetest.NewSpanRecorder()
-			traces := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(spans))
-			reader := sdkmetric.NewManualReader()
-			meters := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-			t.Cleanup(func() {
-				_ = traces.Shutdown(context.Background())
-				_ = meters.Shutdown(context.Background())
-			})
+			telemetry := newCallTelemetry(t)
 			value := &struct{ Secret string }{Secret: "private-panic-payload"}
 			capability := panickingCapability{value: value}
 			var recovered any
 			func() {
 				defer func() { recovered = recover() }()
-				capability.invoke(t, operation, traces, meters)
+				capability.invoke(t, operation, telemetry)
 			}()
 			if recovered != value {
 				t.Fatalf("panic = %v, want original pointer", recovered)
 			}
-			span := spantest.Only(t, spans)
+			span := spantest.Only(t, telemetry.spans)
 			attributes := attribute.NewSet(span.Attributes()...)
 			classification, _ := attributes.Value("error.type")
 			if classification.AsString() != "panic" || span.Status().Code != codes.Error || span.Status().Description != "panic" {
@@ -59,12 +47,8 @@ func TestCapabilityPanicsEndObservationAndPropagateUnchanged(t *testing.T) {
 					t.Fatalf("panic value leaked into %s", entry.Key)
 				}
 			}
-			var metrics metricdata.ResourceMetrics
-			if err := reader.Collect(t.Context(), &metrics); err != nil {
-				t.Fatal(err)
-			}
 			var count uint64
-			for _, scope := range metrics.ScopeMetrics {
+			for _, scope := range telemetry.metrics(t).ScopeMetrics {
 				for _, observed := range scope.Metrics {
 					if !strings.HasSuffix(observed.Name, ".duration") {
 						continue
@@ -105,18 +89,18 @@ func (p panickingCapability) DeleteIDs(context.Context, []string) error { panic(
 
 func (p panickingCapability) DeleteWhere(context.Context, filter.Predicate) error { panic(p.value) }
 
-func (p panickingCapability) invoke(t *testing.T, operation string, traces trace.TracerProvider, meters metric.MeterProvider) {
+func (p panickingCapability) invoke(t *testing.T, operation string, telemetry *callTelemetry) {
 	t.Helper()
 	switch operation {
 	case "tool":
-		middleware, err := oteltool.NewMiddleware(oteltool.MiddlewareConfig{TracerProvider: traces, MeterProvider: meters})
+		middleware, err := oteltool.NewMiddleware(oteltool.MiddlewareConfig{TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 		if err != nil {
 			t.Fatal(err)
 		}
 		wrapped := middleware.Call(p)
 		_, _ = wrapped.Call(t.Context(), tool.Invocation{})
 	case "index", "search", "delete_ids", "delete_where":
-		middleware, err := otelvectorstore.NewMiddleware(otelvectorstore.MiddlewareConfig{System: "memory", TracerProvider: traces, MeterProvider: meters})
+		middleware, err := otelvectorstore.NewMiddleware(otelvectorstore.MiddlewareConfig{System: "memory", TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 		if err != nil {
 			t.Fatal(err)
 		}

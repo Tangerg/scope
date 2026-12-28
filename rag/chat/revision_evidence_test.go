@@ -18,35 +18,107 @@ import (
 )
 
 func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
-	type original struct{ source, revision string }
-	originals := map[original][]byte{}
-	saved := func(source, excerpt string) *document.Document {
-		raw := []byte("prefix:" + excerpt + ":suffix")
-		p := document.NewProvenance(source, raw)
-		p.Bytes = &document.ByteRange{Start: 7, End: int64(7 + len(excerpt))}
-		originals[original{source, p.Revision}] = raw
-		return &document.Document{ID: "row-1", Text: excerpt, Provenance: p}
-	}
-	old := saved("manual", "before the edit")
-	current := saved("manual", "after the edit")
-	other := saved("guide", "another source")
-	large := saved("long", strings.Repeat("excluded ", 96))
+	library := make(revisionLibrary)
+	old := library.save("manual", "before the edit")
+	current := library.save("manual", "after the edit")
+	other := library.save("guide", "another source")
+	large := library.save("long", strings.Repeat("excluded ", 96))
 	local := &document.Document{ID: "scratch", Text: "temporary note", Provenance: (*document.Provenance)(nil).Split("scratch", 0, 1)}
-	source := func(candidates rag.Candidates) rag.Retriever {
-		return rag.RetrieverFunc(func(_ context.Context, q rag.Query) (rag.Candidates, error) {
-			if q.Text() != "index terms" {
-				return nil, fmt.Errorf("source received %q", q.Text())
-			}
-			return candidates.Clone(), nil
-		})
+	ranked := []string{large.Text, current.Text, other.Text, old.Text, local.Text}
+	preparer := newRevisionPreparer(t, ranked,
+		rag.Candidates{candidate(old, .2), candidate(current, .6), candidate(old, .9), candidate(other, .3), candidate(large, .8), candidate(local, .7)},
+		rag.Candidates{candidate(current), candidate(other)},
+	)
+
+	input := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("what changed?"))}}
+	prepared, err := preparer.Prepare(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
 	}
-	first, buildErr := rag.Refine(source(rag.Candidates{candidate(old, .2), candidate(current, .6), candidate(old, .9), candidate(other, .3), candidate(large, .8), candidate(local, .7)}), rag.Deduplicator{})
-	if buildErr != nil {
-		t.Fatal(buildErr)
+	const answer = "The current manual changed [1]. A second supposed source [9]."
+	response, err := prepared.Call(t.Context(), chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		if evidenceErr := checkRevisionPrompt(request.Messages[0].Text(), "what changed?", ranked[1:]); evidenceErr != nil {
+			return nil, evidenceErr
+		}
+		request.Messages[0] = chat.NewUserMessage(chat.NewTextPart("changed by the model"))
+		return chat.NewResponse(new(chat.NewAssistantMessage(chat.NewTextPart(answer))), chat.FinishReasonStop, nil)
+	}))
+	if err != nil || response.Text() != answer {
+		t.Fatalf("response=%v err=%v", response, err)
 	}
-	fused, fusionErr := rag.Fuse(rag.FusionConfig{Retrievers: []rag.Retriever{first, source(rag.Candidates{candidate(current), candidate(other)})}})
-	if fusionErr != nil {
-		t.Fatal(fusionErr)
+	_, err = prepared.Call(t.Context(), chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		if !strings.Contains(request.Messages[0].Text(), "what changed?") {
+			return nil, errors.New("previous model rewrote the prompt")
+		}
+		return chat.NewResponse(new(chat.NewAssistantMessage(chat.NewTextPart("same evidence"))), chat.FinishReasonStop, nil)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	retrieval := prepared.Retrieval()
+	if retrieval.Citations.Len() != 4 || len(retrieval.Candidates) != 5 || retrieval.Candidates[0].Document.Text != large.Text {
+		t.Fatalf("ranked=%d admitted=%d", len(retrieval.Candidates), retrieval.Citations.Len())
+	}
+	for i, want := range []*document.Document{current, other, old} {
+		library.checkCitation(t, retrieval.Citations, rag.CitationMarker(i), want)
+	}
+	if found, resolveErr := retrieval.Citations.Resolve("[4]"); found != nil || !errors.Is(resolveErr, document.ErrUnversionedSource) {
+		t.Fatalf("temporary note became a verifiable reference: %v, %v", found, resolveErr)
+	}
+	for _, marker := range []string{"[9]", "[05]", "[+1]", " [1]", "[0]", "[9999999999999999999999999]", "[]"} {
+		if found, resolveErr := retrieval.Citations.Resolve(marker); found != nil || !errors.Is(resolveErr, rag.ErrUnknownCitation) {
+			t.Fatalf("invented marker=%q doc=%v err=%v", marker, found, resolveErr)
+		}
+	}
+	if retrieval.Citations.Len() != 4 || input.Messages[0].Text() != "what changed?" {
+		t.Fatal("model output changed source selection or input")
+	}
+}
+
+type sourceRevision struct{ source, revision string }
+
+// revisionLibrary keeps the bytes of every revision that a document quotes.
+type revisionLibrary map[sourceRevision][]byte
+
+func (r revisionLibrary) save(source, excerpt string) *document.Document {
+	raw := []byte("prefix:" + excerpt + ":suffix")
+	provenance := document.NewProvenance(source, raw)
+	provenance.Bytes = &document.ByteRange{Start: 7, End: int64(7 + len(excerpt))}
+	r[sourceRevision{source, provenance.Revision}] = raw
+	return &document.Document{ID: "row-1", Text: excerpt, Provenance: provenance}
+}
+
+func (r revisionLibrary) checkCitation(t *testing.T, citations rag.Citations, marker string, want *document.Document) {
+	t.Helper()
+	got, err := citations.Resolve(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := got.Provenance
+	raw, ok := r[sourceRevision{source.Source, source.Revision}]
+	if !ok || source.Bytes == nil || got.ID != want.ID || source.Source != want.Provenance.Source || source.Revision != want.Provenance.Revision || string(raw[source.Bytes.Start:source.Bytes.End]) != got.Text || got.Text != want.Text {
+		t.Fatalf("incorrect revision for marker %s: %+v", marker, got)
+	}
+	got.Provenance.Revision = "caller-edited"
+	got.Text = "changed"
+	again, err := citations.Resolve(marker)
+	if err != nil || again.Provenance.Revision != want.Provenance.Revision || again.Text != want.Text {
+		t.Fatalf("caller rewrote the frozen citation %s: %+v, %v", marker, again, err)
+	}
+}
+
+// newRevisionPreparer fuses two sources, ranks their texts in this order, and
+// uses a formatter that changes the documents it formats.
+func newRevisionPreparer(t *testing.T, ranked []string, first, second rag.Candidates) *ragchat.Preparer {
+	t.Helper()
+	deduplicated, err := rag.Refine(revisionSource(first), rag.Deduplicator{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fused, err := rag.Fuse(rag.FusionConfig{Retrievers: []rag.Retriever{deduplicated, revisionSource(second)}})
+	if err != nil {
+		t.Fatal(err)
 	}
 	formatter := document.FormatterFunc(func(d *document.Document) (string, error) {
 		text := d.Text
@@ -54,115 +126,75 @@ func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
 		d.Provenance = nil
 		return text, nil
 	})
-	wanted := []string{large.Text, current.Text, other.Text, old.Text, local.Text}
-	ranker, rankErr := ragrerank.NewRefiner(ragrerank.RefinerConfig{Formatter: formatter, Model: rerank.ModelFunc(func(_ context.Context, req *rerank.Request) (*rerank.Response, error) {
-		if len(req.Documents) != len(wanted) {
-			return nil, fmt.Errorf("lost a revision or retained a duplicate: %v", req.Documents)
+	ranker, err := ragrerank.NewRefiner(ragrerank.RefinerConfig{Formatter: formatter, Model: revisionRanker(ranked)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	search, err := rag.Refine(fused, ranker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search, err = rag.Transform(search, rag.TransformerFunc(func(context.Context, rag.Query) (rag.Query, error) { return rag.NewQuery("index terms") }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	augmenter, err := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{Formatter: formatter, ContextTokens: contextLimit(t, 320, contextBytesCounter{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preparer, err := ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: search, Augmenter: augmenter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return preparer
+}
+
+func revisionSource(candidates rag.Candidates) rag.Retriever {
+	return rag.RetrieverFunc(func(_ context.Context, query rag.Query) (rag.Candidates, error) {
+		if query.Text() != "index terms" {
+			return nil, fmt.Errorf("source received %q", query.Text())
 		}
-		var hits []*rerank.Result
-		for i, text := range wanted {
-			j := slices.Index(req.Documents, text)
-			if j < 0 {
+		return candidates.Clone(), nil
+	})
+}
+
+func revisionRanker(ranked []string) rerank.Model {
+	return rerank.ModelFunc(func(_ context.Context, request *rerank.Request) (*rerank.Response, error) {
+		if len(request.Documents) != len(ranked) {
+			return nil, fmt.Errorf("lost a revision or retained a duplicate: %v", request.Documents)
+		}
+		var results []*rerank.Result
+		for place, text := range ranked {
+			index := slices.Index(request.Documents, text)
+			if index < 0 {
 				return nil, fmt.Errorf("missing candidate %q", text)
 			}
-			hits = append(hits, &rerank.Result{Index: j, Score: rerank.Score(1 - float64(i)/10)})
+			results = append(results, &rerank.Result{Index: index, Score: rerank.Score(1 - float64(place)/10)})
 		}
-		return rerank.NewResponse(hits, nil)
-	})})
-	if rankErr != nil {
-		t.Fatal(rankErr)
+		return rerank.NewResponse(results, nil)
+	})
+}
+
+func checkRevisionPrompt(prompt, question string, evidence []string) error {
+	_, body, ok := strings.Cut(prompt, "\n\n---------------------\n")
+	if !ok {
+		return errors.New("missing evidence block")
 	}
-	ranked, refineErr := rag.Refine(fused, ranker)
-	if refineErr != nil {
-		t.Fatal(refineErr)
+	block, tail, ok := strings.Cut(body, "\n---------------------\n\nQuery: ")
+	if !ok || !strings.HasPrefix(tail, question+"\n") {
+		return fmt.Errorf("prompt lost original question: %q", tail)
 	}
-	search, rewriteErr := rag.Transform(ranked, rag.TransformerFunc(func(_ context.Context, q rag.Query) (rag.Query, error) { return rag.NewQuery("index terms") }))
-	if rewriteErr != nil {
-		t.Fatal(rewriteErr)
+	var items []struct{ Citation, ID, Content string }
+	if err := jsonv2.Unmarshal([]byte(block), &items, jsonv2.MatchCaseInsensitiveNames(true)); err != nil {
+		return err
 	}
-	augmenter, augErr := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{Formatter: formatter, ContextTokens: contextLimit(t, 320, contextBytesCounter{})})
-	if augErr != nil {
-		t.Fatal(augErr)
+	if len(items) != len(evidence) || strings.Contains(block, "excluded ") || strings.Contains(block, "rewritten-id") {
+		return fmt.Errorf("unexpected evidence: %s", block)
 	}
-	prep, prepErr := ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: search, Augmenter: augmenter})
-	if prepErr != nil {
-		t.Fatal(prepErr)
-	}
-	input := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("what changed?"))}}
-	prepared, prepareErr := prep.Prepare(t.Context(), input)
-	if prepareErr != nil {
-		t.Fatal(prepareErr)
-	}
-	const answer = "The current manual changed [1]. A second supposed source [9]."
-	response, callErr := prepared.Call(t.Context(), chat.ModelFunc(func(_ context.Context, r *chat.Request) (*chat.Response, error) {
-		prompt := r.Messages[0].Text()
-		_, body, ok := strings.Cut(prompt, "\n\n---------------------\n")
-		if !ok {
-			return nil, errors.New("missing evidence block")
-		}
-		block, tail, ok := strings.Cut(body, "\n---------------------\n\nQuery: ")
-		if !ok || !strings.HasPrefix(tail, "what changed?\n") {
-			return nil, fmt.Errorf("prompt lost original question: %q", tail)
-		}
-		var items []struct{ Citation, ID, Content string }
-		if e := jsonv2.Unmarshal([]byte(block), &items, jsonv2.MatchCaseInsensitiveNames(true)); e != nil {
-			return nil, e
-		}
-		if len(items) != 4 || strings.Contains(block, "excluded ") || strings.Contains(block, "rewritten-id") {
-			return nil, fmt.Errorf("unexpected evidence: %s", block)
-		}
-		for i, row := range items {
-			if row.Citation != rag.CitationMarker(i) || row.Content != wanted[i+1] {
-				return nil, fmt.Errorf("prompt row=%+v", row)
-			}
-		}
-		r.Messages[0] = chat.NewUserMessage(chat.NewTextPart("changed by the model"))
-		msg := chat.NewAssistantMessage(chat.NewTextPart(answer))
-		return chat.NewResponse(&msg, chat.FinishReasonStop, nil)
-	}))
-	if callErr != nil || response.Text() != answer {
-		t.Fatalf("response=%v err=%v", response, callErr)
-	}
-	_, retryErr := prepared.Call(t.Context(), chat.ModelFunc(func(_ context.Context, r *chat.Request) (*chat.Response, error) {
-		if !strings.Contains(r.Messages[0].Text(), "what changed?") {
-			return nil, errors.New("previous model rewrote the prompt")
-		}
-		msg := chat.NewAssistantMessage(chat.NewTextPart("same evidence"))
-		return chat.NewResponse(&msg, chat.FinishReasonStop, nil)
-	}))
-	if retryErr != nil {
-		t.Fatal(retryErr)
-	}
-	retrieval := prepared.Retrieval()
-	if retrieval.Citations.Len() != 4 || len(retrieval.Candidates) != 5 || retrieval.Candidates[0].Document.Text != large.Text {
-		t.Fatalf("ranked=%d admitted=%d", len(retrieval.Candidates), retrieval.Citations.Len())
-	}
-	for i, expected := range []*document.Document{current, other, old} {
-		d, e := retrieval.Citations.Resolve(rag.CitationMarker(i))
-		if e != nil {
-			t.Fatal(e)
-		}
-		p := d.Provenance
-		raw, ok := originals[original{p.Source, p.Revision}]
-		if !ok || p.Bytes == nil || d.ID != expected.ID || p.Source != expected.Provenance.Source || p.Revision != expected.Provenance.Revision || string(raw[p.Bytes.Start:p.Bytes.End]) != d.Text || d.Text != expected.Text {
-			t.Fatalf("incorrect revision for marker %d: %+v", i+1, d)
-		}
-		d.Provenance.Revision = "caller-edited"
-		d.Text = "changed"
-		again, e := retrieval.Citations.Resolve(rag.CitationMarker(i))
-		if e != nil || again.Provenance.Revision != expected.Provenance.Revision || again.Text != expected.Text {
-			t.Fatal("caller rewrote a frozen citation", e)
+	for i, item := range items {
+		if item.Citation != rag.CitationMarker(i) || item.Content != evidence[i] {
+			return fmt.Errorf("prompt row=%+v, want the evidence %q", item, evidence[i])
 		}
 	}
-	if d, e := retrieval.Citations.Resolve("[4]"); d != nil || !errors.Is(e, document.ErrUnversionedSource) {
-		t.Fatal("temporary note became a verifiable reference", d, e)
-	}
-	for _, marker := range []string{"[9]", "[05]", "[+1]", " [1]", "[0]", "[9999999999999999999999999]", "[]"} {
-		if got, e := retrieval.Citations.Resolve(marker); got != nil || !errors.Is(e, rag.ErrUnknownCitation) {
-			t.Fatalf("invented marker=%q doc=%v err=%v", marker, got, e)
-		}
-	}
-	if retrieval.Citations.Len() != 4 || input.Messages[0].Text() != "what changed?" {
-		t.Fatal("model output changed source selection or input")
-	}
+	return nil
 }

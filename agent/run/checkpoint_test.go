@@ -96,89 +96,27 @@ func TestCheckpointCountsEveryProcessItNames(t *testing.T) {
 }
 
 func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
-	log := integrityInitialLog(t)
-	root := log.Entries[0].Record.(Started)
-	live := root
-	live.Process, live.Limits = fixtureChild(log.Root, "live"), TreeLimits{}
-	liveKey, _ := live.Process.Key()
-	reapedKey, leafKey := must(ParseChildKey("reaped")), must(ParseChildKey("leaf"))
-	unknown := EffectCheckpoint{
-		Position: EffectPosition{Step: 1}, Effect: must(NewDispatcherEffect(root.Input, replayNever)),
-		Outcome: must(NewSettlement(SettlementStatusUnknown, nullPayload)),
-	}
-	signal := func(id string, wait WaitKey) Signal {
-		return must(NewSignal(SignalConfig{ID: must(ParseSignalID(id)), Wait: wait, Payload: must(EncodePayload(42))}))
-	}
-	answered := must(ParseWaitKey("answered"))
-	queued := signal("queued", WaitKey{})
-	asked := Wait{Key: must(ParseWaitKey("asked")), Question: must(EncodePayload("Continue?")), MaxAnswerBytes: 128}
-	later := asked
-	later.Key = must(ParseWaitKey("later"))
-	completion := Completion{Effect: EffectPosition{Step: 1, Index: 1}.ID(log.Root), Outcome: must(NewSettlement(SettlementStatusSucceeded, nullPayload))}
-	exit := Exit{Child: live.Process, Termination: Termination{output: root.Input}}
-	rejection := StartRejection{Child: fixtureChild(log.Root, "rejected"), Failure: NewFailureClassification(FailureKindContract, "test.child.rejected").Failure("refused")}
-	intact := func() Checkpoint {
-		return Checkpoint{StartedProcesses: 4, Processes: []ProcessCheckpoint{{
-			Started: root, State: must(NewExecutionState("fixture", root.Input)), Inbox: must(NewInbox(completion, exit, rejection, queued)),
-			Progress:      ProcessProgress{CommittedSteps: 1, CompletedEffects: 4},
-			PriorReceipts: []SignalReceipt{signal("answer", answered).receipt, signal("consumed", WaitKey{}).receipt},
-			ReapedChildren: []ReapedChild{{Key: reapedKey, SpawnLSN: 5, Unknown: []UnknownEffects{
-				{Program: root.Program, Effects: []UnknownEffect{UnknownEffect(unknown)}},
-				{Path: []ChildKey{leafKey}, Program: root.Program, Effects: []UnknownEffect{UnknownEffect(unknown)}},
-			}}},
-			Waits:   []WaitCheckpoint{{Wait: asked, Pending: true}, {Wait: later}},
-			Pending: []EffectCheckpoint{unknown},
-		}, {Started: live, SpawnLSN: 6}}}
-	}
-	store := new(integrityStore)
-	runtime, program := integrityRuntime(t, store)
-	recoverFrom := func(checkpoint any) error {
-		record, err := DecodeRecord(RecordKindCheckpoint, wireOf(t, checkpoint))
-		if err != nil {
-			return err
-		}
-		store.log = Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: record}}}
-		_, err = runtime.Recover(t.Context(), program, log.Root)
-		return err
-	}
-	refuse := func(name string, checkpoint any) {
-		t.Helper()
-		if err := recoverFrom(checkpoint); !errors.Is(err, ErrInvalidLog) || store.appends != 0 {
-			t.Errorf("%s: recovery = %v after %d appends", name, err, store.appends)
-		}
-	}
-
-	var wire any
-	if err := jsonv2.Unmarshal(wireOf(t, intact()), &wire); err != nil {
-		t.Fatal(err)
-	}
-	lists := make(map[string]bool)
-	repeatEachMember(wire, func(list string) {
-		if list != "path" {
-			lists[list] = true
-			refuse("a repeated member of "+list, wire)
-		}
-	})
-	if got, want := slices.Sorted(maps.Keys(lists)), []string{"effects", "inbox", "pending", "prior_receipts", "processes", "reaped_children", "unknown", "waits"}; !slices.Equal(got, want) {
-		t.Fatalf("repeated the members of %v, want %v", got, want)
-	}
+	fixture := newCheckpointFixture(t)
+	liveKey, _ := fixture.live.Process.Key()
+	fixture.admit(t, "intact", fixture.intact())
+	fixture.refuse(t, "no processes", Checkpoint{})
 	for name, damage := range map[string]func(root *ProcessCheckpoint){
 		"waits out of order":    func(root *ProcessCheckpoint) { slices.Reverse(root.Waits) },
 		"receipts out of order": func(root *ProcessCheckpoint) { slices.Reverse(root.PriorReceipts) },
 		"a wait offered and withdrawn": func(root *ProcessCheckpoint) {
-			root.Waits = []WaitCheckpoint{{Wait: asked, Pending: true}, {Wait: asked}}
+			root.Waits = []WaitCheckpoint{{Wait: fixture.asked, Pending: true}, {Wait: fixture.asked}}
 		},
 		"a wait withdrawn and offered": func(root *ProcessCheckpoint) {
-			root.Waits = []WaitCheckpoint{{Wait: asked}, {Wait: asked, Pending: true}}
+			root.Waits = []WaitCheckpoint{{Wait: fixture.asked}, {Wait: fixture.asked, Pending: true}}
 		},
 		"a signal both queued and read": func(root *ProcessCheckpoint) {
-			root.PriorReceipts = append(root.PriorReceipts, queued.receipt)
+			root.PriorReceipts = append(root.PriorReceipts, checkpointSignal("queued", "").receipt)
 		},
 		"two answers to one wait": func(root *ProcessCheckpoint) {
-			root.Inbox = must(NewInbox(signal("another", answered)))
+			root.Inbox = must(NewInbox(checkpointSignal("another", "answered")))
 		},
 		"two read answers to one wait": func(root *ProcessCheckpoint) {
-			root.PriorReceipts = slices.Insert(root.PriorReceipts, 0, signal("another", answered).receipt)
+			root.PriorReceipts = slices.Insert(root.PriorReceipts, 0, checkpointSignal("another", "answered").receipt)
 		},
 		"a child both live and reaped": func(root *ProcessCheckpoint) {
 			root.ReapedChildren = []ReapedChild{{Key: liveKey, SpawnLSN: 5}}
@@ -188,19 +126,21 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 			root.ReapedChildren[0].Unknown[1].Effects = nil
 		},
 		"a definite outcome of a reaped process": func(root *ProcessCheckpoint) {
-			root.ReapedChildren[0].Unknown[1].Effects[0].Outcome = completion.Outcome
+			root.ReapedChildren[0].Unknown[1].Effects[0].Outcome = fixture.completion.Outcome
 		},
 		"a spawned root":                  func(root *ProcessCheckpoint) { root.SpawnLSN = 5 },
 		"an exit without its termination": func(root *ProcessCheckpoint) { root.ExitedAt = root.Started.At },
 		"a state from before any Step":    func(root *ProcessCheckpoint) { root.Progress.CommittedSteps = 0 },
-		"a state from after the end":      func(root *ProcessCheckpoint) { root.Terminal = exit.Termination },
+		"a state from after the end":      func(root *ProcessCheckpoint) { root.Terminal = fixture.exit.Termination },
 	} {
-		damaged := intact()
+		damaged := fixture.intact()
 		damage(&damaged.Processes[0])
-		refuse(name, damaged)
+		fixture.refuse(t, name, damaged)
 	}
-	refuse("no processes", Checkpoint{})
+}
 
+func TestRecoveryKeepsTheBoundsOfACheckpoint(t *testing.T) {
+	fixture := newCheckpointFixture(t)
 	for bound, set := range map[string]func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64){
 		"processes named": func(c *Checkpoint, _ *ProcessCheckpoint, beyond uint64) { c.StartedProcesses = 4 - beyond },
 		"processes allowed": func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
@@ -217,7 +157,7 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 		},
 		"Step of a pending Effect": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) { root.Pending[0].Position.Step += beyond },
 		"Step of an outcome": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
-			answered := completion
+			answered := fixture.completion
 			answered.Effect.Step += beyond
 			root.Inbox = must(NewInbox(answered))
 		},
@@ -243,7 +183,7 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 			root.Started.Limits.MaxPendingMessages = 5 - beyond
 		},
 		"signals at once": func(_ *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
-			messages := []Message{queued, signal("second", WaitKey{}), signal("third", WaitKey{}), signal("fourth", WaitKey{})}
+			messages := []Message{checkpointSignal("first", ""), checkpointSignal("second", ""), checkpointSignal("third", ""), checkpointSignal("fourth", "")}
 			root.Inbox, root.Started.Limits.MaxPendingMessages = must(NewInbox(messages[:3+beyond]...)), 3
 		},
 		"Steps of a child": func(c *Checkpoint, root *ProcessCheckpoint, beyond uint64) {
@@ -251,41 +191,175 @@ func TestRecoveryRefusesACheckpointNoWriterRecords(t *testing.T) {
 			child.State, child.Started.Budget.Steps, child.Progress.CommittedSteps = root.State, NewQuota(3), 3+beyond
 		},
 	} {
-		for beyond := range uint64(2) {
-			checkpoint := intact()
-			set(&checkpoint, &checkpoint.Processes[0], beyond)
-			err := recoverFrom(checkpoint)
-			if refused := errors.Is(err, ErrInvalidLog); refused != (beyond == 1) || refused == (store.appends == 1) {
-				t.Errorf("%s, %d beyond the bound: recovery = %v after %d appends", bound, beyond, err, store.appends)
-			}
-			store.appends = 0
-		}
+		within, exceeded := fixture.intact(), fixture.intact()
+		set(&within, &within.Processes[0], 0)
+		set(&exceeded, &exceeded.Processes[0], 1)
+		fixture.admit(t, bound+" at the bound", within)
+		fixture.refuse(t, bound+" beyond the bound", exceeded)
 	}
+}
 
-	exited := intact()
+func TestRecoveryRefusesAnExitBeforeAnOutcome(t *testing.T) {
+	fixture := newCheckpointFixture(t)
+	exited := fixture.intact()
 	child := &exited.Processes[1]
-	child.Terminal, child.ExitedAt, child.Progress.CommittedSteps = exit.Termination, live.At, 1
-	child.Pending = []EffectCheckpoint{{Position: unknown.Position, Effect: unknown.Effect}}
-	refuse("an exit before an outcome", exited)
-	if child.Pending[0] = unknown; (Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: exited}}}).Validate() != nil {
-		t.Error("an exit with an Unknown Effect was refused")
-	}
+	child.Terminal, child.ExitedAt, child.Progress.CommittedSteps = fixture.exit.Termination, fixture.live.At, 1
+	child.Pending = []EffectCheckpoint{{Position: fixture.unknown.Position, Effect: fixture.unknown.Effect}}
+	fixture.refuse(t, "an exit before an outcome", exited)
 
+	child.Pending[0] = fixture.unknown
+	cut := Log{Root: fixture.root.Process, Entries: []Entry{{LSN: 20, Epoch: 1, Record: exited}}}
+	if err := cut.Validate(); err != nil {
+		t.Errorf("an exit with an Unknown Effect was refused: %v", err)
+	}
+}
+
+func TestRecoveryRefusesARepeatedMember(t *testing.T) {
+	fixture := newCheckpointFixture(t)
+	wire := fixture.wire(t)
+	lists := make(map[string]bool)
+	repeatEachMember(wire, func(list string) {
+		if list != "path" {
+			lists[list] = true
+			fixture.refuse(t, "a repeated member of "+list, wire)
+		}
+	})
+	if got, want := slices.Sorted(maps.Keys(lists)), []string{"effects", "inbox", "pending", "prior_receipts", "processes", "reaped_children", "unknown", "waits"}; !slices.Equal(got, want) {
+		t.Fatalf("repeated the members of %v, want %v", got, want)
+	}
+	fixture.admit(t, "without a repeated member", wire)
+}
+
+func TestRecoveryRefusesAMissingMember(t *testing.T) {
+	fixture := newCheckpointFixture(t)
+	wire := fixture.wire(t)
 	optional := []string{
 		"checkpoint.processes.inbox.signal.wait", "checkpoint.processes.pending.outcome", "checkpoint.processes.prior_receipts.wait",
 		"checkpoint.processes.waits.wait.max_answer_bytes", "checkpoint.processes.waits.wait.question",
 	}
 	omitEachMember(wire, "checkpoint", func(member string) {
 		if !slices.Contains(optional, member) {
-			refuse("without "+member, wire)
+			fixture.refuse(t, "without "+member, wire)
 		} else if _, err := DecodeRecord(RecordKindCheckpoint, wireOf(t, wire)); err != nil {
 			t.Errorf("%s is not optional: %v", member, err)
 		}
 	})
+	fixture.admit(t, "without a missing member", wire)
+}
 
-	if err := recoverFrom(wire); errors.Is(err, ErrInvalidLog) || store.appends != 1 {
-		t.Fatalf("the intact checkpoint did not reach activation: %v after %d appends", err, store.appends)
+// checkpointFixture recovers one tree from the checkpoints that a test damages.
+type checkpointFixture struct {
+	runtime *Runtime
+	program Program[string, string]
+	store   *integrityStore
+
+	root       Started
+	live       Started
+	unknown    EffectCheckpoint
+	completion Completion
+	exit       Exit
+	asked      Wait
+}
+
+func newCheckpointFixture(t *testing.T) *checkpointFixture {
+	t.Helper()
+	store := new(integrityStore)
+	runtime, program := integrityRuntime(t, store)
+	root := integrityInitialLog(t).Entries[0].Record.(Started)
+	live := root
+	live.Process, live.Limits = fixtureChild(root.Process, "live"), TreeLimits{}
+	return &checkpointFixture{
+		runtime: runtime,
+		program: program,
+		store:   store,
+		root:    root,
+		live:    live,
+		unknown: EffectCheckpoint{
+			Position: EffectPosition{Step: 1},
+			Effect:   must(NewDispatcherEffect(root.Input, replayNever)),
+			Outcome:  must(NewSettlement(SettlementStatusUnknown, nullPayload)),
+		},
+		completion: Completion{
+			Effect:  EffectPosition{Step: 1, Index: 1}.ID(root.Process),
+			Outcome: must(NewSettlement(SettlementStatusSucceeded, nullPayload)),
+		},
+		exit:  Exit{Child: live.Process, Termination: Termination{output: root.Input}},
+		asked: Wait{Key: must(ParseWaitKey("asked")), Question: must(EncodePayload("Continue?")), MaxAnswerBytes: 128},
 	}
+}
+
+// intact returns a checkpoint that has every member that a record can have.
+func (c *checkpointFixture) intact() Checkpoint {
+	later := c.asked
+	later.Key = must(ParseWaitKey("later"))
+	rejection := StartRejection{
+		Child:   fixtureChild(c.root.Process, "rejected"),
+		Failure: NewFailureClassification(FailureKindContract, "test.child.rejected").Failure("refused"),
+	}
+	return Checkpoint{StartedProcesses: 4, Processes: []ProcessCheckpoint{
+		{
+			Started:       c.root,
+			State:         must(NewExecutionState("fixture", c.root.Input)),
+			Inbox:         must(NewInbox(c.completion, c.exit, rejection, checkpointSignal("queued", ""))),
+			Progress:      ProcessProgress{CommittedSteps: 1, CompletedEffects: 4},
+			PriorReceipts: []SignalReceipt{checkpointSignal("answer", "answered").receipt, checkpointSignal("consumed", "").receipt},
+			ReapedChildren: []ReapedChild{{Key: must(ParseChildKey("reaped")), SpawnLSN: 5, Unknown: []UnknownEffects{
+				{Program: c.root.Program, Effects: []UnknownEffect{UnknownEffect(c.unknown)}},
+				{Path: []ChildKey{must(ParseChildKey("leaf"))}, Program: c.root.Program, Effects: []UnknownEffect{UnknownEffect(c.unknown)}},
+			}}},
+			Waits:   []WaitCheckpoint{{Wait: c.asked, Pending: true}, {Wait: later}},
+			Pending: []EffectCheckpoint{c.unknown},
+		},
+		{Started: c.live, SpawnLSN: 6},
+	}}
+}
+
+// wire returns the members of the intact checkpoint, which a test can change
+// in ways that a [Checkpoint] cannot express.
+func (c *checkpointFixture) wire(t *testing.T) any {
+	t.Helper()
+	var wire any
+	if err := jsonv2.Unmarshal(wireOf(t, c.intact()), &wire); err != nil {
+		t.Fatal(err)
+	}
+	return wire
+}
+
+func (c *checkpointFixture) recoverFrom(t *testing.T, checkpoint any) error {
+	t.Helper()
+	c.store.appends = 0
+	record, err := DecodeRecord(RecordKindCheckpoint, wireOf(t, checkpoint))
+	if err != nil {
+		return err
+	}
+	c.store.log = Log{Root: c.root.Process, Entries: []Entry{{LSN: 20, Epoch: 1, Record: record}}}
+	_, err = c.runtime.Recover(t.Context(), c.program, c.root.Process)
+	return err
+}
+
+func (c *checkpointFixture) refuse(t *testing.T, name string, checkpoint any) {
+	t.Helper()
+	if err := c.recoverFrom(t, checkpoint); !errors.Is(err, ErrInvalidLog) || c.store.appends != 0 {
+		t.Errorf("%s: recovery = %v after %d appends, want %v before the first", name, err, c.store.appends, ErrInvalidLog)
+	}
+}
+
+// admit requires the recovery to reach the append that activates its writer.
+// The store fails that append.
+func (c *checkpointFixture) admit(t *testing.T, name string, checkpoint any) {
+	t.Helper()
+	if err := c.recoverFrom(t, checkpoint); errors.Is(err, ErrInvalidLog) || c.store.appends != 1 {
+		t.Errorf("%s: recovery = %v after %d appends, want one append", name, err, c.store.appends)
+	}
+}
+
+// checkpointSignal returns a signal that answers wait, unless wait is empty.
+func checkpointSignal(id, wait string) Signal {
+	config := SignalConfig{ID: must(ParseSignalID(id)), Payload: must(EncodePayload(42))}
+	if wait != "" {
+		config.Wait = must(ParseWaitKey(wait))
+	}
+	return must(NewSignal(config))
 }
 
 func repeatEachMember(node any, repeated func(list string)) {

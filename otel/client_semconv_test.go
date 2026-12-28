@@ -11,12 +11,8 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/metric"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
@@ -35,12 +31,15 @@ import (
 
 func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 	calls := []struct {
-		name      string
-		operation string
-		call      func(context.Context, trace.TracerProvider, metric.MeterProvider, error) error
+		name        string
+		operation   string
+		outputType  string
+		dimensions  int64
+		inputTokens int64
+		call        func(context.Context, *callTelemetry, error) error
 	}{
-		{name: "embedding", operation: "embeddings", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
-			middleware, err := otelembedding.NewMiddleware(otelembedding.MiddlewareConfig{Provider: "provider", TracerProvider: traces, MeterProvider: meters})
+		{name: "embedding", operation: "embeddings", dimensions: 8, inputTokens: 3, call: func(ctx context.Context, telemetry *callTelemetry, failure error) error {
+			middleware, err := otelembedding.NewMiddleware(otelembedding.MiddlewareConfig{Provider: "provider", TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 			if err != nil {
 				return err
 			}
@@ -50,8 +49,8 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			_, err = wrapped.Call(ctx, &embedding.Request{Texts: []string{"input"}, Options: embedding.Options{Model: "requested", Dimensions: new(int64(8))}})
 			return err
 		}},
-		{name: "image", operation: "generate_content", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
-			middleware, err := otelimage.NewMiddleware(otelimage.MiddlewareConfig{Provider: "provider", TracerProvider: traces, MeterProvider: meters})
+		{name: "image", operation: "generate_content", outputType: "image", call: func(ctx context.Context, telemetry *callTelemetry, failure error) error {
+			middleware, err := otelimage.NewMiddleware(otelimage.MiddlewareConfig{Provider: "provider", TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 			if err != nil {
 				return err
 			}
@@ -61,8 +60,8 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			_, err = wrapped.Call(ctx, &image.Request{Prompt: "input", Options: image.Options{Model: "requested"}})
 			return err
 		}},
-		{name: "moderation", operation: "moderate", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
-			middleware, err := otelmoderation.NewMiddleware(otelmoderation.MiddlewareConfig{Provider: "provider", TracerProvider: traces, MeterProvider: meters})
+		{name: "moderation", operation: "moderate", call: func(ctx context.Context, telemetry *callTelemetry, failure error) error {
+			middleware, err := otelmoderation.NewMiddleware(otelmoderation.MiddlewareConfig{Provider: "provider", TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 			if err != nil {
 				return err
 			}
@@ -72,8 +71,8 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			_, err = wrapped.Call(ctx, &moderation.Request{Texts: []string{"input"}, Options: moderation.Options{Model: "requested"}})
 			return err
 		}},
-		{name: "rerank", operation: "rerank", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
-			middleware, err := otelrerank.NewMiddleware(otelrerank.MiddlewareConfig{Provider: "provider", TracerProvider: traces, MeterProvider: meters})
+		{name: "rerank", operation: "rerank", inputTokens: 3, call: func(ctx context.Context, telemetry *callTelemetry, failure error) error {
+			middleware, err := otelrerank.NewMiddleware(otelrerank.MiddlewareConfig{Provider: "provider", TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 			if err != nil {
 				return err
 			}
@@ -83,8 +82,8 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			_, err = wrapped.Call(ctx, &rerank.Request{Query: "input", Documents: []string{"document"}, Options: rerank.Options{Model: "requested"}})
 			return err
 		}},
-		{name: "speech", operation: "synthesize_speech", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
-			middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{Provider: "provider", TracerProvider: traces, MeterProvider: meters})
+		{name: "speech", operation: "synthesize_speech", outputType: "speech", call: func(ctx context.Context, telemetry *callTelemetry, failure error) error {
+			middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{Provider: "provider", TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 			if err != nil {
 				return err
 			}
@@ -94,8 +93,8 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 			_, err = wrapped.Call(ctx, &speech.Request{Text: "input", Options: speech.Options{Model: "requested"}})
 			return err
 		}},
-		{name: "transcription", operation: "transcribe", call: func(ctx context.Context, traces trace.TracerProvider, meters metric.MeterProvider, failure error) error {
-			middleware, err := oteltranscription.NewMiddleware(oteltranscription.MiddlewareConfig{Provider: "provider", TracerProvider: traces, MeterProvider: meters})
+		{name: "transcription", operation: "transcribe", outputType: "text", call: func(ctx context.Context, telemetry *callTelemetry, failure error) error {
+			middleware, err := oteltranscription.NewMiddleware(oteltranscription.MiddlewareConfig{Provider: "provider", TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 			if err != nil {
 				return err
 			}
@@ -113,22 +112,11 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 				name = "failure"
 			}
 			t.Run(call.name+"/"+name, func(t *testing.T) {
-				spans := tracetest.NewSpanRecorder()
-				traces := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(spans))
-				reader := sdkmetric.NewManualReader()
-				meters := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-				t.Cleanup(func() {
-					if err := traces.Shutdown(context.Background()); err != nil {
-						t.Error(err)
-					}
-					if err := meters.Shutdown(context.Background()); err != nil {
-						t.Error(err)
-					}
-				})
-				if err := call.call(t.Context(), traces, meters, failure); !errors.Is(err, failure) {
+				telemetry := newCallTelemetry(t)
+				if err := call.call(t.Context(), telemetry, failure); !errors.Is(err, failure) {
 					t.Fatalf("Call error = %v, want %v", err, failure)
 				}
-				span := spantest.Only(t, spans)
+				span := spantest.Only(t, telemetry.spans)
 				if span.Name() != call.operation+" requested" {
 					t.Errorf("span name = %q", span.Name())
 				}
@@ -136,54 +124,53 @@ func TestClientMetricsDescribeOnlyObservedResponse(t *testing.T) {
 				if value, found := attributes.Value("gen_ai.response.model"); found {
 					t.Errorf("invented response model %v", value)
 				}
-				outputTypes := map[string]string{"image": "image", "speech": "speech", "transcription": "text"}
-				if want := outputTypes[call.name]; want != "" {
-					if value, _ := attributes.Value("gen_ai.output.type"); value.AsString() != want {
-						t.Errorf("output.type = %v, want %s", value, want)
-					}
+				if value, _ := attributes.Value("gen_ai.output.type"); value.AsString() != call.outputType {
+					t.Errorf("output.type = %v, want %q", value, call.outputType)
 				}
-				if call.name == "embedding" {
-					if value, _ := attributes.Value("gen_ai.embeddings.dimension.count"); value.AsInt64() != 8 {
-						t.Errorf("embedding dimensions = %v", value)
-					}
+				if value, _ := attributes.Value("gen_ai.embeddings.dimension.count"); value.AsInt64() != call.dimensions {
+					t.Errorf("embedding dimensions = %v, want %d", value, call.dimensions)
 				}
-				var metrics metricdata.ResourceMetrics
-				if err := reader.Collect(t.Context(), &metrics); err != nil {
-					t.Fatal(err)
+				if value, _ := attributes.Value("gen_ai.usage.input_tokens"); value.AsInt64() != call.inputTokens {
+					t.Errorf("span input tokens = %v, want %d", value, call.inputTokens)
 				}
-				duration := clientMetric(t, metrics, "gen_ai.client.operation.duration")
-				point := duration.Data.(metricdata.Histogram[float64]).DataPoints[0]
-				if point.Sum != span.EndTime().Sub(span.StartTime()).Seconds() {
-					t.Error("client duration does not match span duration")
-				}
-				if !slices.Equal(point.Bounds, []float64{0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92}) {
-					t.Errorf("duration bounds = %v", point.Bounds)
-				}
-				if value, found := point.Attributes.Value("gen_ai.response.model"); found {
-					t.Errorf("invented response model metric %v", value)
-				}
-				if _, found := point.Attributes.Value("error.type"); found != (failure != nil) {
-					t.Error("duration error classification disagrees with outcome")
-				}
-				if call.name != "embedding" && call.name != "rerank" {
-					return
-				}
-				if value, _ := attributes.Value("gen_ai.usage.input_tokens"); value.AsInt64() != 3 {
-					t.Errorf("span input tokens = %v", value)
-				}
-				usage := clientMetric(t, metrics, "gen_ai.client.token.usage")
-				tokenPoint := usage.Data.(metricdata.Histogram[int64]).DataPoints[0]
-				if tokenPoint.Sum != 3 || tokenPoint.Count != 1 {
-					t.Errorf("token sum/count = %d/%d, want 3/1", tokenPoint.Sum, tokenPoint.Count)
-				}
-				if _, found := tokenPoint.Attributes.Value("error.type"); found {
-					t.Error("token usage incorrectly has error.type dimension")
-				}
-				if !slices.Equal(tokenPoint.Bounds, []float64{1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864}) {
-					t.Errorf("token bounds = %v", tokenPoint.Bounds)
+				metrics := telemetry.metrics(t)
+				checkClientDuration(t, metrics, span, failure != nil)
+				if call.inputTokens > 0 {
+					checkTokenUsage(t, metrics, call.inputTokens)
 				}
 			})
 		}
+	}
+}
+
+func checkClientDuration(t *testing.T, metrics metricdata.ResourceMetrics, span sdktrace.ReadOnlySpan, failed bool) {
+	t.Helper()
+	point := clientMetric(t, metrics, "gen_ai.client.operation.duration").Data.(metricdata.Histogram[float64]).DataPoints[0]
+	if point.Sum != span.EndTime().Sub(span.StartTime()).Seconds() {
+		t.Error("client duration does not match span duration")
+	}
+	if !slices.Equal(point.Bounds, []float64{0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92}) {
+		t.Errorf("duration bounds = %v", point.Bounds)
+	}
+	if value, found := point.Attributes.Value("gen_ai.response.model"); found {
+		t.Errorf("invented response model metric %v", value)
+	}
+	if _, found := point.Attributes.Value("error.type"); found != failed {
+		t.Error("duration error classification disagrees with outcome")
+	}
+}
+
+func checkTokenUsage(t *testing.T, metrics metricdata.ResourceMetrics, inputTokens int64) {
+	t.Helper()
+	point := clientMetric(t, metrics, "gen_ai.client.token.usage").Data.(metricdata.Histogram[int64]).DataPoints[0]
+	if point.Sum != inputTokens || point.Count != 1 {
+		t.Errorf("token sum/count = %d/%d, want %d/1", point.Sum, point.Count, inputTokens)
+	}
+	if _, found := point.Attributes.Value("error.type"); found {
+		t.Error("token usage incorrectly has error.type dimension")
+	}
+	if !slices.Equal(point.Bounds, []float64{1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864}) {
+		t.Errorf("token bounds = %v", point.Bounds)
 	}
 }
 
@@ -204,19 +191,8 @@ func TestSpeechStreamRecordsChunkLatency(t *testing.T) {
 	for _, stopAfter := range []int{1, 3} {
 		t.Run(strconv.Itoa(stopAfter)+" chunks", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				spans := tracetest.NewSpanRecorder()
-				traces := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(spans))
-				reader := sdkmetric.NewManualReader()
-				meters := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-				t.Cleanup(func() {
-					if err := traces.Shutdown(context.Background()); err != nil {
-						t.Error(err)
-					}
-					if err := meters.Shutdown(context.Background()); err != nil {
-						t.Error(err)
-					}
-				})
-				middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{Provider: "provider", TracerProvider: traces, MeterProvider: meters})
+				telemetry := newCallTelemetry(t)
+				middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{Provider: "provider", TracerProvider: telemetry.traces, MeterProvider: telemetry.meters})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -246,7 +222,7 @@ func TestSpeechStreamRecordsChunkLatency(t *testing.T) {
 				if !closed {
 					t.Error("stream resources were not released synchronously")
 				}
-				span := spantest.Only(t, spans)
+				span := spantest.Only(t, telemetry.spans)
 				attributes := attribute.NewSet(span.Attributes()...)
 				if value, _ := attributes.Value("gen_ai.request.stream"); !value.AsBool() {
 					t.Error("streaming request not identified")
@@ -254,10 +230,7 @@ func TestSpeechStreamRecordsChunkLatency(t *testing.T) {
 				if value, _ := attributes.Value("gen_ai.response.time_to_first_chunk"); value.AsFloat64() != 1 {
 					t.Errorf("first chunk latency = %v, want 1", value)
 				}
-				var metrics metricdata.ResourceMetrics
-				if err := reader.Collect(t.Context(), &metrics); err != nil {
-					t.Fatal(err)
-				}
+				metrics := telemetry.metrics(t)
 				first := clientMetric(t, metrics, "gen_ai.client.operation.time_to_first_chunk").Data.(metricdata.Histogram[float64]).DataPoints[0]
 				if first.Sum != 1 || first.Count != 1 {
 					t.Errorf("first chunk sum/count = %v/%d", first.Sum, first.Count)

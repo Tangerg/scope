@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -105,89 +106,31 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), recoveryTestTimeout)
 	defer cancel()
 	task := contextTasks()[2]
-	confirmed := make(chan confirmedToolCall, 1)
 	reader, err := reportTool(task)
 	if err != nil {
 		t.Fatal(err)
 	}
 	store := run.NewMemoryStore()
-	runtime, err := run.New(ctx, run.Config{Store: store, Build: contextBuild})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if closeErr := closeRuntime(ctx, runtime); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
+
+	confirmed := make(chan confirmedToolCall, 1)
 	originalProbe := &contextProbe{}
-	program, err := compileContext(runtime.Build(), contextProgramConfig{Task: task, Model: contextModel{rounds: len(task.Documents)}, Policy: contextPolicy{ID: duplicateOutputPolicyID, Reducer: originalProbe}, Reader: losingReportTool{Tool: reader, confirmed: confirmed}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	runtime, program := openContextRun(ctx, t, store, task, originalProbe, losingReportTool{Tool: reader, confirmed: confirmed})
 	root, err := runtime.Start(ctx, program, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: contextInput()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var receipt confirmedToolCall
-	select {
-	case receipt = <-confirmed:
-	case <-ctx.Done():
-		t.Fatal("confirmed tool result missing", ctx.Err())
-	}
-	awaitRecoveryState(ctx, t, runtime, root.ID(), "the confirmed tool outcome to become unknown", func(view run.TreeInspection) bool {
-		process, ok := view.Process(root.ID())
-		if !ok {
-			return false
-		}
-		for _, pending := range process.PendingEffects {
-			if requestKey(pending.Request) == receipt.Key && pending.Outcome.Status() == run.SettlementStatusUnknown {
-				return true
-			}
-		}
-		return false
-	})
+	receipt := awaitLostToolCall(ctx, t, runtime, root.ID(), confirmed)
 	if pauseErr := root.Pause(ctx, "restore committed context while the tool is unknown"); pauseErr != nil {
 		t.Fatal(pauseErr)
 	}
 	effectiveBefore := originalProbe.LastEffective()
-	head, found, err := store.Load(ctx, root.ID())
-	if err != nil || !found {
-		t.Fatalf("acknowledged log found=%t error=%v", found, err)
-	}
-	encoded, err := jsonv2.Marshal(head)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var retained run.Log
-	if decodeErr := jsonv2.Unmarshal(encoded, &retained, jsonv2.RejectUnknownMembers(true)); decodeErr != nil {
-		t.Fatal(decodeErr)
-	}
-	before, err := retained.Inspect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	initial, _ := before.Process(root.ID())
-	if len(initial.PendingEffects) != 1 || requestKey(initial.PendingEffects[0].Request) != receipt.Key {
-		t.Fatal("confirmed outcome lost its frozen request")
-	}
+	checkRetainedToolCall(ctx, t, store, root.ID(), receipt)
 	if closeErr := runtime.Close(ctx); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	replacement, err := run.New(ctx, run.Config{Store: store, Build: contextBuild})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if closeErr := closeRuntime(ctx, replacement); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
+
 	probe := &contextProbe{}
-	recoveredProgram, err := compileContext(replacement.Build(), contextProgramConfig{Task: task, Model: contextModel{rounds: len(task.Documents)}, Policy: contextPolicy{ID: duplicateOutputPolicyID, Reducer: probe}, Reader: reader})
-	if err != nil {
-		t.Fatal(err)
-	}
+	replacement, recoveredProgram := openContextRun(ctx, t, store, task, probe, reader)
 	if recoveredProgram.Ref() != program.Ref() {
 		t.Fatal("instrumentation changed the program binding")
 	}
@@ -195,35 +138,17 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := replacement.Inspect(ctx, restored.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	process, _ := view.Process(root.ID())
-	if len(process.PendingEffects) != 1 {
-		t.Fatal("unknown effect disappeared at recovery")
-	}
-	request := process.PendingEffects[0].Request
-	settlement, err := interaction.SettleToolResult(recoveredProgram, request, tool.Result{Output: receipt.Output}, interaction.ResultSucceeded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolveErr := restored.ResolveUnknownEffect(ctx, request.ID(), settlement); resolveErr != nil {
-		t.Fatal(resolveErr)
-	}
-	if resumeErr := restored.Resume(ctx); resumeErr != nil {
-		t.Fatal(resumeErr)
-	}
+	resolveLostToolCall(ctx, t, replacement, restored, recoveredProgram, receipt)
 	if _, awaitErr := restored.Await(ctx); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
+
 	recorded, err := captureContext(ctx, replacement, restored.ID(), recoveredProgram.Ref())
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := answer(recorded)
-	if err != nil || text != task.Expected {
-		t.Fatalf("recovery degraded quality: %q %v", text, err)
+	if text, answerErr := answer(recorded); answerErr != nil || text != task.Expected {
+		t.Fatalf("recovery degraded quality: %q %v", text, answerErr)
 	}
 	requests := probe.Requests()
 	if len(originalProbe.Requests()) != int(lostToolRound) || len(requests) != reportRounds+1-int(lostToolRound) || len(recorded.ModelCalls()) != reportRounds+1 || len(recorded.ToolCalls()) != reportRounds {
@@ -239,6 +164,102 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 		if !reflect.DeepEqual(effective.Tools, effectiveBefore.Tools) || !reflect.DeepEqual(effective.ToolChoice, effectiveBefore.ToolChoice) || !reflect.DeepEqual(effective.Options, effectiveBefore.Options) {
 			t.Fatal("recovery changed tool authority or model options")
 		}
+	}
+}
+
+func openContextRun(ctx context.Context, t *testing.T, store run.Store, task contextTask, probe *contextProbe, reader tool.Tool) (*run.Runtime, run.Program[interaction.Input, interaction.Output]) {
+	t.Helper()
+	runtime, err := run.New(ctx, run.Config{Store: store, Build: contextBuild})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := closeRuntime(ctx, runtime); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	program, err := compileContext(runtime.Build(), contextProgramConfig{
+		Task:   task,
+		Model:  contextModel{rounds: len(task.Documents)},
+		Policy: contextPolicy{ID: duplicateOutputPolicyID, Reducer: probe},
+		Reader: reader,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runtime, program
+}
+
+// awaitLostToolCall returns the call that the tool confirmed, once the runtime
+// has recorded that it does not know the outcome.
+func awaitLostToolCall(ctx context.Context, t *testing.T, runtime *run.Runtime, root run.ProcessID, confirmed <-chan confirmedToolCall) confirmedToolCall {
+	t.Helper()
+	var receipt confirmedToolCall
+	select {
+	case receipt = <-confirmed:
+	case <-ctx.Done():
+		t.Fatal("confirmed tool result missing", ctx.Err())
+	}
+	awaitRecoveryState(ctx, t, runtime, root, "the confirmed tool outcome to become unknown", func(view run.TreeInspection) bool {
+		process, ok := view.Process(root)
+		if !ok {
+			return false
+		}
+		return slices.ContainsFunc(process.PendingEffects, func(pending run.PendingEffect) bool {
+			return requestKey(pending.Request) == receipt.Key && pending.Outcome.Status() == run.SettlementStatusUnknown
+		})
+	})
+	return receipt
+}
+
+// checkRetainedToolCall checks that the log still holds the request of the
+// lost call after it has been stored as JSON.
+func checkRetainedToolCall(ctx context.Context, t *testing.T, store run.Store, root run.ProcessID, receipt confirmedToolCall) {
+	t.Helper()
+	head, found, err := store.Load(ctx, root)
+	if err != nil || !found {
+		t.Fatalf("acknowledged log found=%t error=%v", found, err)
+	}
+	encoded, err := jsonv2.Marshal(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retained run.Log
+	if decodeErr := jsonv2.Unmarshal(encoded, &retained, jsonv2.RejectUnknownMembers(true)); decodeErr != nil {
+		t.Fatal(decodeErr)
+	}
+	view, err := retained.Inspect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	process, _ := view.Process(root)
+	if len(process.PendingEffects) != 1 || requestKey(process.PendingEffects[0].Request) != receipt.Key {
+		t.Fatal("confirmed outcome lost its frozen request")
+	}
+}
+
+// resolveLostToolCall gives the recovered tree the outcome that the tool
+// confirmed, and lets it go on.
+func resolveLostToolCall(ctx context.Context, t *testing.T, runtime *run.Runtime, restored *run.Handle[interaction.Output], program run.Program[interaction.Input, interaction.Output], receipt confirmedToolCall) {
+	t.Helper()
+	view, err := runtime.Inspect(ctx, restored.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	process, _ := view.Process(restored.ID())
+	if len(process.PendingEffects) != 1 {
+		t.Fatal("unknown effect disappeared at recovery")
+	}
+	request := process.PendingEffects[0].Request
+	settlement, err := interaction.SettleToolResult(program, request, tool.Result{Output: receipt.Output}, interaction.ResultSucceeded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = restored.ResolveUnknownEffect(ctx, request.ID(), settlement); err != nil {
+		t.Fatal(err)
+	}
+	if err = restored.Resume(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 

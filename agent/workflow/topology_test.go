@@ -56,21 +56,24 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bind := func(program run.Program[run.Payload, run.Payload]) run.ChildBinding {
+		return run.ChildBinding{Program: program, Budget: budget, Capabilities: capabilities}
+	}
 
 	transform := mustTransform(t, "transform", func(input numberInput) (numberOutput, error) {
 		return numberOutput(input), nil
 	})
-	call, err := Call("call", run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities})
+	call, err := Call("call", bind(numberChild))
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt, err := Attempt[numberInput]("attempt", run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities})
+	attempt, err := Attempt[numberInput]("attempt", bind(numberChild))
 	if err != nil {
 		t.Fatal(err)
 	}
 	first, err := First(FirstConfig{ID: "first", MaxConcurrency: 1, Branches: []Branch{
-		{ID: "primary", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities}},
-		{ID: "fallback", Child: run.ChildBinding{Program: alternateNumberChild, Budget: budget, Capabilities: capabilities}},
+		{ID: "primary", Child: bind(numberChild)},
+		{ID: "fallback", Child: bind(alternateNumberChild)},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -79,8 +82,8 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 		ID:     "switch",
 		Select: func(numberInput) (string, error) { return "primary", nil },
 		Branches: []Branch{
-			{ID: "primary", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities}},
-			{ID: "fallback", Child: run.ChildBinding{Program: alternateNumberChild, Budget: budget, Capabilities: capabilities}},
+			{ID: "primary", Child: bind(numberChild)},
+			{ID: "fallback", Child: bind(alternateNumberChild)},
 		},
 	})
 	if err != nil {
@@ -89,8 +92,8 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 	fork, err := Fork(ForkConfig[numberInput, numberOutput, numberOutput]{
 		ID: "fork",
 		Branches: []Branch{
-			{ID: "left", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities}},
-			{ID: "right", Child: run.ChildBinding{Program: alternateNumberChild, Budget: budget, Capabilities: capabilities}},
+			{ID: "left", Child: bind(numberChild)},
+			{ID: "right", Child: bind(alternateNumberChild)},
 		},
 		MaxConcurrency: 1,
 		Reduce: func(_ numberInput, outputs []numberOutput) (numberOutput, error) {
@@ -101,14 +104,14 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	mapper, err := Map[numberInput, numberOutput](MapConfig[numberInput, numberOutput]{
-		ID: "map", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities},
+		ID: "map", Child: bind(numberChild),
 		MaxConcurrency: 2, MaxItems: 4,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	loop, err := Loop(LoopConfig[numberInput]{
-		ID: "loop", Body: run.ChildBinding{Program: identityChild, Budget: budget, Capabilities: capabilities}, MaxIterations: run.NewQuota(3),
+		ID: "loop", Body: bind(identityChild), MaxIterations: run.NewQuota(3),
 		Until: func(numberInput) (bool, error) { return true, nil },
 	})
 	if err != nil {

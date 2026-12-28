@@ -40,6 +40,13 @@ type nativeFixture struct {
 	vectorFor func(string) []float64
 }
 
+func forEachBackend(t *testing.T, test func(t *testing.T, backend string)) {
+	t.Helper()
+	for _, backend := range []string{"pgvector", "cockroachdb"} {
+		t.Run(backend, func(t *testing.T) { test(t, backend) })
+	}
+}
+
 func newNativeFixture(t *testing.T, backend string, metric string) *nativeFixture {
 	t.Helper()
 	variable := "SCOPE_" + strings.ToUpper(backend) + "_DSN"
@@ -131,50 +138,48 @@ func (n *nativeFixture) ids(ctx context.Context) ([]string, error) {
 }
 
 func TestLiveMetadataFilters(t *testing.T) {
-	for _, backend := range []string{"pgvector", "cockroachdb"} {
-		t.Run(backend, func(t *testing.T) {
-			f := newNativeFixture(t, backend, "")
-			t.Run("explicit exact scan", func(t *testing.T) {
-				storetest.FilterConformance(t, storetest.FilterConfig{Query: func(ctx context.Context, docs []*document.Document, p filter.Predicate) ([]string, error) {
-					if err := f.install(ctx, docs); err != nil {
-						return nil, err
-					}
-					found, err := f.store.Scan(ctx, vectorstore.ScanRequest{Budget: vectorstore.ScanBudget{MaxRecords: len(docs), MaxBytes: 4 << 20, Timeout: time.Minute}, Filter: p})
-					if err != nil {
-						return nil, err
-					}
-					var ids []string
-					for _, doc := range found {
-						ids = append(ids, doc.ID)
-					}
-					return ids, nil
-				}})
-			})
-			docs := nativeDocuments(t, []any{7, "7", uint64(18446744073709551615), nil, []any{"x"}})
-			if err := f.install(t.Context(), docs); err != nil {
-				t.Fatal(err)
-			}
-			for _, budget := range []vectorstore.ScanBudget{{MaxRecords: len(docs) - 1, MaxBytes: 4 << 20, Timeout: time.Minute}, {MaxRecords: len(docs), MaxBytes: 1, Timeout: time.Minute}} {
-				if partial, err := f.store.Scan(t.Context(), vectorstore.ScanRequest{Budget: budget}); !errors.Is(err, vectorstore.ErrScanBudget) || partial != nil {
-					t.Fatalf("incomplete scan: docs=%v err=%v", partial, err)
+	forEachBackend(t, func(t *testing.T, backend string) {
+		f := newNativeFixture(t, backend, "")
+		t.Run("explicit exact scan", func(t *testing.T) {
+			storetest.FilterConformance(t, storetest.FilterConfig{Query: func(ctx context.Context, docs []*document.Document, p filter.Predicate) ([]string, error) {
+				if err := f.install(ctx, docs); err != nil {
+					return nil, err
 				}
-			}
-			for _, source := range []string{
-				"value == 7", "value == 18446744073709551615", "value[0] == 'x'", "value[2147483648] is null", "not (value has 'x')", "value like 'x%'",
-			} {
-				if ids, err := f.search(t.Context(), nativePredicate(t, source), 1); !errors.Is(err, vectorstore.ErrUnsupportedFilter) || len(ids) != 0 {
-					t.Fatalf("predicate %q: ids=%v err=%v", source, ids, err)
+				found, err := f.store.Scan(ctx, vectorstore.ScanRequest{Budget: vectorstore.ScanBudget{MaxRecords: len(docs), MaxBytes: 4 << 20, Timeout: time.Minute}, Filter: p})
+				if err != nil {
+					return nil, err
 				}
-			}
-			if _, claimed := f.store.(vectorstore.FilterDeleter); claimed {
-				t.Fatal("exposed conditional deletion on opaque metadata")
-			}
-			ids, err := f.ids(t.Context())
-			if err != nil || len(ids) != len(docs) {
-				t.Fatalf("IDs after rejected predicates: %v, %v", ids, err)
-			}
+				var ids []string
+				for _, doc := range found {
+					ids = append(ids, doc.ID)
+				}
+				return ids, nil
+			}})
 		})
-	}
+		docs := nativeDocuments(t, []any{7, "7", uint64(18446744073709551615), nil, []any{"x"}})
+		if err := f.install(t.Context(), docs); err != nil {
+			t.Fatal(err)
+		}
+		for _, budget := range []vectorstore.ScanBudget{{MaxRecords: len(docs) - 1, MaxBytes: 4 << 20, Timeout: time.Minute}, {MaxRecords: len(docs), MaxBytes: 1, Timeout: time.Minute}} {
+			if partial, err := f.store.Scan(t.Context(), vectorstore.ScanRequest{Budget: budget}); !errors.Is(err, vectorstore.ErrScanBudget) || partial != nil {
+				t.Fatalf("incomplete scan: docs=%v err=%v", partial, err)
+			}
+		}
+		for _, source := range []string{
+			"value == 7", "value == 18446744073709551615", "value[0] == 'x'", "value[2147483648] is null", "not (value has 'x')", "value like 'x%'",
+		} {
+			if ids, err := f.search(t.Context(), nativePredicate(t, source), 1); !errors.Is(err, vectorstore.ErrUnsupportedFilter) || len(ids) != 0 {
+				t.Fatalf("predicate %q: ids=%v err=%v", source, ids, err)
+			}
+		}
+		if _, claimed := f.store.(vectorstore.FilterDeleter); claimed {
+			t.Fatal("exposed conditional deletion on opaque metadata")
+		}
+		ids, err := f.ids(t.Context())
+		if err != nil || len(ids) != len(docs) {
+			t.Fatalf("IDs after rejected predicates: %v, %v", ids, err)
+		}
+	})
 }
 
 func nativeDocuments(t *testing.T, values []any) []*document.Document {

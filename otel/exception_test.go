@@ -10,13 +10,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	otellog "go.opentelemetry.io/otel/log"
-	"go.opentelemetry.io/otel/metric"
-	sdklog "go.opentelemetry.io/otel/sdk/log"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
@@ -38,10 +33,15 @@ import (
 func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 	calls := []struct {
 		name string
-		call func(context.Context, trace.TracerProvider, otellog.LoggerProvider, metric.MeterProvider, func() error) error
+		call func(context.Context, *callTelemetry, func() error) error
 	}{
-		{name: "chat", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := otelchat.NewMiddleware(otelchat.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "chat", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := otelchat.NewMiddleware(otelchat.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -50,8 +50,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "embedding", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := otelembedding.NewMiddleware(otelembedding.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "embedding", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := otelembedding.NewMiddleware(otelembedding.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -60,8 +65,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "image", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := otelimage.NewMiddleware(otelimage.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "image", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := otelimage.NewMiddleware(otelimage.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -70,8 +80,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "moderation", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := otelmoderation.NewMiddleware(otelmoderation.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "moderation", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := otelmoderation.NewMiddleware(otelmoderation.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -80,8 +95,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "rerank", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := otelrerank.NewMiddleware(otelrerank.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "rerank", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := otelrerank.NewMiddleware(otelrerank.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -90,8 +110,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "speech", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "speech", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -100,8 +125,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "transcription", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := oteltranscription.NewMiddleware(oteltranscription.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "transcription", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := oteltranscription.NewMiddleware(oteltranscription.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -112,8 +142,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			_, err = wrapped.Call(ctx, nil)
 			return err
 		}},
-		{name: "chat stream", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := otelchat.NewMiddleware(otelchat.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "chat stream", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := otelchat.NewMiddleware(otelchat.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -128,8 +163,13 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			}
 			return nil
 		}},
-		{name: "speech stream", call: func(ctx context.Context, tracerProvider trace.TracerProvider, loggerProvider otellog.LoggerProvider, meterProvider metric.MeterProvider, fail func() error) error {
-			middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{Provider: "provider", TracerProvider: tracerProvider, LoggerProvider: loggerProvider, MeterProvider: meterProvider})
+		{name: "speech stream", call: func(ctx context.Context, telemetry *callTelemetry, fail func() error) error {
+			middleware, err := otelspeech.NewMiddleware(otelspeech.MiddlewareConfig{
+				Provider:       "provider",
+				TracerProvider: telemetry.traces,
+				MeterProvider:  telemetry.meters,
+				LoggerProvider: telemetry.logs,
+			})
 			if err != nil {
 				return err
 			}
@@ -145,138 +185,134 @@ func TestModelExceptionsRemainCorrelatedAndContentFree(t *testing.T) {
 			return nil
 		}},
 	}
+	failures := []callFailure{
+		{name: "provider", err: errors.New(privatePayload), classification: "*errors.errorString"},
+		{name: "panic", err: errors.New(privatePayload), panics: true, classification: "panic"},
+		{name: "canceled", err: fmt.Errorf("%s: %w", privatePayload, context.Canceled), classification: "context.canceled"},
+	}
 	for _, call := range calls {
-		t.Run(call.name, func(t *testing.T) {
-			for _, failure := range []struct {
-				name           string
-				err            error
-				classification string
-				panics         bool
-			}{
-				{name: "provider", err: errors.New("private-provider-payload"), classification: "*errors.errorString"},
-				{name: "panic", err: errors.New("private-provider-payload"), classification: "panic", panics: true},
-				{name: "canceled", err: fmt.Errorf("private-provider-payload: %w", context.Canceled), classification: "context.canceled"},
-			} {
-				t.Run(failure.name, func(t *testing.T) {
-					spans := tracetest.NewSpanRecorder()
-					tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(spans))
-					exporter := new(exceptionLogExporter)
-					loggerProvider := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(exporter)))
-					reader := sdkmetric.NewManualReader()
-					meterProvider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-					t.Cleanup(func() {
-						if err := tracerProvider.Shutdown(context.Background()); err != nil {
-							t.Error(err)
-						}
-						if err := meterProvider.Shutdown(context.Background()); err != nil {
-							t.Error(err)
-						}
-						if err := loggerProvider.Shutdown(context.Background()); err != nil {
-							t.Error(err)
-						}
-					})
-					ctx, cancel := context.WithCancel(t.Context())
-					defer cancel()
-					if errors.Is(failure.err, context.Canceled) {
-						cancel()
-					}
-					var panicked any
-					var callErr error
-					func() {
-						defer func() { panicked = recover() }()
-						callErr = call.call(ctx, tracerProvider, loggerProvider, meterProvider, func() error {
-							if failure.panics {
-								panic(failure.err)
-							}
-							return failure.err
-						})
-					}()
-					if failure.panics {
-						if panicked != any(failure.err) || callErr != nil {
-							t.Fatalf("panic/error = (%v, %v), want original panic", panicked, callErr)
-						}
-					} else if panicked != nil || !errors.Is(callErr, failure.err) {
-						t.Fatalf("panic/error = (%v, %v), want original provider error", panicked, callErr)
-					}
-					var metrics metricdata.ResourceMetrics
-					if err := reader.Collect(t.Context(), &metrics); err != nil {
-						t.Fatal(err)
-					}
-					var durations uint64
-					for _, scope := range metrics.ScopeMetrics {
-						for _, observed := range scope.Metrics {
-							if observed.Name != "gen_ai.client.operation.duration" {
-								continue
-							}
-							for _, point := range observed.Data.(metricdata.Histogram[float64]).DataPoints {
-								durations += point.Count
-								classification, _ := point.Attributes.Value("error.type")
-								if classification.AsString() != failure.classification {
-									t.Errorf("duration error.type = %q, want %q", classification.AsString(), failure.classification)
-								}
-							}
-						}
-					}
-					if durations != 1 {
-						t.Fatalf("duration records = %d, want 1", durations)
-					}
-					span := spantest.Only(t, spans)
-					if strings.Contains(span.Status().Description, "private-provider-payload") {
-						t.Error("raw error leaked through span status")
-					}
-					attributes := attribute.NewSet(span.Attributes()...)
-					value, found := attributes.Value("error.type")
-					if !found || value.AsString() != failure.classification {
-						t.Errorf("span error.type = %v, want %s", value, failure.classification)
-					}
-					for _, event := range span.Events() {
-						if event.Time.Before(span.StartTime()) || event.Time.After(span.EndTime()) {
-							t.Error("exception event timestamp is outside the observed call")
-						}
-						for _, entry := range event.Attributes {
-							if entry.Key == "exception.message" || strings.Contains(entry.Value.String(), "private-provider-payload") {
-								t.Errorf("raw error exported in event attribute %s", entry.Key)
-							}
-						}
-					}
-					if len(exporter.records) != 1 {
-						t.Fatalf("exception logs = %d, want 1", len(exporter.records))
-					}
-					record := exporter.records[0]
-					if record.EventName() != "gen_ai.client.operation.exception" || record.Severity() != otellog.SeverityWarn {
-						t.Errorf("event/severity = %q/%v", record.EventName(), record.Severity())
-					}
-					if record.TraceID() != span.SpanContext().TraceID() || record.SpanID() != span.SpanContext().SpanID() {
-						t.Error("exception log is not correlated with the failed model span")
-					}
-					if record.Timestamp().Before(span.StartTime()) || record.Timestamp().After(span.EndTime()) {
-						t.Error("exception log timestamp is outside the observed call")
-					}
-					if record.Body().Type() != attribute.EMPTY {
-						t.Error("exception record contains unclassified content")
-					}
-					var logAttributes []attribute.KeyValue
-					record.WalkAttributes(func(value attribute.KeyValue) bool { logAttributes = append(logAttributes, value); return true })
-					if len(logAttributes) != 1 || logAttributes[0].Key != "exception.type" || logAttributes[0].Value.AsString() != failure.classification {
-						t.Errorf("exception attributes = %v", logAttributes)
-					}
-				})
+		for _, failure := range failures {
+			t.Run(call.name+"/"+failure.name, func(t *testing.T) {
+				telemetry := newCallTelemetry(t)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if errors.Is(failure.err, context.Canceled) {
+					cancel()
+				}
+				failure.checkCaller(t, func() error { return call.call(ctx, telemetry, failure.fail) })
+
+				span := spantest.Only(t, telemetry.spans)
+				failure.checkDuration(t, telemetry)
+				failure.checkSpan(t, span)
+				failure.checkLog(t, telemetry, span)
+			})
+		}
+	}
+}
+
+// privatePayload stands for what a provider may put into an error and nobody may export.
+const privatePayload = "private-provider-payload"
+
+// callFailure is one way for a model call to fail.
+type callFailure struct {
+	name           string
+	err            error
+	panics         bool
+	classification string
+}
+
+func (c callFailure) fail() error {
+	if c.panics {
+		panic(c.err)
+	}
+	return c.err
+}
+
+func (c callFailure) checkCaller(t *testing.T, call func() error) {
+	t.Helper()
+	var panicked any
+	var err error
+	func() {
+		defer func() { panicked = recover() }()
+		err = call()
+	}()
+	if c.panics {
+		if panicked != any(c.err) || err != nil {
+			t.Fatalf("panic/error = (%v, %v), want original panic", panicked, err)
+		}
+	} else if panicked != nil || !errors.Is(err, c.err) {
+		t.Fatalf("panic/error = (%v, %v), want original provider error", panicked, err)
+	}
+}
+
+func (c callFailure) checkDuration(t *testing.T, telemetry *callTelemetry) {
+	t.Helper()
+	var durations uint64
+	for _, scope := range telemetry.metrics(t).ScopeMetrics {
+		for _, observed := range scope.Metrics {
+			if observed.Name != "gen_ai.client.operation.duration" {
+				continue
 			}
-		})
+			for _, point := range observed.Data.(metricdata.Histogram[float64]).DataPoints {
+				durations += point.Count
+				classification, _ := point.Attributes.Value("error.type")
+				if classification.AsString() != c.classification {
+					t.Errorf("duration error.type = %q, want %q", classification.AsString(), c.classification)
+				}
+			}
+		}
+	}
+	if durations != 1 {
+		t.Fatalf("duration records = %d, want 1", durations)
 	}
 }
 
-type exceptionLogExporter struct{ records []sdklog.Record }
-
-func (e *exceptionLogExporter) Export(ctx context.Context, records []sdklog.Record) error {
-	if err := ctx.Err(); err != nil {
-		return err
+func (c callFailure) checkSpan(t *testing.T, span sdktrace.ReadOnlySpan) {
+	t.Helper()
+	if strings.Contains(span.Status().Description, privatePayload) {
+		t.Error("raw error leaked through span status")
 	}
-	for _, record := range records {
-		e.records = append(e.records, record.Clone())
+	attributes := attribute.NewSet(span.Attributes()...)
+	value, found := attributes.Value("error.type")
+	if !found || value.AsString() != c.classification {
+		t.Errorf("span error.type = %v, want %s", value, c.classification)
 	}
-	return nil
+	for _, event := range span.Events() {
+		if event.Time.Before(span.StartTime()) || event.Time.After(span.EndTime()) {
+			t.Error("exception event timestamp is outside the observed call")
+		}
+		for _, entry := range event.Attributes {
+			if entry.Key == "exception.message" || strings.Contains(entry.Value.String(), privatePayload) {
+				t.Errorf("raw error exported in event attribute %s", entry.Key)
+			}
+		}
+	}
 }
 
-func (*exceptionLogExporter) Shutdown(context.Context) error   { return nil }
-func (*exceptionLogExporter) ForceFlush(context.Context) error { return nil }
+func (c callFailure) checkLog(t *testing.T, telemetry *callTelemetry, span sdktrace.ReadOnlySpan) {
+	t.Helper()
+	if len(telemetry.exporter.records) != 1 {
+		t.Fatalf("exception logs = %d, want 1", len(telemetry.exporter.records))
+	}
+	record := telemetry.exporter.records[0]
+	if record.EventName() != "gen_ai.client.operation.exception" || record.Severity() != otellog.SeverityWarn {
+		t.Errorf("event/severity = %q/%v", record.EventName(), record.Severity())
+	}
+	if record.TraceID() != span.SpanContext().TraceID() || record.SpanID() != span.SpanContext().SpanID() {
+		t.Error("exception log is not correlated with the failed model span")
+	}
+	if record.Timestamp().Before(span.StartTime()) || record.Timestamp().After(span.EndTime()) {
+		t.Error("exception log timestamp is outside the observed call")
+	}
+	if record.Body().Type() != attribute.EMPTY {
+		t.Error("exception record contains unclassified content")
+	}
+	var attributes []attribute.KeyValue
+	record.WalkAttributes(func(value attribute.KeyValue) bool {
+		attributes = append(attributes, value)
+		return true
+	})
+	if len(attributes) != 1 || attributes[0].Key != "exception.type" || attributes[0].Value.AsString() != c.classification {
+		t.Errorf("exception attributes = %v", attributes)
+	}
+}
