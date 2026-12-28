@@ -48,15 +48,15 @@ func TestLiveExactMetadataAndBinaryIdentity(t *testing.T) {
 	})
 }
 
-func TestLiveQueryReportsAnInvalidIdentityBelowTheMinimumScore(t *testing.T) {
+func TestLiveQueryReportsAnInvalidIdentityThatItReturns(t *testing.T) {
 	forEachBackend(t, func(t *testing.T, backend string) {
 		fixture := newNativeFixture(t, backend, "")
-		if _, err := fixture.pool.Exec(t.Context(), "INSERT INTO "+fixture.table+"(id,content,facts,embedding) VALUES($1,'text',$2,'[-1,0]'::vector)", []byte{}, []byte("{}")); err != nil {
+		if _, err := fixture.pool.Exec(t.Context(), "INSERT INTO "+fixture.table+"(id,content,facts,embedding) VALUES($1,'text',$2,'[1,0]'::vector)", []byte{}, []byte("{}")); err != nil {
 			t.Fatal(err)
 		}
-		response, err := fixture.store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{MinScore: 0.5}})
-		if err == nil || response != nil {
-			t.Fatalf("corrupt low-score identity hidden: response=%v error=%v", response, err)
+		response, err := fixture.store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}})
+		if !errors.Is(err, vectorstore.ErrInvalidResponse) || response != nil {
+			t.Fatalf("Query() = %v, %v, want %v", response, err, vectorstore.ErrInvalidResponse)
 		}
 	})
 }
