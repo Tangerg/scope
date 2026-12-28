@@ -3,51 +3,51 @@ module github.com/Tangerg/scope/dev/providerconformance
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/agent v0.87.0
-	github.com/Tangerg/scope/core v0.87.0
-	github.com/Tangerg/scope/httpguard v0.87.0
-	github.com/Tangerg/scope/jsonschema v0.87.0
-	github.com/Tangerg/scope/models/anthropic v0.87.0
-	github.com/Tangerg/scope/models/assemblyai v0.87.0
-	github.com/Tangerg/scope/models/bedrock v0.87.0
-	github.com/Tangerg/scope/models/blackforestlabs v0.87.0
-	github.com/Tangerg/scope/models/cohere v0.87.0
-	github.com/Tangerg/scope/models/deepgram v0.87.0
-	github.com/Tangerg/scope/models/deepseek v0.87.0
-	github.com/Tangerg/scope/models/elevenlabs v0.87.0
-	github.com/Tangerg/scope/models/gladia v0.87.0
-	github.com/Tangerg/scope/models/google v0.87.0
-	github.com/Tangerg/scope/models/jina v0.87.0
-	github.com/Tangerg/scope/models/luma v0.87.0
-	github.com/Tangerg/scope/models/minimax v0.87.0
-	github.com/Tangerg/scope/models/mistral v0.87.0
-	github.com/Tangerg/scope/models/moonshot v0.87.0
-	github.com/Tangerg/scope/models/nomic v0.87.0
-	github.com/Tangerg/scope/models/ollama v0.87.0
-	github.com/Tangerg/scope/models/openai v0.87.0
-	github.com/Tangerg/scope/models/openrouter v0.87.0
-	github.com/Tangerg/scope/models/perplexity v0.87.0
-	github.com/Tangerg/scope/models/prodia v0.87.0
-	github.com/Tangerg/scope/models/protocol/openai v0.87.0
-	github.com/Tangerg/scope/models/replicate v0.87.0
-	github.com/Tangerg/scope/models/revai v0.87.0
-	github.com/Tangerg/scope/models/voyage v0.87.0
-	github.com/Tangerg/scope/models/xiaomi v0.87.0
-	github.com/Tangerg/scope/tools v0.87.0
-	github.com/Tangerg/scope/tools/web/brave v0.87.0
-	github.com/Tangerg/scope/tools/web/exa v0.87.0
-	github.com/Tangerg/scope/tools/web/firecrawl v0.87.0
-	github.com/Tangerg/scope/tools/web/jina v0.87.0
-	github.com/Tangerg/scope/tools/web/perplexity v0.87.0
-	github.com/Tangerg/scope/tools/web/serper v0.87.0
-	github.com/Tangerg/scope/tools/web/tavily v0.87.0
+	github.com/Tangerg/scope/agent v0.88.0
+	github.com/Tangerg/scope/core v0.88.0
+	github.com/Tangerg/scope/httpguard v0.88.0
+	github.com/Tangerg/scope/jsonschema v0.88.0
+	github.com/Tangerg/scope/models/anthropic v0.88.0
+	github.com/Tangerg/scope/models/assemblyai v0.88.0
+	github.com/Tangerg/scope/models/bedrock v0.88.0
+	github.com/Tangerg/scope/models/blackforestlabs v0.88.0
+	github.com/Tangerg/scope/models/cohere v0.88.0
+	github.com/Tangerg/scope/models/deepgram v0.88.0
+	github.com/Tangerg/scope/models/deepseek v0.88.0
+	github.com/Tangerg/scope/models/elevenlabs v0.88.0
+	github.com/Tangerg/scope/models/gladia v0.88.0
+	github.com/Tangerg/scope/models/google v0.88.0
+	github.com/Tangerg/scope/models/jina v0.88.0
+	github.com/Tangerg/scope/models/luma v0.88.0
+	github.com/Tangerg/scope/models/minimax v0.88.0
+	github.com/Tangerg/scope/models/mistral v0.88.0
+	github.com/Tangerg/scope/models/moonshot v0.88.0
+	github.com/Tangerg/scope/models/nomic v0.88.0
+	github.com/Tangerg/scope/models/ollama v0.88.0
+	github.com/Tangerg/scope/models/openai v0.88.0
+	github.com/Tangerg/scope/models/openrouter v0.88.0
+	github.com/Tangerg/scope/models/perplexity v0.88.0
+	github.com/Tangerg/scope/models/prodia v0.88.0
+	github.com/Tangerg/scope/models/protocol/openai v0.88.0
+	github.com/Tangerg/scope/models/replicate v0.88.0
+	github.com/Tangerg/scope/models/revai v0.88.0
+	github.com/Tangerg/scope/models/voyage v0.88.0
+	github.com/Tangerg/scope/models/xiaomi v0.88.0
+	github.com/Tangerg/scope/tools v0.88.0
+	github.com/Tangerg/scope/tools/web/brave v0.88.0
+	github.com/Tangerg/scope/tools/web/exa v0.88.0
+	github.com/Tangerg/scope/tools/web/firecrawl v0.88.0
+	github.com/Tangerg/scope/tools/web/jina v0.88.0
+	github.com/Tangerg/scope/tools/web/perplexity v0.88.0
+	github.com/Tangerg/scope/tools/web/serper v0.88.0
+	github.com/Tangerg/scope/tools/web/tavily v0.88.0
 )
 
 require (
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.24.8 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
-	github.com/Tangerg/scope/models/protocol/anthropic v0.87.0 // indirect
+	github.com/Tangerg/scope/models/protocol/anthropic v0.88.0 // indirect
 	github.com/Tangerg/sse v0.5.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.51.2 // indirect
