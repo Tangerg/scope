@@ -74,7 +74,7 @@ type pendingTurn struct {
 	admission admission
 }
 
-func (c *conversation) turn(id session.TurnID) (admission, bool) {
+func (c *conversation) turnLocked(id session.TurnID) (admission, bool) {
 	if c.active != nil && c.active.id == id {
 		return c.active.admission, true
 	}
@@ -269,7 +269,7 @@ func (s *Store) admit(ctx context.Context, key session.TurnKey, intent session.T
 		return admission{}, nil, err
 	}
 	defer c.mu.Unlock()
-	if previous, found := c.turn(key.ID); found {
+	if previous, found := c.turnLocked(key.ID); found {
 		return previous, c.history.messages, nil
 	}
 	if c.active != nil {
@@ -293,7 +293,7 @@ func (s *Store) LoadTurn(ctx context.Context, key session.TurnKey) (session.Turn
 	}
 
 	c.mu.RLock()
-	turn, found := c.turn(key.ID)
+	turn, found := c.turnLocked(key.ID)
 	messages := c.history.messages
 	c.mu.RUnlock()
 	if err := ctx.Err(); err != nil {
@@ -322,7 +322,7 @@ func (s *Store) CompleteTurn(ctx context.Context, key session.TurnKey, completio
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	turn, found := stored.turn(key.ID)
+	turn, found := stored.turnLocked(key.ID)
 	if !found {
 		return session.ErrTurnNotFound
 	}

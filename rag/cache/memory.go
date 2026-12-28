@@ -42,7 +42,7 @@ func (m *Memory) validate() error {
 	return nil
 }
 
-func (m *Memory) rows(scope string, direction Direction) ([]int, error) {
+func (m *Memory) rowsLocked(scope string, direction Direction) ([]int, error) {
 	if scope == "" {
 		return nil, errors.New("rag/cache: missing scope")
 	}
@@ -66,14 +66,14 @@ func (m *Memory) Put(ctx context.Context, direction Direction, entry Entry) erro
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, err := m.rows(entry.scope, direction); err != nil {
+	if _, err := m.rowsLocked(entry.scope, direction); err != nil {
 		return err
 	}
-	m.insert(indexedEntry{entry: entry, direction: direction})
+	m.insertLocked(indexedEntry{entry: entry, direction: direction})
 	return nil
 }
 
-func (m *Memory) insert(value indexedEntry) {
+func (m *Memory) insertLocked(value indexedEntry) {
 	slot := len(m.entries)
 	if slot < m.capacity {
 		m.entries = append(m.entries, value)
@@ -101,7 +101,7 @@ func (m *Memory) Nearest(ctx context.Context, scope string, query Direction, now
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	rows, err := m.rows(scope, query)
+	rows, err := m.rowsLocked(scope, query)
 	if err != nil {
 		return Entry{}, 0, false, err
 	}

@@ -34,7 +34,7 @@ func (m *MemoryStore) Append(ctx context.Context, batch Batch) error {
 		m.logs = make(map[ProcessID]*memoryLog)
 	}
 	log := &memoryLog{}
-	log.extend(batch)
+	log.extendLocked(batch)
 	m.logs[batch.root] = log
 	return nil
 }
@@ -110,11 +110,11 @@ func (m *memoryLog) append(ctx context.Context, batch Batch) error {
 	if err != nil || retry {
 		return err
 	}
-	m.extend(batch)
+	m.extendLocked(batch)
 	return nil
 }
 
-func (m *memoryLog) extend(batch Batch) {
+func (m *memoryLog) extendLocked(batch Batch) {
 	m.entries = slices.Grow(m.entries, len(batch.entries))
 	for _, entry := range batch.entries {
 		if _, checkpoint := entry.Record.(Checkpoint); checkpoint {

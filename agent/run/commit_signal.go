@@ -20,17 +20,17 @@ func (c *commitSignal) next() <-chan struct{} {
 func (c *commitSignal) notify() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.wake()
+	c.wakeLocked()
 }
 
 func (c *commitSignal) close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
-	c.wake()
+	c.wakeLocked()
 }
 
-func (c *commitSignal) wake() {
+func (c *commitSignal) wakeLocked() {
 	if c.awaited != nil {
 		close(c.awaited)
 		c.awaited = nil
