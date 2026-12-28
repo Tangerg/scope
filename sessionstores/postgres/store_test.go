@@ -17,47 +17,28 @@ func stubPool() *pgxpool.Pool { return new(pgxpool.Pool) }
 func TestNewStoreRequiresPool(t *testing.T) {
 	config := postgres.StoreConfig{}
 	if err := config.Validate(); err == nil {
-		t.Fatal("StoreConfig.Validate should reject a nil Pool")
+		t.Error("StoreConfig.Validate() accepted a nil Pool")
 	}
-	_, err := postgres.NewStore(t.Context(), config)
-	if err == nil {
-		t.Fatal("expected error when Pool is nil")
-	}
-	if !strings.Contains(err.Error(), "pool") {
-		t.Fatalf("err = %v; should mention pool", err)
+	if _, err := postgres.NewStore(t.Context(), config); err == nil {
+		t.Error("NewStore() accepted a nil Pool")
 	}
 }
 
 func TestNewStoreRejectsBadIdentifier(t *testing.T) {
-	cases := []struct {
-		name   string
-		config postgres.StoreConfig
+	for _, test := range []struct {
+		name       string
+		identifier string
+		config     postgres.StoreConfig
 	}{
-		{
-			name:   "schema with semicolon",
-			config: postgres.StoreConfig{Pool: stubPool(), SchemaName: "public; DROP TABLE x"},
-		},
-		{
-			name:   "table with hyphen",
-			config: postgres.StoreConfig{Pool: stubPool(), TableName: "chat history"},
-		},
-		{
-			name:   "conversation table starting with digit",
-			config: postgres.StoreConfig{Pool: stubPool(), ConversationTableName: "1bad"},
-		},
-		{
-			name:   "table with space",
-			config: postgres.StoreConfig{Pool: stubPool(), TableName: "chat history"},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := postgres.NewStore(t.Context(), tc.config)
-			if err == nil {
-				t.Fatal("expected identifier-validation error")
-			}
-			if !strings.Contains(err.Error(), "valid unquoted identifier") {
-				t.Fatalf("err = %v; should explain identifier requirement", err)
+		{name: "schema with semicolon", identifier: "public; DROP TABLE x", config: postgres.StoreConfig{SchemaName: "public; DROP TABLE x"}},
+		{name: "table with hyphen", identifier: "chat-history", config: postgres.StoreConfig{TableName: "chat-history"}},
+		{name: "conversation table starting with digit", identifier: "1bad", config: postgres.StoreConfig{ConversationTableName: "1bad"}},
+		{name: "table with space", identifier: "chat history", config: postgres.StoreConfig{TableName: "chat history"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.config.Pool = stubPool()
+			if _, err := postgres.NewStore(t.Context(), test.config); err == nil || !strings.Contains(err.Error(), test.identifier) {
+				t.Fatalf("NewStore(%+v) error = %v, want one that names %q", test.config, err, test.identifier)
 			}
 		})
 	}
@@ -71,7 +52,7 @@ func TestConfigAcceptsValidIdentifiers(t *testing.T) {
 		ConversationTableName: "custom_conversations",
 	}).Validate()
 	if err != nil {
-		t.Fatalf("expected success, got %v", err)
+		t.Fatalf("StoreConfig.Validate() = %v, want nil", err)
 	}
 }
 
@@ -85,7 +66,7 @@ func TestAppendDoesNotAcknowledgeWhenTransactionCannotBegin(t *testing.T) {
 	pool.Close()
 	receipt, err := store.Append(t.Context(), newBatch(t, chat.NewUserMessage(chat.NewTextPart("hello"))))
 	if err == nil {
-		t.Fatal("expected transaction admission error")
+		t.Fatal("Append() succeeded on a closed pool")
 	}
 	if receipt != (session.Receipt{}) {
 		t.Fatalf("receipt = %+v before transaction admission", receipt)

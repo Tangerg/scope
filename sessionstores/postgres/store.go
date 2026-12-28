@@ -73,16 +73,8 @@ var (
 )
 
 type Store struct {
-	pool                                                                      *pgxpool.Pool
-	readSQL                                                                   string
-	ensureConversationSQL                                                     string
-	lockConversationSQL                                                       string
-	receiptSQL                                                                string
-	closeSQL                                                                  string
-	discardMessagesSQL                                                        string
-	listSQL                                                                   string
-	revisionSQL, rangeSQL, appendSQL, updateSummarySQL                        string
-	loadTurnSQL, activeTurnSQL, insertTurnSQL, finishTurnSQL, discardTurnsSQL string
+	pool *pgxpool.Pool
+	sql  statements
 }
 
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
@@ -90,231 +82,198 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		return nil, err
 	}
 	config = config.resolved()
-	qualified := pgx.Identifier{config.SchemaName, config.TableName}.Sanitize()
-	conversations := pgx.Identifier{config.SchemaName, config.ConversationTableName}.Sanitize()
-	turns := pgx.Identifier{config.SchemaName, config.TableName + turnTableSuffix}.Sanitize()
-	s := &Store{
-		pool:                  config.Pool,
-		readSQL:               fmt.Sprintf("SELECT a.message_end, a.messages, 0::bigint AS range_start FROM %s AS a JOIN %s AS c USING (conversation_id) WHERE a.conversation_id = $1 AND NOT c.closed ORDER BY a.message_end", qualified, conversations),
-		ensureConversationSQL: fmt.Sprintf("INSERT INTO %s (conversation_id, closed) VALUES ($1, false) ON CONFLICT (conversation_id) DO NOTHING", conversations),
-		lockConversationSQL:   fmt.Sprintf("SELECT closed FROM %s WHERE conversation_id = $1 FOR UPDATE", conversations),
-		receiptSQL:            fmt.Sprintf("SELECT digest FROM %s WHERE conversation_id = $1 AND append_id = $2", qualified),
-		closeSQL:              fmt.Sprintf("UPDATE %s SET closed = true, covered = 0, summary = '' WHERE conversation_id = $1", conversations),
-		discardMessagesSQL:    fmt.Sprintf("UPDATE %s SET messages = NULL WHERE conversation_id = $1", qualified),
-		listSQL:               fmt.Sprintf("SELECT conversation_id FROM %s WHERE NOT closed", conversations),
-		revisionSQL:           fmt.Sprintf("SELECT closed, covered, summary, COALESCE((SELECT MAX(message_end) FROM %s WHERE conversation_id = $1), 0) FROM %s WHERE conversation_id = $1", qualified, conversations),
-		rangeSQL: fmt.Sprintf(`SELECT message_end, messages,
-			(SELECT COALESCE(MAX(message_end), 0) FROM %[1]s WHERE conversation_id = $1 AND message_end <= $2) AS range_start
-		FROM %[1]s WHERE conversation_id = $1 AND message_end > $2 AND message_end <=
-			(SELECT MIN(message_end) FROM %[1]s WHERE conversation_id = $1 AND message_end >= $3)
-		ORDER BY message_end`, qualified),
-		appendSQL:        fmt.Sprintf("INSERT INTO %s (conversation_id, append_id, digest, messages, message_end) SELECT $1, $2, $3, $4::text, COALESCE(MAX(message_end), 0) + $5 FROM %s WHERE conversation_id = $1 RETURNING message_end", qualified, qualified),
-		updateSummarySQL: fmt.Sprintf("UPDATE %s SET covered = $2, summary = $3 WHERE conversation_id = $1", conversations),
-		loadTurnSQL: fmt.Sprintf(`SELECT t.intent, COALESCE(t.history_head, 0), t.history_covered, t.history_summary, a.digest
-		FROM %s AS t LEFT JOIN %s AS a ON a.conversation_id = t.conversation_id AND a.message_end = t.completion_end
-		WHERE t.conversation_id = $1 AND t.turn_id = $2`, turns, qualified),
-		activeTurnSQL:   fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s WHERE conversation_id = $1 AND completion_end IS NULL)", turns),
-		insertTurnSQL:   fmt.Sprintf("INSERT INTO %s (conversation_id, turn_id, intent, history_head, history_covered, history_summary) VALUES ($1, $2, $3::text, NULLIF($4::bigint, 0), $5, $6)", turns),
-		finishTurnSQL:   fmt.Sprintf("UPDATE %s SET completion_end = $3 WHERE conversation_id = $1 AND turn_id = $2 AND completion_end IS NULL", turns),
-		discardTurnsSQL: fmt.Sprintf("DELETE FROM %s WHERE conversation_id = $1", turns),
+	schema := newSessionSchema(config)
+	if config.InitializeSchema {
+		if err := schema.initialize(ctx, config.Pool); err != nil {
+			return nil, fmt.Errorf("postgres: initialize session schema: %w", err)
+		}
+	} else if err := schema.verify(ctx, config.Pool); err != nil {
+		return nil, fmt.Errorf("postgres: verify session schema: %w", err)
 	}
-	schemaQuery := fmt.Sprintf("SELECT a.messages, a.message_end, a.append_id, a.digest, c.closed, c.covered, c.summary, t.turn_id, t.intent, t.history_head, t.history_covered, t.history_summary, t.completion_end FROM %s AS a JOIN %s AS c USING (conversation_id) LEFT JOIN %s AS t USING (conversation_id) LIMIT 0", qualified, conversations, turns)
-	verify := func(rows pgx.Rows, err error) error {
-		if err != nil {
-			return fmt.Errorf("postgres: verify session schema: %w", err)
-		}
-		fields := rows.FieldDescriptions()
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		want := [...]uint32{pgtype.TextOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.TextOID, pgtype.Int8OID, pgtype.Int8OID, pgtype.TextOID, pgtype.Int8OID}
-		if len(fields) != len(want) {
-			return errors.New("postgres: session schema is missing required columns")
-		}
-		for i, oid := range want {
-			if fields[i].DataTypeOID != oid {
-				return fmt.Errorf("postgres: session column %s requires PostgreSQL type OID %d", fields[i].Name, oid)
-			}
-		}
-		return nil
-	}
-	if !config.InitializeSchema {
-		if err := verify(s.pool.Query(ctx, schemaQuery)); err != nil {
-			return nil, err
-		}
-		return s, nil
-	}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		for _, statement := range []string{
-			fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", pgx.Identifier{config.SchemaName}.Sanitize()),
-			fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (conversation_id TEXT PRIMARY KEY, closed BOOLEAN NOT NULL, covered BIGINT NOT NULL DEFAULT 0, summary TEXT NOT NULL DEFAULT '')", conversations),
-			fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (conversation_id TEXT NOT NULL REFERENCES %s (conversation_id), message_end BIGINT NOT NULL CHECK (message_end > 0), append_id TEXT, digest TEXT NOT NULL CHECK (digest <> ''), messages TEXT, PRIMARY KEY (conversation_id, message_end), UNIQUE (conversation_id, append_id))", qualified, conversations),
-			fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
-				conversation_id TEXT NOT NULL REFERENCES %s (conversation_id),
-				turn_id TEXT NOT NULL, intent TEXT NOT NULL,
-				history_head BIGINT,
-				FOREIGN KEY (conversation_id, history_head) REFERENCES %s (conversation_id, message_end),
-				history_covered BIGINT NOT NULL CHECK (history_covered >= 0),
-				history_summary TEXT NOT NULL,
-				completion_end BIGINT CHECK (completion_end > COALESCE(history_head, 0)),
-				UNIQUE (conversation_id, completion_end),
-				FOREIGN KEY (conversation_id, completion_end) REFERENCES %s (conversation_id, message_end),
-				PRIMARY KEY (conversation_id, turn_id),
-				CHECK ((history_covered = 0 AND history_summary = '') OR
-				       (history_head IS NOT NULL AND history_covered > 0 AND history_covered < history_head AND history_summary <> ''))
-			)`, turns, conversations, qualified, qualified),
-			fmt.Sprintf("CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s (conversation_id) WHERE completion_end IS NULL", pgx.Identifier{config.TableName + activeIndexSuffix}.Sanitize(), turns),
-		} {
-			if _, err := tx.Exec(ctx, statement); err != nil {
-				return fmt.Errorf("postgres: initialize session schema: %w", err)
-			}
-		}
-		return verify(tx.Query(ctx, schemaQuery))
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s, nil
+	return &Store{pool: config.Pool, sql: newStatements(schema)}, nil
 }
 
-func (s *Store) lockConversation(ctx context.Context, transaction pgx.Tx, id session.ConversationID) (bool, error) {
-	if _, err := transaction.Exec(ctx, s.ensureConversationSQL, id.String()); err != nil {
-		return false, err
+// nameOperation completes an error of a public method. The helpers of the
+// store name only their own step.
+func nameOperation(err *error, operation string) {
+	if *err != nil {
+		*err = fmt.Errorf("postgres: %s: %w", operation, *err)
 	}
-	var closed bool
-	if err := transaction.QueryRow(ctx, s.lockConversationSQL, id.String()).Scan(&closed); err != nil {
-		return false, err
+}
+
+func (s *Store) begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin transaction: %w", err)
+	}
+	return tx, nil
+}
+
+func (s *Store) beginSnapshot(ctx context.Context) (pgx.Tx, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, fmt.Errorf("begin read-only transaction: %w", err)
+	}
+	return tx, nil
+}
+
+func commit(ctx context.Context, tx pgx.Tx) error {
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+func rollbackTx(ctx context.Context, tx pgx.Tx, err *error) {
+	if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+		*err = errors.Join(*err, fmt.Errorf("roll back transaction: %w", rollbackErr))
+	}
+}
+
+func (s *Store) lockConversation(ctx context.Context, tx pgx.Tx, id session.ConversationID) (closed bool, err error) {
+	if _, err = tx.Exec(ctx, s.sql.ensureConversation, id); err != nil {
+		return false, fmt.Errorf("ensure conversation: %w", err)
+	}
+	if err = tx.QueryRow(ctx, s.sql.lockConversation, id).Scan(&closed); err != nil {
+		return false, fmt.Errorf("lock conversation: %w", err)
 	}
 	return closed, nil
 }
 
-func (s *Store) Append(ctx context.Context, batch session.Batch) (receipt session.Receipt, err error) {
+func (s *Store) lockOpen(ctx context.Context, tx pgx.Tx, id session.ConversationID) error {
+	closed, err := s.lockConversation(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if closed {
+		return session.ErrConversationClosed
+	}
+	return nil
+}
+
+func (s *Store) Append(ctx context.Context, batch session.Batch) (_ session.Receipt, err error) {
+	defer nameOperation(&err, "append")
 	if err = ctx.Err(); err != nil {
-		return receipt, err
+		return session.Receipt{}, err
 	}
 	if err = batch.Validate(); err != nil {
-		return receipt, err
+		return session.Receipt{}, err
 	}
-	transaction, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := s.begin(ctx)
 	if err != nil {
-		return receipt, fmt.Errorf("postgres: append: begin transaction: %w", err)
+		return session.Receipt{}, err
 	}
-	defer rollbackTx(ctx, transaction, &err)
+	defer rollbackTx(ctx, tx, &err)
 	expected := batch.Receipt()
-	if err = s.lock(ctx, transaction, expected.ConversationID); err != nil {
-		return receipt, fmt.Errorf("postgres: append: lock conversation: %w", err)
+	if err = s.lockOpen(ctx, tx, expected.ConversationID); err != nil {
+		return session.Receipt{}, err
 	}
 	var digest string
-	err = transaction.QueryRow(ctx, s.receiptSQL, expected.ConversationID.String(), expected.ID.String()).Scan(&digest)
+	err = tx.QueryRow(ctx, s.sql.readReceipt, expected.ConversationID, expected.ID).Scan(&digest)
 	switch {
 	case err == nil:
 		if digest != expected.Digest {
-			return receipt, session.ErrAppendConflict
+			return session.Receipt{}, session.ErrAppendConflict
 		}
 		return expected, nil
 	case !errors.Is(err, pgx.ErrNoRows):
-		return receipt, fmt.Errorf("postgres: append: read receipt: %w", err)
+		return session.Receipt{}, fmt.Errorf("read receipt: %w", err)
 	}
-	if err = s.assertIdle(ctx, transaction, expected.ConversationID); err != nil {
-		return receipt, err
+	if err = s.assertIdle(ctx, tx, expected.ConversationID); err != nil {
+		return session.Receipt{}, err
 	}
-	if _, err = s.appendTranscript(ctx, transaction, expected.ConversationID, &expected.ID, batch.Transcript()); err != nil {
-		return receipt, err
+	if _, err = s.appendTranscript(ctx, tx, expected.ConversationID, &expected.ID, batch.Transcript()); err != nil {
+		return session.Receipt{}, err
 	}
-	if err = transaction.Commit(ctx); err != nil {
-		return receipt, fmt.Errorf("postgres: append: commit: %w", err)
+	if err = commit(ctx, tx); err != nil {
+		return session.Receipt{}, err
 	}
 	return expected, nil
 }
 
-func (s *Store) Read(ctx context.Context, conversationID session.ConversationID) ([]chat.Message, error) {
-	if err := ctx.Err(); err != nil {
+func (s *Store) Read(ctx context.Context, conversationID session.ConversationID) (_ []chat.Message, err error) {
+	defer nameOperation(&err, "read")
+	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := conversationID.Validate(); err != nil {
+	if err = conversationID.Validate(); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, s.readSQL, conversationID.String())
+	rows, err := s.pool.Query(ctx, s.sql.readMessages, conversationID)
 	if err != nil {
-		return nil, fmt.Errorf("postgres: read: query: %w", err)
+		return nil, fmt.Errorf("query: %w", err)
 	}
 	return collectMessages(rows, 0, math.MaxInt64)
 }
 
 func (s *Store) Clear(ctx context.Context, conversationID session.ConversationID) (err error) {
+	defer nameOperation(&err, "clear")
 	if err = ctx.Err(); err != nil {
 		return err
 	}
 	if err = conversationID.Validate(); err != nil {
 		return err
 	}
-	transaction, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := s.begin(ctx)
 	if err != nil {
-		return fmt.Errorf("postgres: clear: begin transaction: %w", err)
-	}
-	defer rollbackTx(ctx, transaction, &err)
-	if _, lockErr := s.lockConversation(ctx, transaction, conversationID); lockErr != nil {
-		return fmt.Errorf("postgres: clear: lock conversation: %w", lockErr)
-	}
-	tag, err := transaction.Exec(ctx, s.closeSQL, conversationID.String())
-	if err != nil {
-		return fmt.Errorf("postgres: clear: close conversation: %w", err)
-	}
-	if tag.RowsAffected() != 1 {
-		return fmt.Errorf("postgres: clear: expected one closed conversation, got %d", tag.RowsAffected())
-	}
-	if _, err := transaction.Exec(ctx, s.discardTurnsSQL, conversationID); err != nil {
 		return err
 	}
-	if err := transaction.Commit(ctx); err != nil {
-		return fmt.Errorf("postgres: clear: commit: %w", err)
+	defer rollbackTx(ctx, tx, &err)
+	if _, err = s.lockConversation(ctx, tx, conversationID); err != nil {
+		return err
 	}
-	if _, err := s.pool.Exec(ctx, s.discardMessagesSQL, conversationID.String()); err != nil {
-		return fmt.Errorf("postgres: clear closed messages: %w", err)
+	tag, err := tx.Exec(ctx, s.sql.closeConversation, conversationID)
+	if err != nil {
+		return fmt.Errorf("close conversation: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("closed %d conversations, want 1", tag.RowsAffected())
+	}
+	if _, err = tx.Exec(ctx, s.sql.discardTurns, conversationID); err != nil {
+		return fmt.Errorf("discard turns: %w", err)
+	}
+	if err = commit(ctx, tx); err != nil {
+		return err
+	}
+	if _, err = s.pool.Exec(ctx, s.sql.discardMessages, conversationID); err != nil {
+		return fmt.Errorf("discard messages: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) Conversations(ctx context.Context) ([]session.ConversationID, error) {
-	if err := ctx.Err(); err != nil {
+func (s *Store) Conversations(ctx context.Context) (_ []session.ConversationID, err error) {
+	defer nameOperation(&err, "list conversations")
+	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, s.listSQL)
+	rows, err := s.pool.Query(ctx, s.sql.listConversations)
 	if err != nil {
-		return nil, fmt.Errorf("postgres: list conversations: query: %w", err)
+		return nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
 	ids := []session.ConversationID{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("postgres: list conversations: scan ID: %w", err)
+		var id session.ConversationID
+		if err = rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan ID: %w", err)
 		}
-		conversationID := session.ConversationID(id)
-		if err := conversationID.Validate(); err != nil {
-			return nil, fmt.Errorf("postgres: list conversations: invalid stored ID %q: %w", id, err)
+		if err = id.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid stored ID %q: %w", id, err)
 		}
-		ids = append(ids, conversationID)
+		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("postgres: list conversations: iterate rows: %w", err)
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate rows: %w", err)
 	}
 	slices.Sort(ids)
 	return ids, nil
 }
 
-func rollbackTx(ctx context.Context, tx pgx.Tx, err *error) {
-	if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
-		*err = errors.Join(*err, fmt.Errorf("postgres: roll back transaction: %w", rollbackErr))
-	}
-}
-
 func (s *Store) appendTranscript(ctx context.Context, tx pgx.Tx, id session.ConversationID, appendID *session.AppendID, transcript session.Transcript) (int64, error) {
 	var end int64
-	err := tx.QueryRow(ctx, s.appendSQL, id, appendID, transcript.Digest(), transcript.JSON(), int64(transcript.Len())).Scan(&end)
+	err := tx.QueryRow(ctx, s.sql.appendTranscript, id, appendID, transcript.Digest(), transcript.JSON(), int64(transcript.Len())).Scan(&end)
 	if err != nil {
-		return 0, fmt.Errorf("postgres: append transcript: %w", err)
+		return 0, fmt.Errorf("append transcript: %w", err)
 	}
 	return end, nil
 }
@@ -328,12 +287,12 @@ func (s *Store) revision(ctx context.Context, tx pgx.Tx, id session.Conversation
 	var head, covered int64
 	var closed bool
 	var view viewBounds
-	err := tx.QueryRow(ctx, s.revisionSQL, id).Scan(&closed, &covered, &view.summary, &head)
+	err := tx.QueryRow(ctx, s.sql.readRevision, id).Scan(&closed, &covered, &view.summary, &head)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return view, nil
 	}
 	if err != nil {
-		return view, err
+		return view, fmt.Errorf("read revision: %w", err)
 	}
 	if closed {
 		return view, session.ErrConversationClosed
@@ -349,9 +308,9 @@ func (s *Store) readMessages(ctx context.Context, tx pgx.Tx, id session.Conversa
 	if after == through {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, s.rangeSQL, id, int64(after), int64(through))
+	rows, err := tx.Query(ctx, s.sql.readRange, id, int64(after), int64(through))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read messages: %w", err)
 	}
 	messages, err := collectMessages(rows, int64(after), int64(through))
 	if err != nil {
@@ -367,7 +326,7 @@ func collectMessages(rows pgx.Rows, after, through int64) ([]chat.Message, error
 	defer rows.Close()
 	fields := rows.FieldDescriptions()
 	if len(fields) != 3 || fields[0].DataTypeOID != pgtype.Int8OID || fields[1].DataTypeOID != pgtype.TextOID || fields[2].DataTypeOID != pgtype.Int8OID {
-		return nil, errors.New("postgres: history requires bigint boundaries and canonical text messages")
+		return nil, errors.New("history requires bigint boundaries and canonical text messages")
 	}
 	messages := []chat.Message{}
 	next := after
@@ -399,13 +358,14 @@ func collectMessages(rows pgx.Rows, after, through int64) ([]chat.Message, error
 }
 
 func (s *Store) ReadRange(ctx context.Context, id session.ConversationID, query session.Range) (_ session.Page, err error) {
-	if validationErr := id.Validate(); validationErr != nil {
-		return session.Page{}, validationErr
+	defer nameOperation(&err, "read range")
+	if err = id.Validate(); err != nil {
+		return session.Page{}, err
 	}
-	if validationErr := query.Validate(); validationErr != nil {
-		return session.Page{}, validationErr
+	if err = query.Validate(); err != nil {
+		return session.Page{}, err
 	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	tx, err := s.beginSnapshot(ctx)
 	if err != nil {
 		return session.Page{}, err
 	}
@@ -451,10 +411,11 @@ func (s *Store) viewAt(ctx context.Context, tx pgx.Tx, id session.ConversationID
 }
 
 func (s *Store) View(ctx context.Context, id session.ConversationID) (_ session.ContextView, err error) {
-	if validationErr := id.Validate(); validationErr != nil {
-		return session.ContextView{}, validationErr
+	defer nameOperation(&err, "view")
+	if err = id.Validate(); err != nil {
+		return session.ContextView{}, err
 	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	tx, err := s.beginSnapshot(ctx)
 	if err != nil {
 		return session.ContextView{}, err
 	}
@@ -462,28 +423,18 @@ func (s *Store) View(ctx context.Context, id session.ConversationID) (_ session.
 	return s.contextView(ctx, tx, id)
 }
 
-func (s *Store) lock(ctx context.Context, tx pgx.Tx, id session.ConversationID) error {
-	closed, err := s.lockConversation(ctx, tx, id)
-	if err != nil {
+func (s *Store) Compact(ctx context.Context, id session.ConversationID, expected session.ViewRevision, summary session.Summary) (err error) {
+	defer nameOperation(&err, "compact")
+	if err = id.Validate(); err != nil {
 		return err
 	}
-	if closed {
-		return session.ErrConversationClosed
-	}
-	return nil
-}
-
-func (s *Store) Compact(ctx context.Context, id session.ConversationID, expected session.ViewRevision, summary session.Summary) (err error) {
-	if validationErr := id.Validate(); validationErr != nil {
-		return validationErr
-	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer rollbackTx(ctx, tx, &err)
-	if storageErr := s.lock(ctx, tx, id); storageErr != nil {
-		return storageErr
+	if err = s.lockOpen(ctx, tx, id); err != nil {
+		return err
 	}
 	view, err := s.contextView(ctx, tx, id)
 	if err != nil {
@@ -492,20 +443,20 @@ func (s *Store) Compact(ctx context.Context, id session.ConversationID, expected
 	if err = view.ValidateCompaction(expected, summary); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, s.updateSummarySQL, id, int64(summary.Covered()), summary.Text())
+	tag, err := tx.Exec(ctx, s.sql.updateSummary, id, int64(summary.Covered()), summary.Text())
 	if err != nil {
-		return err
+		return fmt.Errorf("update summary: %w", err)
 	}
 	if tag.RowsAffected() != 1 {
-		return errors.New("postgres: compaction was not recorded")
+		return errors.New("compaction was not recorded")
 	}
-	return tx.Commit(ctx)
+	return commit(ctx, tx)
 }
 
 func (s *Store) assertIdle(ctx context.Context, tx pgx.Tx, id session.ConversationID) error {
 	var active bool
-	if err := tx.QueryRow(ctx, s.activeTurnSQL, id).Scan(&active); err != nil {
-		return err
+	if err := tx.QueryRow(ctx, s.sql.readActiveTurn, id).Scan(&active); err != nil {
+		return fmt.Errorf("read active turn: %w", err)
 	}
 	if active {
 		return session.ErrTurnInProgress
@@ -523,15 +474,15 @@ func (s *Store) readTurn(ctx context.Context, tx pgx.Tx, key session.TurnKey) (t
 	var row turnRow
 	var wire []byte
 	var digest *string
-	err := tx.QueryRow(ctx, s.loadTurnSQL, key.Conversation, key.ID).Scan(&wire, &row.view.revision.Head, &row.view.revision.Covered, &row.view.summary, &digest)
+	err := tx.QueryRow(ctx, s.sql.readTurn, key.Conversation, key.ID).Scan(&wire, &row.view.revision.Head, &row.view.revision.Covered, &row.view.summary, &digest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return turnRow{}, session.ErrTurnNotFound
 	}
 	if err != nil {
-		return turnRow{}, err
+		return turnRow{}, fmt.Errorf("read turn: %w", err)
 	}
 	if err := jsonv2.Unmarshal(wire, &row.intent); err != nil {
-		return turnRow{}, err
+		return turnRow{}, fmt.Errorf("decode turn intent: %w", err)
 	}
 	if digest != nil {
 		row.digest = *digest
@@ -548,16 +499,17 @@ func (s *Store) replay(ctx context.Context, tx pgx.Tx, id session.ConversationID
 }
 
 func (s *Store) LoadTurn(ctx context.Context, key session.TurnKey) (_ session.Turn, err error) {
-	if validationErr := key.Validate(); validationErr != nil {
-		return session.Turn{}, validationErr
+	defer nameOperation(&err, "load turn")
+	if err = key.Validate(); err != nil {
+		return session.Turn{}, err
 	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	tx, err := s.beginSnapshot(ctx)
 	if err != nil {
 		return session.Turn{}, err
 	}
 	defer rollbackTx(ctx, tx, &err)
-	if _, checkErr := s.revision(ctx, tx, key.Conversation); checkErr != nil {
-		return session.Turn{}, checkErr
+	if _, err = s.revision(ctx, tx, key.Conversation); err != nil {
+		return session.Turn{}, err
 	}
 	row, err := s.readTurn(ctx, tx, key)
 	if err != nil {
@@ -567,32 +519,33 @@ func (s *Store) LoadTurn(ctx context.Context, key session.TurnKey) (_ session.Tu
 }
 
 func (s *Store) BeginTurn(ctx context.Context, key session.TurnKey, intent session.TurnIntent) (_ session.Turn, err error) {
-	if validationErr := key.Validate(); validationErr != nil {
-		return session.Turn{}, validationErr
+	defer nameOperation(&err, "begin turn")
+	if err = key.Validate(); err != nil {
+		return session.Turn{}, err
 	}
-	if validationErr := intent.Validate(); validationErr != nil {
-		return session.Turn{}, validationErr
+	if err = intent.Validate(); err != nil {
+		return session.Turn{}, err
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return session.Turn{}, err
 	}
 	defer rollbackTx(ctx, tx, &err)
-	if storageErr := s.lock(ctx, tx, key.Conversation); storageErr != nil {
-		return session.Turn{}, storageErr
+	if err = s.lockOpen(ctx, tx, key.Conversation); err != nil {
+		return session.Turn{}, err
 	}
 	previous, err := s.readTurn(ctx, tx, key)
 	if err == nil {
-		if checkErr := previous.intent.Matches(intent); checkErr != nil {
-			return session.Turn{}, checkErr
+		if err = previous.intent.Matches(intent); err != nil {
+			return session.Turn{}, err
 		}
 		return s.replay(ctx, tx, key.Conversation, previous)
 	}
 	if !errors.Is(err, session.ErrTurnNotFound) {
 		return session.Turn{}, err
 	}
-	if checkErr := s.assertIdle(ctx, tx, key.Conversation); checkErr != nil {
-		return session.Turn{}, checkErr
+	if err = s.assertIdle(ctx, tx, key.Conversation); err != nil {
+		return session.Turn{}, err
 	}
 	view, err := s.contextView(ctx, tx, key.Conversation)
 	if err != nil {
@@ -600,33 +553,34 @@ func (s *Store) BeginTurn(ctx context.Context, key session.TurnKey, intent sessi
 	}
 	wire, err := jsonv2.Marshal(intent)
 	if err != nil {
-		return session.Turn{}, err
+		return session.Turn{}, fmt.Errorf("encode turn intent: %w", err)
 	}
 	revision := view.Revision()
-	tag, err := tx.Exec(ctx, s.insertTurnSQL, key.Conversation, key.ID, string(wire), int64(revision.Head), int64(revision.Covered), view.Summary.Text())
+	tag, err := tx.Exec(ctx, s.sql.insertTurn, key.Conversation, key.ID, string(wire), int64(revision.Head), int64(revision.Covered), view.Summary.Text())
 	if err != nil {
-		return session.Turn{}, err
+		return session.Turn{}, fmt.Errorf("insert turn: %w", err)
 	}
 	if tag.RowsAffected() != 1 {
-		return session.Turn{}, errors.New("postgres: turn acceptance was not recorded")
+		return session.Turn{}, errors.New("turn acceptance was not recorded")
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err = commit(ctx, tx); err != nil {
 		return session.Turn{}, err
 	}
 	return session.Turn{Intent: intent, History: view.Prompt()}, nil
 }
 
 func (s *Store) CompleteTurn(ctx context.Context, key session.TurnKey, completion session.TurnCompletion) (err error) {
-	if validationErr := key.Validate(); validationErr != nil {
-		return validationErr
+	defer nameOperation(&err, "complete turn")
+	if err = key.Validate(); err != nil {
+		return err
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer rollbackTx(ctx, tx, &err)
-	if storageErr := s.lock(ctx, tx, key.Conversation); storageErr != nil {
-		return storageErr
+	if err = s.lockOpen(ctx, tx, key.Conversation); err != nil {
+		return err
 	}
 	row, err := s.readTurn(ctx, tx, key)
 	if err != nil {
@@ -646,12 +600,12 @@ func (s *Store) CompleteTurn(ctx context.Context, key session.TurnKey, completio
 	if err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, s.finishTurnSQL, key.Conversation, key.ID, end)
+	tag, err := tx.Exec(ctx, s.sql.finishTurn, key.Conversation, key.ID, end)
 	if err != nil {
-		return err
+		return fmt.Errorf("finish turn: %w", err)
 	}
 	if tag.RowsAffected() != 1 {
 		return session.ErrTurnConflict
 	}
-	return tx.Commit(ctx)
+	return commit(ctx, tx)
 }
