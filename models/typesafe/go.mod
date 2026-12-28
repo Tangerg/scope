@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/Tangerg/scope/core v0.87.0
 	github.com/Tangerg/scope/httpguard v0.87.0
-	github.com/Tangerg/typesafe-sdk-go v0.1.0
+	github.com/Tangerg/typesafe-sdk-go v0.2.0
 )
 
 require (

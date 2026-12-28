@@ -44,8 +44,8 @@ github.com/Tangerg/scope/sessionstores/postgres v0.87.0 h1:6If2xOh/h9XChpeE9MEee
 github.com/Tangerg/scope/sessionstores/postgres v0.87.0/go.mod h1:ivFhQUz6WQ0T5iturirf+by9ijcZW/UM6nZI/HRBytg=
 github.com/Tangerg/scope/tools v0.87.0 h1:N/Z60ostX0zG8M+l3HJ4aUXEX5Lc/7onIrYfPfRWfCc=
 github.com/Tangerg/scope/tools v0.87.0/go.mod h1:hj+Vbqy/JUULey9JqWA/ITh9VDWWoZUPk36NxtJdulw=
-github.com/Tangerg/sse v0.4.0 h1:KT9GSSj0VA4+oezPrjtRIefNU63yQu1bImFt93CtqhI=
-github.com/Tangerg/sse v0.4.0/go.mod h1:IvejoVMEZvn/rv6lIgd5CBf7BeXRxE/Cubk+YSnh8JY=
+github.com/Tangerg/sse v0.5.0 h1:qU4JFU9R4Bp1dDaDjuqqhq9uQlpNx/cNaKPwS8BL/1Y=
+github.com/Tangerg/sse v0.5.0/go.mod h1:IvejoVMEZvn/rv6lIgd5CBf7BeXRxE/Cubk+YSnh8JY=
 github.com/anthropics/anthropic-sdk-go/v2 v2.27.0 h1:rLufG84cyu/iwXsJgTQpaVil9bqGQLSLzMv9ipPKeUk=
 github.com/anthropics/anthropic-sdk-go/v2 v2.27.0/go.mod h1:BNnpwTpGVAmxFvpLmI8K61rZqFbzhJIYzg19qiMIN7g=
 github.com/aws/aws-sdk-go-v2 v1.51.2 h1:qctFgj+9zkrTcCOqHm5ZlrXToyVXLPUYF2uFSO4ZGfY=

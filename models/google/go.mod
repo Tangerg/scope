@@ -7,7 +7,7 @@ require (
 	github.com/Tangerg/scope/httpguard v0.87.0
 	github.com/Tangerg/scope/jsonschema v0.87.0
 	github.com/Tangerg/scope/models/protocol/openai v0.87.0
-	github.com/Tangerg/sse v0.4.0
+	github.com/Tangerg/sse v0.5.0
 	github.com/go-resty/resty/v2 v2.17.2
 	google.golang.org/genai v1.85.0
 )

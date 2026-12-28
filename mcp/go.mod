@@ -16,7 +16,7 @@ require (
 )
 
 require (
-	github.com/Tangerg/sse v0.4.0 // indirect
+	github.com/Tangerg/sse v0.5.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

@@ -48,7 +48,7 @@ require (
 	cloud.google.com/go/auth v0.24.8 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	github.com/Tangerg/scope/models/protocol/anthropic v0.87.0 // indirect
-	github.com/Tangerg/sse v0.4.0 // indirect
+	github.com/Tangerg/sse v0.5.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.51.2 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.2 // indirect

@@ -26,7 +26,7 @@ require (
 	github.com/Tangerg/scope/models/protocol/anthropic v0.87.0 // indirect
 	github.com/Tangerg/scope/models/protocol/openai v0.87.0 // indirect
 	github.com/Tangerg/scope/otel v0.87.0 // indirect
-	github.com/Tangerg/sse v0.4.0 // indirect
+	github.com/Tangerg/sse v0.5.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/bluekeyes/go-gitdiff v0.9.0 // indirect
