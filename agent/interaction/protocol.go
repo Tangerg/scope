@@ -18,13 +18,17 @@ const (
 	operationToolCall  operation = "tool_call"
 )
 
-func soleOperation(prepare, model, call bool) operation {
+// operationSet tells which operations an envelope carries.
+type operationSet struct{ prepare, modelCall, toolCall bool }
+
+// sole returns the operation of a set that has exactly one, or "".
+func (o operationSet) sole() operation {
 	switch {
-	case !jsonwire.ExactlyOne(prepare, model, call):
+	case !jsonwire.ExactlyOne(o.prepare, o.modelCall, o.toolCall):
 		return ""
-	case prepare:
+	case o.prepare:
 		return operationPrepare
-	case model:
+	case o.modelCall:
 		return operationModelCall
 	default:
 		return operationToolCall
@@ -38,7 +42,7 @@ type effectEnvelope struct {
 }
 
 func (e effectEnvelope) operation() operation {
-	return soleOperation(e.Preparation != nil, e.ModelCall != nil, e.ToolCall != nil)
+	return operationSet{prepare: e.Preparation != nil, modelCall: e.ModelCall != nil, toolCall: e.ToolCall != nil}.sole()
 }
 
 type preparationDispatch struct {

@@ -20,7 +20,7 @@ type resultEnvelope struct {
 }
 
 func (r resultEnvelope) operation() operation {
-	return soleOperation(r.Prepared != nil, r.ModelResult != nil, r.ToolResult != nil)
+	return operationSet{prepare: r.Prepared != nil, modelCall: r.ModelResult != nil, toolCall: r.ToolResult != nil}.sole()
 }
 
 func (r resultEnvelope) validate() error {
