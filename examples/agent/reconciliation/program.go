@@ -82,7 +82,7 @@ func (r recordNoteTool) Definition() tool.Definition {
 }
 
 func (r recordNoteTool) Call(ctx context.Context, invocation tool.Invocation) (tool.Result, error) {
-	input, err := r.Decode(invocation)
+	input, err := r.Decode([]byte(invocation.Arguments()))
 	if err != nil {
 		return tool.Result{}, err
 	}

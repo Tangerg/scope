@@ -17,17 +17,28 @@ type InputValidatingTool interface {
 }
 
 func validatorOf(executable Tool) (validator func([]byte) error, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			validator = nil
-			err = &InputValidationError{cause: &InputValidationPanicError{Value: recovered}}
-		}
-	}()
+	defer sealValidation(&err)
 	declaration, found := As[InputValidatingTool](executable)
 	if !found {
 		return nil, nil
 	}
 	return declaration.InputValidator(), nil
+}
+
+// Only a deliberate rejection may reach the model. Keep other causes private.
+func sealValidation(err *error) {
+	if recovered := recover(); recovered != nil {
+		*err = &InputValidationError{cause: &InputValidationPanicError{Value: recovered}}
+		return
+	}
+	if *err == nil {
+		return
+	}
+	if rejection, public := ClassifyInputRejection(*err); public {
+		*err = rejection
+		return
+	}
+	*err = &InputValidationError{cause: *err}
 }
 
 // InputValidationPanicError is a recovered panic of an input validator. It is

@@ -65,12 +65,15 @@ func NewSignature[In, Out any]() (Signature[In, Out], error) {
 func (s Signature[In, Out]) InputSchema() jsonschema.Schema  { return s.input }
 func (s Signature[In, Out]) OutputSchema() jsonschema.Schema { return s.output }
 
-func (s Signature[In, Out]) Decode(invocation Invocation) (In, error) {
+// Decode reads arguments in the input type's JSON spelling. The caller
+// checks the advertised schema before translating any field names.
+// Only an [InputRejection] may be shown to the model.
+func (s Signature[In, Out]) Decode(arguments []byte) (input In, err error) {
 	if !s.input.Valid() {
-		var zero In
-		return zero, fmt.Errorf("%w: signature is zero", ErrInvalidTool)
+		return input, fmt.Errorf("%w: signature is zero", ErrInvalidTool)
 	}
-	return admitInput[In]([]byte(invocation.Arguments()))
+	defer sealValidation(&err)
+	return admitInput[In](arguments)
 }
 
 func (Signature[In, Out]) InputValidator() func([]byte) error {

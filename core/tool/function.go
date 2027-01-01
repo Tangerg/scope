@@ -49,7 +49,7 @@ func (f Func[In, Out]) Call(ctx context.Context, invocation Invocation) (Result,
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return Result{}, ctxErr
 	}
-	input, err := f.signature.Decode(invocation)
+	input, err := f.signature.Decode([]byte(invocation.Arguments()))
 	if err != nil {
 		return Result{}, fmt.Errorf("tool: decode function arguments: %w", err)
 	}

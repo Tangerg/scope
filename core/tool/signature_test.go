@@ -75,7 +75,7 @@ func TestSignatureTextDoesNotAdvertiseAStructuredOutputItDoesNotProduce(t *testi
 
 func TestZeroSignatureCannotAdmitOrEncodeValues(t *testing.T) {
 	var signature tool.Signature[struct{}, int]
-	if _, err := signature.Decode(tool.Invocation{}); !errors.Is(err, tool.ErrInvalidTool) {
+	if _, err := signature.Decode([]byte(`{}`)); !errors.Is(err, tool.ErrInvalidTool) {
 		t.Fatalf("zero signature decoded a value: %v", err)
 	}
 	if _, err := signature.Encode(7); !errors.Is(err, tool.ErrInvalidTool) {
@@ -159,6 +159,19 @@ func mustSignature[In any](t *testing.T) tool.Signature[In, string] {
 		t.Fatal(err)
 	}
 	return signature
+}
+
+func TestSignatureDecodeKeepsValidatorDefectsPrivate(t *testing.T) {
+	signature := mustSignature[valueValidatedInput](t)
+	_, err := signature.Decode([]byte(`{"query":17}`))
+	if _, ok := tool.ClassifyInputRejection(err); !ok {
+		t.Fatalf("model cannot correct the wrong type: %v", err)
+	}
+	_, err = signature.Decode([]byte(`{"query":""}`))
+	defect, ok := errors.AsType[*tool.InputValidationError](err)
+	if !ok || errors.Is(err, errBlankQuery) || !errors.Is(defect.Cause(), errBlankQuery) {
+		t.Fatalf("expected a private validation diagnostic: %v", err)
+	}
 }
 
 func TestSignatureDeliversTheExactAdmittedNumber(t *testing.T) {

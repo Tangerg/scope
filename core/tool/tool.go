@@ -220,19 +220,8 @@ func (c Contract) validateInput(arguments []byte) (err error) {
 	if c.state.validate == nil {
 		return nil
 	}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = &InputValidationError{cause: &InputValidationPanicError{Value: recovered}}
-		}
-	}()
-	err = c.state.validate(arguments)
-	if err == nil {
-		return nil
-	}
-	if rejection, public := ClassifyInputRejection(err); public {
-		return rejection
-	}
-	return &InputValidationError{cause: err}
+	defer sealValidation(&err)
+	return c.state.validate(arguments)
 }
 
 // Call runs an invocation prepared by b's own Contract and rejects any other,

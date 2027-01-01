@@ -77,6 +77,34 @@ func BenchmarkToolAdmission(b *testing.B) {
 	}
 }
 
+func BenchmarkSignatureDecode(b *testing.B) {
+	type item struct {
+		SKU      string `json:"sku"`
+		Quantity int    `json:"quantity"`
+	}
+	type order struct {
+		Items []item `json:"items"`
+	}
+	signature, err := tool.NewSignature[order, string]()
+	if err != nil {
+		b.Fatal(err)
+	}
+	const row = `{"sku":"paper","quantity":3}`
+	for _, n := range []int{1, 256} {
+		b.Run(fmt.Sprintf("items=%d", n), func(b *testing.B) {
+			input := []byte(`{"items":[` + strings.Repeat(row+",", n-1) + row + `]}`)
+			b.SetBytes(int64(len(input)))
+			b.ReportAllocs()
+			for b.Loop() {
+				value, err := signature.Decode(input)
+				if err != nil || len(value.Items) != n {
+					b.Fatalf("decoded %d items: %v", len(value.Items), err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkGuardedInvocation(b *testing.B) {
 	for _, n := range []int{64, 65536} {
 		request := tool.Request{Name: "quote", Arguments: `{"item":"` + strings.Repeat("a", n) + `"}`}
